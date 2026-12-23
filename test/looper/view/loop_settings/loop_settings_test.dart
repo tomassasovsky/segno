@@ -1593,6 +1593,22 @@ void main() {
       expect(options.state.recDub, isTrue);
     });
 
+    testWidgets('a set count-in says First sound turns it off', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.recording);
+      final note = find.text(l10nOf(tester).setupLoopCountInOff);
+      // The rig starts with a 1-bar count-in and Pedal press.
+      expect(note, findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_count_in_0')));
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      await tapIn(tester, find.byKey(const Key('loop_count_in_2')));
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_recording_sound')));
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+    });
+
     testWidgets('an unknown start has no choice made', (tester) async {
       await pump(tester, loadRecordStart: false);
       for (final key in const [

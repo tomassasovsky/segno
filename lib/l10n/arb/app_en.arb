@@ -10893,6 +10893,10 @@
     "@setupLoopCountInSound": {
         "description": "Setup > Loop: the help under Count-in while recording starts on sound"
     },
+    "setupLoopCountInOff": "Choosing First sound turns the count-in off.",
+    "@setupLoopCountInOff": {
+        "description": "Setup > Loop: the help under Count-in while a count-in is set. First sound is setupLoopStartsSound"
+    },
     "setupSoundsHint": "Tap a sound to use it.",
     "@setupSoundsHint": {
         "description": "My sounds, beside the title."
