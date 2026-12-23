@@ -315,8 +315,8 @@ static void le_fade_log(le_engine* e, int ch, uint64_t frame) {
 }
 
 /* The capture lost exact provenance for this track's live slot (#1143): a slot
- * became live without a staged image, or an image-sourced slot is being
- * written. Logs 323/0 so the derived stem fails instead of replaying PCM the
+ * became live without a staged image, or a take is recorded over an image.
+ * Logs 323/0 so the derived stem fails instead of replaying PCM the
  * capture cannot name; musical state is unchanged. */
 static void le_perf_source_lost(le_engine* e, le_track* t, uint64_t frame) {
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_SOURCE_TRANSPORT,
@@ -10747,16 +10747,41 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
             (int32_t)le_head_index(&tr->head, song + 1, hl) % len;
       }
     } else if (st[t] == LE_TRACK_RECORDING || st[t] == LE_TRACK_OVERDUBBING) {
-      /* The written slot is uncaptured material: an image source ends here
-       * (D4), and so does a staged image that is overwritten before it was
-       * ever mixed PLAYING or STOPPED (restore, then record in one block).
-       * The slot itself becomes the snapshot-provenance source, so RECORD_END
-       * and the retired-layer facts take over with no table lookup. */
-      if (tr->perf_source_id != 0 ||
-          (live0 != tr->perf_source_slot &&
-           atomic_load_explicit(&e->perf.slot_image[t][live0],
-                                memory_order_relaxed) != 0)) {
-        le_perf_source_lost(e, tr, frame);
+      /* The written slot is uncaptured material: it becomes the
+       * snapshot-provenance source, so RECORD_END and the retired-layer facts
+       * take over with no table lookup. */
+      uint32_t id = tr->perf_source_id;
+      if (live0 != tr->perf_source_slot) {
+        id = atomic_load_explicit(&e->perf.slot_image[t][live0],
+                                  memory_order_relaxed);
+        tr->perf_source_state = -1;
+        /* An overdub on a slot no image names (its staging was refused). */
+        if (id == 0 && st[t] == LE_TRACK_OVERDUBBING) {
+          le_perf_source_lost(e, tr, frame);
+        }
+      }
+      if (id != 0) {
+        if (st[t] == LE_TRACK_RECORDING) {
+          le_perf_source_lost(e, tr, frame);
+        } else {
+          /* The overdub plays on from the image (SEG-50), which is logged as
+           * if it were only playing here: its first fact when it is
+           * overdubbed in the block it came live in, a Play from a Stop, or
+           * a jump. */
+          const int32_t len = load_i32(&tr->lanes[0].a_len);
+          const int32_t phase = len > 0 ? e->trk_play_pos[t] % len : 0;
+          tr->perf_source_id = id;
+          if (tr->perf_source_state != LE_TRACK_PLAYING ||
+              tr->perf_source_next_pos != phase) {
+            le_perf_source_transport(e, tr, frame, LE_TRACK_PLAYING, phase);
+          }
+          tr->perf_source_state = LE_TRACK_PLAYING;
+          tr->perf_source_id = 0;
+        }
+        /* The slot no longer holds the image: what replaces the overdub
+         * must stage it afresh (le_stage_played_image). */
+        atomic_store_explicit(&e->perf.slot_image[t][live0], 0u,
+                              memory_order_release);
       }
       tr->perf_source_slot = live0;
       /* The written material sounds from here, as the renderer plays a

@@ -150,8 +150,8 @@ typedef enum le_perf_log_code {
   LE_PLOG_SOURCE_TRANSPORT = 323, /* restore_log: same image, new state/phase.
                                    * image_id 0 with state EMPTY = provenance
                                    * lost (a slot became live without a staged
-                                   * image, or is being written): the stem is
-                                   * not reconstructible. */
+                                   * image, or a take is recorded over one):
+                                   * the stem is not reconstructible. */
   LE_PLOG_FADE = 321, /* fade_log: exact callback image, including arm/reset */
   LE_PLOG_PEEL = 325, /* peel_log: a Peel succeeded (#1164) — {channel, slot
                        * now live, previous slot filed as PEEL, dub_generation},

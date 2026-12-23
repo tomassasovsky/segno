@@ -501,7 +501,120 @@ static void test_stem_fails_after_a_lost_fact(void) {
   }
 }
 
+/* An overdub on an image a history operation brought back inside the capture:
+ * the stem goes from the image to each pass's result, and on to whatever
+ * replaces it. */
+static void test_stem_of_an_overdub_on_an_image(void) {
+  printf("test_stem_of_an_overdub_on_an_image\n");
+  static const char* sources[] = {"undo", "redo", "clear undo", "peel",
+                                  "first half", "double", "stopped undo",
+                                  "undo in the overdub's block"};
+  static const char* passes[] = {"half a pass", "one pass", "three passes",
+                                 "two overdubs"};
+  static const char* ends[] = {"disarm", "undo", "clear", "stop and play",
+                               "undo and overdub"};
+  for (int k = 0; k < 8 * 4 * 5; ++k) {
+    const int source = k / 20, pass = k / 5 % 4, end = k % 5;
+    char name[32], what[96];
+    snprintf(name, sizeof(name), "sst-image-%d", k);
+    snprintf(what, sizeof(what), "%s, %s, %s", sources[source], passes[pass],
+             ends[end]);
+    const char* dir;
+    le_engine* e = sst_armed(name, &dir);
+    sst_dub(e, 7, SST_LEN / 2);
+    sst_run(e, 0, 0.0f, SST_LEN + 100, 1);
+    uint64_t id = 0;
+    switch (source) {
+      case 1:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 500, 1);
+        CHECK(le_engine_redo(e, 0) == LE_OK);
+        break;
+      case 2:
+        CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 500, 1);
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+      case 3:
+        CHECK(le_engine_peel(e, 0) == LE_OK);
+        break;
+      case 4:
+        CHECK(le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF, &id) == LE_OK);
+        break;
+      case 5:
+        CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+        break;
+      case 6:
+        CHECK(le_engine_stop_track(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 1000, 1);
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+      default:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+    }
+    if (source != 7) sst_run(e, 0, 0.0f, 700, 1);
+    const int len = load_i32(&e->tracks[0].lanes[0].a_len);
+    sst_dub(e, 5, pass == 0 ? len / 2 : pass == 2 ? 3 * len : len);
+    sst_run(e, 0, 0.0f, 1500, 1);
+    if (pass == 3) {
+      sst_dub(e, 9, len / 2);
+      sst_run(e, 0, 0.0f, 1500, 1);
+    }
+    switch (end) {
+      case 1:
+      case 4:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 900, 1);
+        if (end == 4) sst_dub(e, 11, len / 2);
+        break;
+      case 2:
+        CHECK(le_engine_clear(e, 0) == LE_OK);
+        break;
+      case 3:
+        CHECK(le_engine_stop_track(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 1000, 1);
+        CHECK(le_engine_play(e, 0) == LE_OK);
+        break;
+      default:
+        break;
+    }
+    sst_run(e, 0, 0.0f, SST_LEN + 300, 1);
+    sst_expect(what, sst_finish(e, dir, 0), SST_EXACT);
+    le_engine_destroy(e);
+  }
+}
+
+/* A Play that restarts the loop, or a turn, before the loop comes round to
+ * an overdub: live reads the overdub at once, and so does the stem. */
+static void test_stem_of_a_jump_into_a_pass(void) {
+  printf("test_stem_of_a_jump_into_a_pass\n");
+  static const char* jumps[] = {"stop and play", "reverse"};
+  for (int k = 0; k < 16; ++k) {
+    char name[32];
+    snprintf(name, sizeof(name), "sst-jump-%d", k);
+    const char* dir;
+    le_engine* e = sst_armed(name, &dir);
+    sst_run(e, 0, 0.0f, k / 2 * 512, 1);
+    sst_dub(e, 9, SST_LEN / 4);
+    sst_run(e, 0, 0.0f, 700, 1);
+    if (k % 2 == 0) {
+      CHECK(le_engine_stop_track(e, 0) == LE_OK);
+      sst_run(e, 0, 0.0f, 1000, 1);
+      CHECK(le_engine_play(e, 0) == LE_OK);
+    } else {
+      uint64_t id = 0;
+      CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
+    }
+    sst_run(e, 0, 0.0f, 2 * SST_LEN, 1);
+    sst_expect(jumps[k % 2], sst_finish(e, dir, 0), SST_EXACT);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_stem_staging_tests(void) {
+  test_stem_of_a_jump_into_a_pass();
+  test_stem_of_an_overdub_on_an_image();
   test_stem_keeps_a_replaced_pass();
   test_stem_keeps_a_cleared_take();
   test_stem_of_an_unfinished_pass();

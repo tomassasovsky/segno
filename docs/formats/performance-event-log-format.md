@@ -432,13 +432,19 @@ source's phase stays with the arm, record and retire facts. A track stopped
 at `PERF_ARM` logs its Stop at capture frame 0, an overdub on a stopped track
 logs its Play, and recording otherwise leaves the source sounding, as a
 reader plays a finished take. The reader applies the fact to whatever
-material the channel sounds at that frame and fails the stem if a staged
-image is current instead.
+material the channel sounds at that frame.
+
+An overdub on a staged image continues from it (SEG-50). The `322` is logged
+before the pass's first write, at the latest on that frame, and the track is
+the snapshot source from there: its Stop and Play carry image 0, and its
+retired layers place the passes as they do on a take. The image plays until
+the first pass is heard. The last pass's result is the disarm image, or the
+played image staged before an operation replaced it.
 
 Code `323` with image ID zero and state EMPTY means provenance was lost: a
 slot became live without a staged image (staging refused or the id space
-exhausted, a session import during capture),
-or an image-sourced slot started being written by a new recording or overdub.
+exhausted, a session import during capture), or a new recording started to
+write an image-sourced slot.
 It is logged unconditionally on such a slot change, whether the previous
 source was an image or the arm snapshot, so the affected stem fails rather
 than replaying the arm image or a stale image as new; master capture remains

@@ -2263,7 +2263,8 @@ typedef struct le_perf_capture {
    * id here (0 = no image: staging refused, or the slot was written by a path
    * without one). The callback reads the live slot's entry at the frame it
    * first mixes that slot and logs it, so the fact names exactly the PCM that
-   * became audible. Relaxed stores paired with the release publish of a_live
+   * became audible. The callback zeroes the live slot's entry when an overdub
+   * starts to write it (SEG-50). Relaxed stores paired with the release publish of a_live
    * (le_track_publish_live) and the callback's acquire load of lane 0's
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
