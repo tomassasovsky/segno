@@ -204,4 +204,23 @@ void main() {
     repository.stopEngine();
     expect(repository.sessionTransport.tempoBpm, 96);
   });
+
+  test('a source the engine could not answer is replaced by the next one, and '
+      'applies once it runs again', () async {
+    await repository.settleClockSettings();
+    callback.cancel();
+    expect(await select(_external), EngineResult.notReady);
+    expect(repository.clockSettings, _external);
+    const other = ClockSettings(sourcePort: 3);
+    expect(await select(other), EngineResult.notReady);
+    expect(repository.clockSettings, other);
+    callback = Timer.periodic(
+      const Duration(milliseconds: 1),
+      (_) => engine.pump(frames: 0),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    ticks.add(null);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(engine.snapshot().clockSync.applied.sourcePort, 3);
+  });
 }

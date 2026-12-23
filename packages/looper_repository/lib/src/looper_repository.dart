@@ -696,6 +696,14 @@ class LooperRepository {
   /// unanswered.
   EngineResult setClockSettings(ClockSettings settings) {
     if (_applyingSessionRevision != null) return EngineResult.notReady;
+    if (_clock.settled && _clock.recoveryRequired) {
+      // Never answered, as while the device is away: this one replaces it.
+      final owed = _clock.restart;
+      _clock
+        ..reset()
+        ..adopt(_clock.live, restart: owed);
+      _clockUnconfirmed = true;
+    }
     final result = _clock.request(settings);
     _reproject();
     return result.isOk && _clock.settled ? _clock.lastResult : result;
@@ -712,6 +720,7 @@ class LooperRepository {
   ({EngineResult result, ReceiptCheck? check}) _sendClock(
     ClockSettings settings,
   ) {
+    if (!settings.isExternal) _rememberClockTempo(_engine.snapshot());
     final sent = _engine.setClockSync(settings.toEngine);
     return (
       result: sent.result.toRepo,
@@ -727,6 +736,14 @@ class LooperRepository {
         );
       },
     );
+  }
+
+  /// The tempo the loops have from the clock is the one a later start or
+  /// reopen restores, as a manual one: an older one would relabel them.
+  void _rememberClockTempo(EngineSnapshot snapshot) {
+    if (snapshot.tempoSource.toRepo != TempoSource.external) return;
+    _tempoBpm = snapshot.tempoBpm;
+    _tempoSource = TempoSource.manual;
   }
 
   /// Puts back the player's source after a Session load ran on Segno's own
@@ -3233,7 +3250,9 @@ class LooperRepository {
   }) {
     if (_startRefused) return EngineResult.notReady;
     // The stopped engine still reports the rate the loops were recorded at.
-    final previousRate = _engine.snapshot().sampleRate;
+    final previous = _engine.snapshot();
+    final previousRate = previous.sampleRate;
+    _rememberClockTempo(previous);
     // A verdict an earlier attempt left pending (its open failed after
     // clearing, or its replay rolled back): what this reopen reports must
     // not hide it behind a "retained" over material that is already gone.
@@ -3917,11 +3936,8 @@ class LooperRepository {
       final snapshot = _engine.snapshot();
       if (snapshot.tempoBpm > 0) {
         _tempoBpm = snapshot.tempoBpm;
-        // The clock's tempo is kept as a manual one, as the engine keeps it.
-        _tempoSource = switch (snapshot.tempoSource.toRepo) {
-          TempoSource.external => TempoSource.manual,
-          final source => source,
-        };
+        _tempoSource = snapshot.tempoSource.toRepo;
+        _rememberClockTempo(snapshot);
       }
     }
     _intendRunning = false;
