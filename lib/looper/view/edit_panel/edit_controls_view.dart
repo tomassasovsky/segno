@@ -7,7 +7,13 @@ import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 @immutable
 class EditControl {
   /// Creates an [EditControl].
-  const new({required this.tile, required this.onStep, this.onSet, this.onTap});
+  const new({
+    required this.tile,
+    required this.onStep,
+    this.onSet,
+    this.onTap,
+    this.onReset,
+  });
 
   /// What the tile reads.
   final EditTileData tile;
@@ -23,6 +29,10 @@ class EditControl {
   /// Switches a setting of two values: a tap does it at once, and a drag
   /// does nothing.
   final VoidCallback? onTap;
+
+  /// Puts the setting back to its default, for a double tap; null for a
+  /// setting a tap already switches.
+  final VoidCallback? onReset;
 }
 
 /// The Mix and routing tab (SEG-240): the [choices], the
@@ -82,7 +92,7 @@ class _EditControlsViewState extends State<EditControlsView> {
   }
 
   /// A tap: focuses tile [index], and switches it when it has two values
-  /// or steps it when it is focused and has no range.
+  /// or steps it when it is focused and has neither a range nor a default.
   void _focus(int index) {
     if (widget.controls[index].onTap case final onTap?) {
       _select(index);
@@ -91,7 +101,7 @@ class _EditControlsViewState extends State<EditControlsView> {
     }
     if (index == _index) {
       final control = widget.controls[index];
-      if (control.onSet == null) control.onStep(1);
+      if (control.onSet == null && control.onReset == null) control.onStep(1);
       return;
     }
     setState(() {
@@ -141,6 +151,7 @@ class _EditControlsViewState extends State<EditControlsView> {
                 onFocus: _select,
                 onTap: _focus,
                 onDrag: _dragBy,
+                onReset: (index) => controls[index].onReset?.call(),
                 columns: controls.length,
               ),
             ),

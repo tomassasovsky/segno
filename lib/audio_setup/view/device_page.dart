@@ -701,6 +701,7 @@ class _ClickBlock extends StatelessWidget {
             semanticLabel: l10n.clickVolumeLabel,
             onChanged: (value) =>
                 unawaited(cubit.setClickVolume(value * kMaxClickGain)),
+            onDoubleTap: () => unawaited(cubit.setClickVolume(1)),
           ),
         ),
       ],

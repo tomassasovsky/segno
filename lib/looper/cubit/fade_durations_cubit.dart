@@ -26,6 +26,9 @@ class FadeDurationsCubit({required FadeSettings settings})
   void step(int channel, int deltaMs) =>
       unawaited(_settings.step(deltaMs: deltaMs, channel: channel));
 
+  /// Puts [channel]'s fade time back to the time every track starts with.
+  void reset(int channel) => unawaited(_settings.setOverride(channel, null));
+
   @override
   Future<void> close() async {
     await _subscription.cancel();

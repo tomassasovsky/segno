@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart';
+import 'package:segno/common/double_tap.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/sound_board.dart';
@@ -179,6 +180,10 @@ class BoardSpeaker extends StatefulWidget {
 
 class _BoardSpeakerState extends State<BoardSpeaker> {
   bool _number = false;
+  final DoubleTap _taps = DoubleTap();
+
+  /// Whether the finger's press is the second of a double tap.
+  bool _second = false;
   Timer? _hide;
   double? _before;
 
@@ -232,7 +237,20 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     _from = details.localPosition;
     _before = readSpotLevel(context, widget.spot);
     _to = _before ?? 0;
+    if (_second) _reset();
     setState(() => _number = true);
+  }
+
+  /// Back to the level it comes with. The finger can go on from there.
+  void _reset() {
+    final before = _before;
+    if (before == null) return;
+    final to = spotLevelRest(context, widget.spot);
+    _before = _to = to;
+    if (to == before) return;
+    widget
+      ..onLevel(to)
+      ..onLevelKept(before);
   }
 
   void _drag(DragUpdateDetails details) {
@@ -278,56 +296,61 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
               onPanUpdate: level == null ? null : _drag,
               onPanEnd: level == null ? null : (_) => _end(),
               onPanCancel: level == null ? null : _end,
-              child: SizedBox(
-                width: 280,
-                height: 262,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _CabinetPainter(
-                            level == null ? null : level / most,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: LiveMeter<double>(
-                          key: ValueKey(spot),
-                          select: (levels) =>
-                              spotPeak(levels, spot, channels: channels),
-                          builder: (context, peak) => CustomPaint(
-                            size: const Size(280, 262),
-                            painter: _ConePainter(peak),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (level != null)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 100,
-                        child: AnimatedOpacity(
-                          opacity: _number ? 1 : 0,
-                          duration: _number ? Duration.zero : boardBack,
-                          curve: boardEase,
-                          child: AppText(
-                            boardLevelText(level),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: SoundBoardPalette.ink,
-                              fontSize: 44,
-                              height: 1.25,
-                              fontWeight: FontWeight.w700,
-                              shadows: [Shadow(blurRadius: 10)],
+              // Inside, so it hears the press before the drag starts.
+              child: Listener(
+                onPointerDown: (event) => _second = _taps.pressed(event),
+                onPointerMove: _taps.moved,
+                child: SizedBox(
+                  width: 280,
+                  height: 262,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _CabinetPainter(
+                              level == null ? null : level / most,
                             ),
                           ),
                         ),
                       ),
-                  ],
+                      Positioned.fill(
+                        child: RepaintBoundary(
+                          child: LiveMeter<double>(
+                            key: ValueKey(spot),
+                            select: (levels) =>
+                                spotPeak(levels, spot, channels: channels),
+                            builder: (context, peak) => CustomPaint(
+                              size: const Size(280, 262),
+                              painter: _ConePainter(peak),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (level != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 100,
+                          child: AnimatedOpacity(
+                            opacity: _number ? 1 : 0,
+                            duration: _number ? Duration.zero : boardBack,
+                            curve: boardEase,
+                            child: AppText(
+                              boardLevelText(level),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: SoundBoardPalette.ink,
+                                fontSize: 44,
+                                height: 1.25,
+                                fontWeight: FontWeight.w700,
+                                shadows: [Shadow(blurRadius: 10)],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

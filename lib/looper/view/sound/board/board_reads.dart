@@ -5,6 +5,7 @@ import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
@@ -59,6 +60,17 @@ double spotLevelMost(SoundSpot spot) => switch (spot) {
   PlayerSpot() => 2,
   ChainSpot(:final destination) =>
     destination.kind == FxDestinationKind.recordedTrack ? 2 : 1,
+};
+
+/// The level [spot] goes back to: as it was made, or for an instrument the
+/// level a new one has.
+double spotLevelRest(BuildContext context, SoundSpot spot) => switch (spot) {
+  ChainSpot(:final destination)
+      when destination.kind == FxDestinationKind.liveInput &&
+          SoundRig.of(context.read<LooperBloc>().state).instruments
+              .any((source) => source.input == destination.index) =>
+    kNewInstrumentLevel,
+  _ => 1,
 };
 
 double _trackLevel(LooperState state, int channel) =>

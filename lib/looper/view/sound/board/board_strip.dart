@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/double_tap.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
@@ -281,6 +282,19 @@ class _BoardTileState extends State<_BoardTile> {
   /// The last level written: what is on show can be a frame behind it.
   double _to = 0;
   double _from = 0;
+  final DoubleTap _taps = DoubleTap();
+
+  /// A double tap on a fader puts it back to the level it comes with.
+  void _press(PointerDownEvent event) {
+    if (!_taps.pressed(event) || _before != null) return;
+    final spot = widget.spot;
+    final before = readSpotLevel(context, spot);
+    final to = spotLevelRest(context, spot);
+    if (before == null || to == before) return;
+    widget.strip
+      ..onLevel(spot, to)
+      ..onLevelKept(spot, before);
+  }
 
   void _start(DragStartDetails details) {
     _before = readSpotLevel(context, widget.spot);
@@ -365,114 +379,118 @@ class _BoardTileState extends State<_BoardTile> {
       shrink: 0.96,
       // A level being dragged keeps its size.
       onTap: levels ? null : () => strip.onTap(spot),
-      child: GestureDetector(
-        onVerticalDragStart: drags && level != null ? _start : null,
-        onVerticalDragUpdate: drags && level != null ? _drag : null,
-        onVerticalDragEnd: drags && level != null ? (_) => _end() : null,
-        onVerticalDragCancel: drags && level != null ? _end : null,
-        child: AnimatedContainer(
-          duration: boardBack,
-          curve: boardEase,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: target
-                ? SoundBoardPalette.target
-                : got
-                ? SoundBoardPalette.sky
-                : lit
-                ? SoundBoardPalette.ink
-                : SoundBoardPalette.tile,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AnimatedOpacity(
-                  opacity: levels && level != null ? 1 : 0,
-                  duration: const Duration(milliseconds: 300),
-                  curve: boardEase,
-                  child: level == null
-                      ? null
-                      : _Fader(
-                          level: level / spotLevelMost(spot),
-                          text: boardLevelText(level),
-                          selected: selected,
-                        ),
-                ),
-              ),
-              Positioned(
-                left: 4,
-                right: 4,
-                top: levels ? null : 18,
-                bottom: 20,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    SizedBox(
-                      height: 46,
-                      child: Center(
-                        child: BoardTint(
-                          color: empty && !lit && !target
-                              ? SoundBoardPalette.dashes
-                              : ink,
-                          builder: (context, color) => glyph != null
-                              ? BoardGlyphView(
-                                  glyph: glyph,
-                                  color: color,
-                                  size: 44,
-                                )
-                              : AppText(
-                                  '${track! + 1}',
-                                  style: TextStyle(
-                                    color: color,
-                                    fontSize: 42,
-                                    height: 1,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-                    if (levels)
-                      const SizedBox(height: 16)
-                    else
-                      _TilePedals(spot: spot, track: track),
-                    BoardTint(
-                      color: ink,
-                      builder: (context, color) => track == null
-                          ? _TileName(name: below, color: color)
-                          : _TileInputs(track: track, color: color),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: levels ? 10 : 6,
-                child: LiveMeter<double>(
-                  select: (all) => spotPeak(all, spot, channels: channels),
-                  builder: (context, peak) => FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: peak.clamp(0.0, 1.0),
-                    child: const ColoredBox(color: SoundBoardPalette.level),
-                  ),
-                ),
-              ),
-              if (target)
+      child: Listener(
+        onPointerDown: levels ? _press : null,
+        onPointerMove: _taps.moved,
+        child: GestureDetector(
+          onVerticalDragStart: drags && level != null ? _start : null,
+          onVerticalDragUpdate: drags && level != null ? _drag : null,
+          onVerticalDragEnd: drags && level != null ? (_) => _end() : null,
+          onVerticalDragCancel: drags && level != null ? _end : null,
+          child: AnimatedContainer(
+            duration: boardBack,
+            curve: boardEase,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: target
+                  ? SoundBoardPalette.target
+                  : got
+                  ? SoundBoardPalette.sky
+                  : lit
+                  ? SoundBoardPalette.ink
+                  : SoundBoardPalette.tile,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Stack(
+              children: [
                 Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: SoundBoardPalette.sky,
-                        width: 3,
+                  child: AnimatedOpacity(
+                    opacity: levels && level != null ? 1 : 0,
+                    duration: const Duration(milliseconds: 300),
+                    curve: boardEase,
+                    child: level == null
+                        ? null
+                        : _Fader(
+                            level: level / spotLevelMost(spot),
+                            text: boardLevelText(level),
+                            selected: selected,
+                          ),
+                  ),
+                ),
+                Positioned(
+                  left: 4,
+                  right: 4,
+                  top: levels ? null : 18,
+                  bottom: 20,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      SizedBox(
+                        height: 46,
+                        child: Center(
+                          child: BoardTint(
+                            color: empty && !lit && !target
+                                ? SoundBoardPalette.dashes
+                                : ink,
+                            builder: (context, color) => glyph != null
+                                ? BoardGlyphView(
+                                    glyph: glyph,
+                                    color: color,
+                                    size: 44,
+                                  )
+                                : AppText(
+                                    '${track! + 1}',
+                                    style: TextStyle(
+                                      color: color,
+                                      fontSize: 42,
+                                      height: 1,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                          ),
+                        ),
                       ),
+                      if (levels)
+                        const SizedBox(height: 16)
+                      else
+                        _TilePedals(spot: spot, track: track),
+                      BoardTint(
+                        color: ink,
+                        builder: (context, color) => track == null
+                            ? _TileName(name: below, color: color)
+                            : _TileInputs(track: track, color: color),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: levels ? 10 : 6,
+                  child: LiveMeter<double>(
+                    select: (all) => spotPeak(all, spot, channels: channels),
+                    builder: (context, peak) => FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: peak.clamp(0.0, 1.0),
+                      child: const ColoredBox(color: SoundBoardPalette.level),
                     ),
                   ),
                 ),
-            ],
+                if (target)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: SoundBoardPalette.sky,
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

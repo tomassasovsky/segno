@@ -1,0 +1,95 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/view/sound/sound_page.dart';
+
+import '../../../helpers/sound_harness.dart';
+
+/// A tab of the edit panel in the live setup's place for a page.
+class _TabPage extends SoundPage {
+  const new(this.tab);
+
+  final Widget tab;
+
+  @override
+  Widget build(BuildContext context) => Material(child: tab);
+}
+
+void main() {
+  late LiveSound sound;
+
+  Future<void> pump(WidgetTester tester, Widget tab) async {
+    sound = LiveSound();
+    await sound.pump(
+      tester,
+      tracks: [
+        (inputs: [(0, <String>[])], shared: <String>[]),
+      ],
+      page: _TabPage(tab),
+    );
+  }
+
+  Future<void> change(WidgetTester tester, LooperEvent event) async {
+    sound.bloc.add(event);
+    await sound.settle(tester);
+  }
+
+  Future<void> doubleTap(WidgetTester tester, int tile) async {
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(ValueKey(('edit_tile', tile))));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await sound.settle(tester);
+  }
+
+  testWidgets("a double tap resets a track's level, pan and fade time", (
+    tester,
+  ) async {
+    await pump(tester, const TrackMixTab(channel: 0));
+    await change(tester, const LooperVolumeChanged(0, 0.4));
+    await change(tester, const LooperTrackPanChanged(0, pan: 0.5));
+    final fade = tester.element(find.byType(TrackMixTab)).read<FadeSettings>();
+    await fade.setOverride(0, 9000);
+    await sound.settle(tester);
+    expect(find.text('9 s'), findsOneWidget);
+
+    await doubleTap(tester, 0);
+    expect(sound.bloc.state.tracks.first.volume, 1);
+    await doubleTap(tester, 1);
+    expect(sound.bloc.state.tracks.first.pan, 0);
+    await doubleTap(tester, 2);
+    expect(fade.live.overrides, isEmpty);
+    expect(find.text('9 s'), findsNothing);
+  });
+
+  testWidgets("a double tap resets an input's pan", (tester) async {
+    await pump(tester, const InputMixTab(input: 0));
+    await change(tester, const LooperInputPanChanged(0, pan: 0.5));
+    expect(sound.bloc.state.inputSetup.panOf(0), 0.5);
+    await doubleTap(tester, 0);
+    expect(sound.bloc.state.inputSetup.panOf(0), 0);
+  });
+
+  testWidgets("a double tap resets an output's level and balance", (
+    tester,
+  ) async {
+    await pump(tester, const OutputMixTab(bus: 0));
+    await change(tester, const LooperOutputLevelChanged(0, level: 0.4));
+    await change(tester, const LooperOutputBalanceChanged(0, balance: 0.5));
+    await doubleTap(tester, 0);
+    expect(sound.bloc.state.outputSetup.of(0).level, 1);
+    await doubleTap(tester, 1);
+    expect(sound.bloc.state.outputSetup.of(0).balance, 0);
+  });
+
+  testWidgets('a double tap on Mute only switches it twice', (tester) async {
+    await pump(tester, const TrackMixTab(channel: 0));
+    await change(tester, const LooperVolumeChanged(0, 0.4));
+    await doubleTap(tester, 3);
+    expect(sound.bloc.state.tracks.first.volume, 0.4);
+    expect(sound.bloc.state.tracks.first.muted, isFalse);
+  });
+}

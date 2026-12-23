@@ -219,6 +219,7 @@ class TrackMixTab extends StatelessWidget {
           onStep: (delta) => bloc.add(LooperVolumeStepped(channel, delta)),
           onSet: (fraction) =>
               bloc.add(LooperVolumeChanged(channel, fraction * 2)),
+          onReset: () => bloc.add(LooperVolumeChanged(channel, 1)),
         ),
         EditControl(
           tile: EditTileData(
@@ -230,6 +231,7 @@ class TrackMixTab extends StatelessWidget {
               bloc.add(LooperTrackPanStepped(channel, delta * _step)),
           onSet: (fraction) =>
               bloc.add(LooperTrackPanChanged(channel, pan: fraction * 2 - 1)),
+          onReset: () => bloc.add(LooperTrackPanChanged(channel, pan: 0)),
         ),
         EditControl(
           tile: EditTileData(
@@ -244,6 +246,7 @@ class TrackMixTab extends StatelessWidget {
           ),
           onStep: (delta) =>
               context.read<FadeDurationsCubit>().step(channel, delta * 500),
+          onReset: () => context.read<FadeDurationsCubit>().reset(channel),
         ),
         _onOff(l10n, l10n.soundMute, on: track.muted, onTap: mute),
         _onOff(l10n, l10n.editPanelReverse, on: track.reversed, onTap: reverse),
@@ -402,6 +405,7 @@ class InputMixTab extends StatelessWidget {
               ? panTo(bloc.state.inputSetup.balanceOf(input) + delta * _step)
               : bloc.add(LooperInputPanStepped(input, delta * _step)),
           onSet: (fraction) => panTo(fraction * 2 - 1),
+          onReset: () => panTo(0),
         ),
       ],
     );
@@ -532,6 +536,7 @@ class OutputMixTab extends StatelessWidget {
           onStep: (delta) =>
               levelTo(bloc.state.outputSetup.of(bus).level + delta * _step),
           onSet: levelTo,
+          onReset: () => levelTo(1),
         ),
         if (stereo)
           EditControl(
@@ -544,6 +549,7 @@ class OutputMixTab extends StatelessWidget {
               bloc.state.outputSetup.of(bus).balance + delta * _step,
             ),
             onSet: (fraction) => balanceTo(fraction * 2 - 1),
+            onReset: () => balanceTo(0),
           ),
         _onOff(l10n, l10n.soundMute, on: setup.muted, onTap: mute),
         if (stereo)
