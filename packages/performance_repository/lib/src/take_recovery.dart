@@ -115,10 +115,19 @@ ReconciledTake? reconcileTake({
     }
   }
 
-  // The drive's own copy only when the cut came before Internal had one.
-  final checkpoint =
-      (onDrive == null ? null : checkpointIn(onDrive.directory)) ??
-      checkpointIn(dir);
+  // Both copies are written after the audio they count is on the drive, the
+  // drive's first. Internal's can be behind (it filled up while the take went
+  // on), and the drive's can be torn: the later one that reads.
+  var checkpoint = checkpointIn(dir);
+  if (onDrive != null) {
+    final own = checkpointIn(onDrive.directory);
+    if (own != null &&
+        (checkpoint == null ||
+            checkpoint.takeId != onDrive.takeId ||
+            own.sequence >= checkpoint.sequence)) {
+      checkpoint = own;
+    }
+  }
   if (onDrive != null) {
     // Both, where there are both: another take may stand in its place.
     if (native != null && native['take_id'] != onDrive.takeId) return null;
@@ -416,6 +425,9 @@ class _Aside {
     // Kept already, by a recovery that was cut before it ended.
     final before = File('$_dir/$name');
     if (before.existsSync() && before.lengthSync() == header.length + length) {
+      // It may not be on the device yet, and the original is about to be cut.
+      _io.syncFile(before.path);
+      _changed = true;
       return;
     }
     final pending = File('$_dir/.$name.part');

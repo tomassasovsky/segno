@@ -628,12 +628,14 @@ writes `finalized: true`, on a background isolate:
   the checkpoint slots, and `drive.json` with the drive's `fingerprint`
   (serial and filesystem id), its `label`, and the take's `path` on it. When a
   drive with that fingerprint is mounted for writing, at a start or on a plug,
-  the take is finalized there without asking, from Internal's slots. Before
+  the take is finalized there without asking, from the later of Internal's
+  slots and its own. Before
   any file is changed, each part the checkpoint names must be there with this
   take's id and hold its frames, and each sealed one must match its `sha256`.
   Anything else (another take in its place, a missing or changed part) leaves
   the drive as it is, and it is tried again the next time the drive is
-  mounted. The folder on Internal goes once the take is finalized. A take
+  mounted. The folder on Internal goes once the take is durable on the drive;
+  a recovery also renders its stems first, holding the drive. A take
   pulled before its first checkpoint counts its files, as on Internal.
 - A capture converted from raw streams (`converted_from_raw: true`, below)
   is already sealed and is kept as converted.

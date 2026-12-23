@@ -956,6 +956,64 @@ void main() {
       });
     }
 
+    test(
+      "ends at the drive's own checkpoint when Internal's is behind",
+      () async {
+        final (dir, _) = await interrupted((dir, mirror) {
+          writeOpenPart('$dir/master-001.wav', stereo(6));
+          writeNativeSidecar(dir);
+          checkpoint(mirror, master: [openEntry(1, 1)]);
+          checkpoint(dir, master: [openEntry(1, 5)], sequence: 9);
+        });
+
+        await repo.recoverDriveTakes(drive());
+
+        expect(manifestOf(dir)['capture_frames'], 5);
+      },
+    );
+
+    test('is remembered until its render ends, and rendered again when the '
+        'render was cut', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      engine.renderProgressAfterBegin = const PerformanceRenderProgress(
+        progressPercent: 10,
+        done: false,
+      );
+      final recovering = repo.recoverDriveTakes(drive());
+      while (engine.renderBeginCalls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(Directory(mirror).existsSync(), isTrue);
+      // The drive leaves during the render.
+      Directory(mount).renameSync('$mount-away');
+      engine.renderProgress = PerformanceRenderProgress.empty;
+      expect(await recovering, isTrue);
+      expect(Directory(mirror).existsSync(), isTrue);
+
+      Directory('$mount-away').renameSync(mount);
+      engine.renderProgressAfterBegin = null;
+      final manifest = File('$dir/performance.json').readAsStringSync();
+      expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+      expect(engine.renderBeginCalls, 2);
+      expect(File('$dir/performance.json').readAsStringSync(), manifest);
+      expect(Directory(mirror).existsSync(), isFalse);
+    });
+
+    test('whose arm failed is not remembered', () async {
+      engine.perfArmQueues = true;
+
+      final result = await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+
+      expect(result.isOk, isFalse);
+      expect(await repo.hasDriveTakes(fingerprint), isFalse);
+    });
+
     test('waits while another take records', () async {
       final (dir, _) = await interrupted(twoParts);
       final before = filesOf(dir);

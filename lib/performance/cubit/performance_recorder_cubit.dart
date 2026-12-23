@@ -140,8 +140,12 @@ class PerformanceRecorderCubit({
   late final StreamSubscription<PerformanceArmRefusal> _refusalSubscription;
   StreamSubscription<List<RemovableVolume>>? _volumesSubscription;
   Timer? _driveRetry;
-  bool _recoveringDrives = false;
   bool _drivesChanged = false;
+  Future<void>? _driveRecovery;
+
+  /// Whether Internal's recovery is still to run or is running: a drive's
+  /// waits for it, as the two would compete for the one render.
+  bool _salvaging = true;
   Timer? _armedTicker;
   Timer? _renderPoller;
   Timer? _recoveringPoller;
@@ -226,6 +230,7 @@ class PerformanceRecorderCubit({
       // recovery itself blew up (a genuine bug escaping its guards), a
       // permanently-disabled record button must not be the second casualty.
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
+      _salvaging = false;
       unawaited(_recoverDriveTakes());
     }
   }
@@ -239,15 +244,33 @@ class PerformanceRecorderCubit({
   /// is held meanwhile, so it is not ejected under its own recovery. A drive
   /// mounted read-only is left alone.
   Future<void> _recoverDriveTakes() async {
-    final storage = _storage;
-    if (storage == null || !_loaded || isClosed) return;
+    if (_storage == null || _salvaging || isClosed) return;
     // A drive that arrives meanwhile is looked at once this ends.
     _drivesChanged = true;
-    if (_recoveringDrives) return;
-    _recoveringDrives = true;
-    _drivesChanged = false;
+    if (_driveRecovery != null) return;
     _driveRetry?.cancel();
     var again = false;
+    try {
+      while (_drivesChanged && !_salvaging && !isClosed) {
+        _drivesChanged = false;
+        final pass = _recoverOnDrives(_storage);
+        _driveRecovery = pass;
+        again = await pass;
+      }
+    } finally {
+      _driveRecovery = null;
+    }
+    if (again && !isClosed) {
+      _driveRetry = Timer(
+        _driveRetryInterval,
+        () => unawaited(_recoverDriveTakes()),
+      );
+    }
+  }
+
+  /// One pass over the drives attached now; true when one was busy.
+  Future<bool> _recoverOnDrives(StorageRepository storage) async {
+    var busy = false;
     try {
       for (final volume in storage.current) {
         final mountPoint = volume.mountPoint;
@@ -263,7 +286,7 @@ class PerformanceRecorderCubit({
             WritePurpose.copy,
           );
         } on StorageFailure {
-          again = true;
+          busy = true;
           continue;
         }
         try {
@@ -274,24 +297,15 @@ class PerformanceRecorderCubit({
               mountPoint: mountPoint,
             ),
           );
-          if (!done) again = true;
+          if (!done) busy = true;
         } finally {
           lease.release();
         }
       }
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
-    } finally {
-      _recoveringDrives = false;
     }
-    if (isClosed) return;
-    if (_drivesChanged) return await _recoverDriveTakes();
-    if (again) {
-      _driveRetry = Timer(
-        _driveRetryInterval,
-        () => unawaited(_recoverDriveTakes()),
-      );
-    }
+    return busy;
   }
 
   /// Salvages again the takes the last recovery could not recover, the
@@ -307,9 +321,13 @@ class PerformanceRecorderCubit({
       return;
     }
     _emit(const PerformanceRecorderIdle(recovering: true));
+    _salvaging = true;
     try {
+      await _driveRecovery;
       await _performance.retryUnrecovered();
     } finally {
+      _salvaging = false;
+      unawaited(_recoverDriveTakes());
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
     }
   }
