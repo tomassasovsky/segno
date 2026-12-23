@@ -340,6 +340,24 @@ static void le_speed_log(le_engine* e, le_track* t, uint64_t frame,
                     (uint32_t)q, (uint32_t)(q >> 32)}});
 }
 
+/* A track's fades at the arm (LE_PLOG_TRACK_GATE, SEG-70): the play gain, and
+ * a Stop's tail while one sounds, as the last mixed frame left them. */
+static void le_gate_log(le_engine* e, int t, uint64_t frame) {
+  /* A take that finalized in this block starts at full gain. */
+  const float play = e->tracks[t].proc_prev_state == LE_TRACK_RECORDING
+                         ? 1.0f
+                         : e->trk_play_gain[t];
+  const uint64_t head = le_head_index_q32(e->trk_head_index[t]);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_GATE,
+      .gate_log = {(uint8_t)t, 0, 0, play, (uint32_t)head,
+                   (uint32_t)(head >> 32)}});
+  if (e->trk_tail_gain[t] <= 0.0f) return;
+  const uint64_t tail = le_head_index_q32(e->trk_tail_index[t]);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_GATE,
+      .gate_log = {(uint8_t)t, 1, 0, e->trk_tail_gain[t], (uint32_t)tail,
+                   (uint32_t)(tail >> 32)}});
+}
+
 /* The source fact (#1143, #1170): 322 names the staged image that became
  * the live source (the first fact for a slot), 323 the source's new state or
  * discontinuous phase, its image id 0 for the snapshot source. Both carry
@@ -7350,9 +7368,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * 17); every change logs again (le_apply_routing). */
         le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_COUNT,
           .lanei = {t, 0, le_lanes_active(&e->tracks[t])}});
+        le_track* tr = &e->tracks[t];
+        if (load_i32(&tr->a_state) != LE_TRACK_EMPTY) le_gate_log(e, t, frame);
         /* A track already reversed at arm logs its direction and the index
          * capture frame 0 reads (#1162); forward is the renderer's default. */
-        le_track* tr = &e->tracks[t];
         if (tr->head.reversed) {
           le_reverse_log(e, tr, frame, (int32_t)le_track_read_index(e, tr), 0);
         }
