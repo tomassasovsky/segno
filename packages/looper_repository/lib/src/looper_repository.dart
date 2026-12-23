@@ -4072,6 +4072,16 @@ class LooperRepository {
         return EngineResult.invalid;
       }
     }
+    // A take records what each input plays: a right input whose pair just
+    // changed is sent its chain first.
+    _pushOwedChains();
+    if (_chainOwed.isNotEmpty &&
+        [
+          for (var lane = 0; lane < laneCount(channel); lane++)
+            _laneInput[(channel, lane)] ?? lane,
+        ].any(_chainOwed.contains)) {
+      return EngineResult.notReady;
+    }
     if (_historyFx.keys.any((key) => key.$1 == channel) ||
         _restoreFxStaged.contains(channel)) {
       return EngineResult.notReady;
@@ -9009,6 +9019,9 @@ class LooperRepository {
     int lane = 0,
     List<TrackEffect>? replacing,
   }) {
+    // Only the copy a linked pair's right input plays replaces a chain that
+    // is not the one remembered for its target.
+    final pairCopy = replacing != null;
     if (!_intendRunning) {
       return (result: EngineResult.ok, effects: effects, handles: {});
     }
@@ -9117,15 +9130,26 @@ class LooperRepository {
                 )
             ? oldHandles[id]
             : null;
-        final handle =
-            existing ?? _engine.preparePlugin(pluginId: plugin.ref.id);
+        var handle = existing ?? _engine.preparePlugin(pluginId: plugin.ref.id);
         if (handle == null && !allowUnavailable) {
           throw const _FxPreparationRefused(EngineResult.invalid);
         }
         if (handle != null && existing == null) prepared.add(handle);
-        final bound = existing != null
-            ? plugin
-            : _bindPluginSlot(handle, plugin, prepared: handle != null);
+        PluginEffect bound;
+        try {
+          bound = existing != null
+              ? plugin
+              : _bindPluginSlot(handle, plugin, prepared: handle != null);
+        } on _FxPreparationRefused {
+          // A second instance that will not take the first one's settings is
+          // left out, as one that does not load: refused, it would be owed
+          // for good.
+          if (!pairCopy || handle == null) rethrow;
+          prepared.remove(handle);
+          _engine.discardPreparedPlugin(handle);
+          handle = null;
+          bound = _bindPluginSlot(null, plugin);
+        }
         loaded.add(bound);
         if (id != null && handle != null) handles[id] = handle;
         slots.add(
@@ -9361,8 +9385,9 @@ class LooperRepository {
     _markPairPlugins(left, copied.effects);
   }
 
-  /// [input]'s chain with each running plugin at the settings it has now,
-  /// those its own window changed included.
+  /// [input]'s chain with each running plugin's own state as it is now. Its
+  /// parameters stay as remembered, which is what the app set them to: a
+  /// plugin does not report every one it was sent ([_bindPluginSlot]).
   List<TrackEffect> _withLiveSettings(int input) => [
     for (final (index, fx)
         in (_monitorEffects[input] ?? const <TrackEffect>[]).indexed)
@@ -9370,7 +9395,7 @@ class LooperRepository {
         final PluginEffect plugin,
         final handle?,
       ))
-        _withLiveState(_readBackParams(plugin, handle) ?? plugin, handle)
+        _withLiveState(plugin, handle)
       else
         fx,
   ];
@@ -9603,9 +9628,12 @@ class LooperRepository {
     // What its editor changed, on the right input's own plugin too.
     final copy = _pairPluginSlot(input, fx.slotId);
     if (copy != null) {
-      for (final MapEntry(:key, :value) in updated.paramValues.entries) {
-        if (fx.paramValues[key] != value) {
-          _engine.pluginParamSet(copy, key, value);
+      for (final param in fx.params) {
+        // A reading of the plugin's own, a meter say, is not the host's to set.
+        if (!param.isAutomatable || param.isReadOnly) continue;
+        final value = updated.paramValues[param.id];
+        if (value != null && value != fx.paramValues[param.id]) {
+          _engine.pluginParamSet(copy, param.id, value);
         }
       }
     }

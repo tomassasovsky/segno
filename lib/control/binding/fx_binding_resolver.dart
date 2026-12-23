@@ -129,14 +129,12 @@ extension FxBindingResolver on LooperRepository {
       address.stage == FxStage.input && inputChainRests(address.index);
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
-  /// when its chain is at rest, or when it already holds that value.
+  /// or when it already holds that value.
   ///
   /// Returns whether anything was written, so a caller can skip the persist
   /// and the LED re-projection a no-op would not need.
   bool setBindingEnabled(FxBindingTarget target, {required bool enabled}) {
-    if (bindingEnabled(target) != !enabled || _rests(target.address)) {
-      return false;
-    }
+    if (bindingEnabled(target) != !enabled) return false;
     return switch (target) {
       FxChainTarget(:final address) => setChainEnabledAt(
         address,

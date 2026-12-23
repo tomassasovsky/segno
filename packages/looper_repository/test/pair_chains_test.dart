@@ -74,11 +74,22 @@ class _Engine extends FakeAudioEngine {
   /// How many loads succeed; those after it fail.
   int maxLoads = 100;
 
+  /// Instances that refuse a state they are given.
+  final Set<String> refusesState = {};
+
   @override
   le.PluginSlotHandle? preparePlugin({required String pluginId}) {
     super.preparePlugin(pluginId: pluginId);
     if (loads >= maxLoads) return null;
     return le.MockPluginSlotHandle('plugin-${loads++}');
+  }
+
+  @override
+  le.EngineResult pluginStateSet(le.PluginSlotHandle slot, Uint8List state) {
+    super.pluginStateSet(slot, state);
+    return refusesState.contains((slot as le.MockPluginSlotHandle).pluginId)
+        ? le.EngineResult.unsupported
+        : le.EngineResult.ok;
   }
 }
 
@@ -264,6 +275,27 @@ void main() {
     });
   });
 
+  test('a take waits for a right input that does not play the pair’s chain '
+      'yet', () async {
+    start();
+    repo
+      ..setMonitorEffects(input: 0, effects: [_fx(_drive)])
+      ..setLaneInput(channel: 0, lane: 0, inputChannel: 1);
+    engine.publishRecipes = false;
+    repo.setMonitorEffects(input: 1, effects: [_fx(_echo)]);
+    link(0);
+    expect(await repo.settleMixSettings(), EngineResult.ok);
+    final takes = engine.calls.where((call) => call == 'record').length;
+    expect(repo.record(), EngineResult.notReady);
+    expect(engine.calls.where((call) => call == 'record'), hasLength(takes));
+    engine
+      ..publishRecipes = true
+      ..publishRecipe((le.FxOwner.monitor, 1, 0));
+    expect(repo.record(), EngineResult.ok);
+    expect(running(1), [le.TrackEffectType.overdrive]);
+    expect(repo.laneEffects(0, 0).single, _isType(_drive));
+  });
+
   test('a pair with nothing on it leaves its takes dry, whatever the right '
       'input has of its own', () {
     start();
@@ -360,6 +392,67 @@ void main() {
       expect(unavailable(), isTrue);
       unlink(0);
       expect(unavailable(), isFalse);
+    });
+
+    test('one that refuses the left’s settings is left out, and the pair '
+        'stays editable', () async {
+      unlink(0);
+      engine
+        ..nextState = Uint8List.fromList([1])
+        ..refusesState.add('plugin-${engine.loads}');
+      link(0);
+      expect(await repo.settleFxRecipes(), EngineResult.ok);
+      expect(recipe(1).slots.single.plugin, isNull);
+      expect(
+        (repo.monitorEffects(0).single as PluginEffect).unavailable,
+        isTrue,
+      );
+      expect(
+        repo.setMonitorChainEnabled(input: 0, enabled: false),
+        EngineResult.ok,
+      );
+    });
+
+    test('its window hands on what the host may set, and linking keeps what '
+        'the app set', () {
+      unlink(0);
+      engine.nextParamInfos = [
+        for (final (id, flags) in [(300, 0x01), (301, 0x00)])
+          le.PluginParamInfo(
+            id: id,
+            name: '$id',
+            unit: '',
+            min: 0,
+            max: 1,
+            def: 0.5,
+            stepCount: 0,
+            flags: flags,
+          ),
+      ];
+      repo.setMonitorEffects(
+        input: 0,
+        effects: [_plugin.copyWith(state: 'AQ==')],
+      );
+      // The plugin reads back another value than it was sent.
+      engine.nextParamValues[300] = 0.9;
+      link(0);
+      final right = recipe(1).slots.single.plugin;
+      expect(
+        engine.preparedPluginParams.lastWhere((set) => set.slot == right).value,
+        0.25,
+      );
+      engine
+        ..pluginParamSets.clear()
+        ..nextParamValues[300] = 0.7
+        ..nextParamValues[301] = 0.1;
+      repo.refreshMonitorPluginParams(input: 0, index: 0);
+      expect(
+        [
+          for (final set in engine.pluginParamSets)
+            (set.slot, set.paramId, set.value),
+        ],
+        [(right, 300, 0.7)],
+      );
     });
 
     test('an edit beside it keeps both instances; unlinking leaves the '

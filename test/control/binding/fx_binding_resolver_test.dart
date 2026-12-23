@@ -214,8 +214,8 @@ void main() {
         );
       });
 
-      test('a chain at rest under a linked pair is not offered, lights '
-          'nothing and takes no press (SEG-256)', () {
+      test('a chain at rest under a linked pair is not offered and lights '
+          'nothing (SEG-256)', () {
         when(() => looper.fxChainHeld(any())).thenReturn(false);
         when(() => looper.inputChainRests(2)).thenReturn(true);
         const chain = FxChainTarget(FxAddress(stage: FxStage.input, index: 2));
@@ -232,7 +232,6 @@ void main() {
         for (final target in [chain, slot]) {
           expect(looper.bindingLit(target), isFalse);
           expect(looper.bindingEnabled(target), isTrue);
-          expect(looper.setBindingEnabled(target, enabled: false), isFalse);
         }
       });
 
