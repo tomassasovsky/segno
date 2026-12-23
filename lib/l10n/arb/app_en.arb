@@ -102,6 +102,18 @@
     "@sessionSavedWithoutAudioUndo": {
         "description": "Action on the saved-without-audio notice: puts back the takes the Clear all cleared and saves the session again with them."
     },
+    "sessionKeptApart": "{session} kept as it was. Your changes are in {changes}.",
+    "@sessionKeptApart": {
+        "description": "Stage notice after opening another session or starting a new one: the session that was open still held recordings the player had cleared, so it was left alone and what was on stage was saved as a session of its own.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            },
+            "changes": {
+                "type": "String"
+            }
+        }
+    },
     "sessionAudioNotRestored": "The audio did not come back. The session was not saved again.",
     "@sessionAudioNotRestored": {
         "description": "Stage warning when Undo on the saved-without-audio notice could not put the cleared takes back, so the session was not saved again."

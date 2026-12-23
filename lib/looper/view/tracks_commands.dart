@@ -484,7 +484,10 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String keptApart(AppLocalizations l10n, SavedApart apart) =>
+      l10n.sessionKeptApart(apart.session, apart.changes);
   final name = state.currentSessionName ?? '';
+  final apart = state.savedApart;
   switch (state.status) {
     case SessionStatus.success:
       switch (state.outcome) {
@@ -514,18 +517,35 @@ Notice? sessionOutcomeNotice(
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
-            return confirm((l10n) => l10n.sessionOpened(name));
+            return confirm(
+              (l10n) => l10n.sessionOpened(name),
+              body: apart == null ? null : (l10n) => keptApart(l10n, apart),
+            );
           }
           return confirm(
             (l10n) => conversion.written
                 ? l10n.sessionLoadedConverted
                 : l10n.sessionLoadedConvertedUnsaved,
-            body: (l10n) => sessionConversionDetail(l10n, conversion),
+            body: (l10n) => [
+              if (apart != null) keptApart(l10n, apart),
+              sessionConversionDetail(l10n, conversion),
+            ].join(' '),
           );
         // The stage's header names the new session (19/06); nothing over it,
         // unless a template's track names could not be written (#1513).
         case SessionOutcome.newLoop when state.trackNamesNotSaved:
-          return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
+          return refuse(
+            (l10n) => l10n.sessionTrackNamesNotSaved,
+            body: apart == null ? null : (l10n) => keptApart(l10n, apart),
+          );
+        // The outgoing session kept audio the rig no longer had, so what the
+        // player changed is in a session of its own (SEG-138).
+        case SessionOutcome.newLoop when apart != null:
+          return Notice(
+            id: AppNoticeId.session,
+            title: (l10n) => keptApart(l10n, apart),
+            detailed: true,
+          );
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
         case SessionOutcome.newLoop when state.keptSessionName != null:
@@ -605,9 +625,10 @@ Notice? sessionOutcomeNotice(
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(
           (l10n) => l10n.sessionNewLoopNotSaved(name),
-          body: switch (state.keptSessionName) {
-            final kept? => (l10n) => l10n.libraryNewLoopStays(kept),
-            null => null,
+          body: switch ((apart, state.keptSessionName)) {
+            (final apart?, _) => (l10n) => keptApart(l10n, apart),
+            (null, final kept?) => (l10n) => l10n.libraryNewLoopStays(kept),
+            (null, null) => null,
           },
         ),
         // nameCollision is answered inside the Library's name sheet; here it

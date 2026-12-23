@@ -96,6 +96,63 @@ void main() {
     });
   });
 
+  group('a rig saved apart from the session it left (SEG-138)', () {
+    const apart = (session: 'Evening loop', changes: 'New session 5');
+    const words =
+        'Evening loop kept as it was. Your changes are in New session 5.';
+
+    test('an Open says so under the session it opened', () {
+      expect(
+        said(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            currentSessionName: 'Verse',
+            savedApart: apart,
+          ),
+        ),
+        (title: 'Verse opened', body: words, tone: NoticeTone.success),
+      );
+    });
+
+    test('a New session says so, whoever asked', () {
+      for (final kept in [null, 'Evening loop']) {
+        expect(
+          said(
+            SessionState(
+              status: SessionStatus.success,
+              outcome: SessionOutcome.newLoop,
+              currentSessionName: 'New session 6',
+              keptSessionName: kept,
+              savedApart: apart,
+            ),
+          )?.title,
+          words,
+        );
+      }
+    });
+
+    test('a New session that could not be written, or whose track names '
+        'could not, says so too', () {
+      for (final state in [
+        const SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.newLoopNotSaved,
+          currentSessionName: 'New session 6',
+          savedApart: apart,
+        ),
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.newLoop,
+          trackNamesNotSaved: true,
+          savedApart: apart,
+        ),
+      ]) {
+        expect(said(state)?.body, words);
+      }
+    });
+  });
+
   test('an opened session is a confirmation that names it (#1910)', () {
     expect(
       said(

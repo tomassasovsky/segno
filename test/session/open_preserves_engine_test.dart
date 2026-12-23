@@ -378,5 +378,166 @@ void main() {
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
       expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
     });
+
+    group('never takes audio away from the open session (SEG-138)', () {
+      /// Every file of [id]'s bundle, by path.
+      Future<Map<String, List<int>>> filesOf(SessionId id) async {
+        final path = await sessions.bundlePathOf(id);
+        return {
+          for (final file in Directory(path).listSync().whereType<File>())
+            file.path: file.readAsBytesSync(),
+        };
+      }
+
+      /// Waits until the engine has published [done].
+      Future<void> until(bool Function() done) async {
+        final waited = Stopwatch()..start();
+        while (!done()) {
+          if (waited.elapsed > const Duration(seconds: 2)) fail('timed out');
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+      }
+
+      Future<void> clearAll() async {
+        expect(looper.clearAll([0, 1]), EngineResult.ok);
+        await until(() => !looper.state.tracks.any((t) => t.hasContent));
+      }
+
+      /// `Other` with one take, then `Kept`, current, with two.
+      Future<SessionId> twoTakesSaved() async {
+        await session.saveAs('Other');
+        take(1, .25);
+        await session.saveAs('Kept');
+        return session.state.currentSessionId!;
+      }
+
+      final automatic = <String, Future<void> Function()>{
+        'opening another session': () async =>
+            await session.open(await idOf('Other')),
+        'New session': () async => await session.newLoop(),
+        'a power-off': () async => await session.saveForPowerOff(),
+      };
+      for (final MapEntry(key: name, value: leave) in automatic.entries) {
+        test('$name after a Clear all leaves its bundle as it was, and it '
+            'opens again with its takes', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          final takes = [track(0), track(1)];
+          await clearAll();
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          expect(session.state.savedApart, (
+            session: 'Kept',
+            changes: 'New session 1',
+          ));
+          final apart = await sessions.read(
+            await sessions.bundlePathOf(await idOf('New session 1')),
+          );
+          expect(apart.session.tracks, isEmpty);
+
+          await session.open(id);
+          expect(session.state.status, SessionStatus.success);
+          expect([track(0), track(1)], takes);
+        });
+
+        test('$name with one take cleared keeps both, and what is left goes '
+            'to its own session', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          final left = track(1);
+          expect(looper.clear(), EngineResult.ok);
+          await until(() => !looper.state.tracks[0].hasContent);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          await session.open(await idOf('New session 1'));
+          expect(session.state.status, SessionStatus.success);
+          expect(track(0), isEmpty);
+          expect(track(1), left);
+        });
+
+        test('$name whose save fails changes nothing', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          await clearAll();
+          SessionRepository.debugOnSaveWrite = (_) =>
+              throw const FileSystemException('disk full');
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.failure);
+          expect(session.state.error, SessionError.saveFailed);
+          expect(session.state.savedApart, isNull);
+          expect(session.state.currentSessionId, id);
+          expect(await filesOf(id), files);
+          expect(
+            (await sessions.listSessions()).map((s) => s.name),
+            unorderedEquals(['Kept', 'Other']),
+          );
+        });
+
+        test('$name leaves a session whose manifest cannot be read as it '
+            'was', () async {
+          final id = await twoTakesSaved();
+          File('${await sessions.bundlePathOf(id)}/${Session.manifestName}')
+              .writeAsStringSync('{');
+          final files = await filesOf(id);
+          take(2, .75);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          final apart = await sessions.read(
+            await sessions.bundlePathOf(await idOf('New session 1')),
+          );
+          expect(apart.session.tracks.map((t) => t.channel), [0, 1, 2]);
+        });
+      }
+
+      test('a power-off asked again writes the session it made, not a third '
+          'one', () async {
+        final id = await twoTakesSaved();
+        final files = await filesOf(id);
+        await clearAll();
+        await session.saveForPowerOff();
+        final made = session.state.currentSessionId;
+
+        await session.saveForPowerOff();
+
+        expect(session.state.outcome, SessionOutcome.saved);
+        expect(session.state.savedApart, isNull);
+        expect(session.state.currentSessionId, made);
+        expect(await filesOf(id), files);
+        expect(await sessions.listSessions(), hasLength(3));
+      });
+
+      test('a power-off with a take added writes the open session', () async {
+        final id = await twoTakesSaved();
+        take(2, .75);
+
+        await session.saveForPowerOff();
+
+        expect(session.state.outcome, SessionOutcome.saved);
+        expect(session.state.currentSessionId, id);
+        final saved = await sessions.read(await sessions.bundlePathOf(id));
+        expect(saved.session.tracks.map((t) => t.channel), [0, 1, 2]);
+        expect(await sessions.listSessions(), hasLength(2));
+      });
+
+      test('a power-off with no open session saves under the next automatic '
+          'name', () async {
+        await session.saveForPowerOff();
+
+        expect(session.state.outcome, SessionOutcome.savedAs);
+        expect(session.state.currentSessionName, 'New session 1');
+        expect(session.state.savedApart, isNull);
+      });
+    });
   });
 }

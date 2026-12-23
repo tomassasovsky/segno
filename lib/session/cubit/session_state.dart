@@ -71,6 +71,11 @@ enum DroppedAudio {
   gone,
 }
 
+/// The open session a save nobody asked for left as it was, because the live
+/// rig held less audio than it does, and the new session the rig was saved
+/// as instead, both by name (SEG-138).
+typedef SavedApart = ({String session, String changes});
+
 /// A classified failure kind, so the UI can show a localized, human-readable
 /// message instead of a raw `toString()`.
 enum SessionError {
@@ -161,6 +166,7 @@ class SessionState extends Equatable {
     this.failureCount = 0,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.savedApart,
     this.droppedAudio,
     this.unavailableInstruments = const [],
   });
@@ -225,6 +231,13 @@ class SessionState extends Equatable {
   /// [conversion].
   final String? keptSessionName;
 
+  /// The session a save nobody asked for (before an Open, a New session or a
+  /// power-off) left as it was, and the one the live rig was saved as
+  /// instead, or null when it did not. Set on the action's outcome, and on
+  /// [SessionError.newLoopNotSaved]. A per-transition result, like
+  /// [conversion].
+  final SavedApart? savedApart;
+
   /// Whether a Save wrote a rig with no audio over a session that held
   /// some, and whether that can be undone, or null when it did not. A
   /// per-transition result, like [conversion].
@@ -245,7 +258,7 @@ class SessionState extends Equatable {
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
   /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
-  /// [keptSessionName] / [droppedAudio] /
+  /// [keptSessionName] / [savedApart] / [droppedAudio] /
   /// [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
@@ -268,6 +281,7 @@ class SessionState extends Equatable {
     int? failureCount,
     bool trackNamesNotSaved = false,
     String? keptSessionName,
+    SavedApart? savedApart,
     DroppedAudio? droppedAudio,
     List<String> unavailableInstruments = const [],
   }) => SessionState(
@@ -287,6 +301,7 @@ class SessionState extends Equatable {
     failureCount: failureCount ?? this.failureCount,
     trackNamesNotSaved: trackNamesNotSaved,
     keptSessionName: keptSessionName,
+    savedApart: savedApart,
     droppedAudio: droppedAudio,
     unavailableInstruments: unavailableInstruments,
   );
@@ -309,6 +324,7 @@ class SessionState extends Equatable {
     failureCount,
     trackNamesNotSaved,
     keptSessionName,
+    savedApart,
     droppedAudio,
     unavailableInstruments,
   ];

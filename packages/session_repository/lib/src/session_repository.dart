@@ -1528,6 +1528,44 @@ class SessionRepository {
     SessionChains chains = const SessionChains(),
     String? name,
     bool Function()? captureStillValid,
+  }) async => (await _save(
+    directory,
+    settings: settings,
+    chains: chains,
+    name: name,
+    captureStillValid: captureStillValid,
+  ))!;
+
+  /// Saves as [save] does, unless the write would take recorded audio away
+  /// from the bundle already at [directory] (SEG-138): then nothing is
+  /// written and the result is null. A save nobody asked for uses this.
+  ///
+  /// The audio compared is what this save captured, so a clear landing just
+  /// before the capture is seen. Audio is counted in lanes and their layers:
+  /// it is lost when a lane the bundle holds is missing, or holds fewer
+  /// layers. A bundle whose manifest cannot be read counts as holding audio.
+  Future<Session?> saveKeepingAudio(
+    String directory, {
+    required SessionSettings settings,
+    SessionChains chains = const SessionChains(),
+    String? name,
+    bool Function()? captureStillValid,
+  }) => _save(
+    directory,
+    settings: settings,
+    chains: chains,
+    name: name,
+    captureStillValid: captureStillValid,
+    keepAudio: true,
+  );
+
+  Future<Session?> _save(
+    String directory, {
+    required SessionSettings settings,
+    required SessionChains chains,
+    required String? name,
+    required bool Function()? captureStillValid,
+    bool keepAudio = false,
   }) async {
     // Capture intent before any asynchronous audio or file work begins.
     final savedSettings = SessionSettings._detached(settings);
@@ -1536,6 +1574,7 @@ class SessionRepository {
       throw StateError('session changed before save capture');
     }
     final captured = _capture(savedSettings);
+    if (keepAudio && _wouldLoseAudio(directory, captured)) return null;
     // The commit: the guard is taken where the bundle starts to change, and
     // a refusal leaves it untouched.
     final guard = _guards.enter(
@@ -1554,6 +1593,32 @@ class SessionRepository {
     } finally {
       guard.release();
     }
+  }
+
+  /// Whether writing [captured] over the bundle at [directory] would take
+  /// recorded audio away from it, as [saveKeepingAudio] counts it.
+  static bool _wouldLoseAudio(String directory, _Capture captured) {
+    if (!_isBundle(directory)) return false;
+    final Session stored;
+    try {
+      stored = decodeSessionManifest(
+        File('$directory/${Session.manifestName}').readAsStringSync(),
+      ).session;
+    } on Object {
+      // What cannot be read cannot be shown to be safe to replace.
+      return true;
+    }
+    final layers = {
+      for (final track in captured.tracks)
+        for (final lane in track.lanes)
+          (track.channel, lane.lane): lane.layers.length,
+    };
+    return stored.tracks.any(
+      (track) => track.lanes.any(
+        (lane) =>
+            (layers[(track.channel, lane.lane)] ?? 0) < lane.layers.length,
+      ),
+    );
   }
 
   Future<Session> _saveCaptured(
