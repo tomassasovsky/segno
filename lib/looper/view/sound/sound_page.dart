@@ -14,6 +14,7 @@ import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/rebuild_on.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -1534,17 +1535,27 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         still: still,
                         one: ExcludeFocus(
                           excluding: _shelfOpen,
-                          child: BoardStrip(
-                            key: _strip,
-                            groups: _groups,
-                            selected: spot,
-                            levels: _levels,
-                            held: held != null,
-                            target: _overTile,
-                            got: _got,
-                            onTap: _tapTile,
-                            onLevel: _edits.setLevel,
-                            onLevelKept: _edits.keepLevel,
+                          child: RebuildOn(
+                            values: [
+                              rig,
+                              spot,
+                              _levels,
+                              held != null,
+                              _overTile,
+                              _got,
+                            ],
+                            builder: (context) => BoardStrip(
+                              key: _strip,
+                              groups: _groups,
+                              selected: spot,
+                              levels: _levels,
+                              held: held != null,
+                              target: _overTile,
+                              got: _got,
+                              onTap: _tapTile,
+                              onLevel: _edits.setLevel,
+                              onLevelKept: _edits.keepLevel,
+                            ),
                           ),
                         ),
                         two: BoardThumbs(
