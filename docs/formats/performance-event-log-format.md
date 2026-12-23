@@ -33,7 +33,7 @@ unlike `performance.json`, which is atomically replaced each cycle.
 | Offset | Size | Field         | Notes                                   |
 |--------|------|---------------|------------------------------------------|
 | 0      | 4    | magic         | ASCII `"PLEV"` (Perf Log EVents)          |
-| 4      | 4    | version       | `uint32`, little/native-endian; `25` today — see below |
+| 4      | 4    | version       | `uint32`, little/native-endian; `26` today — see below |
 | 8      | 4    | sample_rate   | `int32`, the session's sample rate        |
 
 #### What `version` means

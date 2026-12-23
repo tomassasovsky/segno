@@ -1438,8 +1438,8 @@ As built (SEG-66, stacked on #2251):
   `le_engine_detach_midi_out` and `le_engine_set_clock_output`, over 8 slots.
 - The anchor says where the music is at the END of the block, and carries an
   epoch. A new epoch is a new count: Stop, then Start.
-- The thread waits on one word with the engine's futex (`FUTEX_WAIT_BITSET`
-  with an absolute time; `__ulock_wait` on macOS) and not on `eventfd`,
+- The thread sleeps until a word in memory changes or a set time comes, with
+  the same operating system calls as the effects workers, and not on `eventfd`,
   `timerfd` and `ppoll`, so both hosts have one path and the producers one
   wake. The audio thread wakes it only when the clock starts, stops, changes
   its tempo or jumps; between those the thread reads on along the line it has.
