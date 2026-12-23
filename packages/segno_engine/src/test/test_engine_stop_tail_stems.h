@@ -205,7 +205,48 @@ static void test_stop_tail_stems_across_a_retime(void) {
   }
 }
 
+/* A take that ends in the arm's own block, before it: stopped, it never
+ * sounds, so the arm logs it silent; into playback, it starts at full gain. */
+static void test_stop_tail_stems_take_ends_with_the_arm(void) {
+  printf("test_stop_tail_stems_take_ends_with_the_arm\n");
+  for (int stops = 0; stops < 2; ++stops) {
+    le_engine* e = gf_fixture(2, 1); /* track 1 silent: cleared for a take */
+    CHECK(le_engine_clear(e, 1) == LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+    feed_const(e, 0.25f, 2000, NULL, NULL);
+    CHECK((stops ? le_engine_stop_track(e, 1) : le_engine_record(e, 1)) ==
+          LE_OK);
+    const char* dir = render_test_dir(stops ? "stt-take-stop" : "stt-take");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    feed_const(e, 0.0f, 64, NULL, NULL);
+    le_track_snapshot snap;
+    le_engine_get_track(e, 1, &snap);
+    CHECK((snap.state == LE_TRACK_STOPPED) == stops);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char buf[65536];
+    const size_t count =
+        log_entry_count(read_binary_file_for_test(path, buf, sizeof(buf)));
+    int found = 0;
+    le_perf_log_entry entry;
+    for (int at = find_log_entry(buf, count, 0, LE_PLOG_TRACK_GATE, &entry);
+         at >= 0; at = find_log_entry(buf, count, at + 1,
+                                      LE_PLOG_TRACK_GATE, &entry)) {
+      if (entry.cmd.gate_log.channel != 1) continue;
+      ++found;
+      CHECK(entry.cmd.gate_log.tail == 0);
+      CHECK(entry.cmd.gate_log.gain == (stops ? 0.0f : 1.0f));
+    }
+    CHECK(found == 1);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_stop_tail_stems_tests(void) {
+  test_stop_tail_stems_take_ends_with_the_arm();
   test_stop_tail_stems_across_the_arm();
   test_stop_tail_stems_across_a_head_change();
   test_stop_tail_stems_across_a_retime();

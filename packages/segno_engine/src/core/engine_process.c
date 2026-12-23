@@ -343,10 +343,13 @@ static void le_speed_log(le_engine* e, le_track* t, uint64_t frame,
 /* A track's fades at the arm (LE_PLOG_TRACK_GATE, SEG-70): the play gain, and
  * a Stop's tail while one sounds, as the last mixed frame left them. */
 static void le_gate_log(le_engine* e, int t, uint64_t frame) {
-  /* A take that finalized in this block starts at full gain. */
-  const float play = e->tracks[t].proc_prev_state == LE_TRACK_RECORDING
-                         ? 1.0f
-                         : e->trk_play_gain[t];
+  /* A take that finalized into playback in this block starts at full gain. */
+  const int32_t st = load_i32(&e->tracks[t].a_state);
+  const float play =
+      e->tracks[t].proc_prev_state == LE_TRACK_RECORDING &&
+              (st == LE_TRACK_PLAYING || st == LE_TRACK_OVERDUBBING)
+          ? 1.0f
+          : e->trk_play_gain[t];
   const uint64_t head = le_head_index_q32(e->trk_head_index[t]);
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_GATE,
       .gate_log = {(uint8_t)t, 0, 0, play, (uint32_t)head,
