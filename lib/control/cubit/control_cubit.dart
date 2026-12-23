@@ -436,6 +436,8 @@ class ControlCubit({
     _unfollowSessions = _sessions.follow(
       loaded: _onSessionLoaded,
       release: releaseAllMomentary,
+      // A new session is empty, so it starts in Record from any mode.
+      newSession: () => setMode(InteractionMode.record),
     );
   }
 

@@ -930,6 +930,30 @@ void main() {
         }
       }
 
+      for (final from in [
+        InteractionMode.mute,
+        InteractionMode.fx,
+        InteractionMode.custom,
+        InteractionMode.peel,
+        InteractionMode.sessions,
+      ]) {
+        test('a new session started from ${from.name}, entered from Mute, '
+            'lands in Record; an opened one stays (SEG-148)', () {
+          cubit
+            ..setMode(InteractionMode.mute)
+            ..setMode(from);
+          sessions.sessionLoaded();
+          expect(cubit.state.mode, from);
+          sessions.newSessionStarted();
+          expect(cubit.state.mode, InteractionMode.record);
+          // Mute is not remembered past it.
+          cubit
+            ..setMode(InteractionMode.fade)
+            ..exitMode();
+          expect(cubit.state.mode, InteractionMode.record);
+        });
+      }
+
       test('Exit on a Custom pedal leaves as MODE does', () async {
         await cubit.setPedalSetup(
           cubit.state.pedalSetup.withCustom(
