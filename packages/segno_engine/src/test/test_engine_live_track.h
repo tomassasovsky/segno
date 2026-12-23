@@ -804,6 +804,97 @@ static void test_live_matches_playback(void) {
   lt_free(x);
 }
 
+/* An input's Post effect, which the take keeps running on its lane, and the
+ * capture trim. Playback trims ahead of it and the live path after it, so a
+ * compressor there matches the loop at unity trim and not at another; a
+ * linear effect matches at both. */
+static void test_live_trim_and_a_post_effect(void) {
+  printf("test_live_trim_and_a_post_effect\n");
+  static const int32_t comp[] = {LE_FX_COMPRESSOR};
+  for (int k = 0; k < 4; ++k) {
+    const int linear = k & 1;
+    const float trim = k & 2 ? 2.0f : 1.0f;
+    float level[2]; /* the input's chain on 0.2 and on 0.4 */
+    float live = 0.0f, loop = 0.0f;
+    for (int run = 0; run < 3; ++run) {
+      lt* x = lt_new(64, 0);
+      uint32_t rev = 100;
+      le_fx_recipe r;
+      tj_recipe(&r, linear ? lt_flat : comp, 1, 9500u);
+      if (linear) r.params[0][1] = 0.0f;
+      r.pre_count = 0;
+      fxw_post(x->e, LE_FX_OWNER_MONITOR, 0, &rev, &r);
+      if (run < 2) {
+        x->in[0] = LT_ORD * (float)(1 + run);
+        lt_run(x, LT_SR);
+        level[run] = lt_at(x, x->n - 1);
+        lt_free(x);
+        continue;
+      }
+      CHECK(le_engine_set_input_trim(x->e, 0, trim) == LE_OK);
+      lt_mode(x, 0, LE_MONITOR_THROUGH_RECORDING);
+      lt_run(x, LT_SR);
+      const int32_t from = x->n;
+      le_record_image image = heard_image(77, 1);
+      image.fx_lane_mask = 1u;
+      image.lane_fx = &r;
+      CHECK(le_engine_record_with_image(x->e, 0, &image) == LE_OK);
+      lt_run(x, 2 * LT_LOOP);
+      live = lt_at(x, x->n - 1);
+      lt_smooth(x, from, __LINE__);
+      CHECK(le_engine_record(x->e, 0) == LE_OK);
+      lt_run(x, 1024);
+      CHECK(load_i32(&x->e->tracks[0].lanes[0].a_fx_count) == 1);
+      CHECK(lt_state(x, 0) == LE_TRACK_PLAYING);
+      CHECK(le_engine_set_monitor_input_mute(x->e, 0, 1) == LE_OK);
+      lt_run(x, LT_SR);
+      loop = lt_at(x, x->n - 1);
+      lt_free(x);
+    }
+    LT_NEAR(live, 0.5f * trim * level[0]);
+    LT_NEAR(loop, 0.5f * (trim == 1.0f ? level[0] : level[1]));
+    CHECK((fabsf(live - loop) < 1e-3f) == (linear || trim == 1.0f));
+  }
+}
+
+/* Solo in the middle of a take. Another track's sends the input to its
+ * ordinary path and back without a step, the live track's own changes
+ * nothing, and the take holds every frame either way. */
+static void test_live_solo_in_a_take(void) {
+  printf("test_live_solo_in_a_take\n");
+  static float take[2][LT_LOOP];
+  for (int soloed = 0; soloed < 2; ++soloed) {
+    for (int mode = LE_MONITOR_THROUGH_ARMED;
+         mode <= LE_MONITOR_THROUGH_RECORDING; ++mode) {
+      lt* x = lt_new(64, 0);
+      lt_mode(x, 0, mode);
+      lt_arm(x, 0);
+      CHECK(le_engine_record(x->e, 0) == LE_OK);
+      LT_NEAR(lt_level(x), LT_THROUGH);
+      const int32_t from = x->n;
+      if (soloed) CHECK(le_engine_set_track_solo(x->e, 1, 1) == LE_OK);
+      LT_NEAR(lt_level(x), soloed ? LT_ORD : LT_THROUGH);
+      if (soloed) CHECK(le_engine_set_track_solo(x->e, 0, 1) == LE_OK);
+      LT_NEAR(lt_level(x), LT_THROUGH);
+      if (soloed) {
+        CHECK(le_engine_set_track_solo(x->e, 1, 0) == LE_OK);
+        CHECK(le_engine_set_track_solo(x->e, 0, 0) == LE_OK);
+      }
+      LT_NEAR(lt_level(x), LT_THROUGH);
+      lt_smooth(x, from, __LINE__);
+      lt_run(x, LT_LOOP - x->n);
+      CHECK(le_engine_record(x->e, 0) == LE_OK);
+      lt_run(x, 1024);
+      const le_lane* ln = &x->e->tracks[0].lanes[0];
+      CHECK(load_i32(&((le_lane*)ln)->a_len) == LT_LOOP);
+      memcpy(take[soloed], ln->pool[load_i32(&((le_lane*)ln)->a_live)],
+             sizeof(take[0]));
+      lt_free(x);
+    }
+  }
+  CHECK(memcmp(take[0], take[1], sizeof(take[0])) == 0);
+}
+
 /* Loudest sample of [n] frames ending [back] frames ago. */
 static float lt_peak(const lt* x, int32_t back, int32_t n) {
   return pts_peak(x->out + 2 * (x->n - back - n), n);
@@ -1019,6 +1110,8 @@ static void run_live_track_tests(void) {
   test_live_is_the_same_on_any_split();
   test_live_recordings_do_not_change();
   test_live_matches_playback();
+  test_live_trim_and_a_post_effect();
+  test_live_solo_in_a_take();
   test_live_echoes_ring_on();
   test_live_stop_with_a_pre_delay();
   test_live_and_prints();
