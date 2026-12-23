@@ -241,7 +241,16 @@ class _FootTransposePedal extends StatelessWidget {
         : projection.atLimit(delta)
         ? l10n.footTransposeLimit
         : l10n.footTransposeHoldReset;
+    final cursor = context.select<ControlCubit, int>(
+      (cubit) => cubit.state.cursor,
+    );
+    final onContact =
+        role.press == FootTransposeAction.recordPlay &&
+        context.select<LooperBloc, bool>(
+          (bloc) => transposeRecordsOnContact(bloc.state, cursor),
+        );
     final hint = switch (role.press) {
+      FootTransposeAction.recordPlay when onContact => '',
       FootTransposeAction.recordPlay =>
         projection.bypassed
             ? l10n.footTransposeHoldEnable
@@ -294,7 +303,7 @@ class _FootTransposePedal extends StatelessWidget {
       onReleased: control.footTransposeReleased,
       onCancelled: control.footTransposeCancelled,
       onActivate: () => control.activateFootTransposePedal(button),
-      onHold: role.hold == null
+      onHold: role.hold == null || onContact
           ? null
           : () => control.activateFootTransposePedal(button, hold: true),
     );

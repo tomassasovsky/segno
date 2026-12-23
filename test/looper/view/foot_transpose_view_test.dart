@@ -187,6 +187,13 @@ void main() {
     expect(target(1, 'TRACK 2 · Unavailable'), findsOneWidget);
   });
 
+  testWidgets('Record / Play offers no Hold while it starts a take', (
+    tester,
+  ) async {
+    await pump(tester, const LooperState(tracks: [Track()]));
+    expect(semantics(PedalButton.recPlay).hint, isNot(contains('Hold')));
+  });
+
   testWidgets('a semitone pedal admits its contact', (tester) async {
     await pump(tester, LooperState(tracks: [_track(0)]), selected: {0});
     final gesture = await tester.startGesture(

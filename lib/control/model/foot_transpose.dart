@@ -95,6 +95,17 @@ String transposeFigure(int semitones) => switch (semitones) {
   _ => '+$semitones',
 };
 
+/// Whether Record / Play starts or closes a take on the [cursor] track, so it
+/// acts as the foot lands, like in every mode, and offers no Hold: a take's
+/// ends are where the player steps. On a recorded track its Hold bypasses
+/// Transpose, so the tap waits for the release.
+bool transposeRecordsOnContact(LooperState looper, int cursor) {
+  final track = looper.tracks
+      .where((track) => track.channel == cursor)
+      .firstOrNull;
+  return track == null || !track.hasContent || track.isCapturing;
+}
+
 /// Transient Transpose selection; the pitches live in the engine and the
 /// visible bank is the shared rig bank.
 class FootTransposeSelection extends Equatable {

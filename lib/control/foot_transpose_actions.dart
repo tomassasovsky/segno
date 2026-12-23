@@ -31,8 +31,6 @@ class FootTransposeActions {
       targets,
       (track) =>
           repository.transposeTrack(channel: track.channel, delta: delta),
-      undo: (track) =>
-          repository.transposeTrack(channel: track.channel, delta: -delta),
     );
   }
 
@@ -48,27 +46,27 @@ class FootTransposeActions {
       targets,
       (track) =>
           repository.installTranspose(channel: track.channel, semitones: 0),
-      undo: (track) => repository.installTranspose(
-        channel: track.channel,
-        semitones: track.stored,
-      ),
     );
   }
 
   /// Runs [change] on every one of [targets]. The engine answers for each
   /// track on its own and may refuse one the last poll showed free (a
-  /// punch-out still fading), so the tracks that did move are put back.
+  /// punch-out still fading), so then every target gets its earlier pitch
+  /// back. Every one, since a request whose receipt expired may still be
+  /// queued: the engine runs them in order, so the earlier pitch comes last.
   Future<FootTransposeRefusal?> _together(
     List<FootTransposeTrack> targets,
-    Future<EngineResult> Function(FootTransposeTrack) change, {
-    required Future<EngineResult> Function(FootTransposeTrack) undo,
-  }) async {
+    Future<EngineResult> Function(FootTransposeTrack) change,
+  ) async {
     final results = await Future.wait(targets.map(change));
     final refusal = _refusalOf(results);
     if (refusal != null) {
       await Future.wait([
-        for (final (index, track) in targets.indexed)
-          if (results[index].isOk) undo(track),
+        for (final track in targets)
+          repository.installTranspose(
+            channel: track.channel,
+            semitones: track.stored,
+          ),
       ]);
     }
     return refusal;

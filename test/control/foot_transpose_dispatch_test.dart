@@ -44,6 +44,9 @@ class _Engine extends FakeAudioEngine {
   final _results = <int, le.EngineResult>{};
   var _request = 0;
 
+  /// Tracks whose requests run but whose receipts come too late.
+  final late = <int>{};
+
   /// Tracks the callback refuses, published as free (a punch-out fading).
   final fading = <int>{};
 
@@ -78,7 +81,7 @@ class _Engine extends FakeAudioEngine {
   RequestAdmission _answer(void Function() apply, [int? channel]) {
     final request = ++_request;
     final result = fading.contains(channel) ? le.EngineResult.invalid : receipt;
-    _results[request] = result;
+    if (!late.contains(channel)) _results[request] = result;
     if (result.isOk) apply();
     publish();
     return (result: le.EngineResult.ok, request: request);
@@ -482,6 +485,50 @@ void main() {
       await rig.close();
     }
   });
+
+  test(
+    'a change whose receipt came too late is put back with the rest',
+    () async {
+      final rig = await enter(pitches: {0: 2, 1: -3});
+      try {
+        await tap(rig, PedalButton.track2);
+        rig.engine.late.add(1);
+        await tap(rig, PedalButton.clear);
+        await _pump(const Duration(milliseconds: 700));
+        await rig.poll();
+        expect([stored(rig, 0), stored(rig, 1)], [2, -3]);
+        expect(rig.engine.installs, containsAll([(0, 2), (1, -3)]));
+      } finally {
+        await rig.close();
+      }
+    },
+  );
+
+  test(
+    'Record / Play starts and closes a take on contact, with no Hold',
+    () async {
+      final rig = await enter(recorded: const {1});
+      try {
+        rig.press(PedalButton.recPlay);
+        expect(rig.engine.records, [0]);
+        await _pump(const Duration(milliseconds: 850));
+        rig.release(PedalButton.recPlay);
+        await _pump(const Duration(milliseconds: 30));
+        expect(rig.engine.records, [0]);
+        expect(rig.engine.bypasses, isEmpty);
+        rig.engine
+          ..recorded.add(0)
+          ..overdubbing.add(0)
+          ..publish();
+        await rig.poll();
+        rig.press(PedalButton.recPlay);
+        expect(rig.engine.records, [0, 0]);
+        rig.release(PedalButton.recPlay);
+      } finally {
+        await rig.close();
+      }
+    },
+  );
 
   test('a cleared track leaves the selection, and a new Session starts with '
       'none', () async {
