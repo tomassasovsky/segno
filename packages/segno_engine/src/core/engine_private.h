@@ -1690,9 +1690,11 @@ typedef struct le_track {
    * block is still in the ring and reads as routed, so a burst strands the
    * earlier slots. This flag re-runs the trim from the event drain once the
    * commands have applied and routing is published, so the whole trailing run
-   * frees. Set on an accepted explicit un-route, cleared after the drain's one
-   * trim attempt (a decline while capturing does not re-latch it — the next
-   * un-route does, mirroring the immediate path). */
+   * frees. Set on an accepted explicit un-route; cleared by the first drain
+   * that sees every posted routing command published and is not refused (the
+   * track captures, or the ring is full). A drain before that, such as the
+   * host's snapshot poll, would judge the lanes by their old routing and
+   * leaves the flag set (SEG-27). */
   int32_t pending_lane_trim;
   /* Posted-but-unapplied state-flip accounting. UNDO_TO_EMPTY /
    * REDO_FROM_EMPTY / CLEAR change a_state on the audio thread; until they
