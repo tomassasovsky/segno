@@ -3299,17 +3299,8 @@ class ControlCubit({
   void peelFootPeelTrack(int slot) {
     if (!_peelEditable || slot < 0 || slot >= 4) return;
     final channel = state.activeBank * 4 + slot;
-    final refusal = _footPeelActions.peel(channel);
-    if (refusal == null) {
-      emit(
-        state.copyWith(
-          footPeeled: [
-            ...state.footPeeled,
-            (channel: channel, seq: _looper.state.tracks[channel].historySeq),
-          ],
-        ),
-      );
-    } else if (refusal != FootPeelRefusal.empty) {
+    final refusal = _peel(channel);
+    if (refusal != null && refusal != FootPeelRefusal.empty) {
       _reportPeelRefusal(refusal);
     }
   }
@@ -4143,7 +4134,7 @@ class ControlCubit({
             .then((result) => result.isOk);
       case TrackOperation.peel:
         // An assigned Peel says why it removed nothing, from any mode.
-        final refusal = _footPeelActions.peel(channel);
+        final refusal = _peel(channel);
         if (refusal != null) _reportPeelRefusal(refusal);
         return refusal == null;
       case TrackOperation.multiply:

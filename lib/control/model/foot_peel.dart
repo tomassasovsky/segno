@@ -59,19 +59,22 @@ class FootPeelPedal {
 typedef FootPeeled = ({int channel, int seq});
 
 /// The track whose peeled layer Undo brings back now: the latest of [peeled]
-/// that is still its track's newest edit. Null with none.
+/// not brought back yet. Null with none, or while that track is busy or has a
+/// newer edit: Undo then changes nothing rather than another track.
 int? footPeelUndoChannel(LooperState looper, List<FootPeeled> peeled) {
   for (final layer in peeled.reversed) {
     final track = looper.tracks
         .where((track) => track.channel == layer.channel)
         .firstOrNull;
-    if (track != null &&
-        track.hasContent &&
-        !_busy(track) &&
-        track.historySeq == layer.seq &&
-        !looper.undoRestoresClear(layer.channel)) {
-      return layer.channel;
-    }
+    if (track == null) return null;
+    // Undoing a Peel gives the layer beneath its own, older number back.
+    if (track.hasContent && track.historySeq < layer.seq) continue;
+    return track.hasContent &&
+            !_busy(track) &&
+            track.historySeq == layer.seq &&
+            !looper.undoRestoresClear(layer.channel)
+        ? layer.channel
+        : null;
   }
   return null;
 }

@@ -43,6 +43,23 @@ extension _FootPeelControl on ControlCubit {
     return true;
   }
 
+  /// Peels [channel], and in Peel mode keeps the layer for its Undo. Null when
+  /// a layer was removed.
+  FootPeelRefusal? _peel(int channel) {
+    final refusal = _footPeelActions.peel(channel);
+    if (refusal == null && state.mode == InteractionMode.peel) {
+      emit(
+        state.copyWith(
+          footPeeled: [
+            ...state.footPeeled,
+            (channel: channel, seq: _looper.state.tracks[channel].historySeq),
+          ],
+        ),
+      );
+    }
+    return refusal;
+  }
+
   /// Reports one refused Peel press with its reason. Peel completes on the
   /// control thread, so the report belongs to the press that caused it.
   void _reportPeelRefusal(FootPeelRefusal refusal) {

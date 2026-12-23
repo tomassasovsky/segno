@@ -767,6 +767,38 @@ void main() {
       }
     });
 
+    test('a CTRL switch in Peel mode, which its Undo brings back', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(press: fixed),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control.setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.track1);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.peels, [0, 4]);
+        await tap(rig, PedalButton.undo);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [4, 0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
     test('a CTRL switch is refused while the power-off dialog is up', () async {
       final rig = _Rig(
         jack: const ExternalJackSetup(
