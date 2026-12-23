@@ -845,12 +845,12 @@ class LibraryAudioUseActions extends StatelessWidget {
         !await showConfirmSheet(
           context,
           title: l10n.libraryBackingReplaceTitle,
-          body: l10n.libraryBackingReplaceBody(playing, item.name),
+          body: l10n.libraryBackingReplaceBody(playing.name, item.name),
           confirmLabel: l10n.libraryBackingReplace,
         )) {
       return;
     }
-    await cubit.use(item, replace: playing != null);
+    await cubit.use(item, replacing: playing?.digest);
   }
 
   @override

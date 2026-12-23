@@ -7,10 +7,8 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
-import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
@@ -66,13 +64,6 @@ class LibraryPage extends StatelessWidget {
           performance: context.read<PerformanceRepository>(),
           sessions: context.read<SessionRepository>(),
           storage: context.read<StorageRepository>(),
-          guards: context.read<GuardRegistry>(),
-        ),
-      ),
-      BlocProvider(
-        create: (context) => LibraryBackingCubit(
-          player: context.read<BackingPlayer>(),
-          sessions: context.read<SessionRepository>(),
           guards: context.read<GuardRegistry>(),
         ),
       ),

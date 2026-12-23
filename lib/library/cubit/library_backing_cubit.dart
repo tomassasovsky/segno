@@ -3,6 +3,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/backing/application/backing_player.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:session_repository/session_repository.dart';
@@ -13,7 +14,8 @@ part 'library_backing_state.dart';
 /// into the backing player's own store, adds it to the session's backing
 /// files and loads it, stopped.
 ///
-/// It goes on when the Library closes.
+/// One for the app: it goes on when the Library closes, and a Library opened
+/// again shows it.
 class LibraryBackingCubit({
   required final BackingPlayer _player,
   required final SessionRepository _sessions,
@@ -24,15 +26,15 @@ class LibraryBackingCubit({
 
   /// The backing file that plays now, which `Use as backing` would stop;
   /// null when none does.
-  String? get playing {
+  BackingItem? get playing {
     final backing = _player.state;
-    return backing.player.playing ? backing.loaded?.name : null;
+    return backing.player.playing ? backing.loaded : null;
   }
 
-  /// Uses [item] as backing. While another file plays, that one is stopped
-  /// for it only with [replace], the performer's answer; without it the file
-  /// is added and left unloaded.
-  Future<void> use(LibraryAudioItem item, {bool replace = false}) async {
+  /// Uses [item] as backing. A file that plays is stopped for it only when
+  /// it is [replacing], the performer's answer; otherwise [item] is added and
+  /// left unloaded.
+  Future<void> use(LibraryAudioItem item, {String? replacing}) async {
     if (state is LibraryBackingRunning) return;
     if (item.duration > BackingAssetStore.longest) {
       emit(LibraryBackingFailed(item.key, BackingFailureReason.tooLong));
@@ -78,7 +80,7 @@ class LibraryBackingCubit({
         '$folder/$file',
         name: '${driveSafeName(item.name)}.wav',
       );
-      end = await _load(item.key, asset, replace: replace);
+      end = await _load(item.key, asset, replacing: replacing);
     } on GuardRefused {
       end = LibraryBackingFailed(item.key, BackingFailureReason.busy);
     } on BackingFailure catch (failure) {
@@ -94,13 +96,13 @@ class LibraryBackingCubit({
   Future<LibraryBackingState> _load(
     String key,
     BackingAsset asset, {
-    required bool replace,
+    required String? replacing,
   }) async {
     final failures = _player.state.failureCount;
-    final outcome = await _player.useAsBacking(asset, confirmed: replace);
+    final outcome = await _player.useAsBacking(asset, replacing: replacing);
     if (outcome == UseAsBackingOutcome.needsConfirm) {
       // A file began to play during the copy; it is left alone.
-      await _player.addToPrepared(asset);
+      await _player.addToPrepared(asset, select: false);
     }
     final now = _player.state;
     if (outcome == UseAsBackingOutcome.refused &&

@@ -17,6 +17,7 @@ import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -172,9 +173,6 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
-          RepositoryProvider<BackingPlayer>.value(
-            value: backing ?? mockBackingPlayer(),
-          ),
           RepositoryProvider<GuardRegistry>.value(
             value: guards ?? GuardRegistry(),
           ),
@@ -184,6 +182,13 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider(
+              create: (context) => LibraryBackingCubit(
+                player: backing ?? mockBackingPlayer(),
+                sessions: context.read<SessionRepository>(),
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
             BlocProvider<StorageCubit>.value(
               value: storageCubit ?? mockStorageCubit(),
             ),
@@ -765,7 +770,7 @@ void main() {
     await press(tester, 'library_audio_use_as_backing');
     await tester.tap(find.text(l10n.libraryBackingReplace));
     await tester.pumpAndSettle();
-    verify(() => player.useAsBacking(any(), confirmed: true)).called(1);
+    verify(() => player.useAsBacking(any(), replacing: 'x')).called(1);
   });
 
   testWidgets('a file being added dims what would move or delete it', (

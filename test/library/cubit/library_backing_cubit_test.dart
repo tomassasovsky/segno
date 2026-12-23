@@ -103,7 +103,8 @@ void main() {
   test('a playing file is stopped only when the performer said so', () async {
     await cubit.use(take('First'));
     await f.player.play();
-    expect(cubit.playing, 'First.wav');
+    final first = cubit.playing!;
+    expect(first.name, 'First.wav');
     final second = take('Second');
 
     await cubit.use(second);
@@ -112,7 +113,14 @@ void main() {
     expect(f.player.state.player.playing, isTrue);
     expect(f.player.state.prepared, hasLength(2));
 
-    await cubit.use(second, replace: true);
+    // First stays selected, so Play / Pause is still about it.
+    expect(f.player.state.selected, first.digest);
+
+    // The answer was about another file.
+    await cubit.use(second, replacing: 'another');
+    expect(f.player.state.loaded?.name, 'First.wav');
+
+    await cubit.use(second, replacing: first.digest);
     expect(cubit.state, LibraryBackingDone(second.key, loaded: true));
     expect(f.player.state.loaded?.name, 'Second.wav');
   });
@@ -185,7 +193,16 @@ void main() {
     );
   });
 
-  test('it finishes after the Library has closed', () async {
+  test('one file is added at a time', () async {
+    final first = take('First');
+    final using = cubit.use(first);
+    await cubit.use(take('Second'));
+    expect(cubit.state, LibraryBackingRunning(first.key, name: 'First'));
+    await using;
+    expect(f.player.state.prepared.map((i) => i.name), ['First.wav']);
+  });
+
+  test('it finishes after the cubit has closed', () async {
     final using = cubit.use(take('Evening loop'));
     await cubit.close();
     await using;

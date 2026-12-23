@@ -28,8 +28,9 @@ BackingPlayer mockBackingPlayer({
           ),
         ),
   );
-  when(() => player.useAsBacking(any(), confirmed: any(named: 'confirmed')))
+  when(() => player.useAsBacking(any(), replacing: any(named: 'replacing')))
       .thenAnswer((_) async => outcome);
-  when(() => player.addToPrepared(any())).thenAnswer((_) async {});
+  when(() => player.addToPrepared(any(), select: any(named: 'select')))
+      .thenAnswer((_) async {});
   return player;
 }

@@ -19,6 +19,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/session/session.dart';
@@ -339,9 +340,6 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
-          RepositoryProvider<BackingPlayer>.value(
-            value: backing ?? mockBackingPlayer(),
-          ),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: volumes ?? drive),
         ],
@@ -349,6 +347,13 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider(
+              create: (context) => LibraryBackingCubit(
+                player: backing ?? mockBackingPlayer(),
+                sessions: context.read<SessionRepository>(),
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
             BlocProvider<StorageCubit>.value(
               value: storageCubit ?? mockStorageCubit(),
             ),

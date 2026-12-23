@@ -11,7 +11,7 @@ enum UseAsBackingOutcome {
   /// The file is prepared, selected and loaded, stopped.
   loaded,
 
-  /// A file is playing: nothing changed until the performer confirms.
+  /// A file is playing: nothing is loaded until the performer confirms.
   needsConfirm,
 
   /// The file is prepared and selected, not loaded: the load was refused,
@@ -73,13 +73,18 @@ class BackingPlayer {
       _repository.store.import(path, name: name);
 
   /// Adds [asset] to the end of the prepared list; already prepared, it
-  /// stays where it is. Selects it.
-  Future<void> addToPrepared(BackingAsset asset) async {
+  /// stays where it is. Selects it, unless [select] is false.
+  Future<void> addToPrepared(BackingAsset asset, {bool select = true}) async {
     final item = BackingItem(digest: asset.digest, name: asset.name);
     final prepared = _state.prepared.any((i) => i.digest == asset.digest)
         ? _state.prepared
         : [..._state.prepared, item];
-    _emit(_state.copyWith(prepared: prepared, selected: asset.digest));
+    _emit(
+      _state.copyWith(
+        prepared: prepared,
+        selected: select ? asset.digest : null,
+      ),
+    );
     await _refreshMissing();
     await _restage();
   }
@@ -167,15 +172,23 @@ class BackingPlayer {
   }
 
   /// Use as backing: prepares [asset] and loads it, stopped. While a file
-  /// plays it does nothing until called again with [confirmed]; one that
-  /// begins to play during the load goes on.
+  /// plays it does nothing, unless that file is [replacing], the one the
+  /// performer agreed to stop. A file that begins to play before the load is
+  /// done goes on, still selected.
   Future<UseAsBackingOutcome> useAsBacking(
     BackingAsset asset, {
-    bool confirmed = false,
+    String? replacing,
   }) async {
-    bool free() => confirmed || !_repository.state.playing;
+    bool free() {
+      final player = _repository.state;
+      return !player.playing ||
+          (replacing != null && player.loaded == replacing);
+    }
+
     if (!free()) return UseAsBackingOutcome.needsConfirm;
-    await addToPrepared(asset);
+    await addToPrepared(asset, select: false);
+    if (!free()) return UseAsBackingOutcome.needsConfirm;
+    select(asset.digest);
     final ok = await _load(
       BackingItem(digest: asset.digest, name: asset.name),
       play: false,
