@@ -269,8 +269,12 @@ class PerformanceRecorderCubit({
   }
 
   /// One pass over the drives attached now; true when one was busy.
+  ///
+  /// A take cannot be recorded meanwhile, so the record button reads busy, as
+  /// during [load]'s recovery.
   Future<bool> _recoverOnDrives(StorageRepository storage) async {
     var busy = false;
+    var shown = false;
     try {
       for (final volume in storage.current) {
         final mountPoint = volume.mountPoint;
@@ -290,6 +294,13 @@ class PerformanceRecorderCubit({
           continue;
         }
         try {
+          final current = state;
+          if (current is PerformanceRecorderIdle &&
+              !current.recovering &&
+              _performance.armBusy == null) {
+            _emit(const PerformanceRecorderIdle(recovering: true));
+            shown = true;
+          }
           final done = await _performance.recoverDriveTakes(
             RecordingDrive(
               fingerprint: volume.fingerprint,
@@ -304,6 +315,9 @@ class PerformanceRecorderCubit({
       }
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
+    }
+    if (shown && !isClosed) {
+      _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
     }
     return busy;
   }

@@ -1064,9 +1064,18 @@ class PerformanceRepository {
         _warn(dir, 'not recovered: it is not on its drive');
         continue;
       }
+      // The app stopped during two recoveries of it (#1747): a third could
+      // stop it at every start. Finished, it only goes without its stems.
+      final stopped = _attemptsBegun(take.directory) >= 2;
       try {
-        if (_finishedOnDrive(dir, take.takeId)) {
-          if (!stemsRendered(dir)) _beginRender(dir);
+        final finished = _finishedOnDrive(dir, take.takeId);
+        if (stopped && !finished) {
+          _warn(dir, 'not recovered: the app stopped during two recoveries');
+          continue;
+        }
+        if (!stopped) _beginAttempt(take.directory);
+        if (finished) {
+          if (!stopped && !stemsRendered(dir)) _beginRender(dir);
         } else {
           await _finalize(
             dir,
@@ -1077,6 +1086,7 @@ class PerformanceRepository {
           );
         }
         if (!await _renderEnded()) return false;
+        if (!stopped) _endAttempt(take.directory);
         // A drive that left meanwhile, or did not keep it, is tried again.
         if (_finishedOnDrive(dir, take.takeId) &&
             _syncRenamed(dir, '$dir/$manifestName')) {
@@ -1084,6 +1094,7 @@ class PerformanceRepository {
         }
       } on Object catch (error) {
         _warn(dir, 'not recovered, and left as it is: $error');
+        if (!stopped) _endAttempt(take.directory);
       }
     }
     return true;
@@ -1436,8 +1447,7 @@ class PerformanceRepository {
       // Begun: if the app stops before it ends, the next start knows
       // (#1747). Written before the finalize, which can be as heavy as the
       // render for a take from before #1198.
-      File('$dir/$recoveryAttemptName')
-          .writeAsStringSync('${_attemptsBegun(dir) + 1}\n');
+      _beginAttempt(dir);
       if (_sidecarFinalized(dir)) {
         // A stranded bundle: its finalize already completed on a previous
         // boot, and re-running it would do real damage, not just waste work
@@ -1507,6 +1517,11 @@ class PerformanceRepository {
     }
     if (!_disposed) _endAttempt(dir);
   }
+
+  /// Counts one more salvage begun in [dir]'s [recoveryAttemptName].
+  void _beginAttempt(String dir) =>
+      File('$dir/$recoveryAttemptName')
+          .writeAsStringSync('${_attemptsBegun(dir) + 1}\n', flush: true);
 
   /// Removes [dir]'s [recoveryAttemptName]: its salvage has ended.
   void _endAttempt(String dir) {

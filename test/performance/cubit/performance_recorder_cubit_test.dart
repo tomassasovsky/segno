@@ -2304,7 +2304,6 @@ void main() {
         'comes back, without asking', () async {
       final notes = Directory('${tempDir.path}/exports/.takes');
       final cubit = buildUsb();
-      addTearDown(cubit.close);
       await cubit.load();
       await cubit.toggleArm();
       await pumpEventQueue();
@@ -2330,6 +2329,15 @@ void main() {
         }),
       );
       Directory(away).renameSync(mount);
+      // The app starts again without the drive, which comes back later.
+      await cubit.close();
+      final again = buildUsb();
+      addTearDown(again.close);
+      await again.load();
+      await pumpEventQueue();
+      final states = <PerformanceRecorderState>[];
+      final sub = again.stream.listen(states.add);
+      addTearDown(sub.cancel);
       client.attach(usb(2));
 
       await _until(() => notes.listSync().isEmpty);
@@ -2338,6 +2346,8 @@ void main() {
       ) as Map<String, dynamic>;
       expect(manifest['finalized'], isTrue);
       await _until(() => storage.leases.isEmpty);
+      await _until(() => again.state == const PerformanceRecorderIdle());
+      expect(states, contains(const PerformanceRecorderIdle(recovering: true)));
     });
 
     test('a chosen drive that is gone at the press refuses the arm and says '

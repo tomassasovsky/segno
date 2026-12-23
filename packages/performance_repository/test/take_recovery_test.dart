@@ -1001,6 +1001,40 @@ void main() {
       expect(Directory(mirror).existsSync(), isFalse);
     });
 
+    test(
+      'is left as it is once the app stopped during two recoveries',
+      () async {
+        final (dir, mirror) = await interrupted(twoParts);
+        final before = filesOf(dir);
+        File('$mirror/${PerformanceRepository.recoveryAttemptName}')
+            .writeAsStringSync('2');
+
+        expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+        expect(filesOf(dir), before);
+        expect(engine.renderBeginCalls, 0);
+        expect(Directory(mirror).existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'that did not match does not count as one the app stopped during',
+      () async {
+        final (dir, mirror) = await interrupted(twoParts);
+        final part = File('$dir/master-002.wav');
+        final aside = part.renameSync('$dir/elsewhere');
+        for (var i = 0; i < 3; i++) {
+          await repo.recoverDriveTakes(drive());
+        }
+        expect(Directory(mirror).existsSync(), isTrue);
+
+        aside.renameSync(part.path);
+        await repo.recoverDriveTakes(drive());
+
+        expect(manifestOf(dir)['finalized'], isTrue);
+      },
+    );
+
     test('whose arm failed is not remembered', () async {
       engine.perfArmQueues = true;
 

@@ -635,7 +635,9 @@ writes `finalized: true`, on a background isolate:
   Anything else (another take in its place, a missing or changed part) leaves
   the drive as it is, and it is tried again the next time the drive is
   mounted. The folder on Internal goes once the take is durable on the drive;
-  a recovery also renders its stems first, holding the drive. A take
+  a recovery also renders its stems first, holding the drive. `recovery-attempt`
+  there counts the recoveries the app did not survive: after two the take is
+  left as it is, or without its stems when it is already finalized. A take
   pulled before its first checkpoint counts its files, as on Internal.
 - A capture converted from raw streams (`converted_from_raw: true`, below)
   is already sealed and is kept as converted.
