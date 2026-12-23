@@ -1185,9 +1185,10 @@ As built (SEG-66, on master `18ef0bb53`):
   in would click.
 - A Once take counts the frames it read, each at the rate of its moment, so a
   retime in the middle of its lap does not make it play a second one.
-- Open: a take switched to Once while it loops, retimed, and switched back
-  before its lap ends keeps its own place until the rig is stopped, as a
-  relaunched Once take does.
+- How far re-places leave a Once take from its place on the clock is kept
+  (`once_lag`). A take whose Once is turned off before its lap ends goes back
+  there through a turn window (`le_once_rejoin`). A relaunched Once take keeps
+  the place it was launched at.
 - A Session saved under a clock stores its tempo as manual; the reader refuses
   an external one.
 - Slips leave a detached track reading on.

@@ -999,6 +999,64 @@ static void test_clock_retime_once_reads_on(void) {
   le_engine_destroy(e);
 }
 
+/* Once turned on while a take loops and off again before its lap ends: a
+ * retime in between moves the other tracks and lets the take read on; it goes
+ * back beside them when Once is turned off, through a turn window. A take that
+ * was relaunched at a place of its own keeps that place. */
+static void test_clock_retime_once_off_rejoins(void) {
+  printf("test_clock_retime_once_off_rejoins\n");
+  for (int retimes = 0; retimes < 3; ++retimes) {
+    mi_fake_capture c;
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+    le_engine_set_now_fn_for_test(e, ec_now, NULL);
+    static float pcm[384000];
+    CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+    CHECK(le_engine_import_track(e, 0, pcm, 384000) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, 384000) == LE_OK);
+    CHECK(le_engine_commit_session(e, 384000, 16) == LE_OK);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    CHECK(le_engine_play(e, 1) == LE_OK);
+    drain(e);
+    memset(&c, 0, sizeof(c));
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+    CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+    cl_follow(e, -1, 1);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    cl_run(e, &c, &m, 9 * 48000, 64, NULL); /* a second into a lap */
+    double apart = 0.0;
+    if (retimes == 0) {
+      /* Relaunched after its end, a second later: at its own place. */
+      CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
+      cl_run(e, &c, &m, 8 * 48000, 64, NULL);
+      CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_STOPPED);
+      CHECK(le_engine_play(e, 1) == LE_OK);
+      cl_run(e, &c, &m, 48000, 64, NULL);
+      apart = cl_index(e, 0) - cl_index(e, 1);
+      CHECK(fabs(apart) > 24000.0);
+    } else {
+      CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
+      cl_run(e, &c, &m, 64, 64, NULL);
+      cl_retempo(&m, 124.0);
+      cl_run(e, &c, &m, 3 * 48000, 64, NULL);
+      if (retimes == 2) {
+        cl_retempo(&m, 110.0);
+        cl_run(e, &c, &m, 2 * 48000, 64, NULL);
+      }
+      CHECK(load_f32(&e->a_tempo_bpm_bits) != 120.0f);
+      CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_PLAYING);
+      CHECK(fabs(cl_index(e, 0) - cl_index(e, 1)) > 480.0);
+    }
+    CHECK(le_engine_set_one_shot(e, 1, 0) == LE_OK);
+    cl_run(e, &c, &m, 64, 64, NULL);
+    CHECK((e->tracks[1].turn_left > 0) == (retimes > 0));
+    cl_run(e, &c, &m, 960, 64, NULL);
+    CHECK(fabs(cl_index(e, 0) - cl_index(e, 1) - apart) < 1.0);
+    CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_PLAYING);
+    le_engine_destroy(e);
+  }
+}
+
 /* An overdub, and the master back at the old tempo when it ends: every track
  * on the clock moves to the master's place together, those with Follow tempo
  * Off too, and through a window of its own, not one already mixing. */
@@ -1137,6 +1195,7 @@ static void run_engine_clock_tests(void) {
   test_clock_retime_settles_on_a_long_loop();
   test_clock_retime_stopped_and_no_grid();
   test_clock_retime_once_reads_on();
+  test_clock_retime_once_off_rejoins();
   test_clock_replace_keeps_tracks_together();
   test_clock_slip_past_the_cap_within_the_snap();
   test_clock_retime_render_matches_live();

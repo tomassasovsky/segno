@@ -128,6 +128,7 @@ static void le_reset_track_playback(le_track* t) {
   t->turn_left = 0; /* a parked origin has no old head to mix (#1162) */
   t->once_ended = 0;
   t->once_current_pass = 0;
+  t->once_lag = 0.0;
   t->sounding_frames = 0;
 }
 
@@ -508,6 +509,7 @@ static void le_head_follow(le_engine* e, le_track* t, uint64_t frame,
  * lap 0, as every restart parked it before. */
 static void le_track_park_head(le_engine* e, le_track* t) {
   t->head.origin = 0.0;
+  t->once_lag = 0.0;
   int32_t len;
   const int64_t pos = le_track_song_position(e, t, &len);
   if (len <= 0 || pos == 0) return;
@@ -583,6 +585,7 @@ static void le_forget_derived_tempo(le_engine* e) {
 static void le_head_reset(le_engine* e, le_track* t, uint64_t frame) {
   t->head.reversed = 0;
   t->head.origin = 0.0;
+  t->once_lag = 0.0;
   t->turn_left = 0;
   t->transpose_st = 0; /* pitch dies with the material too (#1179) */
   store_i32(&t->a_transpose_st, 0);
@@ -1018,6 +1021,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     tr->start_iter = 0;
     tr->free_iteration = 0;
     tr->head.origin = 0.0;
+    tr->once_lag = 0.0;
     tr->sounding_frames = 0;
     e->trk_play_pos[t] = 0;
     e->track_viz_bucket[t] = -1;
@@ -5162,6 +5166,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
   int32_t new_len;
   const int64_t new_pos = le_track_song_position(e, t, &new_len);
   t->head.origin = le_head_origin(&t->head, index, new_pos, len);
+  t->once_lag = 0.0;
   e->trk_play_pos[ch] =
       le_length_map(e->trk_play_pos[ch] % old_len, start, len);
   reset_track_viz(e, ch);
@@ -5301,6 +5306,7 @@ static void le_head_refollow(le_engine* e, le_track* t, uint64_t frame) {
   const int32_t logged = play == len ? 0 : play;
   const double rate = le_track_rate(e, t);
   if (rate == t->head.rate && logged == t->log_play_len) return;
+  t->once_lag = 0.0; /* at another rate it has no fixed distance */
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_span_log(e, t, frame, logged, at, turn);
@@ -5393,16 +5399,17 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
   uint32_t on_clock = 0;
   if (to == from && !placed) return 1;
   double idx[LE_MAX_TRACKS], prev[LE_MAX_TRACKS];
+  double home[LE_MAX_TRACKS]; /* the origin of a take's place on the clock */
   for (int c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     int32_t len;
     const int64_t pos = le_track_song_position(e, t, &len);
     idx[c] = le_head_index(&t->head, pos, len);
+    home[c] = le_head_origin(&t->head, idx[c] + t->once_lag, pos, len);
     prev[c] = le_head_index(&t->prev_head, pos, len);
     if (len > 0 && t->span_clock == 0) le_span_set(t, from);
     if (le_track_follows(e, t) || (placed && to == from &&
-                                   t->span_clock == from &&
-                                   !load_i32(&t->a_one_shot))) {
+                                   t->span_clock == from)) {
       on_clock |= 1u << c;
     }
   }
@@ -5433,9 +5440,14 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
     const int on = (on_clock >> c) & 1u;
     if (moved && load_i32(&t->a_one_shot) && on) {
       /* A Once take was launched, not placed: moving it could step over its
-       * end, so only its rate changes. */
+       * end, so only its rate changes. How far that leaves it from its
+       * place is kept for when Once is turned off. */
       t->head.origin = le_head_origin(&t->head, idx[c], pos, len);
       le_head_refollow(e, t, frame);
+      const le_read_head place = {t->head.reversed, home[c], t->head.rate};
+      t->once_lag = le_head_wrap(le_head_index(&place, pos, len) -
+                                     le_head_index(&t->head, pos, len),
+                                 len);
       continue;
     }
     if (t->turn_left <= 0 && on &&
@@ -12415,6 +12427,33 @@ static int le_clock_retime(le_engine* e, float bpm, double k, uint64_t frame) {
   return 1;
 }
 
+/* Once a block: a take whose Once was turned off before its lap ended loops
+ * on, so it goes back to the place on the clock that external retimes took it
+ * from, through a turn window. Like a slip it waits for a capture or an arm,
+ * and for a window still mixing. */
+static void le_once_rejoin(le_engine* e, uint64_t frame) {
+  for (int c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (t->once_lag == 0.0 || load_i32(&t->a_one_shot) || t->turn_left > 0 ||
+        load_i32(&t->a_state) == LE_TRACK_EMPTY || !le_speed_change_safe(e)) {
+      continue;
+    }
+    int32_t len;
+    const int64_t pos = le_track_song_position(e, t, &len);
+    double at = le_head_index(&t->head, pos, len) + t->once_lag;
+    t->once_lag = 0.0;
+    if (len <= 0) continue;
+    if (t->head.rate == (double)(int64_t)t->head.rate) {
+      at = (double)(int64_t)(at + 0.5); /* whole samples, as le_head_move */
+    }
+    at = le_head_wrap(at, len);
+    const int32_t turn = le_turn_begin(e, t, len);
+    t->head.origin = le_head_origin(&t->head, at, pos, len);
+    if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
+    le_span_log(e, t, frame, t->log_play_len, at, turn);
+  }
+}
+
 /* Once a block, after the drain: keeps the anchor, retimes the loops when
  * the master's tempo has changed, and at the first block after each loop top
  * slips the shared clock by its drift. */
@@ -12670,6 +12709,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   le_midi_ports_drain(e);
+  le_once_rejoin(e, perf_frame_base);
   le_clock_lock_step(e, perf_frame_base);
   /* The Harmonizer's chords for this block (SEG-85): the ones heard so far,
    * and MIDI's with the notes just drained. */

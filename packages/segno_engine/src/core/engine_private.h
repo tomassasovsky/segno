@@ -2171,6 +2171,11 @@ typedef struct le_track {
   /* Enabling Once during existing playback ends the current pass, even when
    * that pass began less than a full lap ago. */
   int once_current_pass;
+  /* Audio-thread-local (#1228 Part 3b): how many take frames a Once take reads
+   * behind its place on the clock, left there by external retimes that moved
+   * the clock and not the take. Turning Once off gives them back
+   * (le_once_rejoin). 0 for a take on its place, or relaunched at its own. */
+  double once_lag;
   /* Audio-thread-local (#1782, le_engine_stop_record_park). LE_PARK_ARMED:
    * the overdub's armed grid end (pending_record, trigger 0) parks the
    * transport when it fires. Lane bits: the next mute of that lane is the
