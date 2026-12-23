@@ -173,7 +173,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('Start again in the test goes back to the targets; Cancel '
+    testWidgets('Start over in the test goes back to the targets; Cancel '
         'there reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
       await seeArea(tester);
@@ -206,7 +206,7 @@ void main() {
       expect(text(tester, 'touch_calibration_step'), '1 of 4');
     });
 
-    testWidgets('a failed Keep says so, and Start again goes back to the '
+    testWidgets('a failed Keep says so, and Start over goes back to the '
         'targets', (tester) async {
       client.failWrite = true;
       await openCalibration(tester, 'main');
@@ -440,7 +440,7 @@ void main() {
     });
 
     testWidgets('taps that do not line up say so and start over; a failure '
-        'names its step, with Start again', (tester) async {
+        'names its step, with Start over', (tester) async {
       await openCalibration(tester, 'track');
       link.answers.add(true);
       await tester.pumpAndSettle();

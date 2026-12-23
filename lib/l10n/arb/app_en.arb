@@ -6899,7 +6899,7 @@
             }
         }
     },
-    "touchCalibrationRestart": "Start again",
+    "touchCalibrationRestart": "Start over",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },

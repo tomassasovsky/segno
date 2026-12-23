@@ -643,7 +643,7 @@ void main() {
       };
   for (final MapEntry(key: failure, value: (arrange, end))
       in failures.entries) {
-    test('a failed ${failure.name} is named, and Start again undoes it and '
+    test('a failed ${failure.name} is named, and Start over undoes it and '
         'captures again', () {
       fakeAsync((async) {
         arrange(fail: true);
@@ -669,7 +669,7 @@ void main() {
     });
   }
 
-  test('Start again after a failed save measures from the calibration that '
+  test('Start over after a failed save measures from the calibration that '
       'save left behind', () {
     fakeAsync((async) {
       client.failWrite = true;
@@ -695,7 +695,7 @@ void main() {
     });
   });
 
-  test('a failed read is named, and Start again reads again', () {
+  test('a failed read is named, and Start over reads again', () {
     fakeAsync((async) {
       client.failRead = true;
       final c = cubit()..start();

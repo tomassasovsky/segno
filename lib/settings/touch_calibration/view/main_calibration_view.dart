@@ -246,7 +246,7 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
 }
 
 /// The instruction, the step and Cancel, while the targets are tapped; or
-/// what failed, with Start again beside Cancel.
+/// what failed, with Start over beside Cancel.
 class _CaptureMiddle extends StatelessWidget {
   const new({
     required this.state,
@@ -318,7 +318,7 @@ class _CaptureMiddle extends StatelessWidget {
   }
 }
 
-/// The instruction to draw, Start again and Keep calibration, and what
+/// The instruction to draw, Start over and Keep calibration, and what
 /// leaving does, while the new calibration is tried.
 class _TestMiddle extends StatelessWidget {
   const new({
