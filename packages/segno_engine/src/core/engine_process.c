@@ -4400,12 +4400,13 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
   le_handoff_set_arm(t, 3);
 }
 
-/* A Record on the empty track [ch] starts or waits now, and one take waits at
- * a time, the last pressed (SEG-258). A take waiting for sound may start on
- * any frame, and starting one ends the other's capture, so neither a wait for
- * sound nor, with [sound], any other start may stand beside it: two that
- * heard the same frame left a loop one frame long. An armed punch-in or take
- * end belongs to a track with content and stays. */
+/* A Record on [ch] starts a take or an overdub, or waits to, and the last
+ * press wins (SEG-258, SEG-260). A take waiting for sound may start on any
+ * frame, and starting one ends the other's capture, so neither a wait for
+ * sound nor, with [sound], any other take's start may stand beside it: two
+ * takes that heard the same frame left a loop one frame long, and an overdub
+ * ended at the first note. An armed punch-in or take end belongs to a track
+ * with content and stays. */
 static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -4416,6 +4417,22 @@ static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
     }
     if (c == e->song_target) le_song_cancel(e);
     le_handoff_disarm(e, c);
+  }
+}
+
+static int le_state_captures(int32_t state) {
+  return state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING;
+}
+
+/* After a Record on [ch] that found it in state [was]: a take or an overdub
+ * that started, or waits for its boundary, ends another track's wait for
+ * sound. A press that ended a capture, or was refused, leaves it. */
+static void le_record_press_settle(le_engine* e, int32_t ch, int32_t was) {
+  if (le_state_captures(was)) return;
+  const int32_t st = load_i32(&e->tracks[ch].a_state);
+  if (le_state_captures(st) ||
+      (e->tracks[ch].pending_record && !le_capture_refused(e, ch, st))) {
+    le_take_wait_move(e, ch, 0);
   }
 }
 
@@ -5905,10 +5922,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         e->tracks[cmd->arg_i].pending_image.revision = 0;
       le_plog_push(e, frame, *cmd);
       if (valid_channel(e, cmd->arg_i)) {
+        const int32_t was = load_i32(&e->tracks[cmd->arg_i].a_state);
         e->tracks[cmd->arg_i].pending_record = 0;
         store_i32(&e->tracks[cmd->arg_i].a_pending, 0);
+        handle_record(e, cmd->arg_i, frame);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
-      handle_record(e, cmd->arg_i, frame);
       if (cmd->clock.sequence != 0) {
         atomic_store_explicit(&e->a_clock_commands_applied, cmd->clock.sequence,
                               memory_order_release);
@@ -5981,14 +6000,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * (sound-activated auto-record), 3 = the Song/Band handoff (#1323)
          * — see LE_CMD_ARM's doc, segno_engine_api.h. */
         const int trig = cmd->arg_f >= 2.5f ? 3 : (cmd->arg_f != 0.0f ? 1 : 0);
+        const int32_t was = load_i32(&t->a_state);
         if (trig == 3) {
-          const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
           le_handoff_record_request(e, cmd->arg_i, frame);
-          /* Unless it was refused, it is the take that waits or starts. */
-          if (empty && (t->pending_record ||
-                        load_i32(&t->a_state) != LE_TRACK_EMPTY)) {
-            le_take_wait_move(e, cmd->arg_i, 0);
-          }
+          le_record_press_settle(e, cmd->arg_i, was);
           break;
         }
         if (trig == 1) le_take_wait_move(e, cmd->arg_i, 1);
@@ -6078,6 +6093,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           }
         }
         le_handoff_set_arm(t, trig);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
       break;
     case LE_CMD_DISARM:

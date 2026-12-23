@@ -1425,8 +1425,8 @@ static void le_take_snap_collect(le_engine* e);
 static void le_take_snap_prune(le_engine* e);
 
 /* Forgets the arms the callback has fired or dropped: with every command
- * applied, `armed` without a published pending is one of those. A newer wait
- * drops one with no press on its track (le_take_wait_move, SEG-258), and until
+ * applied, `armed` without a published pending is one of those. A newer take or
+ * overdub drops one with no press on its track (le_take_wait_move), and until
  * then Speed, Reverse and the clock's source would wait for it. From the
  * snapshot poll, never inside a press, which marks its arm before it posts
  * it. */
