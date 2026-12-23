@@ -308,6 +308,13 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
+  testWidgets('Hold time, a new one chosen', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_hold_time_long')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'hold_time');
+  }, skip: !rendersScreenshots);
+
   testWidgets('a track pedal, Spanish', (tester) async {
     await pump(tester, locale: const Locale('es'));
     await shot(tester, 'track_es');

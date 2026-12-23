@@ -371,6 +371,7 @@ void main() {
       );
       expect(find.text(l10n.setupPedalsBoardTitle), findsOne);
       expect(find.text(l10n.setupPedalsLightsTitle), findsOne);
+      expect(find.text(l10n.setupPedalsHoldTimeTitle), findsOne);
       expect(find.text(l10n.setupPedalsExternalTitle), findsOne);
       expect(find.byKey(const Key('pedal_setup_lights')), findsOne);
       expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
@@ -718,6 +719,43 @@ void main() {
         await settings.loadPedalSetup(),
         control.state.pedalSetup.encode(),
       );
+    });
+
+    Finder holdTime(PedalHoldTime time) =>
+        find.byKey(Key('pedal_setup_hold_time_${time.name}'));
+    bool holdTimeSelected(WidgetTester tester, PedalHoldTime time) =>
+        tester.widget<SetupOption>(holdTime(time)).selected ?? false;
+
+    testWidgets('Hold time offers 0.5, 0.8 and 1.2 s, and Save keeps the one '
+        'chosen (SEG-173)', (tester) async {
+      await pump(tester);
+      for (final label in ['0.5 s', '0.8 s', '1.2 s']) {
+        expect(find.text(label), findsOne);
+      }
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.long);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.long);
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+    });
+
+    testWidgets('Cancel puts the saved Hold time back (SEG-173)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(holdTime(PedalHoldTime.short));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(cancel));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.medium);
     });
 
     testWidgets("MODE's hold changes the draft, and Cancel discards it", (

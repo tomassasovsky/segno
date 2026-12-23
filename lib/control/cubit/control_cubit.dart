@@ -1463,9 +1463,9 @@ class ControlCubit({
   double _masterGain = 1;
 
   // One threshold for Undo, Mode, Record/Play, track holds, Stop restore and
-  // assigned FX holds. Read at press time; the fresh default is 800 ms. A
-  // Clear track hold waits [clearTrackPause] longer (#1652).
-  Duration _longPress = const Duration(milliseconds: 800);
+  // assigned FX holds. Read at press time. A Clear track hold waits
+  // [clearTrackPause] longer (#1652).
+  Duration get _longPress => state.holdThreshold;
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
   final FootFadeActions _footFadeActions = FootFadeActions(
@@ -1741,7 +1741,7 @@ class ControlCubit({
 
   Future<void> _restore() async {
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
-    _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
+    final holdTime = await _settings.loadPedalHoldTime();
     final encodedBindings = await _settings.loadPedalBindings();
     final storedBindings = PedalBindingSet.decode(encodedBindings ?? '');
     // Mute was the only mode a stored default ever booted into besides
@@ -1795,7 +1795,7 @@ class ControlCubit({
     emit(
       state.copyWith(
         retiredBootMode: retiredBootMode,
-        holdThreshold: _longPress,
+        holdTime: holdTime,
         pedalSetup: setup,
         pedalSetupUnavailable: setupUnavailable,
         pedalSetupPersistenceUncertain: setupUncertain,
@@ -1957,6 +1957,17 @@ class ControlCubit({
       ),
     );
   });
+
+  /// Saves how long a pedal is held for its Hold, then uses it: the next Hold
+  /// on any pedal, and its fill, take [time]. A storage refusal keeps the
+  /// time in use.
+  Future<void> setHoldTime(PedalHoldTime time) async {
+    await load();
+    if (_closing || isClosed) return;
+    await _settings.savePedalHoldTime(time);
+    if (_closing || isClosed) return;
+    emit(state.copyWith(holdTime: time));
+  }
 
   /// Changes the pedal colours alone (Setup › Pedal colours, Appearance).
   /// [change] runs on the colours read from storage, after the boot read,

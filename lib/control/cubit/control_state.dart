@@ -44,7 +44,7 @@ class ControlState extends Equatable {
     this.pendingHolds = const <PedalButton>{},
     this.firedHold,
     this.holdFirings = 0,
-    this.holdThreshold = const Duration(milliseconds: 800),
+    this.holdTime = PedalHoldTime.medium,
     this.footFxFailure = 0,
     this.footFxRefusal = FootFxRefusal.unavailable,
     this.fxSwitches = const <PedalButton, FxSwitchReading>{},
@@ -245,9 +245,12 @@ class ControlState extends Equatable {
   /// two changes.
   final int holdFirings;
 
-  /// How long a contact must last to become a Hold — the loaded pedal
-  /// long-press threshold every gesture uses.
-  final Duration holdThreshold;
+  /// How long a pedal is held for its Hold (Setup › Pedals).
+  final PedalHoldTime holdTime;
+
+  /// How long a contact must last to become a Hold: [holdTime], which every
+  /// gesture and every fill uses.
+  Duration get holdThreshold => holdTime.duration;
 
   /// Each refused FX-mode stomp notifies once; the notice reads
   /// [footFxRefusal] (#1229).
@@ -446,7 +449,7 @@ class ControlState extends Equatable {
     Set<PedalButton>? pendingHolds,
     PedalButton? firedHold,
     int? holdFirings,
-    Duration? holdThreshold,
+    PedalHoldTime? holdTime,
     int? footFxFailure,
     FootFxRefusal? footFxRefusal,
     Map<PedalButton, FxSwitchReading>? fxSwitches,
@@ -510,7 +513,7 @@ class ControlState extends Equatable {
     pendingHolds: pendingHolds ?? this.pendingHolds,
     firedHold: firedHold ?? this.firedHold,
     holdFirings: holdFirings ?? this.holdFirings,
-    holdThreshold: holdThreshold ?? this.holdThreshold,
+    holdTime: holdTime ?? this.holdTime,
     footFxFailure: footFxFailure ?? this.footFxFailure,
     footFxRefusal: footFxRefusal ?? this.footFxRefusal,
     fxSwitches: fxSwitches ?? this.fxSwitches,
@@ -575,7 +578,7 @@ class ControlState extends Equatable {
     pendingHolds,
     firedHold,
     holdFirings,
-    holdThreshold,
+    holdTime,
     footFxFailure,
     footFxRefusal,
     fxSwitches,

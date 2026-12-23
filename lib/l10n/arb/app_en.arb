@@ -10737,6 +10737,27 @@
     "@setupPedalsColoursSub": {
         "description": "Setup > Pedals: under Pedal colours."
     },
+    "setupPedalsHoldTimeTitle": "Hold time",
+    "@setupPedalsHoldTimeTitle": {
+        "description": "Setup > Pedals: the block that sets how long a hold takes."
+    },
+    "setupPedalsHoldTimeHelp": "How long a hold takes, for every pedal.",
+    "@setupPedalsHoldTimeHelp": {
+        "description": "Setup > Pedals: under Hold time."
+    },
+    "setupPedalsHoldTimeValue": "{seconds} s",
+    "@setupPedalsHoldTimeValue": {
+        "description": "Setup > Pedals: one hold time, in seconds.",
+        "placeholders": {
+            "seconds": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
     "setupPedalsExternalTitle": "External pedals",
     "@setupPedalsExternalTitle": {
         "description": "Setup > Pedals: the block with the two CTRL jacks."
