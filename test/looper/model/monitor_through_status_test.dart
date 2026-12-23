@@ -139,6 +139,37 @@ void main() {
     );
   });
 
+  test('says before the track is selected that selecting it is not enough', () {
+    const auto = {0: InputMonitor(input: 0, mode: MonitorMode.auto)};
+    expect(
+      of(soundThroughRig(), monitors: auto).state,
+      MonitorThroughState.needsAlways,
+    );
+    expect(
+      of(soundThroughRig(mode: MonitorThrough.recording), monitors: auto).state,
+      MonitorThroughState.untilRecording,
+    );
+  });
+
+  test('needs one lane that is both heard and fed by an open input', () {
+    const never = {1: InputMonitor(input: 1)};
+    LooperState rig(Lane first) => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(
+        track,
+        lanes: [first, const Lane(inputChannel: 1, outputMask: 0x3)],
+      ),
+    );
+    for (final (lane, state) in const [
+      (Lane(outputMask: 0x3), MonitorThroughState.active),
+      (Lane(outputMask: 0x3, muted: true), MonitorThroughState.neverHeard),
+      (Lane(inputChannel: 0, outputMask: 0), MonitorThroughState.neverHeard),
+    ]) {
+      final status = of(rig(lane), monitors: never);
+      expect(status.state, state);
+    }
+  });
+
   test('names the inputs left out of a track that is heard, and the delay', () {
     final status = of(
       soundThroughRig(

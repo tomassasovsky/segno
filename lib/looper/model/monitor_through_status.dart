@@ -87,8 +87,10 @@ class MonitorThroughStatus extends Equatable {
     final blocked = _blocked(rig, track);
     if (blocked != null) return MonitorThroughStatus(blocked);
 
+    // One lane has to be heard and take an open input: neither counts alone.
+    final lanes = _heardLanes(rig, track).toList();
     final present = [
-      for (final input in _inputs(track))
+      for (final input in {for (final lane in lanes) lane.inputChannel})
         if (_present(rig, input)) input,
     ];
     if (present.isEmpty) {
@@ -118,6 +120,10 @@ class MonitorThroughStatus extends Equatable {
       );
     }
 
+    final ready = open.any(
+      (input) =>
+          monitorOf(input).mode == MonitorMode.on || rig.autoMonitorArms(input),
+    );
     final recording = rig.tracks.where((t) => t.isCapturing).firstOrNull;
     final live = _liveTrack(rig, recording);
     if (live?.channel != channel) {
@@ -141,23 +147,22 @@ class MonitorThroughStatus extends Equatable {
         );
       }
       return MonitorThroughStatus(
-        track.monitorThrough == MonitorThrough.armed
+        track.monitorThrough == MonitorThrough.recording
+            ? MonitorThroughState.untilRecording
+            : ready
             ? MonitorThroughState.untilSelected
-            : MonitorThroughState.untilRecording,
+            : MonitorThroughState.needsAlways,
         never: never,
       );
     }
-    if (!open.any(
-      (input) =>
-          monitorOf(input).mode == MonitorMode.on || rig.autoMonitorArms(input),
-    )) {
+    if (!ready) {
       return MonitorThroughStatus(
         MonitorThroughState.needsAlways,
         never: never,
       );
     }
     return MonitorThroughStatus(
-      track.lanes.any((lane) => lane.mutedByStop)
+      lanes.any((lane) => lane.mutedByStop && open.contains(lane.inputChannel))
           ? MonitorThroughState.activeStopped
           : MonitorThroughState.active,
       never: never,
@@ -193,10 +198,15 @@ class MonitorThroughStatus extends Equatable {
   static Track? _trackAt(LooperState rig, int channel) =>
       rig.tracks.where((track) => track.channel == channel).firstOrNull;
 
-  static Set<int> _inputs(Track track) => {
-    for (final lane in track.lanes)
-      if (lane.inputChannel >= 0) lane.inputChannel,
-  };
+  /// The lanes of [track] whose sound reaches an output, or would but for
+  /// Stop.
+  static Iterable<Lane> _heardLanes(LooperState rig, Track track) =>
+      _unmuted(track)
+          .where((lane) => lane.outputMask & rig.outputEnabledMask != 0);
+
+  static Iterable<Lane> _unmuted(Track track) => track.lanes.where(
+    (lane) => lane.inputChannel >= 0 && (!lane.muted || lane.mutedByStop),
+  );
 
   static bool _present(LooperState rig, int input) =>
       input >= kInstrumentSourceBase || input < rig.status.inputChannels;
@@ -216,13 +226,11 @@ class MonitorThroughStatus extends Equatable {
       return MonitorThroughState.soloedAway;
     }
     if (track.fade.amount <= 0) return MonitorThroughState.fadedOut;
-    final lanes = track.lanes.where((lane) => lane.inputChannel >= 0);
-    if (lanes.isEmpty) return MonitorThroughState.noInput;
-    final audible = lanes.where((lane) => !lane.muted || lane.mutedByStop);
-    if (audible.isEmpty) return MonitorThroughState.muted;
-    if (audible.every((lane) => lane.outputMask & rig.outputEnabledMask == 0)) {
-      return MonitorThroughState.noOutput;
+    if (track.lanes.every((lane) => lane.inputChannel < 0)) {
+      return MonitorThroughState.noInput;
     }
+    if (_unmuted(track).isEmpty) return MonitorThroughState.muted;
+    if (_heardLanes(rig, track).isEmpty) return MonitorThroughState.noOutput;
     return null;
   }
 

@@ -162,6 +162,11 @@ void main() {
 
       await edits.setMonitorThrough(0, MonitorThrough.armed);
       expect(edits.throughRefused, 0);
+      edits.forget();
+      expect(edits.throughRefused, isNull);
+
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
       await remove();
       expect(edits.throughRefused, isNull);
     });

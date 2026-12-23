@@ -218,6 +218,7 @@ Track soundTrackWith(
   FadeImage fade = const FadeImage(),
   List<TrackEffect>? effects,
   List<int>? inputs,
+  List<Lane>? lanes,
 }) => Track(
   channel: track.channel,
   state: state ?? track.state,
@@ -230,19 +231,21 @@ Track soundTrackWith(
   chainEnabled: chainOn,
   monitorThrough: through ?? track.monitorThrough,
   monitorThroughHeld: held || track.monitorThroughHeld,
-  lanes: [
-    for (final (i, input)
-        in (inputs ?? [for (final lane in track.lanes) lane.inputChannel])
-            .indexed)
-      Lane(
-        inputChannel: input,
-        outputMask: outputMask,
-        lengthFrames: track.lengthFrames,
-        muted: muted,
-        mutedByStop: muted && byStop,
-        effects: track.lanes.elementAtOrNull(i)?.effects ?? const [],
-      ),
-  ],
+  lanes:
+      lanes ??
+      [
+        for (final (i, input)
+            in (inputs ?? [for (final lane in track.lanes) lane.inputChannel])
+                .indexed)
+          Lane(
+            inputChannel: input,
+            outputMask: outputMask,
+            lengthFrames: track.lengthFrames,
+            muted: muted,
+            mutedByStop: muted && byStop,
+            effects: track.lanes.elementAtOrNull(i)?.effects ?? const [],
+          ),
+      ],
 );
 
 /// [soundPedalRig] with Monitor through track at [mode] on [track], and on

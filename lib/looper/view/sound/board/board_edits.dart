@@ -89,6 +89,7 @@ class BoardEdits extends ChangeNotifier {
   /// Forgets every step: another session or another engine is on.
   void forget() {
     _life++;
+    forgetRefusal();
     if (_steps.isEmpty) return;
     _steps.clear();
     notifyListeners();
@@ -401,8 +402,9 @@ class BoardEdits extends ChangeNotifier {
   }
 
   Future<bool> _through(int channel, MonitorThrough mode) async {
+    final life = _life;
     final result = await _fx.setMonitorThrough(channel, mode);
-    if (_gone) return false;
+    if (_gone || life != _life) return false;
     final refused = result.status == FxEditStatus.overBudget ? channel : null;
     if (_throughRefused != refused) {
       _throughRefused = refused;
