@@ -34,6 +34,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(<FxAddress, List<TrackEffect>>{});
     registerFallbackValue(const FxAddress(stage: FxStage.track));
+    registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(Future<void>.value());
   });
 
   setUp(() {
@@ -133,6 +135,61 @@ void main() {
       initial: const FxDestination.recordedTrack(0),
     );
     addTearDown(cubit.close);
+  });
+
+  group('Monitor through track', () {
+    late MonitorThrough now;
+    late EngineResult answer;
+
+    setUp(() {
+      now = MonitorThrough.off;
+      answer = EngineResult.ok;
+      when(() => persistence.sessionTransitionActive).thenReturn(false);
+      when(() => persistence.trackSave(any()))
+          .thenAnswer((call) => call.positionalArguments[0] as Future<void>);
+      when(() => repository.monitorThrough(0)).thenAnswer((_) => now);
+      when(
+        () =>
+            repository.setMonitorThrough(channel: 0, mode: any(named: 'mode')),
+      ).thenAnswer((call) {
+        if (answer.isOk) now = call.namedArguments[#mode] as MonitorThrough;
+        return answer;
+      });
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async {});
+    });
+
+    Future<FxEditStatus> set(MonitorThrough mode) async =>
+        (await cubit.setMonitorThrough(0, mode)).status;
+
+    test('is applied and saved, and Off takes the saved one away', () async {
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      expect(await set(MonitorThrough.armed), FxEditStatus.unchanged);
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(1);
+      expect(await set(MonitorThrough.off), FxEditStatus.applied);
+      verify(() => settings.saveTrackMonitorThrough(0, null)).called(1);
+    });
+
+    test('is not saved when it is refused', () async {
+      answer = EngineResult.capacity;
+      expect(await set(MonitorThrough.armed), FxEditStatus.overBudget);
+      answer = EngineResult.invalid;
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      verifyNever(() => settings.saveTrackMonitorThrough(any(), any()));
+    });
+
+    test('says when it could not be saved', () async {
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async => throw StateError('full'));
+      expect(await set(MonitorThrough.armed), FxEditStatus.unsaved);
+      expect(now, MonitorThrough.armed);
+    });
+
+    test('is refused while a session changes', () async {
+      when(() => persistence.sessionTransitionActive).thenReturn(true);
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      expect(now, MonitorThrough.off);
+    });
   });
 
   test('weighs each addition against the processing left', () {

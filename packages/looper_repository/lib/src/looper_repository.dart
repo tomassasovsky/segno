@@ -1955,6 +1955,11 @@ class LooperRepository {
   Map<int, double> get trackLevels => Map.unmodifiable(_trackVolume);
   final Map<(int, int), bool> _laneMute = {};
 
+  /// The lanes whose mute is the one Stop sends in Record mode, as the engine
+  /// marks them (SEG-125): only a lane that was not muted already, and an
+  /// ordinary mute after a restart.
+  final Set<(int, int)> _stopMuted = {};
+
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
   /// sat (`-1`/`1` for a pair member, its pan otherwise) and [_laneBalance]
@@ -2958,6 +2963,9 @@ class LooperRepository {
                         -1,
                     balance: _laneBalance[(i, l)] ?? 1,
                     muted: s.tracks[i].lanes[l].muted,
+                    mutedByStop:
+                        s.tracks[i].lanes[l].muted &&
+                        _stopMuted.contains((i, l)),
                     lengthFrames: s.tracks[i].lanes[l].lengthFrames,
                     effects: _laneEffects[(i, l)] ?? const [],
                     chainEnabled: laneChainEnabled(i, l),
@@ -2970,6 +2978,8 @@ class LooperRepository {
               ],
               effects: _trackEffects[i] ?? const [],
               chainEnabled: trackChainEnabled(i),
+              monitorThrough: monitorThrough(i),
+              monitorThroughHeld: monitorThroughHeld(i),
             ),
         ],
     outputChains: allOutputChains(),
@@ -2986,6 +2996,7 @@ class LooperRepository {
       _outputFxWaiting(s.outputBusCount, open: s.isRunning),
     ),
     liveSources: _liveSources(s),
+    armedTrack: _armedTrack,
     inputSetup: _inputSetup,
     outputSetup: _outputSetup,
     laneInputs: Map.unmodifiable(_laneInput),
@@ -3551,6 +3562,7 @@ class LooperRepository {
       _mixReplay = false;
       // As before: observe the replay at once, so an edit right after start
       // is not refused behind an already published receipt.
+      _stopMuted.clear();
       if (mixResult.isOk) _reproject();
       if (!mixResult.isOk) {
         stopEngine();
@@ -4357,6 +4369,7 @@ class LooperRepository {
         if (entry.key.$1 == channel && entry.value) entry.key.$2,
     ];
     _laneMute.removeWhere((key, _) => key.$1 == channel);
+    _stopMuted.removeWhere((key) => key.$1 == channel);
     if (notify) {
       for (final lane in mutedLanes) {
         onLaneChainChanged?.call(channel, lane);
@@ -5413,6 +5426,7 @@ class LooperRepository {
     // replaces; the shapes are not the same.
     _waveforms.clear();
     _laneMute.clear();
+    _stopMuted.clear();
     // Chain-enabled flags + inheritance meta (R15/F2): every remembered lane
     // flag resets to the enabled default — pushed to the engine too (the
     // setter is a direct atomic publish), or a chain the loaded session
@@ -7074,6 +7088,16 @@ class LooperRepository {
     return applyMixSettings(next);
   }
 
+  /// Whether the engine last showed lane [lane] of [channel] muted: a capture
+  /// unmutes it without a word to [_laneMute].
+  bool _laneShownMuted(int channel, int lane) =>
+      _last?.tracks
+          .elementAtOrNull(channel)
+          ?.lanes
+          .elementAtOrNull(lane)
+          ?.muted ??
+      false;
+
   /// Last admitted mute intent, including writes not yet in a polled snapshot.
   bool laneMuted(int channel, int lane) => _laneMute[(channel, lane)] ?? false;
 
@@ -7101,6 +7125,11 @@ class LooperRepository {
         byStop: byStop,
       );
       if (!result.isOk) return result.toRepo;
+    }
+    if (!muted || !byStop) {
+      _stopMuted.remove((channel, lane));
+    } else if (!_laneShownMuted(channel, lane)) {
+      _stopMuted.add((channel, lane));
     }
     _laneMute[(channel, lane)] = muted;
     return EngineResult.ok;

@@ -1,0 +1,155 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/looper/model/monitor_through_status.dart';
+
+import '../../helpers/sound_harness.dart';
+
+void main() {
+  MonitorThroughStatus of(
+    LooperState rig, {
+    int channel = 0,
+    Map<int, InputMonitor> monitors = const {},
+  }) => MonitorThroughStatus.of(
+    rig,
+    channel,
+    monitorOf: (input) =>
+        monitors[input] ?? InputMonitor(input: input, mode: MonitorMode.on),
+  );
+
+  /// Track 1 selected at When armed, with [change] made to it.
+  MonitorThroughState changed(Track Function(Track track) change) =>
+      of(soundThroughRig(armedTrack: 0, change: change)).state;
+
+  test('is off on a track that is Off or is not there', () {
+    expect(of(soundPedalRig()).state, MonitorThroughState.off);
+    expect(of(soundPedalRig(), channel: 40).state, MonitorThroughState.off);
+  });
+
+  test('is active on the track that is selected or records', () {
+    expect(of(soundThroughRig(armedTrack: 0)).isActive, isTrue);
+    expect(of(soundThroughRig()).state, MonitorThroughState.untilSelected);
+    for (final mode in [MonitorThrough.armed, MonitorThrough.recording]) {
+      expect(
+        of(
+          soundThroughRig(
+            mode: mode,
+            change: (track) =>
+                soundTrackWith(track, state: TrackState.recording),
+          ),
+        ).state,
+        MonitorThroughState.active,
+        reason: mode.name,
+      );
+    }
+    expect(
+      of(soundThroughRig(mode: MonitorThrough.recording, armedTrack: 0)).state,
+      MonitorThroughState.untilRecording,
+    );
+  });
+
+  test('is active on a track that waits to record', () {
+    final waiting = soundThroughRig(
+      change: (track) => soundTrackWith(track, pending: true),
+    );
+    expect(of(waiting).state, MonitorThroughState.active);
+  });
+
+  test('names the track that takes the live input instead', () {
+    final other = of(soundThroughRig(armedTrack: 1, also: 1));
+    expect(other.state, MonitorThroughState.otherTrack);
+    expect(other.track, 1);
+    final records = of(
+      soundThroughRig(
+        armedTrack: 0,
+        other: (track) => soundTrackWith(track, state: TrackState.recording),
+      ),
+    );
+    expect(records.state, MonitorThroughState.otherRecords);
+    expect(records.track, 1);
+  });
+
+  test('says what keeps the track from it', () {
+    expect(
+      of(soundThroughRig(armedTrack: 0, held: true)).state,
+      MonitorThroughState.noRoom,
+    );
+    for (final (change, state)
+        in <(Track Function(Track), MonitorThroughState)>[
+          (
+            (track) => soundTrackWith(track, effects: const []),
+            MonitorThroughState.noEffects,
+          ),
+          (
+            (track) => soundTrackWith(track, chainOn: false),
+            MonitorThroughState.effectsOff,
+          ),
+          (
+            (track) => soundTrackWith(track, inputs: const []),
+            MonitorThroughState.noInput,
+          ),
+          (
+            (track) => soundTrackWith(track, inputs: const [30]),
+            MonitorThroughState.noInput,
+          ),
+          (
+            (track) => soundTrackWith(track, muted: true),
+            MonitorThroughState.muted,
+          ),
+          (
+            (track) => soundTrackWith(track, muted: true, byStop: true),
+            MonitorThroughState.activeStopped,
+          ),
+          (
+            (track) => soundTrackWith(
+              track,
+              fade: const FadeImage(amount: 0, target: 0),
+            ),
+            MonitorThroughState.fadedOut,
+          ),
+          (
+            (track) => soundTrackWith(track, outputMask: 0),
+            MonitorThroughState.noOutput,
+          ),
+        ]) {
+      expect(changed(change), state, reason: state.name);
+    }
+    Track soloed(Track track) => soundTrackWith(track, solo: true);
+    expect(
+      of(soundThroughRig(armedTrack: 0, other: soloed)).state,
+      MonitorThroughState.soloedAway,
+    );
+    expect(changed(soloed), MonitorThroughState.active);
+  });
+
+  test('says what keeps the live input from being heard', () {
+    final armed = soundThroughRig(armedTrack: 0);
+    MonitorThroughStatus heard(InputMonitor monitor) =>
+        of(armed, monitors: {0: monitor});
+    final never = heard(const InputMonitor(input: 0));
+    expect(never.state, MonitorThroughState.neverHeard);
+    expect(never.inputs, [0]);
+    final muted = heard(
+      const InputMonitor(input: 0, mode: MonitorMode.on, muted: true),
+    );
+    expect(muted.state, MonitorThroughState.inputMuted);
+    expect(muted.inputs, [0]);
+    expect(
+      heard(const InputMonitor(input: 0, mode: MonitorMode.auto)).state,
+      MonitorThroughState.needsAlways,
+    );
+  });
+
+  test('names the inputs left out of a track that is heard, and the delay', () {
+    final status = of(
+      soundThroughRig(
+        armedTrack: 0,
+        delayFrames: 1216,
+        change: (track) => soundTrackWith(track, inputs: const [0, 1]),
+      ),
+      monitors: const {1: InputMonitor(input: 1)},
+    );
+    expect(status.state, MonitorThroughState.active);
+    expect(status.never, [1]);
+    expect(status.delayMs, 25);
+  });
+}

@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -102,6 +103,68 @@ void main() {
           const LooperRecordingInputChanged(7, 1, selected: false),
         ),
       ).called(1);
+    });
+
+    testSound('only a track’s own board has Monitor through track', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      expect(key('board_through'), findsOneWidget);
+      for (final other in [
+        const FxDestination.liveInput(0),
+        const FxDestination.allTracks(),
+        const FxDestination.output(0),
+      ]) {
+        await tester.ensureVisible(tile(other));
+        await tap(tester, tile(other));
+        expect(key('board_through'), findsNothing, reason: '$other');
+      }
+    });
+
+    testSound('Monitor through track says it has no room beside the setting, '
+        'until the menu closes', (tester, sound) async {
+      when(
+        () => sound.repository.setMonitorThrough(
+          channel: 0,
+          mode: MonitorThrough.armed,
+        ),
+      ).thenReturn(EngineResult.capacity);
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      await tap(tester, key('board_through'));
+      final menu = tester.getSize(find.byType(BoardThroughMenu));
+      await tap(tester, find.byKey(const ValueKey(MonitorThrough.armed)));
+      expect(
+        find.text('Not enough processing left to turn this on'),
+        findsNWidgets(2),
+      );
+      expect(tester.getSize(find.byType(BoardThroughMenu)), menu);
+      expect(find.byType(Dialog), findsNothing);
+      await tap(tester, key('board_through'));
+      expect(
+        find.text('Not enough processing left to turn this on'),
+        findsNothing,
+      );
+    });
+
+    testSound('Monitor through track is read out with what it does now', (
+      tester,
+      sound,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await sound.pump(
+        tester,
+        rig: soundThroughRig(armedTrack: 0, held: true),
+        cursor: 0,
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Monitor through track, When armed. '
+          'Ignored for now: not enough processing left',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testSound('the speaker lists the outputs, and its opener closes it', (
@@ -334,6 +397,22 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(key('board_swap').hitTestable(), findsNothing);
       expect(pedal('t0-0 Overdrive'), findsOneWidget);
+    });
+
+    testLive('Monitor through track is set and saved, ends no take, and undo '
+        'takes it back', (tester, sound) async {
+      await sound.monitors.setMode(0, MonitorMode.on);
+      final records = sound.engine.recordCalls;
+      await tap(tester, key('board_through'));
+      await tester.tap(find.byKey(const ValueKey(MonitorThrough.recording)));
+      await sound.settle(tester);
+      expect(sound.repository.monitorThrough(0), MonitorThrough.recording);
+      expect(await sound.settings.loadTrackMonitorThrough(0), 'recording');
+      expect(find.text('Starts when this track records'), findsNWidgets(2));
+      expect(sound.engine.recordCalls, records);
+      await undo(tester, sound);
+      expect(sound.repository.monitorThrough(0), MonitorThrough.off);
+      expect(await sound.settings.loadTrackMonitorThrough(0), isNull);
     });
 
     testLive('a pedal goes where it is dropped, and undo puts it back', (

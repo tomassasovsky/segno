@@ -57,6 +57,7 @@ class LooperState extends Equatable {
     this.editedSinceClear = const {},
     this.outputFxWaiting = const [],
     this.liveSources = const [],
+    this.armedTrack,
   });
 
   /// Master loop transport.
@@ -111,6 +112,11 @@ class LooperState extends Equatable {
   /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
   /// not listed.
   final List<LiveSource> liveSources;
+
+  /// The track that counts as armed for [MonitorThrough.armed] (SEG-125): the
+  /// one selected in Record mode, and in Custom and FX reached from it. Null
+  /// for none.
+  final int? armedTrack;
 
   /// What the chromatic tuner hears on its armed input. Disarmed by default,
   /// and disarmed costs nothing — the engine gates detection on the arm.
@@ -356,5 +362,6 @@ class LooperState extends Equatable {
     editedSinceClear,
     outputFxWaiting,
     liveSources,
+    armedTrack,
   ];
 }

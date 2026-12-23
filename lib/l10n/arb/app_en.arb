@@ -12211,5 +12211,139 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "monitorThrough": "Monitor through track",
+    "@monitorThrough": {
+        "description": "The setting of a track on the Sound page: when its effects are heard on the live input it records (SEG-125). Also the menu's title."
+    },
+    "monitorThroughOff": "Off",
+    "@monitorThroughOff": {
+        "description": "A choice of monitorThrough."
+    },
+    "monitorThroughArmed": "When armed",
+    "@monitorThroughArmed": {
+        "description": "A choice of monitorThrough: while the track is selected in Record mode."
+    },
+    "monitorThroughRecording": "When recording",
+    "@monitorThroughRecording": {
+        "description": "A choice of monitorThrough: only while the track records."
+    },
+    "monitorThroughClean": "The recording stays clean",
+    "@monitorThroughClean": {
+        "description": "In the menu of monitorThrough: the effects are never recorded."
+    },
+    "monitorThroughIsOff": "Your live input keeps its normal sound",
+    "@monitorThroughIsOff": {
+        "description": "Under monitorThrough at Off."
+    },
+    "monitorThroughActive": "Your live input goes through this track now",
+    "@monitorThroughActive": {
+        "description": "Under monitorThrough while it is heard."
+    },
+    "monitorThroughActiveStopped": "The loop is stopped. Your live input still goes through this track",
+    "@monitorThroughActiveStopped": {
+        "description": "Under monitorThrough after a Stop in Record mode."
+    },
+    "monitorThroughUntilRecording": "Starts when this track records",
+    "@monitorThroughUntilRecording": {
+        "description": "Under monitorThrough at When recording, before a take."
+    },
+    "monitorThroughUntilSelected": "Starts when this track is selected in Record mode",
+    "@monitorThroughUntilSelected": {
+        "description": "Under monitorThrough at When armed, while the track is not selected in Record mode."
+    },
+    "monitorThroughOther": "Your live input goes through track {number} now",
+    "@monitorThroughOther": {
+        "description": "Under monitorThrough while another track's effects are heard.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "monitorThroughOtherRecords": "Waits while track {number} records",
+    "@monitorThroughOtherRecords": {
+        "description": "Under monitorThrough while another track records with its own setting Off.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "monitorThroughRefused": "Not enough processing left to turn this on",
+    "@monitorThroughRefused": {
+        "description": "Under monitorThrough after a choice was refused."
+    },
+    "monitorThroughHeld": "Ignored for now: not enough processing left",
+    "@monitorThroughHeld": {
+        "description": "Under monitorThrough while it is set but there is no room for it. It applies again when there is."
+    },
+    "monitorThroughNoEffects": "No effect: this track has no effects of its own",
+    "@monitorThroughNoEffects": {
+        "description": "Under monitorThrough on a track with no effects."
+    },
+    "monitorThroughEffectsOff": "No effect: this track's effects are off",
+    "@monitorThroughEffectsOff": {
+        "description": "Under monitorThrough while every effect of the track is off."
+    },
+    "monitorThroughNoInput": "No effect: this track records no input",
+    "@monitorThroughNoInput": {
+        "description": "Under monitorThrough on a track that records nothing."
+    },
+    "monitorThroughMuted": "No effect: this track is muted",
+    "@monitorThroughMuted": {
+        "description": "Under monitorThrough while the player muted the track."
+    },
+    "monitorThroughSoloed": "No effect: another track is soloed",
+    "@monitorThroughSoloed": {
+        "description": "Under monitorThrough while another track is soloed."
+    },
+    "monitorThroughFaded": "No effect: this track is faded out",
+    "@monitorThroughFaded": {
+        "description": "Under monitorThrough on a faded-out track."
+    },
+    "monitorThroughNoOutput": "No effect: this track plays through no output",
+    "@monitorThroughNoOutput": {
+        "description": "Under monitorThrough on a track sent nowhere."
+    },
+    "monitorThroughNever": "Not heard: Hear it live is Never for {inputs}",
+    "@monitorThroughNever": {
+        "description": "Under monitorThrough when the inputs of the track are never heard live. inputs is one name or a list. Uses the words of soundHearLive and soundHearNever.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughInputMuted": "Not heard: {inputs} is muted",
+    "@monitorThroughInputMuted": {
+        "description": "Under monitorThrough while the live input is muted. inputs is one name or a list.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughNeedsAlways": "To hear it before recording, set Hear it live to Always",
+    "@monitorThroughNeedsAlways": {
+        "description": "Under monitorThrough at When armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
+    },
+    "monitorThroughSomeNever": "Never heard live: {inputs}",
+    "@monitorThroughSomeNever": {
+        "description": "In the menu of monitorThrough while some inputs of the track are never heard live. inputs is one name or a list.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughDelay": "The effects add up to {ms} ms of delay",
+    "@monitorThroughDelay": {
+        "description": "In the menu of monitorThrough while it is heard and the effects add a delay the player can feel.",
+        "placeholders": {
+            "ms": {
+                "type": "int"
+            }
+        }
     }
 }

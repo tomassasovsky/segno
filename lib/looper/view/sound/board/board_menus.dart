@@ -16,6 +16,7 @@ import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
 
 /// The small menus of the page.
 enum BoardMenu {
@@ -27,6 +28,9 @@ enum BoardMenu {
 
   /// The positions of a control.
   choice,
+
+  /// Monitor through track.
+  through,
 }
 
 /// The menu [menu] beside what opened it, for the board of [spot].
@@ -119,6 +123,24 @@ class BoardMenuPlace extends StatelessWidget {
                     )
                   : spot is ChainSpot
                   ? _RecordsFrom(track: spot.destination.index, edits: edits)
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        );
+      case BoardMenu.through:
+        return Positioned(
+          right: 1920 - boardThroughPad.left + 16,
+          bottom: 1080 - boardThroughPad.bottom,
+          child: Listener(
+            onPointerDown: (_) => onDown(),
+            child: BoardPopover(
+              open: open,
+              origin: Alignment.bottomRight,
+              child: spot is ChainSpot
+                  ? BoardThroughMenu(
+                      channel: spot.destination.index,
+                      edits: edits,
+                    )
                   : const SizedBox.shrink(),
             ),
           ),

@@ -471,6 +471,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (spot == _spot) return _openInput(open);
     final way = _orderOf(spot) > _orderOf(_spot) ? 1.0 : -1.0;
     _endTurn();
+    _edits.forgetRefusal();
     setState(() {
       _enter = (_) => Offset(120 * way, 0);
       _exit = Offset(-90 * way, 0);
@@ -560,6 +561,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   void _toggleMenu(BoardMenu menu) {
     if (_menuShut == menu) return;
+    _edits.forgetRefusal();
     setState(() {
       _menuOpen = !(_menuOpen && _menu == menu);
       _menu = menu;
@@ -567,7 +569,9 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _shutMenu() {
-    if (_menuOpen) setState(() => _menuOpen = false);
+    if (!_menuOpen) return;
+    _edits.forgetRefusal();
+    setState(() => _menuOpen = false);
   }
 
   /// Back: whatever is on top goes first, then the page.
@@ -1289,6 +1293,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
             shown: _shown,
             onSource: () => _toggleMenu(BoardMenu.source),
             onOutputs: () => _toggleMenu(BoardMenu.outputs),
+            onThrough: () => _toggleMenu(BoardMenu.through),
             onOpen: _openInput,
             onScroll: (by) {
               _scroll = (_scroll + by).clamp(0.0, _box.over);

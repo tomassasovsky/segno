@@ -70,6 +70,8 @@ class Track extends Equatable {
     this.lanes = const [],
     this.effects = const [],
     this.chainEnabled = true,
+    this.monitorThrough = MonitorThrough.off,
+    this.monitorThroughHeld = false,
   });
 
   /// Track channel index (always 0 in the single-track phase).
@@ -232,6 +234,13 @@ class Track extends Equatable {
   /// that).
   final bool chainEnabled;
 
+  /// When the track's effects are heard on the inputs it records (SEG-125).
+  final MonitorThrough monitorThrough;
+
+  /// Whether [monitorThrough] is ignored for now, because the effects budget
+  /// has no room for it. It applies again when there is room.
+  final bool monitorThroughHeld;
+
   /// Whether this track spans more than one base loop.
   bool get isMultiple => multiple > 1;
 
@@ -343,5 +352,7 @@ class Track extends Equatable {
     lanes,
     effects,
     chainEnabled,
+    monitorThrough,
+    monitorThroughHeld,
   ];
 }
