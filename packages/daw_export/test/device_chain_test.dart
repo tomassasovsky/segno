@@ -380,6 +380,83 @@ void main() {
       expect(_plugin(devices[1]).plugin, segnoPlugins[7]);
     });
 
+    test('an entry a published chain moved into a slot has its own channel '
+        "handling, not the slot's at arm", () {
+      final effects = [
+        {
+          'type': 3,
+          'params': [0.35, 0.4, 0.5],
+          'channels': {'placement': -1.0, 'level': 0.2},
+        },
+        {
+          'type': 1,
+          'params': [0.5, 0.8],
+          'channels': {'input': 'left', 'level': 0.7},
+        },
+      ];
+      final devices = devicesOfChain(
+        effects,
+        origin: origin,
+        timeline: timeline([
+          // A setting moves: both entries stay, on one device each.
+          FxLog.laneCount(12000, 0, 0, 2),
+          FxLog.laneEntry(
+            12000,
+            0,
+            0,
+            0,
+            3,
+            renewed: false,
+            placement: -1,
+            level: 0.2,
+          ),
+          FxLog.laneEntry(
+            12000,
+            0,
+            0,
+            1,
+            1,
+            renewed: false,
+            input: 1,
+            level: 0.7,
+          ),
+          // The delay goes: the drive moves into its slot.
+          FxLog.laneCount(24000, 0, 0, 1),
+          FxLog.laneEntry(24000, 0, 0, 0, 1, input: 1, level: 0.7),
+          FxLog.laneEntry(24000, 0, 0, 1, 0, on: false, renewed: false),
+        ], effects),
+      ).map(_plugin).toList();
+      expect(devices.map((d) => d.state.type), [3, 1, 1]);
+      expect(devices.map((d) => d.state.slot), [0, 0, 1]);
+      expect(devices[0].state.level, 0.2);
+      expect(devices[0].state.placement, -1);
+      expect(devices[1].state.level, closeTo(0.7, 1e-6));
+      expect(devices[1].state.placement, 0);
+      expect(devices[1].state.input, 1);
+      expect(values(devices[1].switching), [0, 1]);
+      expect(values(devices[2].switching), [1, 0]);
+    });
+
+    test('an entry whose channel handling changes gets a device for each', () {
+      final effects = [
+        {
+          'type': 1,
+          'params': [0.3, 0.8],
+        },
+      ];
+      final devices = devicesOfChain(
+        effects,
+        origin: origin,
+        timeline: timeline([
+          FxLog.laneEntry(24000, 0, 0, 0, 1, renewed: false, level: 0.5),
+        ], effects),
+      ).map(_plugin).toList();
+      expect(devices.map((d) => d.state.level), [1, 0.5]);
+      expect(devices.map((d) => d.state.params.first), [0.3, 0.3]);
+      expect(values(devices[0].switching), [1, 0]);
+      expect(values(devices[1].switching), [0, 1]);
+    });
+
     test('switches the Amb / Dub section on while any entry of its rack '
         'runs, as the engine fades it to its input when none does', () {
       const rack = {'id': 'd', 'name': 'Dub Rack'};

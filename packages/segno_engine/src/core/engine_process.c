@@ -7308,6 +7308,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           tr->perf_source_state = LE_TRACK_PLAYING;
         }
       }
+      memset(e->perf.lane_fx_logged, 0, sizeof(e->perf.lane_fx_logged));
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */

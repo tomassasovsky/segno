@@ -2434,8 +2434,10 @@ static int le_pr_renew_slot(le_fx_state* fx, int s, int32_t type,
 /* What a logged recipe entry (LE_PLOG_LANE_FX_ENTRY) does to its slot, as
  * the callback did it (le_fx_recipe_apply): the entry's channel handling, its
  * type and switch, and for a new entry the type's defaults, a reset and the
- * enable ramp where the live one stood. Returns 0 on an allocation
- * failure. */
+ * enable ramp where the live one stood. An entry that stayed but is not the
+ * type this render holds landed between the arm snapshot and the arm: it
+ * starts here (its settings follow, le_perf_capture::lane_fx_logged). Returns
+ * 0 on an allocation failure. */
 static int le_pr_apply_entry(le_fx_state* fx, le_pr_fx_chain* chain,
                              const le_log_command* cmd, int32_t sample_rate) {
   const int s = cmd->fx_entry_log.index;
@@ -2449,10 +2451,12 @@ static int le_pr_apply_entry(le_fx_state* fx, le_pr_fx_chain* chain,
   c->rack = cmd->fx_entry_log.rack;
   c->level = cmd->fx_entry_log.level;
   le_pan_gains(cmd->fx_entry_log.placement, &c->gl, &c->gr);
+  const int renew = (flags & LE_PLOG_FX_ENTRY_RENEWED) ||
+                    (type != LE_FX_NONE && chain->type[s] != type);
   chain->type[s] = type;
   chain->enabled[s] = (flags & LE_PLOG_FX_ENTRY_ENABLED) != 0;
   int ok = 1;
-  if (flags & LE_PLOG_FX_ENTRY_RENEWED) {
+  if (renew) {
     le_fx_defaults(type, chain->params[s]);
     ok = le_pr_reset_slot(fx, s, type, sample_rate);
     fx->steady &= ~((uint64_t)1 << s); /* it starts from power-on */

@@ -74,12 +74,16 @@ extern "C" {
  * few seconds of undrained backlog. */
 #define LE_MIDI_CLOCK_RING_CAPACITY 1024u
 
-/* Performance event log (part 3): 4096 slots absorbs a command storm (a
- * scripted/automated burst of >= 2000 audibility-affecting changes) within one
- * 250ms drain interval without dropping an entry; the control-side ring is
- * far smaller since it only ever sees human-paced UI edits. Both power of
- * two, matching every other ring in this engine. */
-#define LE_PERF_LOG_RING_CAPACITY 4096u
+/* Performance event log (part 3): the largest burst one callback logs is a
+ * take start or a Bounce that publishes every lane's chain (SEG-199): each
+ * lane's switch and length, then every slot and every setting of it. The
+ * rest (half the ring) takes a command storm in the same drain interval. The
+ * control-side ring is far smaller since it only ever sees human-paced UI
+ * edits. Both power of two, matching every other ring in this engine. */
+#define LE_PERF_LOG_RING_CAPACITY 32768u
+_Static_assert(LE_PERF_LOG_RING_CAPACITY >
+                   LE_MAX_LANES * (2 + LE_FX_MAX * (1 + LE_FX_PARAMS)),
+               "the log ring holds a recipe for every lane at once");
 #define LE_PERF_LOG_CTRL_RING_CAPACITY 512u
 
 /* How close to the recorded tempo a tempo change returns the song to it
@@ -2208,6 +2212,11 @@ typedef struct le_perf_capture {
    * format.md for the audited command table and on-disk format. */
   le_perf_log_ring log_ring;
   le_perf_log_entry log_storage[LE_PERF_LOG_RING_CAPACITY];
+  /* The lanes, one bit each, whose chain a recipe has logged since the arm:
+   * the first one logs every setting, since the chain the callback ran at the
+   * arm may already differ from the arm snapshot's. Audio thread only. */
+  uint8_t lane_fx_logged[LE_MAX_TRACKS];
+  _Static_assert(LE_MAX_LANES <= 8, "lane_fx_logged holds a bit a lane");
 
   /* A second, control-thread-producer instance for the direct-atomic setters
    * that bypass the command ring entirely (FX/monitor params, the limiter,

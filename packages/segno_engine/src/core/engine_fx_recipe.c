@@ -278,8 +278,8 @@ int32_t le_engine_set_fx_recipe(le_engine* e, int owner, int ch, int lane,
  * that moved. [renewed] and [moved] say which slots took another entry and
  * which of a slot's settings changed; [was_count] is the length before. The
  * snapshot's view takes the values too, so it logs only later granular edits
- * (snapshot_lane_fx). Not all settings are logged: a take start may publish
- * every lane's chain at once, and the ring holds LE_PERF_LOG_RING_CAPACITY. */
+ * (snapshot_lane_fx). The lane's first recipe after the arm logs every
+ * setting, whatever the arm snapshot held. */
 static void lane_recipe_log(le_engine* e, int ch, int lane,
                             const le_recipe_target* t, const le_fx_recipe* r,
                             int32_t was_count, uint64_t renewed,
@@ -288,6 +288,8 @@ static void lane_recipe_log(le_engine* e, int ch, int lane,
   _Static_assert(LE_FX_WIDTHS <= 256, "fx_entry_log.type is a byte");
   int32_t* const view_type = e->fx_snap.lane_type[ch][lane];
   float(*const view)[LE_FX_PARAMS] = e->fx_snap.lane_params[ch][lane];
+  const int first = !((e->perf.lane_fx_logged[ch] >> lane) & 1);
+  e->perf.lane_fx_logged[ch] |= (uint8_t)(1u << lane);
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
       .lanef = {ch, lane, (float)r->enabled}});
   le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
@@ -314,8 +316,8 @@ static void lane_recipe_log(le_engine* e, int ch, int lane,
       /* A kept entry's setting is logged when it differs from the slot's or
        * from the last view: a granular edit since that view is not logged
        * yet. */
-      if (renew ? v != base[k]
-                : ((moved[s] >> k) & 1u) || view[s][k] != v) {
+      if (first || (renew ? v != base[k]
+                          : ((moved[s] >> k) & 1u) || view[s][k] != v)) {
         le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_LANE_FX_PARAM,
             .fx = {ch, lane, LE_PLOG_FX_PARAM_PACK(s, k),
                    (int32_t)f32_to_bits(v)}});

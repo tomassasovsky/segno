@@ -155,14 +155,6 @@ class ChainOrigin {
 const int _kAmbVerb = 23;
 const double _kAmbDubMixDefault = 0.4;
 
-const Map<String, int> _kInputs = {
-  'stereo': 0,
-  'left': 1,
-  'right': 2,
-  'monoSum': 3,
-};
-const Map<String, int> _kOutputs = {'stereo': 0, 'mono': 1};
-
 /// [effects], a chain from a capture's arm snapshot (`TrackEffect.toJson`
 /// entries), as Live devices, with what [timeline] says changed in them
 /// during the take (by default nothing: the chain as it was at arm, on when
@@ -172,8 +164,9 @@ const Map<String, int> _kOutputs = {'stereo': 0, 'mono': 1};
 ///   channel handling, on the chain slot it held (its index in [effects]),
 ///   its engine enable bit the entry's own and the chain's, and its
 ///   switching and setting changes as automation. A slot that held other
-///   effects during the take has one plugin for each, next to each other,
-///   each switched on while the slot held it (#1806 D6); one that held
+///   effects during the take has one plugin for each (and for each channel
+///   handling an effect had there), next to each other, each switched on
+///   while the slot held it (#1806 D6); one that held
 ///   none at arm gets them where it stands in the chain.
 /// - A run of entries of one rack becomes an Audio Effect Rack named as the
 ///   rack, always on: a rack switch or an A/B press is its entries'
@@ -302,11 +295,7 @@ List<DawPluginDevice> _plugins(
   ChainOrigin origin,
   ChainTimeline timeline,
 ) {
-  final (slot, json) = entry;
-  final channels = json['channels'];
-  final ch = channels is Map<String, dynamic>
-      ? channels
-      : const <String, dynamic>{};
+  final slot = entry.$1;
   return [
     for (final held in timeline.slot(slot))
       DawPluginDevice(
@@ -321,10 +310,10 @@ List<DawPluginDevice> _plugins(
           owner: origin.owner,
           clockOffset: origin.clockOffset,
           beatOffset: origin.beatOffset,
-          input: _kInputs[ch['input']] ?? 0,
-          output: _kOutputs[ch['output']] ?? 0,
-          placement: _double(ch['placement']) ?? 0,
-          level: _double(ch['level']) ?? 1,
+          input: held.channels.input,
+          output: held.channels.output,
+          placement: held.channels.placement,
+          level: held.channels.level,
           enabled: held.enabled,
         ),
       ),
@@ -357,8 +346,6 @@ String? _path(Map<String, dynamic> e) => switch (e['rackPath']) {
 };
 
 int? _int(Object? value) => value is num ? value.toInt() : null;
-
-double? _double(Object? value) => value is num ? value.toDouble() : null;
 
 /// Whether [devices] hold a Segno plugin or a parallel section anywhere.
 bool _holdsPlugin(List<DawDevice> devices) => devices.any(

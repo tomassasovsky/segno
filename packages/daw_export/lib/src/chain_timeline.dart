@@ -27,8 +27,9 @@ const int kChainSlots = 64;
 ///   change puts the new type at its defaults and switches the entry on, as
 ///   the engine's setter does without logging either;
 /// - a lane chain published whole (`LE_PLOG_LANE_FX_ENTRY`): what each slot
-///   holds and whether it is on. An entry new in its slot starts at its
-///   type's defaults; the settings that moved follow as their own entries;
+///   holds, its channel handling and whether it is on. An entry new in its
+///   slot starts at its type's defaults; the settings that moved follow as
+///   their own entries;
 /// - the chain's length (`..._FX_COUNT`): a slot past it is not run, and a
 ///   slot entering it is switched on.
 ///
@@ -97,12 +98,14 @@ class ChainTimeline {
     void observe(int frame, int s) {
       final type = chain.types[s];
       final list = devices.putIfAbsent(s, () => []);
-      if (segnoPlugins.containsKey(type) && !list.any((d) => d.type == type)) {
-        list.add(_SlotDevice(type, chain.params[s], frame: frame));
+      final channels = chain.channels[s];
+      if (segnoPlugins.containsKey(type) &&
+          !list.any((d) => d.holds(type, channels))) {
+        list.add(_SlotDevice(type, channels, chain.params[s], frame: frame));
       }
       final runs = chain.runs(s);
       for (final device in list) {
-        final current = device.type == type;
+        final current = device.holds(type, channels);
         device.observe(
           frame,
           on: current && runs,
@@ -156,8 +159,9 @@ class ChainTimeline {
   /// The slots that held a Segno effect at some point, in order.
   Iterable<int> get slots => _slots.keys.toList()..sort();
 
-  /// The devices slot [slot] needs, one per effect it held, the one it held
-  /// at arm first; empty when it never held a Segno effect.
+  /// The devices slot [slot] needs, one per effect and channel handling it
+  /// held, the one it held at arm first; empty when it never held a Segno
+  /// effect.
   List<SlotTimeline> slot(int slot) => _slots[slot] ?? const [];
 
   /// Whether any of [slots] runs, the way the engine switches a rack's
@@ -171,12 +175,70 @@ class ChainTimeline {
   }
 }
 
+/// How a chain entry takes and hands on the stereo pair (the engine's
+/// `le_fx_chan`): [input] 0 stereo, 1 left, 2 right, 3 mono; [output] 0
+/// stereo, 1 mono; [placement] -1 to 1; [level] its gain.
+@immutable
+class EffectChannels {
+  /// Creates an [EffectChannels].
+  const new({
+    this.input = 0,
+    this.output = 0,
+    this.placement = 0,
+    this.level = 1,
+  });
+
+  /// An arm snapshot entry's `channels`, stereo at unity where it says
+  /// nothing.
+  factory fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return const EffectChannels();
+    final placement = json['placement'];
+    final level = json['level'];
+    return EffectChannels(
+      input: _inputs[json['input']] ?? 0,
+      output: _outputs[json['output']] ?? 0,
+      placement: placement is num ? placement.toDouble() : 0,
+      level: level is num ? level.toDouble() : 1,
+    );
+  }
+
+  static const Map<String, int> _inputs = {
+    'stereo': 0,
+    'left': 1,
+    'right': 2,
+    'monoSum': 3,
+  };
+  static const Map<String, int> _outputs = {'stereo': 0, 'mono': 1};
+
+  /// Which channels it reads.
+  final int input;
+
+  /// Which channels it writes.
+  final int output;
+
+  /// Its place between left (-1) and right (1).
+  final double placement;
+
+  /// Its gain.
+  final double level;
+
+  /// Whether [other] is the same handling. The log holds 32-bit values and
+  /// the snapshot 64-bit ones, so the gains compare within a float's
+  /// precision.
+  bool matches(EffectChannels other) =>
+      input == other.input &&
+      output == other.output &&
+      (placement - other.placement).abs() < 1e-6 &&
+      (level - other.level).abs() < 1e-6;
+}
+
 /// One device a chain slot needs: an effect the slot held during the take.
 @immutable
 class SlotTimeline {
   /// Creates a [SlotTimeline].
   const new({
     required this.type,
+    required this.channels,
     required this.params,
     required this.enabled,
     this.switching,
@@ -185,6 +247,10 @@ class SlotTimeline {
 
   /// The `le_fx_type` it runs.
   final int type;
+
+  /// Its channel handling, which no plugin parameter can change: an entry
+  /// that takes another gets a device of its own.
+  final EffectChannels channels;
 
   /// Its settings when the take starts: the arm snapshot's for the effect
   /// the slot held at arm, the kind's defaults for one that came later.
@@ -260,11 +326,16 @@ class _Steps {
 
 /// A slot's device while the timeline is read.
 class _SlotDevice {
-  new(this.type, List<double> params, {required int frame})
+  new(this.type, this.channels, List<double> params, {required int frame})
     : _arm = frame == 0,
       _start = List.of(params.take(segnoPlugins[type]!.parameters.length));
 
   final int type;
+  final EffectChannels channels;
+
+  /// Whether it stands for an entry of [type] with [channels].
+  bool holds(int type, EffectChannels channels) =>
+      this.type == type && this.channels.matches(channels);
 
   /// Whether the slot held it at arm, so it starts as the slot did.
   final bool _arm;
@@ -283,6 +354,7 @@ class _SlotDevice {
 
   SlotTimeline timeline(double Function(int) toBeat) => SlotTimeline(
     type: type,
+    channels: channels,
     params: _start,
     enabled: _on!.initial != 0,
     switching: _on!.lane(toBeat),
@@ -312,6 +384,7 @@ class _Chain {
       final type = entry['type'];
       chain.types[s] = type is num ? type.toInt() : 0;
       chain.enabled[s] = entry['enabled'] != false;
+      chain.channels[s] = EffectChannels.fromJson(entry['channels']);
       final params = entry['params'];
       final defaults = _defaults(chain.types[s]);
       for (var p = 0; p < defaults.length; p++) {
@@ -326,6 +399,10 @@ class _Chain {
   int count;
   final List<int> types = List.filled(kChainSlots, 0);
   final List<bool> enabled = List.filled(kChainSlots, true);
+  final List<EffectChannels> channels = List.filled(
+    kChainSlots,
+    const EffectChannels(),
+  );
   final List<List<double>> params = [
     for (var s = 0; s < kChainSlots; s++) List.filled(_kParams, 0),
   ];
@@ -343,10 +420,20 @@ class _Chain {
     return s;
   }
 
-  int setEntry(int s, int type, {required bool on, required bool renewed}) {
+  /// An entry that is not [renewed] but is not the type the slot holds here
+  /// landed between the arm snapshot and the arm: it starts here.
+  int setEntry(
+    int s,
+    int type, {
+    required EffectChannels handling,
+    required bool on,
+    required bool renewed,
+  }) {
     if (s < 0 || s >= kChainSlots) return s;
+    final starts = renewed || types[s] != type;
     types[s] = type;
-    if (renewed) _seedDefaults(s);
+    if (starts) _seedDefaults(s);
+    channels[s] = handling;
     enabled[s] = on;
     return s;
   }
@@ -419,12 +506,19 @@ final class _LaneCodes extends _OwnerCodes {
   int? apply(RawLogEntry e, _Chain chain) {
     final p = e.payload;
     if (e.code == _entry) {
-      // {uint8 channel, lane, index, flags, in, out, type, rack; ...}
+      // {uint8 channel, lane, index, flags, in, out, type, rack;
+      //  float placement, level}
       if (p.getUint8(0) != channel || p.getUint8(1) != lane) return null;
       final flags = p.getUint8(3);
       return chain.setEntry(
         p.getUint8(2),
         p.getUint8(6),
+        handling: EffectChannels(
+          input: p.getUint8(4),
+          output: p.getUint8(5),
+          placement: _f32(p, 8),
+          level: _f32(p, 12),
+        ),
         on: flags & 1 != 0,
         renewed: flags & 2 != 0,
       );
