@@ -45,6 +45,7 @@ import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/appliance/visible_area_fit.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
@@ -610,6 +611,8 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
+        // The Library's Use as backing hands it a file.
+        RepositoryProvider<BackingPlayer>.value(value: _runtime.backingPlayer),
         // Shared by the stage and the auto-stop notice above it.
         RepositoryProvider(create: (_) => SavedNoticeHold()),
       ],

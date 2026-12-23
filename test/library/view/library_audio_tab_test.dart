@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,6 +13,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/backing/application/backing_player.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
@@ -25,6 +28,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/mock_backing_player.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -153,6 +157,7 @@ void main() {
     Stream<LooperState> looperStates = const Stream.empty(),
     GuardRegistry? guards,
     StorageCubit? storageCubit,
+    BackingPlayer? backing,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: const LooperState());
@@ -167,6 +172,9 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
+          RepositoryProvider<BackingPlayer>.value(
+            value: backing ?? mockBackingPlayer(),
+          ),
           RepositoryProvider<GuardRegistry>.value(
             value: guards ?? GuardRegistry(),
           ),
@@ -690,6 +698,102 @@ void main() {
     verify(() => performance.renameCapture(single, 'Evening loopx')).called(2);
     expect(inCard(find.text('Evening loopx')), findsOneWidget);
   });
+
+  testWidgets('Use as backing hands the file to the backing player and says '
+      'it is loaded', (tester) async {
+    final player = mockBackingPlayer();
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+
+    verify(
+      () => player.importFile(
+        '${single.path}/${single.masterParts.single.file}',
+        name: 'Evening loop.wav',
+      ),
+    ).called(1);
+    expect(find.text(l10n.libraryBackingLoaded), findsOneWidget);
+
+    // The line belongs to that file.
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingLoaded), findsNothing);
+  });
+
+  testWidgets('Use as backing asks before it stops a playing file', (
+    tester,
+  ) async {
+    final player = mockBackingPlayer(
+      state: const BackingState(
+        loaded: BackingItem(digest: 'x', name: 'Click.wav'),
+        player: BackingPlayerState(transport: BackingTransport.playing),
+      ),
+    );
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+    expect(find.text(l10n.libraryBackingReplaceTitle), findsOneWidget);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    verifyNever(() => player.importFile(any(), name: any(named: 'name')));
+
+    await press(tester, 'library_audio_use_as_backing');
+    await tester.tap(find.text(l10n.libraryBackingReplace));
+    await tester.pumpAndSettle();
+    verify(() => player.useAsBacking(any(), confirmed: true)).called(1);
+  });
+
+  testWidgets('a file being added dims what would move or delete it', (
+    tester,
+  ) async {
+    final player = mockBackingPlayer(
+      import: () => Completer<BackingAsset>().future,
+    );
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+
+    expect(
+      find.text(l10n.libraryBackingAdding('Evening loop')),
+      findsOneWidget,
+    );
+    for (final key in ['use_as_backing', 'rename', 'delete']) {
+      expect(
+        tester.widget<SetupButton>(find.byKey(Key('library_audio_$key'))).onTap,
+        isNull,
+        reason: key,
+      );
+    }
+  });
+
+  for (final (reason, line) in [
+    (
+      BackingFailureReason.storage,
+      (AppLocalizations l) => l.libraryBackingNotCopied,
+    ),
+    (
+      BackingFailureReason.damaged,
+      (AppLocalizations l) => l.libraryBackingFailed,
+    ),
+  ]) {
+    testWidgets('Use as backing says why it failed: ${reason.name}', (
+      tester,
+    ) async {
+      final player = mockBackingPlayer(
+        import: () => Future.error(BackingFailure(reason)),
+      );
+      await openAudio(tester, backing: player);
+      await tester.tap(row(single.path));
+      await tester.pumpAndSettle();
+      await press(tester, 'library_audio_use_as_backing');
+      expect(find.text(line(l10n)), findsOneWidget);
+    });
+  }
 
   testWidgets('a session export has no Rename: its session is renamed in '
       'Sessions', (tester) async {

@@ -65,6 +65,11 @@ class BackingPlayer {
 
   // ---- the prepared list ----
 
+  /// Copies the file at [path] into the backing player's store as [name].
+  /// Throws a [BackingFailure].
+  Future<BackingAsset> importFile(String path, {required String name}) =>
+      _repository.store.import(path, name: name);
+
   /// Adds [asset] to the end of the prepared list; already prepared, it
   /// stays where it is. Selects it.
   Future<void> addToPrepared(BackingAsset asset) async {

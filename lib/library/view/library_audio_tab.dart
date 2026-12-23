@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:performance_repository/performance_repository.dart'
@@ -8,6 +9,7 @@ import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
 import 'package:segno/library/view/library_eject.dart';
@@ -47,7 +49,13 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
   }
 
   @override
-  Widget build(BuildContext context) =>
+  Widget build(BuildContext context) => MultiBlocListener(
+    listeners: [
+      BlocListener<LibraryAudioCubit, LibraryAudioState>(
+        listenWhen: (previous, current) =>
+            previous.selectedKey != current.selectedKey,
+        listener: (context, _) => context.read<LibraryBackingCubit>().dismiss(),
+      ),
       BlocListener<LibraryAudioCubit, LibraryAudioState>(
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
@@ -59,18 +67,20 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
           }
           unawaited(askLibraryExport(context, state.export!));
         },
-        child: const Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LibraryListFrame(
-              chips: LibraryAudioChips(),
-              headings: LibraryAudioHeadings(),
-              rows: LibraryAudioRows(),
-            ),
-            Expanded(child: LibraryAudioSide()),
-          ],
+      ),
+    ],
+    child: const Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LibraryListFrame(
+          chips: LibraryAudioChips(),
+          headings: LibraryAudioHeadings(),
+          rows: LibraryAudioRows(),
         ),
-      );
+        Expanded(child: LibraryAudioSide()),
+      ],
+    ),
+  );
 }
 
 /// The header's `Search audio`.
@@ -716,7 +726,8 @@ class LibraryAudioFoot extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LibraryAudioLine(name: item.name),
-            if (item is LibraryRecording) const LibraryRecordingActions(),
+            LibraryBackingLine(item: item),
+            LibraryAudioUseActions(item: item),
           ],
         ),
         LibraryAudioSideActions(
@@ -804,29 +815,122 @@ class LibraryFootSwitcher extends StatelessWidget {
   );
 }
 
-/// A recording's row over `Copy to USB`: `Rename`.
-class LibraryRecordingActions extends StatelessWidget {
-  /// Creates the row of the selected recording.
-  const new({super.key});
+/// The row over `Copy to USB`: `Use as backing`, and a recording's `Rename`.
+class LibraryAudioUseActions extends StatelessWidget {
+  /// Creates the row of [item].
+  const new({required this.item, super.key});
+
+  /// The file.
+  final LibraryAudioItem item;
+
+  /// Asks before it stops a backing file that plays.
+  Future<void> _useAsBacking(BuildContext context) async {
+    final l10n = context.l10n;
+    final cubit = context.read<LibraryBackingCubit>();
+    final playing = cubit.playing;
+    if (playing != null &&
+        !await showConfirmSheet(
+          context,
+          title: l10n.libraryBackingReplaceTitle,
+          body: l10n.libraryBackingReplaceBody(playing, item.name),
+          confirmLabel: l10n.libraryBackingReplace,
+        )) {
+      return;
+    }
+    await cubit.use(item, replace: playing != null);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     // What holds the take from Delete holds it from a rename.
     final held = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
     );
+    final adding = context.select<LibraryBackingCubit, bool>(
+      (c) => c.state is LibraryBackingRunning,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
+        spacing: 12,
         children: [
           SetupButton(
-            key: const Key('library_audio_rename'),
-            label: context.l10n.sessionRename,
-            onTap: held
+            key: const Key('library_audio_use_as_backing'),
+            label: l10n.libraryUseAsBacking,
+            onTap: held || adding
                 ? null
-                : () => unawaited(renameLibraryRecording(context)),
+                : () => unawaited(_useAsBacking(context)),
           ),
+          if (item is LibraryRecording)
+            SetupButton(
+              key: const Key('library_audio_rename'),
+              label: l10n.sessionRename,
+              onTap: held || adding
+                  ? null
+                  : () => unawaited(renameLibraryRecording(context)),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+/// The line over the actions about `Use as backing`: that a file is being
+/// added, that this one is loaded, or why it is not.
+class LibraryBackingLine extends StatelessWidget {
+  /// Creates the line for [item].
+  const new({required this.item, super.key});
+
+  /// The selected file.
+  final LibraryAudioItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final state = context.watch<LibraryBackingCubit>().state;
+    final (text, failed) = switch (state) {
+      LibraryBackingRunning(:final name) => (
+        l10n.libraryBackingAdding(name),
+        false,
+      ),
+      LibraryBackingDone(:final key, :final loaded) when key == item.key => (
+        loaded ? l10n.libraryBackingLoaded : l10n.libraryBackingAdded,
+        false,
+      ),
+      LibraryBackingFailed(:final key, :final reason, added: true)
+          when key == item.key =>
+        (
+          switch (reason) {
+            BackingFailureReason.notRunning => l10n.libraryBackingAddedNoDevice,
+            BackingFailureReason.noMemory => l10n.libraryBackingAddedNoMemory,
+            _ => l10n.libraryBackingAddedNotLoaded,
+          },
+          true,
+        ),
+      LibraryBackingFailed(:final key, :final reason) when key == item.key => (
+        switch (reason) {
+          BackingFailureReason.tooLong => l10n.libraryBackingTooLong,
+          BackingFailureReason.storage => l10n.libraryBackingNotCopied,
+          BackingFailureReason.busy => l10n.libraryAudioExportBusy,
+          _ => l10n.libraryBackingFailed,
+        },
+        true,
+      ),
+      _ => (null, false),
+    };
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Semantics(
+        liveRegion: true,
+        child: AppText(
+          text,
+          key: const Key('library_backing_line'),
+          style: failed
+              ? _line(context).copyWith(color: context.libraryPalette.failure)
+              : _line(context),
+        ),
       ),
     );
   }
@@ -898,8 +1002,11 @@ class LibraryAudioSideActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     // A copy of this take holds it; the line names the copy.
-    final deleteHeld = context.select<LibraryAudioCubit, bool>(
+    final copied = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
+    );
+    final adding = context.select<LibraryBackingCubit, bool>(
+      (c) => c.state is LibraryBackingRunning,
     );
     return Row(
       children: switch (item) {
@@ -913,7 +1020,7 @@ class LibraryAudioSideActions extends StatelessWidget {
           SetupButton(
             key: const Key('library_audio_delete'),
             label: l10n.libraryDeleteSession,
-            onTap: deleteHeld ? null : () => unawaited(_delete(context)),
+            onTap: copied || adding ? null : () => unawaited(_delete(context)),
           ),
         ],
         LibraryMixdown() => [
