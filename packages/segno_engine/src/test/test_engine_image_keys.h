@@ -166,6 +166,66 @@ static void test_image_keys_never_name_a_written_over_take(void) {
   }
 }
 
+/* A device that goes away partway through an overdub's first pass puts the
+ * take back sample for sample, so it comes back under its key; one that goes
+ * away in the second pass puts back the first, which no key named. */
+static void test_image_keys_survive_a_reopen(void) {
+  printf("test_image_keys_survive_a_reopen\n");
+  float out[64];
+  uint32_t k[IK_MAX];
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(ik_read(e, 0, k) == 1);
+  const uint32_t base = k[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  process_const(e, 0.5f, 2, out);
+  CHECK(reopen_same(e) == LE_REOPEN_RETAINED);
+  CHECK(ik_read(e, 0, k) == 1 && k[0] == base);
+
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  process_const(e, 0.5f, LOOP_N, out);
+  le_engine_drain_events(e);
+  process_const(e, 0.5f, 2, out);
+  CHECK(reopen_same(e) == LE_REOPEN_RETAINED);
+  CHECK(ik_read(e, 0, k) == 2 && k[0] == base && k[1] != base);
+  le_engine_destroy(e);
+}
+
+/* A Record press the engine refuses takes no key from the cleared take it
+ * would have recorded over. */
+static void test_image_keys_survive_a_refused_record(void) {
+  printf("test_image_keys_survive_a_refused_record\n");
+  uint32_t before[IK_MAX];
+  uint32_t k[IK_MAX];
+  le_engine* e = make_configured_engine();
+  float out[64];
+  record_base_loop(e, 1.0f);
+  ik_dub(e, 2);
+  /* Another track keeps the grid, so the new take would zero its slot. */
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  process_const(e, 1.0f, LOOP_N, out);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  const int32_t n = ik_read(e, 0, before);
+  CHECK(n == 3);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  /* The callback has not applied the Clear yet, so the press is refused,
+   * having looked at a slot the cleared take's layers hold. */
+  CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+  const le_record_image image = {
+      .revision = 1, .lane_mask = 1, .gain = {1.0f}};
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_ERR_NOT_READY);
+  drain(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  /* The Clear itself is on the Redo side, over the same take. */
+  CHECK(ik_read(e, 0, k) >= n);
+  for (int32_t i = 0; i < n; ++i) CHECK(k[i] == before[i]);
+  le_engine_destroy(e);
+}
+
 /* A length edit and a Bounce keep the image they put aside, and give it back
  * under its own key. */
 static void test_image_keys_survive_length_and_bounce(void) {

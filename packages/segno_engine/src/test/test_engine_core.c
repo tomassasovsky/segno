@@ -42737,6 +42737,8 @@ int main(void) {
   SHARD(test_image_keys_follow_their_images);
   SHARD(test_image_keys_never_name_a_written_over_take);
   SHARD(test_image_keys_survive_length_and_bounce);
+  SHARD(test_image_keys_survive_a_reopen);
+  SHARD(test_image_keys_survive_a_refused_record);
   SHARD(test_image_keys_of_an_import_are_new);
   SHARD(test_cache_batch_matches_per_lane);
 

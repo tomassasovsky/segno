@@ -605,11 +605,9 @@ class SessionCubit({
     }
   }
 
-  /// Records what the just-opened session [id] put in the rig: its audio, and
-  /// the rig's fingerprint; when that cannot be taken it is unknown, and the
-  /// next Open preserves (the safe side).
-  Future<void> _recordOpened(SessionId id) async {
-    _repository.noteOpened(id);
+  /// Records the just-opened rig's fingerprint; when it cannot be taken it is
+  /// unknown, and the next Open preserves (the safe side).
+  Future<void> _recordOpened() async {
     try {
       _savedFingerprint = await _liveFingerprint();
     } on Object {
@@ -757,7 +755,7 @@ class SessionCubit({
             path: path,
             conversion: conversion,
           );
-          await _recordOpened(id);
+          await _recordOpened();
           return _ActionResult(
             SessionOutcome.loaded,
             currentId: id,
@@ -1093,6 +1091,8 @@ class SessionCubit({
           rethrow;
         }
         applied = true;
+        // At once, before anything can be recorded over the opened audio.
+        _repository.noteOpened(id);
         final notice = conversion == null || path == null
             ? null
             : await _commitConversion(path, conversion);
@@ -1238,7 +1238,7 @@ class SessionCubit({
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
-        await _recordOpened(id);
+        await _recordOpened();
         return _ActionResult(
           SessionOutcome.loaded,
           currentId: id,

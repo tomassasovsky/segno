@@ -181,17 +181,11 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) {
-      /* Handed out for new PCM: no key names it any more (a_src_key). */
-      atomic_store_explicit(&t->a_slot_key[i], 0u, memory_order_relaxed);
-      return i;
-    }
+    if (!used) return i;
   }
   for (int e = 0; e < undo_count; ++e) {
     if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
     *evict = e;
-    atomic_store_explicit(&t->a_slot_key[t->undo_stack[e].slot], 0u,
-                          memory_order_relaxed);
     return t->undo_stack[e].slot;
   }
   return -1;
@@ -212,6 +206,10 @@ static int track_acquire_slot(le_track* t) {
     }
     t->undo_count--;
     le_publish_undo_depth(t);
+  }
+  /* Handed out for new PCM: no key names it any more (a_src_key). */
+  if (slot >= 0) {
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
   }
   return slot;
 }
@@ -2236,6 +2234,8 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
       t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
+                            memory_order_relaxed);
     }
     e->commands_posted += (uint32_t)count;
     /* The batched CLEAR was marked before it was counted: ticket the batch. */

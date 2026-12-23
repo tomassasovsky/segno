@@ -1848,7 +1848,7 @@ typedef struct le_track {
    * settled, so a key names one content: a slot's key is recorded only where
    * its PCM is known (swapped out of live; a first pass's pre-image at
    * retire; an image on a stack, by le_engine_export_image_keys) and cleared
-   * whenever the slot is handed out for new PCM (track_select_slot, session
+   * whenever the slot is handed out for new PCM (track_acquire_slot, session
    * import), so a stale key can never name other audio. A session save tells
    * by these keys whether the images it saved before are still held
    * (SEG-138), so a wrong key there loses a recording. */
@@ -1857,6 +1857,16 @@ typedef struct le_track {
   /* Control-side: how many keys le_engine_export_image_keys has made. They
    * count in the top half of the range, clear of every revision. */
   uint32_t made_keys;
+  /* The keys a take had before its own ending was added to it: its seam fold,
+   * or its effects' tail (le_audio_rev_bump_finished). Written by the audio
+   * thread as a ring, [finished_next] the next entry, and read by
+   * le_engine_export_image_keys, so a session saved before the ending landed
+   * still finds the take. An entry lost from the ring only makes it unknown. */
+  struct {
+    _Atomic uint32_t a_key;
+    _Atomic uint32_t a_was;
+  } finished[LE_POOL_SLOTS];
+  uint32_t finished_next;
   /* Audio-side: the key of the content a fresh overdub session's first pass
    * backs up (its pre-pass image), filed on that pass's shadow at retire;
    * 0 once a later pass of the session runs (its pre-image never sounded
@@ -4084,6 +4094,44 @@ static inline void le_audio_rev_bump(le_track* t) {
 static inline void le_audio_rev_bump_keyed(le_track* t, uint32_t key) {
   le_audio_rev_bump(t);
   if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+}
+
+/* Bumps the revision for the live take's own ending: the PCM changes, so its
+ * renders are stale and it gets a new key, but it is still the same take, and
+ * the key it had is kept beside the new one (finished). Audio thread. The
+ * control thread may have swapped another image live meanwhile; then the
+ * exchange fails, or it stores that image's key over this one. */
+static inline void le_audio_rev_bump_finished(le_track* t) {
+  uint32_t was = atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+  const uint32_t rev =
+      atomic_fetch_add_explicit(&t->a_audio_rev, 1u, memory_order_release) +
+      1u;
+  const uint32_t i = t->finished_next++ % LE_POOL_SLOTS;
+  atomic_store_explicit(&t->finished[i].a_key, 0u, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_was, was, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_key, rev, memory_order_release);
+  (void)atomic_compare_exchange_strong_explicit(
+      &t->a_src_key, &was, rev, memory_order_acq_rel, memory_order_relaxed);
+}
+
+/* The key image [key] had before its own endings were added (finished). */
+static inline uint32_t le_track_unfinished_key(le_track* t, uint32_t key) {
+  for (int32_t i = 0; i < LE_POOL_SLOTS; ++i) {
+    if (atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+        key) {
+      continue;
+    }
+    const uint32_t was =
+        atomic_load_explicit(&t->finished[i].a_was, memory_order_acquire);
+    if (was == 0u ||
+        atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+            key) {
+      return key;
+    }
+    key = was;
+    i = -1; /* a tail after a seam fold: keys only go back, so this ends */
+  }
+  return key;
 }
 
 /* The key of a take that has settled, or 0 while anything still writes it. */

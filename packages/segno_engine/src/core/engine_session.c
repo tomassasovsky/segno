@@ -318,7 +318,8 @@ int32_t le_engine_export_image_keys(le_engine* engine, int32_t channel,
     if (slot < 0) return n;
     if (n >= max) continue;
     if (slot == live) {
-      keys[n] = atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+      keys[n] = le_track_unfinished_key(
+          t, atomic_load_explicit(&t->a_src_key, memory_order_acquire));
       continue;
     }
     uint32_t key =
@@ -329,7 +330,7 @@ int32_t le_engine_export_image_keys(le_engine* engine, int32_t channel,
       key = 0x80000000u | ++t->made_keys;
       atomic_store_explicit(&t->a_slot_key[slot], key, memory_order_relaxed);
     }
-    keys[n] = key;
+    keys[n] = le_track_unfinished_key(t, key);
   }
 }
 

@@ -1544,7 +1544,9 @@ class SessionRepository {
   /// before the capture is seen. Audio is lost when a lane the bundle holds
   /// is missing or holds fewer layers, or when a take or layer the bundle was
   /// given is no longer in the rig: recorded over, or undone and then
-  /// replaced. Layers added on top lose nothing. What the bundle was given is
+  /// replaced. A layer the engine dropped itself counts too: the oldest, when
+  /// a track's history is full, and a snapped take's length as pressed, once
+  /// another track has content. Layers added on top lose nothing. What the bundle was given is
   /// known from this run's last [save] or [noteOpened]; a bundle holding
   /// audio that neither covers, or whose manifest cannot be read, counts as
   /// losing it. No audio is read from the disk to tell.

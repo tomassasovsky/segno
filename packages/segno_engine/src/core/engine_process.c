@@ -3257,7 +3257,10 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
         while (left > 0) {
           left -= le_dub_run_copy(e, t, base, k, off, &vpos, &vseg, left, 1);
         }
-        le_audio_rev_bump(t); /* [R1] reopen: the partial pass is reverted */
+        /* [R1] reopen: the partial pass is reverted. Of a session's first
+         * pass, the image back in live is the one before the session. */
+        le_audio_rev_bump_keyed(t, t->pass_key);
+        t->pass_key = 0;
       }
     }
     /* #730: a rec/dub continuation whose first pass never completed. Live is
@@ -11476,7 +11479,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
        * the un-crossfaded head as current — a copy spanning the fold would
        * publish torn content, and one completing just before it would replay
        * exactly the click this fold removes. */
-      le_audio_rev_bump(tr);
+      le_audio_rev_bump_finished(tr);
     }
   }
 
