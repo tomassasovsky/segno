@@ -134,6 +134,7 @@ void main() {
     List<String>? trackNames,
     int fxRoomNs = 7192,
     bool largeText = false,
+    bool lowInternalSpace = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -242,6 +243,9 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider(
+              create: (_) => testStorageCubit(low: lowInternalSpace),
+            ),
           ],
           child: DefaultAssetBundle(
             bundle: TestAssetBundle(),
@@ -324,23 +328,29 @@ void main() {
     await shot('listen');
   });
 
-  scene('Library: a failed save', (tester) async {
-    // The line reports a save taken while the Library is open.
-    final states = StreamController<SessionState>();
-    addTearDown(states.close);
-    await pump(tester, states: states.stream);
-    states.add(
-      SessionState(
-        status: SessionStatus.failure,
-        error: SessionError.saveFailed,
-        currentSessionId: 's-1',
-        currentSessionName: 'Evening loop',
-        sessions: _catalog,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await shot('save_failed');
-  });
+  for (final (name, low) in [
+    ('save_failed', false),
+    ('save_failed_low_storage', true),
+  ]) {
+    scene('Library: $name', (tester) async {
+      // The line reports a save taken while the Library is open.
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await pump(tester, states: states.stream, lowInternalSpace: low);
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.saveFailed,
+          currentSessionId: 's-1',
+          currentSessionName: 'Evening loop',
+          sessions: _catalog,
+          failureCount: 1,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await shot(name);
+    });
+  }
 
   scene('New session: the sheet (the board)', (tester) async {
     await pump(tester);
