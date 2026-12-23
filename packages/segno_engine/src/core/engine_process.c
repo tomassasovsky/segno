@@ -13031,7 +13031,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       store_f32(&ln->a_peak_bits, lane_peak[t][l]);
       if (recording) store_i32(&ln->a_len, rp > 0 ? rp : 0);
       /* #595: latch "this lane captured audio it could still give back" on
-       * exactly the WRITING lanes — the in-range-input predicate mirrors the
+       * exactly the WRITING lanes — the in-range-source predicate mirrors the
        * per-frame capture in mix_tracks_frame (an out-of-range or unrouted
        * lane writes nothing and must not read recoverable: a_len alone can't
        * tell, the shared write head grows it on every active lane). Reads the
@@ -13041,7 +13041,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
        * Cleared only on the control thread (history death / lane reset). */
       if (capturing && !load_i32(&ln->a_recoverable)) {
         const int32_t ic = load_i32(&ln->a_input_channel);
-        if (ic >= 0 && ic < ch_in) store_i32(&ln->a_recoverable, 1);
+        if ((ic >= 0 && ic < ch_in) || le_source_is_instrument(ic)) {
+          store_i32(&ln->a_recoverable, 1);
+        }
       }
     }
     store_f32(&e->tracks[t].a_trk_rms_bits,
