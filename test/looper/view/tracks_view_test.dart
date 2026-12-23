@@ -5423,6 +5423,15 @@ void main() {
         );
         whenListen(performanceRecorder, states.stream, initialState: take);
         seed(const LooperState(tracks: [Track()]));
+        if (!message) {
+          backing = stageBacking(
+            const BackingCubitState(
+              backing: BackingState(
+                loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              ),
+            ),
+          );
+        }
         Future<void> settle() async {
           for (var frame = 0; frame < 60; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
@@ -5453,13 +5462,18 @@ void main() {
           ),
         );
         await settle();
-        expect(find.bySemanticsLabel('Low space, Dropouts'), findsOneWidget);
+        expect(find.semantics.byLabel('Low space, Dropouts'), findsOne);
         expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
         expect(tester.getRect(timer), timerBefore);
         expect(tester.getRect(words), messageBefore);
 
         if (message) {
           notices.clear('lost');
+          // The message keeps its room while it fades.
+          for (var frame = 0; frame < 6; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(tester.getRect(words), messageBefore);
+          }
           await settle();
           expect(find.byKey(const Key('stage_rec_low_space')), findsOneWidget);
           expect(find.byKey(const Key('stage_rec_dropouts')), findsOneWidget);

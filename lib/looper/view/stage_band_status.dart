@@ -622,8 +622,8 @@ class _TimerPill extends StatelessWidget {
 /// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
 /// audio was lost, one over the other when both hold. They go with the take.
 ///
-/// [short], they are one triangle in the gap after the timer and take no room
-/// in the band, so a message or a narrow window loses nothing to them.
+/// [short], or with less room than the words need, they are one triangle in
+/// the gap after the timer and take no room in the band.
 class StageRecWarnings extends StatelessWidget {
   /// Creates a [StageRecWarnings].
   const new({this.short = false, super.key});
@@ -651,43 +651,61 @@ class StageRecWarnings extends StatelessWidget {
     // The mark's place never moves: it stands in the gap after the timer. The
     // words are cut to their own box as they go, so they never cross the
     // timer.
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        StageMorph(
-          child: short && words.isNotEmpty
-              ? _RecWarningMark(
-                  key: const ValueKey('stage_rec_warning_mark'),
-                  label: words.join(', '),
-                )
-              : StageMorph.nothing,
-        ),
-        ClipRect(
-          child: StageMorph(
-            gap: StageBandStatus.gap,
-            child: short || words.isEmpty
-                ? StageMorph.nothing
-                : Column(
-                    key: ValueKey((lowSpace, dropouts)),
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      if (lowSpace)
-                        _RecWarning(
-                          key: const Key('stage_rec_low_space'),
-                          word: l10n.stageRecLowSpace,
+    final style = _RecWarning._style(context);
+    final wordsWidth = words.fold<double>(
+      0,
+      (width, word) => math.max(
+        width,
+        _RecWarning._mark +
+            _RecWarning._spacing +
+            noticeTextWidth(context, word, style).ceilToDouble() +
+            StageBandStatus.gap,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final short = this.short || box.maxWidth < wordsWidth;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StageMorph(
+              child: short && words.isNotEmpty
+                  ? _RecWarningMark(
+                      key: const ValueKey('stage_rec_warning_mark'),
+                      label: words.join(', '),
+                    )
+                  : StageMorph.nothing,
+            ),
+            Flexible(
+              child: ClipRect(
+                child: StageMorph(
+                  gap: StageBandStatus.gap,
+                  child: short || words.isEmpty
+                      ? StageMorph.nothing
+                      : Column(
+                          key: ValueKey((lowSpace, dropouts)),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            if (lowSpace)
+                              _RecWarning(
+                                key: const Key('stage_rec_low_space'),
+                                word: l10n.stageRecLowSpace,
+                              ),
+                            if (dropouts)
+                              _RecWarning(
+                                key: const Key('stage_rec_dropouts'),
+                                word: l10n.stageRecDropouts,
+                              ),
+                          ],
                         ),
-                      if (dropouts)
-                        _RecWarning(
-                          key: const Key('stage_rec_dropouts'),
-                          word: l10n.stageRecDropouts,
-                        ),
-                    ],
-                  ),
-          ),
-        ),
-      ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -700,16 +718,17 @@ class _RecWarningMark extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    liveRegion: true,
-    label: label,
-    child: SizedBox(
-      width: 0,
-      height: StageBandStatus.gap,
-      child: OverflowBox(
-        alignment: Alignment.centerRight,
-        maxWidth: StageBandStatus.gap,
+  Widget build(BuildContext context) => SizedBox(
+    width: 0,
+    height: StageBandStatus.gap,
+    child: OverflowBox(
+      alignment: Alignment.centerRight,
+      maxWidth: StageBandStatus.gap,
+      // Inside the box with a size: a reader never sees a node 0 wide.
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        label: label,
         child: Center(
           child: StageGlyphView(
             glyph: StageGlyph.warn,
@@ -728,6 +747,17 @@ class _RecWarning extends StatelessWidget {
 
   final String word;
 
+  static const double _mark = 24;
+  static const double _spacing = 10;
+
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.stagePalette.amber,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  );
+
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
@@ -736,24 +766,14 @@ class _RecWarning extends StatelessWidget {
     child: ExcludeSemantics(
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: 10,
+        spacing: _spacing,
         children: [
           StageGlyphView(
             glyph: StageGlyph.warn,
             color: context.stagePalette.amber,
-            size: 24,
+            size: _mark,
           ),
-          AppText(
-            word,
-            maxLines: 1,
-            style: TextStyle(
-              color: context.stagePalette.amber,
-              fontFamily: SurfaceTheme.displayFont,
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              height: 1.2,
-            ),
-          ),
+          AppText(word, maxLines: 1, style: _style(context)),
         ],
       ),
     ),
