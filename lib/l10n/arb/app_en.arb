@@ -6685,9 +6685,21 @@
     "@powerUpdateTitle": {
         "description": "Power dialog title while an update downloads or installs, online or from a USB drive (#1494). The only action is Keep playing."
     },
-    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes. To check, press the power button again later: when Power options open, it has finished. If it succeeded, the Updates page in Settings says Ready to install.",
+    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes.",
     "@powerUpdateBody": {
-        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page, which shows neither a USB install's progress nor its failure once the player has left the page. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
+        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). The sheet turns into Power options by itself when the install ends."
+    },
+    "powerUpdateProgress": "Installing Segno {version} · {percent}%",
+    "@powerUpdateProgress": {
+        "description": "Under powerUpdateBody, for an online update this run started: its version, and how much of the download and install is done.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            },
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "storageEjectStuck": "Still ejecting. If it does not finish, unplug the drive.",
     "@storageEjectStuck": {

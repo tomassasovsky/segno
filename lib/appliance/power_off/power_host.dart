@@ -99,6 +99,16 @@ String? _stagedUpdate(BuildContext context) {
   return update == null ? null : stagedUpdateVersion(update);
 }
 
+/// The online install the mounted update owner is running. Null for a USB
+/// install, whose progress its own page holds, and for one that an earlier
+/// run started, which reports none.
+UpdateInstall? _updateInstall(BuildContext context) {
+  final update = _maybeRead<UpdateCubit>(context)?.state;
+  final version = update?.available?.version;
+  if (update?.phase != UpdatePhase.downloading || version == null) return null;
+  return (version: '$version', percent: (update!.progress * 100).round());
+}
+
 /// Listens for the rear power button, shows Power options, and runs Save As.
 ///
 /// Mounted under LooperPage so it can read SessionCubit and the app-wide
@@ -129,28 +139,35 @@ class _PowerHostState extends State<PowerHost> {
   Widget build(BuildContext context) {
     final cubit = _maybeRead<PowerCubit>(context);
     if (cubit == null) return widget.child;
-    final power = BlocListener<PowerCubit, PowerState>(
-      listenWhen: (previous, current) => previous.phase != current.phase,
-      listener: _onPhase,
-      child: widget.child,
-    );
-    if (_maybeRead<PowerInputsCubit>(context) == null) return power;
     return MultiBlocListener(
       listeners: [
-        // A short press of the rear power button opens Power options.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.powerKeyPresses != current.powerKeyPresses,
-          listener: (context, _) => cubit.press(_snapshot()),
+        BlocListener<PowerCubit, PowerState>(
+          listenWhen: (previous, current) => previous.phase != current.phase,
+          listener: _onPhase,
         ),
-        // A pedal press dismisses them.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.pedalPresses != current.pedalPresses,
-          listener: (context, _) => cubit.dismiss(),
-        ),
+        if (_maybeRead<UpdateCubit>(context) != null)
+          // The refusal that waits for an install ends with it (SEG-182).
+          BlocListener<UpdateCubit, UpdateState>(
+            listenWhen: (previous, current) =>
+                previous.installInFlight && !current.installInFlight,
+            listener: (context, _) => cubit.updateEnded(_snapshot()),
+          ),
+        if (_maybeRead<PowerInputsCubit>(context) != null) ...[
+          // A short press of the rear power button opens Power options.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.powerKeyPresses != current.powerKeyPresses,
+            listener: (context, _) => cubit.press(_snapshot()),
+          ),
+          // A pedal press dismisses them.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.pedalPresses != current.pedalPresses,
+            listener: (context, _) => cubit.dismiss(),
+          ),
+        ],
       ],
-      child: power,
+      child: widget.child,
     );
   }
 
@@ -199,10 +216,12 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
-      stagedUpdate: _stagedUpdate(context),
+      stagedUpdate: () => _stagedUpdate(context),
+      updateInstall: () => _updateInstall(context),
       changes: [
         context.read<LooperBloc>().stream,
         ?_maybeRead<BackingCubit>(context)?.stream,
+        ?_maybeRead<UpdateCubit>(context)?.stream,
       ],
     );
     // The host popped it (the save started, idle, goodbye), or opened

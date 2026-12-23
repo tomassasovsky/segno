@@ -295,6 +295,29 @@ void main() {
       await cubit.close();
     });
 
+    test('updateEnded turns only the update refusal into Power options, or '
+        'into what still refuses', () async {
+      final cubit = build()..updateEnded(named);
+      expect(cubit.state.phase, PowerPhase.idle);
+
+      cubit
+        ..press(update)
+        ..updateEnded(update);
+      expect(cubit.state.refusal, PowerRefusal.update);
+      cubit.updateEnded(named);
+      expect(cubit.state, const PowerState(phase: PowerPhase.options));
+
+      cubit
+        ..dismiss()
+        ..press(update)
+        ..updateEnded(const PowerSnapshot(takeInFlight: true));
+      expect(cubit.state.refusal, PowerRefusal.take);
+      cubit.updateEnded(named);
+      expect(cubit.state.refusal, PowerRefusal.take);
+      expect(log, isEmpty);
+      await cubit.close();
+    });
+
     test('an install that ended lets the restart through: Install and '
         'restart reboots', () async {
       final cubit = build()..restart(update, save: save);

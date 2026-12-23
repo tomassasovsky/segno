@@ -87,6 +87,13 @@ class PowerCubit({
     _set(PowerPhase.options);
   }
 
+  /// The update install ended. The refusal that was waiting for it turns
+  /// into Power options, or into whatever else [snapshot] refuses on.
+  void updateEnded(PowerSnapshot snapshot) {
+    if (state.refusal != PowerRefusal.update || _refused(snapshot)) return;
+    _set(PowerPhase.options);
+  }
+
   /// Cancel, Keep playing or Stay on: drops the power UI. No-op once the
   /// save is under way.
   void dismiss() {

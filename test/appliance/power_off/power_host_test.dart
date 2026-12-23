@@ -378,6 +378,66 @@ void main() {
         );
       });
 
+      testWidgets('the open refusal follows the download, and turns into '
+          'Power options with the install line once it has staged '
+          '(SEG-182)', (tester) async {
+        named();
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Installing Segno 1.1.0 · 0%'), findsOneWidget);
+
+        download.add(0.62);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+        expect(cubit.state.refusal, PowerRefusal.update);
+
+        unawaited(download.close());
+        await tester.pump();
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.text('Wait for the update'), findsNothing);
+        expect(find.byKey(const Key('power_dialog')), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+        expect(
+          find.text('Segno 1.1.0 installs during the restart.'),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
+
+      testWidgets('a USB install shows no progress line; its end turns the '
+          'open refusal into Power options, and opens nothing when the '
+          'refusal is gone', (tester) async {
+        // The update cubit listens from setUp, outside the test's fake clock.
+        Future<void> report(UsbInstallReport report) =>
+            tester.runAsync(() async => usbReports.add(report));
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        await report(UsbInstallReport.started);
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Wait for the update'), findsOneWidget);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('power_cancel')));
+        await settle(tester);
+        await report(UsbInstallReport.started);
+        await tester.pump();
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.idle);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+      });
+
       testWidgets('Install and restart waits for a USB install, and reboots '
           'once it has ended', (tester) async {
         named();
