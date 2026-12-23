@@ -107,10 +107,16 @@ class TracksCommands {
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 

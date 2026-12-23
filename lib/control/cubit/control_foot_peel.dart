@@ -70,6 +70,33 @@ extension _FootPeelControl on ControlCubit {
     return true;
   }
 
+  /// Redoes the last undone edit on [channel]. In Peel mode a Redo that peels
+  /// a layer again keeps it for Undo, as a Peel does.
+  EngineResult _redo(int channel) {
+    Track? read() => _looper.state.tracks
+        .where((track) => track.channel == channel)
+        .firstOrNull;
+    final before = state.mode == InteractionMode.peel ? read() : null;
+    final result = _looper.redo(channel: channel);
+    if (before == null || !result.isOk) return result;
+    final after = read();
+    // Only a Peel takes a layer off without adding a step to the history.
+    if (after != null &&
+        after.hasContent &&
+        after.layers == before.layers - 1 &&
+        after.undoDepth == before.undoDepth) {
+      emit(
+        state.copyWith(
+          footPeeled: [
+            ...state.footPeeled,
+            (channel: channel, seq: after.historySeq),
+          ],
+        ),
+      );
+    }
+    return result;
+  }
+
   /// Drops the peeled layers that are back on their tracks, whichever control
   /// brought them back, so a later edit there does not read as a newer edit
   /// than the Peel.

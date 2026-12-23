@@ -40,8 +40,13 @@ class _Engine extends FakeAudioEngine {
   final _peelSeqs = <int, List<int>>{};
   int _seq = 0;
 
+  /// The history steps per recorded channel. A Peel takes a layer and leaves
+  /// a step in its place, so only another edit adds one.
+  late final Map<int, int> _steps = {...layers};
+
   /// Files another edit on [channel], as an overdub does.
   void edit(int channel) {
+    _steps[channel] = _steps[channel]! + 1;
     layers[channel] = layers[channel]! + 1;
     _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
     publish();
@@ -72,7 +77,7 @@ class _Engine extends FakeAudioEngine {
             volume: 1,
             muted: false,
             lengthFrames: 48000,
-            undoDepth: layers[channel]!,
+            undoDepth: _steps[channel]!,
             peelDepth: layers[channel]!,
             historySeq: _peelSeqs[channel]?.lastOrNull ?? 0,
             layerInFlight: draining.contains(channel),
@@ -105,6 +110,21 @@ class _Engine extends FakeAudioEngine {
     _peelSeqs[channel]!.removeLast();
     publish();
     return super.undo(channel: channel);
+  }
+
+  /// Whether the next [redo] brings back an overdub, not a Peel.
+  bool redoesOverdub = false;
+
+  @override
+  le.EngineResult redo({int channel = 0}) {
+    if (redoesOverdub) {
+      edit(channel);
+    } else {
+      layers[channel] = layers[channel]! - 1;
+      _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
+      publish();
+    }
+    return super.redo(channel: channel);
   }
 
   @override
@@ -504,6 +524,41 @@ void main() {
       }
     });
 
+    test('brings back a layer a Redo peeled again, each time', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        for (var i = 0; i < 2; i++) {
+          rig.control.redo(0);
+          await rig.poll();
+          expect(rig.looper.state.tracks[0].layers, 1);
+          await tap(rig, PedalButton.undo);
+          expect(rig.looper.state.tracks[0].layers, 2);
+        }
+        // Then the layer peeled before it.
+        await tap(rig, PedalButton.undo);
+        expect(rig.looper.state.tracks[0].layers, 3);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, hasLength(4));
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('does not take a redone overdub off', () async {
+      final rig = await enter();
+      try {
+        rig.engine.redoesOverdub = true;
+        rig.control.redo(0);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
     test('forgets the last visit', () async {
       final rig = await enter();
       try {
@@ -858,6 +913,41 @@ void main() {
           await _pump(const Duration(milliseconds: 30));
         }
         expect(rig.engine.undos, [0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('a CTRL switch assigned Redo peels the layer again, which Undo in '
+        'Peel brings back', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(
+              press: CommandAction(ControlCommand.redo),
+            ),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control.setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.redoCalls, 1);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0, 0]);
       } finally {
         await rig.close();
       }
