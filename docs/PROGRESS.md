@@ -5018,7 +5018,7 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   through `ccache` when installed, then runs the test binaries side by side,
   each in a `TMPDIR` of its own, and prints each one's output when all are
   done (the failed ones last). `BUILD_JOBS` sets how many run at once (one
-  per CPU). The core suite runs as `SEGNO_CORE_SHARDS` processes (16, on
+  per CPU). The core suite runs as `SEGNO_CORE_SHARDS` processes (32, on
   every machine, so every run splits it the same way): each takes every
   n-th entry of `test_engine_core.c`'s
   `main` (`SEGNO_TEST_TOTAL_SHARDS`, `SEGNO_TEST_SHARD_INDEX`), so every
