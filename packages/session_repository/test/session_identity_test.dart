@@ -42,10 +42,8 @@ void main() {
   }
 
   /// `sha256:` and the digest of [bytes], through the engine's own hash.
-  Future<String> idOf(List<int> bytes) async {
-    final sha = await const NativeStorageIo().digestBytes(
-      Uint8List.fromList(bytes),
-    );
+  String idOf(List<int> bytes) {
+    final sha = const NativeStorageIo().digestBytes(Uint8List.fromList(bytes));
     return 'sha256:$sha';
   }
 
@@ -60,7 +58,7 @@ void main() {
     final layer = firstLayer(manifest());
     expect(
       layer['audioId'],
-      await idOf([
+      idOf([
         ...[0x00, 0x00, 0x00, 0x00],
         ...[0x00, 0x00, 0x00, 0x3f],
         ...[0x00, 0x00, 0x00, 0xbf],
@@ -112,10 +110,7 @@ void main() {
 
     // 16 MiB is 64 windows; other work ran between them.
     expect(turns, greaterThan(10));
-    expect(
-      firstLayer(manifest())['audioId'],
-      await idOf(pcm.buffer.asUint8List()),
-    );
+    expect(firstLayer(manifest())['audioId'], idOf(pcm.buffer.asUint8List()));
   });
 
   test('a layer saved without an identity opens, and is unverified', () async {
@@ -179,10 +174,10 @@ class _ObservedIo extends NativeStorageIo {
   final void Function(bool running) _onHashing;
 
   @override
-  Future<String> digestBytes(Uint8List bytes) async {
+  Future<String> digestBytesInSteps(Uint8List bytes) async {
     _onHashing(true);
     try {
-      return await super.digestBytes(bytes);
+      return await super.digestBytesInSteps(bytes);
     } finally {
       _onHashing(false);
     }

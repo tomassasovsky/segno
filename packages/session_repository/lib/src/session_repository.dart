@@ -1741,7 +1741,7 @@ class SessionRepository {
       channels: channels,
     );
     final payload = Uint8List.sublistView(wav, WavCodec.headerBytes);
-    final digest = await _storageIo.digestBytes(payload);
+    final digest = await _storageIo.digestBytesInSteps(payload);
     await File('$path/$file').writeAsBytes(wav, flush: true);
     debugOnSaveWrite?.call('$path/$file');
     return SessionAudioIdentity(

@@ -27,23 +27,23 @@ void main() {
   Uint8List ascii(String s) => Uint8List.fromList(utf8.encode(s));
 
   group('NativeStorageIo', () {
-    test('digestBytes matches the NIST vectors', () async {
+    test('digestBytes matches the NIST vectors', () {
       const io = NativeStorageIo();
-      expect(await io.digestBytes(Uint8List(0)), _empty);
-      expect(await io.digestBytes(ascii('abc')), _abc);
+      expect(io.digestBytes(Uint8List(0)), _empty);
+      expect(io.digestBytes(ascii('abc')), _abc);
       expect(
-        await io.digestBytes(
+        io.digestBytes(
           ascii('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'),
         ),
         _m448,
       );
       expect(
-        await io.digestBytes(Uint8List(1000000)..fillRange(0, 1000000, 0x61)),
+        io.digestBytes(Uint8List(1000000)..fillRange(0, 1000000, 0x61)),
         _millionA,
       );
     });
 
-    test('digestFile reads exactly the requested range', () async {
+    test('digestFile reads exactly the requested range', () {
       const io = NativeStorageIo();
       final file = File('${dir.path}/range.bin')
         ..writeAsBytesSync(ascii('xyzabcdef'));
@@ -53,11 +53,11 @@ void main() {
       );
       expect(
         io.digestFile(file.path),
-        FileDigested(await io.digestBytes(ascii('xyzabcdef'))),
+        FileDigested(io.digestBytes(ascii('xyzabcdef'))),
       );
       expect(
         io.digestFile(file.path, offset: 6),
-        FileDigested(await io.digestBytes(ascii('def'))),
+        FileDigested(io.digestBytes(ascii('def'))),
       );
       expect(
         io.digestFile(file.path, offset: 9, length: 0),
@@ -86,7 +86,7 @@ void main() {
     });
 
     test('digestBytes crosses its native window without changing the '
-        'digest', () async {
+        'digest, in steps too', () async {
       const io = NativeStorageIo();
       // Two and a half windows of a byte pattern, against the digest of the
       // same bytes read from a file (one native pass, no window).
@@ -96,10 +96,9 @@ void main() {
         bytes[i] = (i * 31 + 7) & 255;
       }
       final file = File('${dir.path}/window.bin')..writeAsBytesSync(bytes);
-      expect(
-        FileDigested(await io.digestBytes(bytes)),
-        io.digestFile(file.path),
-      );
+      expect(FileDigested(io.digestBytes(bytes)), io.digestFile(file.path));
+      expect(await io.digestBytesInSteps(bytes), io.digestBytes(bytes));
+      expect(await io.digestBytesInSteps(Uint8List(0)), _empty);
       // And a window-sized buffer exactly.
       final exact = Uint8List.sublistView(
         bytes,
@@ -108,7 +107,7 @@ void main() {
       );
       File('${dir.path}/exact.bin').writeAsBytesSync(exact);
       expect(
-        FileDigested(await io.digestBytes(exact)),
+        FileDigested(io.digestBytes(exact)),
         io.digestFile('${dir.path}/exact.bin'),
       );
     });
