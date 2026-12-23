@@ -2,15 +2,16 @@
 
 The saved sounds the Library copies to a USB drive (Library > Backups, My
 sounds). This specifies the files that **Copy to USB** writes and that **Add
-from USB** reads, so a sound can be read, or written, without the app's code.
-A saved sound is one effect, or the effects of one rack, with their settings.
+from USB** reads. A saved sound is one or more effects with their settings: a
+single effect, a rack, or everything on an input, a take, a track or an output.
 It holds no audio.
 
 The code is `LibrarySoundsCubit`
 (`lib/library/cubit/library_sounds_cubit.dart`) for the files, `FxUserPreset`
 (`packages/looper_repository/lib/src/models/fx_user_preset.dart`) for a sound,
-and `TrackEffect` (`packages/segno_engine/lib/src/track_effect.dart`) for an
-effect.
+and `track_effect.dart` for an effect, in two layers: the fields and the type
+table are in `packages/segno_engine/lib/src/`, and what is adjusted after a
+file is read is in `packages/looper_repository/lib/src/models/`.
 
 ## Where the files live
 
@@ -38,7 +39,7 @@ name is the `name` field inside the file. The reader does not use the file name.
 | `id` | string, not empty | The sound's identity on the console that wrote it. Required, but Add from USB does not keep it (see "Adding from USB"). |
 | `name` | string, not empty | The name the player gave it. |
 | `chain` | string | The effects, in processing order: a JSON **array encoded as a string**. It is the bare array, not the envelope a session stores (`session-bundle-format.md`, "Chain envelope"). It must hold at least one effect. |
-| `isRack` | bool | Whether the sound was saved from a rack. Required; worked out again when the sound is added. |
+| `isRack` | bool | `true` for a sound with more than one effect, whether or not they were one rack, and for a single effect that was in a rack. Required. |
 | `art` | string | The artwork slug of the rack it came from. Omitted when there is none. A value that is not a string reads as none. |
 
 There is no version field. Unknown fields are ignored.
@@ -53,7 +54,7 @@ Both kinds have these fields:
 
 | Field | Type | When omitted |
 |---|---|---|
-| `type` | int, the engine's effect code (`TrackEffectType.code`; 8 for a plugin) | `0`, no effect |
+| `type` | int, a code from the table below | `0`, no effect |
 | `enabled` | bool; written only when `false` | on |
 | `channels` | object, below | stereo in, stereo out, centre, level 1 |
 | `module` | string: the catalogue's name for the rack pedal | none |
@@ -62,11 +63,37 @@ A built-in effect also has:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `params` | number array | The type's parameters, each normalized to `0..1`, in the type's order. Missing ones take the type's defaults; extra ones are dropped. |
-| `choices` | int | Written only for a type with a list that has grown since it shipped (Slicer, Room Verb): how many choices that list had. A position in a list is saved as a fraction of it, so a file without this field, or with another count, is converted from the shorter list. |
+| `params` | number array | The type's parameters, each normalized to `0..1`, in the order of `TrackEffectType.params`. Missing ones take the type's defaults; extra ones are dropped. |
+| `choices` | int | Written only for the two types with a list that has grown: `20` for Slicer (its first parameter) and `19` for Room reverb (its third). A position in a list is saved as a fraction of it. Without this field, or with another number in it, the position is read as one in the older, shorter list (17 and 16 choices) and converted. |
 | `presetId` | string | The factory preset it was built from. |
-| `variant` | string | The rack family whose version of `module` it is. |
+| `variant` | string | The rack family whose version of `module` it is, such as `Dub Rack`. |
 | `source` | object, name to number | The factory preset's own values for the module. |
+
+The effect types:
+
+| Code | Type | Code | Type | Code | Type |
+|---|---|---|---|---|---|
+| 1 | Drive | 13 | Doubler | 25 | Pumper |
+| 2 | Filter | 14 | Chorus | 26 | Slicer |
+| 3 | Delay | 15 | Wah | 27 | Mode delay |
+| 4 | Tremolo | 16 | Overdrive | 28 | Dual octaver |
+| 5 | Octaver | 17 | Distortion | 29 | Amp |
+| 6 | Echo | 18 | Vinyl | 30 | Modulation |
+| 7 | Reverb | 19 | Degrade | 31 | Room reverb |
+| 8 | Plugin | 20 | LPF | 32 | Smart Tune |
+| 9 | EQ | 21 | Spring reverb | 33 | Studio pitch shift |
+| 10 | Compressor | 22 | Dub reverb | 34 | Vocal pitch shift |
+| 11 | Transient | 23 | Ambience | 35 | Harmonizer |
+| 12 | HP / Gate | 24 | Whammy | | |
+
+A code the app does not know, and a code of 8 without a `plugin` object, reads
+as 0: the sound still loads, with an empty effect in that place. A sound saved
+by a newer version can therefore lose an effect on an older one.
+
+Some versions of a rack pedal fix one or more parameters. When `module` and
+`variant` name such a pedal, those parameters take the fixed values whatever
+`params` says. An effect with a `module` and no `variant` takes the variant its
+`source` and `rack` point to, when they point to one.
 
 A plugin also has:
 
@@ -98,8 +125,10 @@ Copy writes every saved sound. It needs a drive mounted for writing.
   on the console leaves its old file on the drive.
 - **All or nothing.** The files are written to a hidden
   `.segno-export-Sounds` folder inside `Segno/Sounds` and then moved into
-  place. If the copy fails, the files that were there are put back. If power
-  is lost during the move, the next copy to that folder puts them back.
+  place. If the copy fails before they are all in place, the files that were
+  there are put back. If power is lost during the move, the next copy to that
+  folder puts them back. The drive is synced last: if only that fails, the copy
+  is reported as failed and the new files stay.
 
 ## Reading a drive
 
@@ -129,8 +158,8 @@ file.
 
 Names are compared after trimming spaces and without regard to case.
 
-- When two files on the drive hold the same name, the first is used, with the
-  sounds sorted by name.
+- When two files on the drive hold the same name, one of them is used. Which
+  one is not defined: it can depend on the order the drive lists them in.
 - When a name is already saved on the console, the app asks once for all of
   them. **Replace** puts the file's effects into the saved sound, which keeps
   its own `id` and `name`. **Keep mine** leaves those sounds as they are and
