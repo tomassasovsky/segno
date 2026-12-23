@@ -4400,6 +4400,25 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
   le_handoff_set_arm(t, 3);
 }
 
+/* A Record on the empty track [ch] starts or waits now, and one take waits at
+ * a time, the last pressed (SEG-258). A take waiting for sound may start on
+ * any frame, and starting one ends the other's capture, so neither a wait for
+ * sound nor, with [sound], any other start may stand beside it: two that
+ * heard the same frame left a loop one frame long. An armed punch-in or take
+ * end belongs to a track with content and stays. */
+static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (c == ch || !t->pending_record ||
+        load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+        (!sound && t->pending_trigger != 1)) {
+      continue;
+    }
+    if (c == e->song_target) le_song_cancel(e);
+    le_handoff_disarm(e, c);
+  }
+}
+
 static int le_handoff_convert_arm(le_engine* e, int32_t ch, uint64_t frame) {
   if (!le_handoff_target_ok(&e->tracks[ch], 1) ||
       le_handoff_source(e, ch) < 0) {
@@ -5963,9 +5982,16 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * — see LE_CMD_ARM's doc, segno_engine_api.h. */
         const int trig = cmd->arg_f >= 2.5f ? 3 : (cmd->arg_f != 0.0f ? 1 : 0);
         if (trig == 3) {
+          const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
           le_handoff_record_request(e, cmd->arg_i, frame);
+          /* Unless it was refused, it is the take that waits or starts. */
+          if (empty && (t->pending_record ||
+                        load_i32(&t->a_state) != LE_TRACK_EMPTY)) {
+            le_take_wait_move(e, cmd->arg_i, 0);
+          }
           break;
         }
+        if (trig == 1) le_take_wait_move(e, cmd->arg_i, 1);
         /* Another arm on the waiting target replaces its request. An arm on
          * the source (a quantized overdub or take finish) keeps it, as an
          * immediate overdub does (#1323); the handoff drops that arm if it

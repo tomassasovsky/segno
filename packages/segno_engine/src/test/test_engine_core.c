@@ -41747,6 +41747,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_sound_wait.h"
 #include "test_engine_bus_fault.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
@@ -42654,6 +42655,12 @@ int main(void) {
   SHARD(test_song_record_handoff_keeps_its_image);
   SHARD(test_song_record_request_survives_refused_transforms);
   SHARD(test_song_sound_start_waits_for_the_sounding_section);
+  SHARD(test_sound_wait_moves_on_an_empty_session);
+  SHARD(test_sound_wait_moves_over_a_loop);
+  SHARD(test_sound_wait_moves_between_inputs);
+  SHARD(test_sound_wait_leaves_no_stale_arm);
+  SHARD(test_sound_wait_replaces_a_grid_start);
+  SHARD(test_sound_wait_gives_way_to_a_section_wait);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);

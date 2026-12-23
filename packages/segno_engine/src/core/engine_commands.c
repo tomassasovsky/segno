@@ -1424,6 +1424,19 @@ static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
 static void le_take_snap_collect(le_engine* e);
 static void le_take_snap_prune(le_engine* e);
 
+/* Forgets the arms the callback has fired or dropped: with every command
+ * applied, `armed` without a published pending is one of those. A newer wait
+ * drops one with no press on its track (le_take_wait_move, SEG-258), and until
+ * then Speed, Reverse and the clock's source would wait for it. From the
+ * snapshot poll, never inside a press, which marks its arm before it posts
+ * it. */
+void le_arms_collect(le_engine* e) {
+  if (!le_engine_commands_settled(e)) return;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (load_i32(&e->tracks[c].a_pending) == 0) e->armed[c] = 0;
+  }
+}
+
 void le_engine_drain_events(le_engine* engine) {
   le_fx_recipe_collect(engine, 0);
   if (engine == NULL) return;
