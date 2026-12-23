@@ -209,7 +209,6 @@ extension ClockStatusFromEngine on engine.ClockSyncSnapshot {
     outOfRange: outOfRange,
     tempoHeld: tempoHeld,
     losses: losses,
-    cutFrames: cutFrames,
     detaches: detaches,
     songPositionsRefused: songPositionsRefused,
   );

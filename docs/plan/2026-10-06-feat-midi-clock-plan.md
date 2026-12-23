@@ -1360,9 +1360,9 @@ As built (SEG-66, stacked on #2246):
 - A take waiting for a Start's downbeat is cancelled when the clock is lost
   before it, as arms are.
 - In Sync and Band a take closes by itself at four loops, so it cannot be 4.6
-  times the timing track. Frames are cut only where the loop buffer has no room
-  for the next length. They are counted in fact 350 and in
-  `clock_cut_frames` of the snapshot; the notice is Part 9c's.
+  times the timing track. Where the loop buffer has no room for four loops it
+  closes at two or one, the longest that fits, and goes on as an overdub. So
+  no ending cuts a take, and the cut count in fact 350 is always 0.
 - A `CLOCK` arm (trigger 2) goes ahead of the Song/Band handoff, Quantize, a
   Sound start and the count-in. It is prepared as a Sound start is. A second
   press takes it back; a press on another empty track takes its place, since
@@ -1769,8 +1769,8 @@ Part 9c still needed.
   Setup > Loop the entry, Tap, the slider, ÷2, ×2 and Clear are off.
 - A Record that waits says "Waiting for clock", or "Waiting for Play" once
   the clock is there.
-- A lost clock is a notice that says what became of a take: its end was cut,
-  it was kept, or it did not start. With none, it says what the loops did.
+- A lost clock is a notice that says what became of a take: it was kept, or it
+  did not start. With none, it says what the loops did.
   This stands for the cue "Clock lost · Captured / audio kept".
 - A track that keeps its speed and is now off the tempo is told once for each
   source selected.

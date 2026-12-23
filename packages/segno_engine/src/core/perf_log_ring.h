@@ -391,7 +391,7 @@ typedef struct le_log_command {
     } clock_transport_log;
     struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
               * tracks whose take or overdub it ended, those it stopped (with
-              * Stop loops), and the frames no length could hold. */
+              * Stop loops), and 0: no take is cut. */
       int32_t policy;
       uint32_t takes, stopped, cut_frames;
     } clock_lost_log;

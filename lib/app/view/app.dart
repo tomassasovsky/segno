@@ -1524,11 +1524,8 @@ class _AppViewState extends State<_AppView> {
       MidiSyncNoticeKind.clockLost => Notice(
         id: AppNoticeId.midiClockLost,
         tone: NoticeTone.warning,
-        // Audio is missing: it stays up the longest.
-        detailed: notice.loss == ClockLossEffect.takeCut,
         title: (l10n) => l10n.midiClockLostTitle,
         body: (l10n) => switch (notice.loss) {
-          ClockLossEffect.takeCut => l10n.midiClockLostCut,
           ClockLossEffect.takeEnded => l10n.midiClockLostEnded,
           ClockLossEffect.startCancelled => l10n.midiClockLostCancelled,
           ClockLossEffect.playCancelled => l10n.midiClockLostNotPlayed,

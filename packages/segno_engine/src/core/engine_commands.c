@@ -753,13 +753,13 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
  * multiple, finalizes to playback and is skipped so it never strands a pre-armed
  * slot (cap-sized, since the length is unknown until finalize).
  *
- * Known, deliberate exclusion: an auto-multiple capture that records all the
- * way to the buffer cap rolls into overdub (advance_transport_frame's
- * record_pos >= max_loop_frames auto-finalize) with no pre-armed slot, so that
+ * Known, deliberate exclusion: an auto-multiple capture that records to the
+ * longest length that fits, or to the buffer cap, rolls into overdub
+ * (advance_transport_frame's auto-finalize) with no pre-armed slot, so that
  * first wrap merges into the base — the pre-fix behaviour. Covering it would
  * mean pre-arming every auto-multiple capture, stranding a cap-sized slot on
- * the common record-to-playback flow, to benefit only a capture held for the
- * entire cap (30 s+) without a press.
+ * the common record-to-playback flow, to benefit only a capture held that long
+ * without a press.
  *
  * `has_master` comes from the CALLER, never re-read from a_master_len here: a
  * caller that just pushed the internal grid-redefine CLEAR (le_engine_record's

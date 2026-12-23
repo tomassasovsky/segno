@@ -142,7 +142,6 @@ class ClockSyncSnapshot {
     this.outOfRange = false,
     this.tempoHeld = false,
     this.losses = 0,
-    this.cutFrames = 0,
     this.detaches = 0,
     this.songPositionsRefused = 0,
     this.receipt = 0,
@@ -165,7 +164,6 @@ class ClockSyncSnapshot {
     outOfRange: native.clock_out_of_range != 0,
     tempoHeld: native.clock_tempo_held != 0,
     losses: native.clock_losses,
-    cutFrames: native.clock_cut_frames,
     detaches: native.clock_detaches,
     songPositionsRefused: native.clock_spp_refused,
     receipt: native.clock_receipt,
@@ -195,10 +193,6 @@ class ClockSyncSnapshot {
   /// How many times the clock was lost.
   final int losses;
 
-  /// The frames the last loss cut from the takes it ended; 0 when all of
-  /// them were kept.
-  final int cutFrames;
-
   /// How many times a tempo change left a track at its recorded speed since
   /// the source was selected.
   final int detaches;
@@ -221,7 +215,6 @@ class ClockSyncSnapshot {
       other.outOfRange == outOfRange &&
       other.tempoHeld == tempoHeld &&
       other.losses == losses &&
-      other.cutFrames == cutFrames &&
       other.detaches == detaches &&
       other.songPositionsRefused == songPositionsRefused &&
       other.receipt == receipt &&
@@ -235,7 +228,6 @@ class ClockSyncSnapshot {
     outOfRange,
     tempoHeld,
     losses,
-    cutFrames,
     detaches,
     songPositionsRefused,
     receipt,

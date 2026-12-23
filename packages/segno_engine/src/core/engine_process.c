@@ -2001,19 +2001,6 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
  * has not filled. Until it is done the track holds a_layer_in_flight, which
  * every reader and editor of a live slot already waits on. */
 
-/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has filled
- * the longest length those modes allow, four base loops. With a primary the
- * length follows how long it was played (the fold places it); without one
- * the take is kept where the phase-locked head wrote it, so its head must
- * reach the fourth loop's end. */
-static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
-                             int32_t base) {
-  const int32_t mode = load_i32(&e->a_looper_mode);
-  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  if (!le_sync_quantize_active(e, ch)) return 1;
-  return (int64_t)t->record_pos - t->record_start >= (int64_t)4 * base;
-}
-
 /* Where the write head put the take's logical index [i]. */
 static inline int32_t le_fold_phys(const le_track* t, int64_t i) {
   return (int32_t)(t->fold_wrap > 0 ? i % t->fold_wrap : i);
@@ -2339,7 +2326,7 @@ static int le_clock_bar_end(le_engine* e, le_track* t, int32_t end_state) {
   const int32_t state = e->clock_follow.state;
   if (e->clock_source < 0 ||
       (state != LE_CLOCK_FOLLOW_SYNCED &&
-       !(e->clock_ending && state == LE_CLOCK_FOLLOW_LOST)) ||
+       !(e->take_whole && state == LE_CLOCK_FOLLOW_LOST)) ||
       load_i32(&t->a_length_preset_bars) > 0 ||
       load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
     return 0;
@@ -2389,7 +2376,7 @@ static void request_master_finalize(le_engine* e, le_track* t,
     t->xfade_capture = F; /* stay RECORDING; the per-frame advance counts down */
   } else {
     t->record_pos = len;
-    if (e->clock_ending && end_state == LE_TRACK_PLAYING) {
+    if (e->take_whole && end_state == LE_TRACK_PLAYING) {
       /* The external clock's Start or Continue ends it before this frame is
        * mixed, as a Record press would, so the log says the same. Before the
        * RECORD_END: after it, it would read as a punch-in. */
@@ -2509,9 +2496,9 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
  * not just "close", so sync_division_positions_frame's read needs no
  * rounding at all (see its updated doc). */
 /* The shortest Sync/Band length that holds a take of [len] frames, up to
- * four loops: a take the external clock's Stop, Start or Continue ended keeps
- * all of what was played, where one the player ended rounds to the length it
- * was closest to. */
+ * four loops: a take its player did not end (the external clock did, or it
+ * filled its room) keeps all of what was played, where one the player ended
+ * rounds to the length it was closest to. */
 static int32_t le_sync_round_up(int32_t len, int32_t base) {
   if (len <= base / 2) return base / 2;
   if (len <= base) return base;
@@ -2678,6 +2665,23 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
   return load_i32(&e->a_primary_track) == ch;
 }
 
+/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has filled
+ * the longest length those modes allow and the buffer holds: four base loops,
+ * or two or one where four have no room. With a primary the length follows how
+ * long it was played (the fold places it); without one the take is kept where
+ * the phase-locked head wrote it, so its head must reach that length's end. */
+static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
+                             int32_t base) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
+  const int64_t longest =
+      (int64_t)le_sync_multiple_at_most(4, e->max_loop_frames, base) * base;
+  const int64_t held = le_sync_quantize_active(e, ch)
+                           ? (int64_t)t->record_pos - t->record_start
+                           : t->record_pos;
+  return held >= longest;
+}
+
 /* Finalizes a non-defining track that recorded freely across one or more base
  * loops. A track that captured nothing (never reached the loop top) returns
  * to EMPTY. Four length policies, mutually exclusive:
@@ -2739,7 +2743,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * late too. le_fold_plan below moves what lies past the length. */
     int32_t k, divisor;
     int32_t played = t->record_pos - t->record_start;
-    if (e->clock_ending) played = le_sync_round_up(played, base);
+    if (e->take_whole) played = le_sync_round_up(played, base);
     le_sync_choose_ratio(played, base, e->max_loop_frames, &k, &divisor);
     sync_fold = 1;
     if (divisor > 0) {
@@ -2752,12 +2756,13 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
       le_track_set_len(t, k * base);
     }
   } else if (le_is_reestablishing_primary(e, ch) &&
-             !(e->clock_ending && t->record_pos - t->record_start > base)) {
+             !(e->take_whole && t->record_pos - t->record_start > base)) {
     /* BUG 4: the primary re-recording over a master a sibling kept alive —
-     * always exactly one base loop, e->clock.length untouched. One the
-     * external clock ended keeps what it recorded past the loop's end: folded
-     * into the start it left empty, or in the longer length below. */
-    sync_fold = e->clock_ending;
+     * always exactly one base loop, e->clock.length untouched. It begins at
+     * the press, so what it recorded past the loop's end is folded into the
+     * start it left empty. One its player did not end, and that is longer
+     * than a loop, keeps all of it in the longer length below. */
+    sync_fold = 1;
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
@@ -2782,6 +2787,9 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, k);
     le_track_set_len(t, k * base);
+    /* A take that lost its primary while it recorded can lie past the length
+     * that holds what was played: the fold brings it back in. */
+    sync_fold = t->record_pos > k * base;
   } else {
     /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
      * rounds up to whole base loops based on how much was recorded. */
@@ -2797,13 +2805,6 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
   /* The take's anchor, at once (#854): control may file it for an undo to
    * empty before the block's end publishes it. */
   store_i32(&t->a_anchor, le_track_anchor(t));
-  if (e->clock_ending && le_effective_multiple(e) <= 0) {
-    /* What no length the mode and the buffer allow could hold. */
-    const int64_t cut = (int64_t)t->record_pos -
-                        (sync_fold ? t->record_start : 0) -
-                        load_i32(&t->lanes[0].a_len);
-    if (cut > 0) e->clock_cut += (uint32_t)cut;
-  }
   /* #728: the seam. A non-defining take gets NO crossfade from this function —
    * its head holds the moment the take started and its tail the moment it
    * ended, a whole lap apart, so every playback wrap splices. Arm the trailing
@@ -8979,14 +8980,15 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       const int32_t base = e->clock.length;
       if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
-      } else if (eff == 0 && (int64_t)tr->record_pos >= (int64_t)4 * base &&
-                 le_sync_auto_full(e, tr, t, base)) {
-        /* Four loops is the longest Sync and Band length (SEG-200): an Auto
-         * take ends there as a fixed one does, rather than record audio its
-         * finalize would drop. */
+      } else if (tr->record_pos >= e->max_loop_frames ||
+                 (eff == 0 && tr->record_pos >= base &&
+                  le_sync_auto_full(e, tr, t, base))) {
+        /* The longest Sync or Band length that fits (SEG-200), or the
+         * buffer's end: an Auto take ends there as a fixed one does, rather
+         * than record audio its finalize would drop, and keeps all of it. */
+        e->take_whole = 1;
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
-      } else if (tr->record_pos >= e->max_loop_frames) {
-        finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
+        e->take_whole = 0;
       }
     }
   }
@@ -13027,7 +13029,7 @@ static double le_clock_lock_error(le_engine* e, double k) {
  * in already sounds, so moving that head far would click. */
 static int le_clock_turning(le_engine* e) {
   for (int c = 0; c < e->track_count; ++c) {
-    const le_track* t = &e->tracks[c];
+    le_track* t = &e->tracks[c];
     if (t->turn_left > 0 && load_i32(&t->a_state) == LE_TRACK_PLAYING) return 1;
   }
   return 0;

@@ -2135,10 +2135,6 @@ typedef struct le_snapshot {
    * the rig was playing, recording, armed, counting in or about to start,
    * since the source was selected. */
   uint32_t clock_spp_refused;
-  /* Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
-   * that no length could hold, so they were cut; 0 when it kept them all. Read
-   * with clock_losses. */
-  uint32_t clock_cut_frames;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part

@@ -10005,12 +10005,6 @@ final class le_snapshot extends ffi.Struct {
   /// since the source was selected.
   @ffi.Uint32()
   external int clock_spp_refused;
-
-  /// Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
-  /// that no length could hold, so they were cut; 0 when it kept them all. Read
-  /// with clock_losses.
-  @ffi.Uint32()
-  external int clock_cut_frames;
 }
 
 /// Instrument families, in catalogue order.

@@ -32,7 +32,6 @@ void main() {
         outOfRange: true,
         tempoHeld: true,
         losses: 1,
-        cutFrames: 2,
         detaches: 3,
         songPositionsRefused: 4,
       );
@@ -45,7 +44,6 @@ void main() {
           outOfRange: true,
           tempoHeld: true,
           losses: 1,
-          cutFrames: 2,
           detaches: 3,
           songPositionsRefused: 4,
         ),

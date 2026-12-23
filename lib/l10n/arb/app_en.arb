@@ -12449,10 +12449,6 @@
     "@midiClockLostTitle": {
         "description": "Notice: the clock that set the tempo stopped arriving."
     },
-    "midiClockLostCut": "The end of the recording was cut",
-    "@midiClockLostCut": {
-        "description": "Notice body: no loop length could hold the whole recording."
-    },
     "midiClockLostEnded": "The recording ended and was kept",
     "@midiClockLostEnded": {
         "description": "Notice body: the lost clock ended a recording."
