@@ -294,6 +294,18 @@ void main() {
     expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
   });
 
+  test('a tempo the external clock set is saved as manual', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+      ..tempoBpm = 124
+      ..tempoSource = le.TempoSource.external;
+    final dir = '${tempDir.path}/clocked';
+    await repoFor(engine).save(dir, settings: const SessionSettings());
+    final read = (await repoFor(engine).read(dir)).session;
+    expect(read.tempoBpm, 124);
+    expect(read.tempoSource, TempoSource.manual);
+  });
+
   test(
     'save waits for commands and captures one newer tempo-grid report',
     () async {
