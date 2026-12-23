@@ -558,10 +558,11 @@ class MonitorCubit({
       mode: wakes ? MonitorMode.on : before.mode,
     );
     emit(state.withInput(next));
+    // The outputs first: it is never heard where it played before.
+    _repository.setMonitorOutput(input: input, mask: mask);
     if (wakes) {
       _repository.setMonitorInputMode(input: input, mode: next.mode);
     }
-    _repository.setMonitorOutput(input: input, mask: mask);
     await _persistMonitor(next);
   }
 

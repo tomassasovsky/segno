@@ -1375,9 +1375,10 @@ void main() {
       verify: (cubit) async {
         expect(cubit.state.forInput(0).mode, MonitorMode.off);
         expect(cubit.state.forInput(1).mode, MonitorMode.on);
-        verify(
+        verifyInOrder([
+          () => repository.setMonitorOutput(input: 1, mask: 0x2),
           () => repository.setMonitorInputMode(input: 1, mode: MonitorMode.on),
-        ).called(1);
+        ]);
       },
     );
 
