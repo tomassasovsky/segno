@@ -29,6 +29,7 @@ import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_ahead.dart';
 import 'package:segno/looper/view/sound/board/board_around.dart';
 import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_closeup.dart';
@@ -385,14 +386,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           opacity: 1,
         );
       }
-      final size = place.kind.size;
-      final scale = math.min(700 / size.height, 1.05);
-      return (
-        x: 420 - size.width * scale / 2,
-        y: 488 - size.height * scale / 2,
-        scale: scale,
-        opacity: 1,
-      );
+      return boardClosePose(place.kind.size);
     }
 
     for (final (i, place) in fresh.indexed) {
@@ -1341,6 +1335,27 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                   clipBehavior: Clip.none,
                   children: [
                     Positioned.fill(
+                      child: BoardAhead(
+                        pedals: [
+                          for (final section in _plan.sections)
+                            for (final run in _pedals)
+                              if (run.any(
+                                (pedal) => section.places.any(
+                                  (place) => place.id == pedal.id,
+                                ),
+                              ))
+                                run,
+                        ],
+                        resting:
+                            !behind &&
+                            !_shelfOpen &&
+                            !_menuOpen &&
+                            returning == null &&
+                            held == null &&
+                            !_reduced,
+                      ),
+                    ),
+                    Positioned.fill(
                       child: Listener(
                         behavior: HitTestBehavior.opaque,
                         onPointerDown: (_) => _downOnFloor = !behind,
@@ -1389,11 +1404,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         close: true,
                       ),
                     if (closeUp != null)
-                      Positioned(
-                        left: 800,
-                        top: 112,
-                        width: 1080,
-                        height: 740,
+                      Positioned.fromRect(
+                        // Without a key the header takes its place in this list
+                        // when it goes, and is built again from nothing.
+                        key: const ValueKey('board_controls'),
+                        rect: boardCloseUpPlace,
                         child: _SlideIn(
                           open: close,
                           still: still,

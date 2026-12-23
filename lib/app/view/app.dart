@@ -47,6 +47,7 @@ import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/common/motion_first.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -1631,7 +1632,7 @@ class _AppViewState extends State<_AppView> {
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: context.read<ApplianceHost>().isConsole
-          ? const SoundWarmUp(child: LooperPage())
+          ? const MotionFirst(child: SoundWarmUp(child: LooperPage()))
           : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {

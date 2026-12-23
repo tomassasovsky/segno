@@ -117,9 +117,7 @@ class BoardPedalView extends StatelessWidget {
       child: AnimatedBuilder(
         animation: motion,
         builder: (context, child) => Transform(
-          transform: Matrix4.identity()
-            ..translateByDouble(mote.x, mote.y, 0, 1)
-            ..scaleByDouble(mote.scale, mote.scale, 1, 1),
+          transform: boardTransform(mote.x, mote.y, mote.scale),
           child: Opacity(opacity: _opacity, child: child),
         ),
         child: IgnorePointer(
