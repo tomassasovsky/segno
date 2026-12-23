@@ -2612,11 +2612,12 @@ class SessionRepository {
       defaultPitchMode: settings.defaultPitchMode,
       trackPitchModeOverrides: settings.trackPitchModeOverrides,
       // Transforms of the takes (#1179), so the engine's, like Fade and
-      // Reverse. A session without takes plays none at a speed.
+      // Reverse. A session without takes has none to play at a speed or to
+      // bypass.
       speed: captured.tracks.isEmpty
           ? SpeedFactor.normal
           : snapshot.speed.toRepo,
-      transposeBypass: snapshot.transposeBypass,
+      transposeBypass: captured.tracks.isNotEmpty && snapshot.transposeBypass,
       clickMode: settings.clickMode,
       clickOutputMask: settings.clickMask,
       clickVolume: settings.clickVolume,

@@ -7320,23 +7320,17 @@ void main() {
       expect(engine.lastTransposeBypass, isNull);
     });
 
-    test('a session applied while stopped gives the next start its bypass, '
-        'once', () async {
-      engine.nextSnapshot = clearedSnapshot();
+    test('an empty rig starts without the bypass a reopen kept', () {
+      engine.nextSnapshot = clearedSnapshot().copyWith(transposeBypass: true);
       final repo = buildRepo()..startEngine(const EngineConfig());
       addTearDown(repo.dispose);
-      repo.stopEngine();
-      await repo.applySession(
-        const SessionRig(),
-        clearPollInterval: Duration.zero,
-      );
-      expect(engine.lastTransposeBypass, isNull);
-      repo.startEngine(const EngineConfig());
       expect(engine.lastTransposeBypass, isFalse);
-      engine.lastTransposeBypass = null;
-      repo
-        ..stopEngine()
-        ..startEngine(const EngineConfig());
+    });
+
+    test('a rig with a take keeps the bypass a reopen kept', () {
+      engine.nextSnapshot = _playingSnapshot.copyWith(transposeBypass: true);
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
       expect(engine.lastTransposeBypass, isNull);
     });
 

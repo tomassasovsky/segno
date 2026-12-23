@@ -868,6 +868,16 @@ void main() {
       expect(session.speed, SpeedFactor.half);
       expect(session.transposeBypass, isTrue);
       expect(session.tracks.map((t) => t.transposeSemitones), [0, -5]);
+
+      // Without takes there is nothing to play at a speed or to bypass.
+      final empty = FakeSessionEngine()
+        ..speed = le.SpeedFactor.half
+        ..transposeBypass = true;
+      final bare = '${tempDir.path}/bare';
+      await repoFor(empty).save(bare, settings: const SessionSettings());
+      final saved = (await repoFor(FakeSessionEngine()).read(bare)).session;
+      expect(saved.speed, SpeedFactor.normal);
+      expect(saved.transposeBypass, isFalse);
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {
