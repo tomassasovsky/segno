@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/still_picture.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_graphics.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
@@ -14,8 +15,8 @@ import 'package:segno/theme/theme.dart';
 /// The pedal keeps its face's proportions and scales to fit the space its
 /// parent gives it. Every part is laid out in the face's fixed drawing space
 /// and the whole is scaled. The enclosure and the labels are recorded once
-/// per look and kept on a layer of their own, so turning a knob repaints
-/// only the knobs over them.
+/// per look, and the finished pedal is kept as a picture ([StillPicture]):
+/// it is drawn again only when something on it changes.
 class FxStompPedal extends StatelessWidget {
   /// Creates an [FxStompPedal].
   const new({required this.face, super.key});
@@ -54,7 +55,8 @@ class FxStompPedal extends StatelessWidget {
         ),
       ],
     );
-    return RepaintBoundary(
+    return StillPicture(
+      look: face,
       // A picture: the name and the controls it shows are on the surface
       // around it, which is what a screen reader reads.
       child: ExcludeSemantics(
@@ -70,13 +72,7 @@ class FxStompPedal extends StatelessWidget {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // The enclosure and labels on a layer of their own under a
-                    // live pedal's knobs, so a turning knob neither re-records
-                    // nor re-rasterizes them. A still pedal's knobs never
-                    // turn, so it keeps one layer.
-                    Positioned.fill(
-                      child: face.live ? RepaintBoundary(child: layer) : layer,
-                    ),
+                    Positioned.fill(child: layer),
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _KnobsPainter(
@@ -493,6 +489,7 @@ final class _StompPictures {
   final Map<_LabelsKey, ui.Picture> labels = {};
 
   void _dropAll() {
+    StillPicture.forget();
     for (final picture in [...enclosures.values, ...labels.values]) {
       picture.dispose();
     }
@@ -501,6 +498,7 @@ final class _StompPictures {
   }
 
   void _dropUntextured() {
+    StillPicture.forget();
     enclosures.removeWhere((key, picture) {
       if (key.textured) return false;
       picture.dispose();

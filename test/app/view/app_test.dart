@@ -968,6 +968,19 @@ void main() {
       });
     }
 
+    testWidgets('the saved refresh rate paces the engine from startup', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.saveRefreshHz(120));
+      await pumpApp(tester, NoopMainScreenLink());
+      // The saved choices are read off the fake clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expect(repository.pollInterval, const Duration(microseconds: 8333));
+    });
+
     testWidgets('disposal logs a window close failure and retires delivery', (
       tester,
     ) async {
