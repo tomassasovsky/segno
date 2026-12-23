@@ -310,7 +310,7 @@ class SoundHarness {
   Future<void> pump(
     WidgetTester tester, {
     required LooperState rig,
-    SoundPage page = const SoundPage(),
+    Widget page = const SoundPage(),
     int cursor = 1,
     Locale? locale,
     bool largeText = false,
@@ -364,7 +364,7 @@ class LiveSound {
     WidgetTester tester, {
     required List<({List<(int, List<String>)> inputs, List<String> shared})>
     tracks,
-    SoundPage page = const SoundPage(),
+    Widget page = const SoundPage(),
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
   }) async {
@@ -485,7 +485,7 @@ Future<MonitorCubit> _mountSound(
   required LooperBloc bloc,
   required MockSoundTempo tempo,
   required MockSoundBacking backing,
-  required SoundPage page,
+  required Widget page,
   required int cursor,
   required FxCatalogue catalogue,
   required bool moving,

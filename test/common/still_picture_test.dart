@@ -1,0 +1,174 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/still_picture.dart';
+
+void main() {
+  group(StillPicture, () {
+    late int drawn;
+
+    setUp(() {
+      drawn = 0;
+      StillPicture.forget();
+    });
+
+    Future<void> pump(
+      WidgetTester tester, {
+      Offset at = Offset.zero,
+      double scale = 1,
+      double turn = 0,
+      Color color = const Color(0xFF00FF00),
+      Object? look,
+    }) => tester.pumpWidget(
+      Align(
+        alignment: Alignment.topLeft,
+        child: Transform(
+          transform: Matrix4.identity()
+            ..translateByDouble(at.dx, at.dy, 0, 1)
+            ..rotateZ(turn)
+            ..scaleByDouble(scale, scale, 1, 1),
+          child: StillPicture(
+            look: look,
+            child: CustomPaint(
+              size: const Size(100, 50),
+              painter: _Painter(color, () => drawn++),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    RenderStillPicture picture(WidgetTester tester) =>
+        tester.renderObject(find.byType(StillPicture));
+
+    testWidgets('shows the picture it took, without drawing the child again', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(drawn, 1);
+      expect(picture(tester).taken, 1);
+      expect(picture(tester), paints..drawImageRect());
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(drawn, 2, reason: 'the matcher painted it once more');
+    });
+
+    testWidgets('takes it again when the child changes', (tester) async {
+      await pump(tester);
+      await pump(tester, color: const Color(0xFFFF0000));
+      expect(picture(tester).taken, 2);
+    });
+
+    testWidgets('moves the picture along, and takes it again at rest', (
+      tester,
+    ) async {
+      await pump(tester);
+      for (var i = 1; i <= 5; i++) {
+        await pump(tester, at: Offset(i * 3.3, 0), scale: 1 + i / 100);
+      }
+      expect(picture(tester).taken, 1);
+      await tester.pumpAndSettle();
+      expect(picture(tester).taken, 2);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('takes it again on the way once it has doubled', (
+      tester,
+    ) async {
+      await pump(tester);
+      await pump(tester, scale: 2.5);
+      await pump(tester, scale: 2.6);
+      expect(picture(tester).taken, 2);
+    });
+
+    group('with a look', () {
+      testWidgets('is shown again without drawing the child', (tester) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'a');
+        expect(drawn, 1);
+        expect(picture(tester).taken, 0);
+      });
+
+      testWidgets('is taken again once at rest somewhere else', (tester) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'a', at: const Offset(7.5, 0));
+        expect(drawn, 1);
+        await tester.pumpAndSettle();
+        expect(picture(tester).taken, 1);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+
+      testWidgets('is drawn for another look, and after forget', (
+        tester,
+      ) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'b');
+        expect(picture(tester).taken, 1);
+        await tester.pumpWidget(const SizedBox());
+        StillPicture.forget();
+        await pump(tester, look: 'a');
+        expect(picture(tester).taken, 1);
+      });
+    });
+
+    testWidgets('in turn, draws nothing until its picture is taken', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        StillPicturesInTurn(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 2; i++)
+                  StillPicture(
+                    child: CustomPaint(
+                      size: const Size(100, 50),
+                      painter: _Painter(const Color(0xFF00FF00), () => drawn++),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(drawn, 0);
+      final seen = <int>[];
+      while (tester.binding.hasScheduledFrame) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(drawn);
+      }
+      expect(seen, containsAllInOrder([1, 2]));
+      expect(drawn, 2);
+    });
+
+    testWidgets('draws the child itself while it is turned', (tester) async {
+      await pump(tester, turn: 0.2);
+      expect(picture(tester).taken, 0);
+      expect(drawn, 1);
+      await pump(tester);
+      await tester.pumpAndSettle();
+      expect(picture(tester).taken, 1);
+    });
+  });
+}
+
+class _Painter extends CustomPainter {
+  const new(this.color, this.onPaint);
+
+  final Color color;
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    onPaint();
+    canvas.drawRect(Offset.zero & size, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_Painter oldDelegate) => oldDelegate.color != color;
+}
