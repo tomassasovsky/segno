@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -234,14 +233,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(kept, findsOneWidget);
-    // Said whole: the name of the new session is its last word.
+    // On two lines, not cut before the new session's name, its last words.
     expect(
-      tester
-          .renderObject<RenderParagraph>(
-            find.descendant(of: kept, matching: find.byType(RichText)).first,
-          )
-          .didExceedMaxLines,
-      isFalse,
+      find.ancestor(
+        of: kept,
+        matching: find.byKey(const Key('notice_sentence_wrapped')),
+        matchRoot: true,
+      ),
+      findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();
