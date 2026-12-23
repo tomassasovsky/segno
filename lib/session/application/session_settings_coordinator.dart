@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:instrument_repository/instrument_repository.dart'
     show InstrumentsWorkingCopy;
 import 'package:looper_repository/looper_repository.dart';
@@ -52,7 +54,17 @@ class SessionSettingsCoordinator {
   /// Excludes settings edits through capture and the caller's session I/O.
   /// All session operations acquire these gates in this one order.
   Future<T> runExclusive<T>(Future<T> Function() operation) =>
-      _mix.runExclusive(() => _owners.runExclusive(operation));
+      _mix.runExclusive(
+        () => _owners.runExclusive(() async {
+          final end = Completer<void>();
+          _trackNames?.holdRenames(end.future);
+          try {
+            return await operation();
+          } finally {
+            end.complete();
+          }
+        }),
+      );
 
   /// Completes the exact accepted Session setup within the held scope: the
   /// registry's exclusion, which Fade's owner joins.

@@ -5,13 +5,17 @@ class SessionTrackNamesPort {
   /// Joins the functions of the names' owner.
   const new({
     required this.settle,
+    required this.holdRenames,
     required this.current,
     required this.loadConsole,
     required this.install,
   });
 
-  /// Completes once the last run's names are read.
+  /// Completes once the last run's names are read; throws when they cannot be.
   final Future<void> Function() settle;
+
+  /// Holds the player's renames back until the future completes.
+  final void Function(Future<void> end) holdRenames;
 
   /// The names the player gave, by channel.
   final Map<int, String> Function() current;

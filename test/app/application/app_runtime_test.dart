@@ -494,6 +494,22 @@ void main() {
     laneStems: <(int, int), List<Float32List>>{},
   ));
 
+  test('a track renamed while a session opens takes the name in that session '
+      '(SEG-252)', () async {
+    await runtime.start();
+    final (loading, read) = await holdSessionRead();
+    final renaming = runtime.tracks.rename(0, 'Late');
+    await pumpEventQueue();
+    expect(runtime.tracks.state.given, isEmpty);
+
+    finishRead(read);
+    await loading;
+    await renaming;
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {0: 'Late'});
+  });
+
   group('the control and the session share the session controls', () {
     const allTracks = FxChainTarget(FxAddress(stage: FxStage.allTracks));
     const key = PedalBindingKey(button: PedalButton.track1, bank: 0);

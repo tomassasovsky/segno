@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
@@ -27,8 +29,14 @@ class TracksCubit({
   /// Whether the state holds the stored names, so writing it loses none.
   bool _known = false;
 
+  /// The names given while the stored ones were not known, which go over them.
+  final Map<int, String> _early = {};
+
+  /// Completes when the session operation that holds renames back ends.
+  Future<void>? _held;
+
   /// Restores the names of the last run. A failed read is reported, keeps the
-  /// default names, and is tried again by the next call.
+  /// names shown, and is tried again by the next call.
   Future<void> load() async {
     if (_known) return;
     await (_loading ??= _restore());
@@ -42,28 +50,58 @@ class TracksCubit({
           await _settings.loadConsoleTrackNames(state.names.length);
       if (_known || isClosed) return;
       _known = true;
-      emit(TracksState(names: _listOf(names)));
+      emit(TracksState(names: _listOf({...names, ..._early})));
+      if (_early.isEmpty) return;
+      _early.clear();
+      await _settings.saveTrackNames(state.given);
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
     }
   }
 
+  /// Loads the names, or throws when they cannot be read: a session must not
+  /// be saved with default names over the ones it had.
+  Future<void> settle() async {
+    await load();
+    if (!_known) throw StateError('the track names could not be read');
+  }
+
+  /// Holds renames back until [end] completes. A session being saved, opened
+  /// or started reads or replaces the names, and a rename in the middle of it
+  /// would belong to neither session.
+  void holdRenames(Future<void> end) {
+    _held = end;
+    unawaited(
+      end.whenComplete(() {
+        if (identical(_held, end)) _held = null;
+      }),
+    );
+  }
+
   /// Renames track [channel] and persists the new [name]. While the stored
-  /// names cannot be read, the new one is kept for this run only: writing it
-  /// would replace the others with their defaults.
+  /// names cannot be read, the new one is only shown: it is written with them
+  /// once they can.
   Future<void> rename(int channel, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
-    if (!_known) await load();
+    while (_held != null) {
+      await _held;
+    }
     if (isClosed) return;
     emit(TracksState(names: [...state.names]..[channel] = trimmed));
-    if (_known) await _settings.saveTrackNames(state.given);
+    if (_known) {
+      await _settings.saveTrackNames(state.given);
+    } else {
+      _early[channel] = trimmed;
+      await load();
+    }
   }
 
   /// Replaces every name with those a session carries, by channel; a track
   /// that is not in [names] gets its default one.
   Future<void> install(Map<int, String> names) async {
     _known = true;
+    _early.clear();
     emit(TracksState(names: _listOf(names)));
     await _settings.saveTrackNames(state.given);
   }

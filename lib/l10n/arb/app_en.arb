@@ -2116,7 +2116,7 @@
     "@libraryNewLoopEdsOverBudget": {
         "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
     },
-    "libraryNewLoopNameReplaced": "{name} is replaced.",
+    "libraryNewLoopNameReplaced": "The name {name} is replaced.",
     "@libraryNewLoopNameReplaced": {
         "description": "The New session sheet with Ed's setup chosen, when it replaces one custom track name.",
         "placeholders": {
@@ -2125,7 +2125,7 @@
             }
         }
     },
-    "libraryNewLoopNamesReplaced": "{names} and {last} are replaced.",
+    "libraryNewLoopNamesReplaced": "The names {names} and {last} are replaced.",
     "@libraryNewLoopNamesReplaced": {
         "description": "The New session sheet with Ed's setup chosen, when it replaces several custom track names: all but the last, comma separated, then the last.",
         "placeholders": {

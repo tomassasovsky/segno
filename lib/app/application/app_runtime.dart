@@ -194,7 +194,7 @@ class AppRuntime {
       currentNames: currentNames,
     );
     // Loaded on its own. The session baseline in [start] waits for the names;
-    // one that cannot be read is reported and does not fail it.
+    // ones that cannot be read leave it without one.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
     // Created with the runtime, so it listens before the engine reports the
@@ -225,7 +225,8 @@ class AppRuntime {
         ),
         instruments: this.instruments,
         trackNames: SessionTrackNamesPort(
-          settle: tracks.load,
+          settle: tracks.settle,
+          holdRenames: tracks.holdRenames,
           current: () => tracks.state.given,
           loadConsole: () =>
               settings.loadConsoleTrackNames(tracks.state.names.length),

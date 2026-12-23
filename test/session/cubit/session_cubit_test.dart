@@ -2678,6 +2678,7 @@ void main() {
           captureSettings: buildCapture(
             trackNames: SessionTrackNamesPort(
               settle: () async {},
+              holdRenames: (_) {},
               current: () => const {},
               loadConsole: () async => const {},
               install:

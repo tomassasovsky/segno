@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -8,6 +10,8 @@ import '../../helpers/helpers.dart';
 
 void main() {
   late SettingsRepository settings;
+
+  setUpAll(() => registerFallbackValue(<int, String>{}));
 
   late FakeKeyValueStore store;
 
@@ -36,8 +40,6 @@ void main() {
       'rename updates and persists the name',
       build: () => TracksCubit(settings: settings),
       act: (cubit) => cubit.rename(1, ' Guitar '),
-      // The load a rename waits for.
-      skip: 1,
       expect: () => [
         isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
       ],
@@ -111,25 +113,72 @@ void main() {
       },
     );
 
+    test('a rename waits for the session operation to end, and lands on the '
+        'names it left (SEG-252)', () async {
+      final cubit = TracksCubit(settings: settings);
+      addTearDown(cubit.close);
+      await cubit.load();
+      final end = Completer<void>();
+      cubit.holdRenames(end.future);
+
+      final renaming = cubit.rename(0, 'Bass');
+      await cubit.install({0: 'Vox', 1: 'Keys'});
+      await pumpEventQueue();
+      expect(cubit.state.given, {0: 'Vox', 1: 'Keys'});
+
+      end.complete();
+      await renaming;
+      expect(cubit.state.given, {0: 'Bass', 1: 'Keys'});
+      expect(await settings.loadTrackNames(), {0: 'Bass', 1: 'Keys'});
+    });
+
     group('when the stored names cannot be read', () {
       late _FailingSettings failing;
 
       setUp(() => failing = _FailingSettings());
 
       blocTest<TracksCubit, TracksState>(
-        'a rename is kept for the run and not written over them, and the next '
-        'load tries again',
+        'a rename shows and is not written over them, and a session does not '
+        'settle',
         setUp: () => when(failing.loadTrackNames).thenThrow(StateError('io')),
         build: () => TracksCubit(settings: failing),
         act: (cubit) async {
-          await cubit.load();
           await cubit.rename(0, 'Bass');
+          await expectLater(cubit.settle(), throwsStateError);
         },
         expect: () => [
           isA<TracksState>().having((s) => s.given, 'names', {0: 'Bass'}),
         ],
         errors: () => [isStateError, isStateError],
         verify: (_) => verifyNever(() => failing.saveTrackNames(any())),
+      );
+
+      blocTest<TracksCubit, TracksState>(
+        'once they can be, the rename goes over them and is written',
+        setUp: () {
+          var reads = 0;
+          when(failing.loadTrackNames).thenAnswer(
+            (_) async =>
+                reads++ == 0 ? throw StateError('io') : {0: 'Vox', 3: 'Keys'},
+          );
+          when(() => failing.saveTrackNames(any())).thenAnswer((_) async {});
+        },
+        build: () => TracksCubit(settings: failing),
+        act: (cubit) async {
+          await cubit.rename(0, 'Bass');
+          await cubit.settle();
+        },
+        skip: 1,
+        expect: () => [
+          isA<TracksState>().having((s) => s.given, 'names', {
+            0: 'Bass',
+            3: 'Keys',
+          }),
+        ],
+        errors: () => [isStateError],
+        verify: (_) =>
+            verify(() => failing.saveTrackNames({0: 'Bass', 3: 'Keys'}))
+                .called(1),
       );
     });
   });
