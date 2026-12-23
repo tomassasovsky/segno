@@ -610,10 +610,13 @@ Notice? sessionOutcomeNotice(
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),
-        SessionError.saveFailed => refuse(
-          (l10n) => l10n.librarySaveFailed,
-          body: lowInternalSpace ? (l10n) => l10n.storageLowInternal : null,
+        // The reason takes the room of "Nothing was changed.": the bar does
+        // not hold all three sentences.
+        SessionError.saveFailed when lowInternalSpace => refuse(
+          (l10n) => l10n.sessionSaveFailedLowSpace,
+          body: (l10n) => l10n.storageLowInternal,
         ),
+        SessionError.saveFailed => refuse((l10n) => l10n.librarySaveFailed),
         SessionError.currentSessionProtected => refuse(
           (l10n) => l10n.libraryDeleteCurrentRefused,
         ),

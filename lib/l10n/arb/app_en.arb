@@ -2242,6 +2242,10 @@
             }
         }
     },
+    "sessionSaveFailedLowSpace": "Could not save your current session.",
+    "@sessionSaveFailedLowSpace": {
+        "description": "Main screen message for a failed save while Internal is nearly full; storageLowInternal follows it in the same bar, so it is shorter than librarySaveFailed."
+    },
     "librarySaveFailed": "Could not save your current session. Nothing was changed.",
     "@librarySaveFailed": {
         "description": "Library banner (pen 19/05) and toast when a save fails."
