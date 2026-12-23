@@ -11,7 +11,8 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/update/usb/cubit/drives_in_use_cubit.dart';
+import 'package:segno/update/usb/cubit/free_drives_cubit.dart';
+import 'package:storage_repository/storage_repository.dart';
 
 /// Setup > Updates, the SetupUpdates board: This version on the left (the
 /// state's mark, the version, one sentence, and the state's actions), and on
@@ -101,8 +102,10 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
           children: [
             Expanded(
               child: BlocProvider(
-                create: (context) =>
-                    DrivesInUseCubit(guards: context.read<GuardRegistry>()),
+                create: (context) => FreeDrivesCubit(
+                  storage: context.read<StorageRepository>(),
+                  guards: context.read<GuardRegistry>(),
+                ),
                 child: _ThisVersion(state: state, cubit: cubit, next: _next),
               ),
             ),
@@ -224,8 +227,7 @@ class _ThisVersion extends StatelessWidget {
     final l10n = context.l10n;
     final drive = state.stagedDrive;
     final driveFree =
-        drive != null &&
-        !context.watch<DrivesInUseCubit>().state.contains(drive);
+        drive != null && context.watch<FreeDrivesCubit>().state.contains(drive);
     final offered = state.available;
     final offeredVersion = offered == null ? null : '${offered.version}';
     final megabytes = (offered?.size ?? 0) > 0

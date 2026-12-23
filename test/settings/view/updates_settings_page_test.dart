@@ -19,7 +19,10 @@ import 'package:segno/settings/view/updates_settings_page.dart';
 import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
+
+class _MockStorage extends Mock implements StorageRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
@@ -50,6 +53,7 @@ void main() {
   late _MockUpdateCubit update;
   late _MockPowerCubit power;
   late GuardRegistry guards;
+  late _MockStorage storage;
   late StreamController<UpdateState> states;
 
   setUpAll(() => registerFallbackValue(const PowerSnapshot()));
@@ -58,6 +62,18 @@ void main() {
     update = _MockUpdateCubit();
     power = _MockPowerCubit();
     guards = GuardRegistry();
+    storage = _MockStorage();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     states = StreamController<UpdateState>.broadcast();
     when(update.check).thenAnswer((_) async {});
     when(update.startDownload).thenAnswer((_) async {});
@@ -117,8 +133,11 @@ void main() {
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
         ],
-        child: RepositoryProvider.value(
-          value: guards,
+        child: MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider.value(value: guards),
+            RepositoryProvider<StorageRepository>.value(value: storage),
+          ],
           child: MaterialApp(
             theme: AppTheme.neon,
             localizationsDelegates: appLocalizationsDelegates,

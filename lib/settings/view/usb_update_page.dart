@@ -6,9 +6,10 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/update/usb/cubit/drives_in_use_cubit.dart';
+import 'package:segno/update/usb/cubit/free_drives_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 /// Install from USB (the SysUsbUpdate board): the packages on the plugged-in
@@ -41,8 +42,10 @@ class _UsbUpdatePageState extends State<UsbUpdatePage> {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (context) =>
-        DrivesInUseCubit(guards: context.read<GuardRegistry>()),
+    create: (context) => FreeDrivesCubit(
+      storage: context.read<StorageRepository>(),
+      guards: context.read<GuardRegistry>(),
+    ),
     child: const UsbUpdateView(),
   );
 }
@@ -85,7 +88,7 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
         (state.phase == UsbUpdatePhase.list ||
             locked ||
             state.phase == UsbUpdatePhase.failed);
-    final driveFree = !context.watch<DrivesInUseCubit>().state.contains(
+    final driveFree = context.watch<FreeDrivesCubit>().state.contains(
       state.chosen?.generation,
     );
     final wanted = _picked ?? state.chosen;

@@ -33,7 +33,7 @@ enum WritePurpose {
 /// `StorageRepository.acquire` returns.
 class WriteLease extends Equatable {
   /// Creates a [WriteLease].
-  const new({required this.target, required this.purpose});
+  const new({required this.target, required this.purpose, this.item});
 
   /// Where the write goes.
   final StorageDestination target;
@@ -41,8 +41,11 @@ class WriteLease extends Equatable {
   /// What for; the Storage page names it next to a disabled Eject.
   final WritePurpose purpose;
 
+  /// The one path on [target] the write touches, or null for all of it.
+  final String? item;
+
   @override
-  List<Object?> get props => [target, purpose];
+  List<Object?> get props => [target, purpose, item];
 }
 
 /// A writer's hold on a destination, from `StorageRepository.acquire`.

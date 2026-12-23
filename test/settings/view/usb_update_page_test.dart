@@ -16,12 +16,15 @@ import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/update/usb/cubit/drives_in_use_cubit.dart';
+import 'package:segno/update/usb/cubit/free_drives_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 class _MockUsb extends MockCubit<UsbUpdateState> implements UsbUpdateCubit;
+
+class _MockStorage extends Mock implements StorageRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
@@ -68,6 +71,7 @@ void main() {
   late _MockUsb usb;
   late _MockPowerCubit power;
   late GuardRegistry guards;
+  late _MockStorage storage;
 
   setUpAll(() => registerFallbackValue(const PowerSnapshot()));
 
@@ -75,6 +79,18 @@ void main() {
     usb = _MockUsb();
     power = _MockPowerCubit();
     guards = GuardRegistry();
+    storage = _MockStorage();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     whenListen(
       power,
       const Stream<PowerState>.empty(),
@@ -127,10 +143,15 @@ void main() {
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
-          BlocProvider(create: (_) => DrivesInUseCubit(guards: guards)),
+          BlocProvider(
+            create: (_) => FreeDrivesCubit(storage: storage, guards: guards),
+          ),
         ],
-        child: RepositoryProvider.value(
-          value: guards,
+        child: MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider.value(value: guards),
+            RepositoryProvider<StorageRepository>.value(value: storage),
+          ],
           child: MaterialApp(
             theme: AppTheme.neon,
             localizationsDelegates: appLocalizationsDelegates,
@@ -257,6 +278,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(find.textContaining('You can remove the drive.'), findsOneWidget);
+    // Pulled out: there is nothing left to say.
+    when(() => storage.current).thenReturn(const []);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('You can remove the drive.'), findsNothing);
   });
 
   testWidgets('a failure says what happened in amber, and Back lists again', (
@@ -341,7 +367,11 @@ void main() {
       'Install and restart asks again', (tester) async {
     final l10n = await pump(
       tester,
-      UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
+      UsbUpdateState(
+        phase: UsbUpdatePhase.staged,
+        packages: [_newer],
+        chosen: _newer,
+      ),
     );
     expect(
       find.text('Ready to install. You can remove the drive.'),

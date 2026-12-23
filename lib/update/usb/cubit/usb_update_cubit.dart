@@ -203,7 +203,8 @@ class UsbUpdateCubit({
     } on Object {
       return _fail(UsbUpdateError.failed);
     }
-    // The player can leave the page and record while the package copies.
+    // The player can leave the page and record a loop, or a performance to a
+    // drive, while the package copies.
     while (!_cancelled && _recording) {
       if (state.phase != UsbUpdatePhase.waiting) {
         emit(state.copyWith(phase: UsbUpdatePhase.waiting));

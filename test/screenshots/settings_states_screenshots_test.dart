@@ -68,6 +68,8 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
+class _MockStorage extends Mock implements StorageRepository;
+
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
@@ -719,6 +721,18 @@ void main() {
       ),
     );
     addTearDown(() => unawaited(tuner.close()));
+    final storage = _MockStorage();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     return tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -732,6 +746,7 @@ void main() {
                   wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
             ),
             RepositoryProvider(create: (_) => GuardRegistry()),
+            RepositoryProvider<StorageRepository>.value(value: storage),
             RepositoryProvider<LooperRepository>.value(value: rig.looper),
             RepositoryProvider.value(
               value: const DisplayOutputsRepository(
