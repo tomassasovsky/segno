@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -428,7 +429,9 @@ class SessionRepository {
   /// for queued commands and in-flight overdub layers to settle before
   /// capturing. Tests can shrink
   /// these. [syncDirectory] flushes the parent directory after a swap, and
-  /// each repository keeps the function it was given.
+  /// each repository keeps the function it was given. [_storageIo] makes the
+  /// engine's digest, without an engine; it is called on a background isolate
+  /// too, so it must be a top-level or static function.
   new({
     required this._engine,
     required this._guards,
@@ -437,6 +440,7 @@ class SessionRepository {
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
+    this._storageIo = NativeStorageIo.new,
   }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
@@ -454,6 +458,7 @@ class SessionRepository {
   final DateTime Function() _now;
   final Duration _clearPollInterval;
   final int _clearPollAttempts;
+  final StorageIo Function() _storageIo;
 
   /// The app's one guard table (accepted behaviour 6.12). A save holds a
   /// `sessionWrite` guard on its bundle while it writes, so a second write
@@ -1649,35 +1654,49 @@ class SessionRepository {
     String? name,
   ) async {
     final written = <String>{};
+    final rate = captured.snapshot.sampleRate;
+    final tracks = <SessionTrack>[];
     for (final track in captured.tracks) {
+      final lanes = <SessionLane>[];
       for (final lane in track.lanes) {
         final layerPcm = captured.laneStems[(track.channel, lane.lane)]!;
         final heardPcm = captured.heardStems[(track.channel, lane.lane)];
+        final layers = <SessionLayer>[];
         for (var o = 0; o < lane.layers.length; o++) {
           final layer = lane.layers[o];
-          await _writeLayer(
-            path,
-            layer.file,
-            layerPcm[o],
-            captured.snapshot.sampleRate,
-            channels: 1,
-          );
-          written.add(layer.file);
           final heard = layer.heard;
-          if (heard == null) continue;
-          await _writeLayer(
-            path,
-            heard,
-            heardPcm![o],
-            captured.snapshot.sampleRate,
-            channels: 2,
+          layers.add(
+            SessionLayer(
+              file: layer.file,
+              identity: await _writeLayer(
+                path,
+                layer.file,
+                layerPcm[o],
+                rate,
+                channels: 1,
+              ),
+              heard: heard,
+              heardIdentity: heard == null
+                  ? null
+                  : await _writeLayer(
+                      path,
+                      heard,
+                      heardPcm![o],
+                      rate,
+                      channels: 2,
+                    ),
+            ),
           );
-          written.add(heard);
+          written
+            ..add(layer.file)
+            ..addAll([?heard]);
         }
+        lanes.add(lane.withLayers(layers));
       }
+      tracks.add(track.withLanes(lanes));
     }
 
-    final session = _sessionFrom(captured, chains, settings, name);
+    final session = _sessionFrom(captured, tracks, chains, settings, name);
     await File('$path/${Session.manifestName}').writeAsString(
       const JsonEncoder.withIndent('  ').convert(session.toJson()),
       flush: true,
@@ -1710,24 +1729,43 @@ class SessionRepository {
   }
 
   /// Writes one layer image [samples] ([channels] interleaved) as [file] in
-  /// the directory [path], flushed to the device.
-  Future<void> _writeLayer(
+  /// the directory [path], flushed to the device, and returns what it holds.
+  Future<SessionAudioIdentity> _writeLayer(
     String path,
     String file,
     Float32List samples,
     int sampleRate, {
     required int channels,
   }) async {
-    await File('$path/$file').writeAsBytes(
-      WavCodec.encodeFloat32(
-        samples: samples,
-        sampleRate: sampleRate,
-        channels: channels,
-      ),
-      flush: true,
+    final wav = WavCodec.encodeFloat32(
+      samples: samples,
+      sampleRate: sampleRate,
+      channels: channels,
     );
+    final payload = Uint8List.sublistView(wav, WavCodec.headerBytes);
+    final digest = await _digest(payload, _storageIo);
+    await File('$path/$file').writeAsBytes(wav, flush: true);
     debugOnSaveWrite?.call('$path/$file');
+    return SessionAudioIdentity(
+      audioId: 'sha256:$digest',
+      frames: samples.length ~/ channels,
+      sampleRate: sampleRate,
+      channels: channels,
+    );
   }
+
+  /// The largest image digested where it is: a longer one goes to another
+  /// isolate, so the screen keeps moving while it is hashed.
+  static const int _inlineDigestBytes = 8 << 20;
+
+  /// The SHA-256 of [bytes]. Static, so the isolate's closure captures
+  /// nothing else.
+  static Future<String> _digest(
+    Uint8List bytes,
+    StorageIo Function() storageIo,
+  ) async => bytes.length <= _inlineDigestBytes
+      ? storageIo().digestBytes(bytes)
+      : await Isolate.run(() => storageIo().digestBytes(bytes));
 
   /// Copies into the staged bundle [to] every file of the previous bundle
   /// [from] that a save does not write itself, so a file this build does not
@@ -2029,6 +2067,7 @@ class SessionRepository {
         tracks: tracks,
         trackLevels: const {},
       ),
+      tracks,
       chains,
       SessionSettings._detached(settings),
       null,
@@ -2050,6 +2089,7 @@ class SessionRepository {
       tracks: const [],
       trackLevels: const {},
     ),
+    const [],
     chains,
     SessionSettings._detached(settings),
     null,
@@ -2532,8 +2572,10 @@ class SessionRepository {
         captured.tracks.any((track) => track.spanFrames > 0);
   }
 
+  /// The manifest of [captured] with [tracks], its tracks as they are saved.
   Session _sessionFrom(
     _Capture captured,
+    List<SessionTrack> tracks,
     SessionChains chains,
     SessionSettings settings,
     String? name,
@@ -2550,7 +2592,7 @@ class SessionRepository {
       baseLengthFrames: captured.tracks.isEmpty
           ? 0
           : snapshot.masterLengthFrames,
-      tracks: captured.tracks,
+      tracks: tracks,
       laneChains: chains.laneChains,
       monitors: chains.monitors,
       // The two BUS stages (schema v5): like the chains above, these are the
