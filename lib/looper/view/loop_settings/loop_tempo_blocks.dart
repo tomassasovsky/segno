@@ -362,6 +362,10 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     return _fine ? (bpm * 100).round() / 100 : bpm.roundToDouble();
   }
 
+  void _dropDraft() {
+    if (mounted) setState(() => _draft = null);
+  }
+
   void _commit(double fraction) {
     setState(() => _draft = null);
     unawaited(context.read<TempoCubit>().setTempo(_bpmOf(fraction)));
@@ -373,7 +377,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     final live = liveTempoBpm(context);
     final clock = _clockOwns(context);
     _opening ??= live > 0 ? live : 120;
-    final bpm = clock ? live : _draft ?? live;
+    final bpm = _draft ?? live;
     final fraction = bpm <= 0
         ? 0.0
         : ((bpm - _min) / (_max - _min)).clamp(0.0, 1.0);
@@ -411,6 +415,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                 ? null
                 : (fraction) => setState(() => _draft = _bpmOf(fraction)),
             onChangeEnd: _commit,
+            onChangeCancel: _dropDraft,
             onDoubleTap: () {
               setState(() => _draft = null);
               unawaited(context.read<TempoCubit>().setTempo(_opening!));

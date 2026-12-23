@@ -1531,6 +1531,7 @@ class _AppViewState extends State<_AppView> {
           ClockLossEffect.takeCut => l10n.midiClockLostCut,
           ClockLossEffect.takeEnded => l10n.midiClockLostEnded,
           ClockLossEffect.startCancelled => l10n.midiClockLostCancelled,
+          ClockLossEffect.playCancelled => l10n.midiClockLostNotPlayed,
           ClockLossEffect.loopsStopped => l10n.midiClockLostStopped,
           ClockLossEffect.loopsPlay || null => l10n.midiClockLostPlaying,
         },

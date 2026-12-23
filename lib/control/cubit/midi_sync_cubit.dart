@@ -61,10 +61,11 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
   final LogSink _log;
   final _subscriptions = <StreamSubscription<Object?>>[];
 
-  /// Whether a track recorded, and whether one was about to, when the looper
-  /// last published.
+  /// Whether a track recorded, whether one was about to, and whether a
+  /// count-in ran, when the looper last published.
   bool _capturing = false;
   bool _starting = false;
+  bool _countingIn = false;
 
   /// The changes asked for so far, done one after another.
   Future<void> _changes = Future.value();
@@ -323,9 +324,13 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
       }
     }
     _capturing = looper.tracks.any((track) => track.isCapturing);
-    _starting =
-        looper.transport.countingIn ||
-        looper.tracks.any((track) => track.pending);
+    _countingIn = looper.transport.countingIn;
+    _starting = looper.tracks.any(
+      (track) =>
+          track.pending ||
+          track.pendingLaunch == PendingLaunchAction.record ||
+          track.pendingLaunch == PendingLaunchAction.overdub,
+    );
     _followSource();
   }
 
@@ -334,6 +339,7 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     if (clock.cutFrames > 0) return ClockLossEffect.takeCut;
     if (_capturing) return ClockLossEffect.takeEnded;
     if (_starting) return ClockLossEffect.startCancelled;
+    if (_countingIn) return ClockLossEffect.playCancelled;
     return state.settings.stopLoopsOnLoss
         ? ClockLossEffect.loopsStopped
         : ClockLossEffect.loopsPlay;

@@ -1517,7 +1517,8 @@ class SetupSlider extends StatefulWidget {
   /// Told when a drag ends.
   final ValueChanged<double>? onChangeEnd;
 
-  /// Told when a drag stops without ending: the gesture was cancelled, or
+  /// Told when a drag stops without ending: the gesture was cancelled, the
+  /// slider was turned off, or
   /// the slider was taken away while the finger was still on it.
   final VoidCallback? onChangeCancel;
 
@@ -1634,7 +1635,12 @@ class _SetupSliderState extends State<SetupSlider> {
                             set(at(details.localPosition)),
                         onHorizontalDragEnd: (_) {
                           _dragging = false;
-                          onChangeEnd?.call(widget.value.clamp(0, 1));
+                          if (onChanged == null) {
+                            // Turned off under the finger.
+                            widget.onChangeCancel?.call();
+                          } else {
+                            onChangeEnd?.call(widget.value.clamp(0, 1));
+                          }
                         },
                         onHorizontalDragCancel: () {
                           _dragging = false;

@@ -395,6 +395,7 @@ void main() {
   le.TrackSnapshot track({
     le.TrackState state = le.TrackState.stopped,
     bool pending = false,
+    le.PendingLaunchAction? launch,
   }) => le.TrackSnapshot(
     state: state,
     volume: 1,
@@ -404,6 +405,7 @@ void main() {
     rms: 0,
     peak: 0,
     pending: pending,
+    pendingLaunch: launch,
   );
   final stopped = track();
   for (final (name, before, countingIn, cut, stop, effect) in [
@@ -439,7 +441,22 @@ void main() {
       false,
       ClockLossEffect.startCancelled,
     ),
-    ('a count-in', stopped, true, 0, false, ClockLossEffect.startCancelled),
+    (
+      'a count-in to Record',
+      track(launch: le.PendingLaunchAction.record),
+      true,
+      0,
+      false,
+      ClockLossEffect.startCancelled,
+    ),
+    (
+      'a count-in to Play',
+      track(launch: le.PendingLaunchAction.play),
+      true,
+      0,
+      false,
+      ClockLossEffect.playCancelled,
+    ),
     ('loops that play on', stopped, false, 0, false, ClockLossEffect.loopsPlay),
     ('loops that stop', stopped, false, 0, true, ClockLossEffect.loopsStopped),
   ]) {

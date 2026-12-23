@@ -297,9 +297,6 @@ void main() {
       expect(find.text('124'), findsOneWidget);
       await harness.clock(tester, le.ClockState.lost, losses: 1);
       expect(find.textContaining('keep the last tempo'), findsOneWidget);
-      await harness.cubit.setStopLoopsOnLoss(on: true);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('so the loops stopped'), findsOneWidget);
     });
 
     testWidgets('one that is away stays chosen, and Segno is offered', (

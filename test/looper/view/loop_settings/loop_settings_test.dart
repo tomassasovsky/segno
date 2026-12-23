@@ -1963,6 +1963,39 @@ void main() {
       verifyNever(() => repository.setTempo(any()));
     });
 
+    testWidgets('a MIDI clock that takes over during a drag of the tempo '
+        'drops the drag', (tester) async {
+      LooperState rig(ClockState clock) => LooperState(
+        tracks: const [Track()],
+        transport: TransportState(
+          tempoBpm: 124,
+          tempoSource: TempoSource.manual,
+          clock: ClockStatus(state: clock),
+        ),
+      );
+      await pump(
+        tester,
+        initial: LoopSettingsTab.tempo,
+        state: rig(ClockState.internal),
+      );
+      final slider = find.byKey(const Key('loop_tempo_slider'));
+      SetupSlider shown() => tester.widget<SetupSlider>(slider);
+      await tester.ensureVisible(slider);
+      await tester.pump();
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(200, 0));
+      await tester.pump();
+      expect(shown().label, isNot('124 BPM'));
+      states.add(rig(ClockState.waiting));
+      await tester.pump();
+      await tester.pump();
+      expect(shown().onChanged, isNull);
+      await drag.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(shown().label, '124 BPM');
+      verifyNever(() => repository.setTempo(any()));
+    });
+
     testWidgets('click, count-in and tap reach the tempo cubit', (
       tester,
     ) async {

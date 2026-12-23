@@ -2124,9 +2124,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
 
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       clock(le.ClockState.lost, losses: 1);
       await tester.pump();
       expect(noticeSaid(AppNoticeId.midiClockLost), isTrue);
+      for (var frame = 0; frame < 30; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // The readout has made way, for the encoder too.
+      expect(
+        tester
+            .widget<ExcludeFocus>(
+              find
+                  .ancestor(
+                    of: find.byKey(const Key('stage_band_clock')),
+                    matching: find.byType(ExcludeFocus),
+                  )
+                  .first,
+            )
+            .excluding,
+        isTrue,
+      );
       await tester.pump(const Duration(seconds: 12));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

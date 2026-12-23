@@ -1770,7 +1770,7 @@ Part 9c still needed.
 - A Record that waits says "Waiting for clock", or "Waiting for Play" once
   the clock is there.
 - A lost clock is a notice that says what became of a take: its end was cut,
-  it was kept, or it did not start. With none, it says what the loops do.
+  it was kept, or it did not start. With none, it says what the loops did.
   This stands for the cue "Clock lost · Captured / audio kept".
 - A track that keeps its speed and is now off the tempo is told once for each
   source selected.

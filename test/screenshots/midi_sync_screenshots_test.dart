@@ -74,11 +74,11 @@ void main() {
         ('synced', le.ClockState.synced, false, false, false, false, 0, 'en'),
         ('recording', le.ClockState.synced, false, false, false, true, 1, 'en'),
         ('held', le.ClockState.synced, false, true, false, false, 1, 'en'),
-        ('lost_play', le.ClockState.lost, false, false, false, false, 0, 'en'),
-        ('lost_stop', le.ClockState.lost, false, false, true, true, 0, 'en'),
+        ('lost', le.ClockState.lost, false, false, false, false, 0, 'en'),
+        ('lost_away', le.ClockState.lost, false, false, true, true, 0, 'en'),
         ('synced', le.ClockState.synced, false, false, false, false, 0, 'es'),
         ('held', le.ClockState.synced, false, true, false, false, 1, 'es'),
-        ('lost_stop', le.ClockState.lost, false, false, true, true, 0, 'es'),
+        ('lost_away', le.ClockState.lost, false, false, true, true, 0, 'es'),
       ]) {
     testWidgets('a drum machine sets the tempo: $name $locale', (tester) async {
       final harness = MidiSyncHarness();

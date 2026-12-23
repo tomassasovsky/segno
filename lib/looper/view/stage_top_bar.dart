@@ -658,7 +658,14 @@ class _MakesWay extends StatelessWidget {
       alignment: Alignment.centerRight,
       widthFactor: 1 - making.value,
       heightFactor: 1,
-      child: Opacity(opacity: 1 - making.value, child: child),
+      // Out of the encoder's way as soon as it starts to go.
+      child: IgnorePointer(
+        ignoring: making.value > 0,
+        child: ExcludeFocus(
+          excluding: making.value > 0,
+          child: Opacity(opacity: 1 - making.value, child: child),
+        ),
+      ),
     ),
     child: child,
   );

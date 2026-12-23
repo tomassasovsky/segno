@@ -183,6 +183,7 @@ final noticeCopies = <NoticeCopy>[
     ('cut', (l) => l.midiClockLostCut),
     ('ended', (l) => l.midiClockLostEnded),
     ('cancelled', (l) => l.midiClockLostCancelled),
+    ('not played', (l) => l.midiClockLostNotPlayed),
     ('playing', (l) => l.midiClockLostPlaying),
     ('stopped', (l) => l.midiClockLostStopped),
   ])

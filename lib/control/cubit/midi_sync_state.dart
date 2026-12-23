@@ -36,6 +36,9 @@ enum ClockLossEffect {
   /// It cancelled a take that was about to start.
   startCancelled,
 
+  /// It cancelled the count-in of loops that were about to play.
+  playCancelled,
+
   /// The loops play on at the last tempo.
   loopsPlay,
 

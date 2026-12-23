@@ -99,12 +99,7 @@ class _TempoBlock extends StatelessWidget {
         true,
       ),
       ClockState.synced => (l10n.midiSyncSyncedHelp, false),
-      ClockState.lost => (
-        state.settings.stopLoopsOnLoss
-            ? l10n.midiSyncLostStopHelp
-            : l10n.midiSyncLostPlayHelp,
-        true,
-      ),
+      ClockState.lost => (l10n.midiSyncLostHelp, true),
       // Also until the engine has taken the choice.
       ClockState.waiting || ClockState.internal => (
         state.sourceConnected

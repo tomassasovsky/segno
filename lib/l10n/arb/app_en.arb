@@ -12369,13 +12369,9 @@
     "@midiSyncAwayHelp": {
         "description": "Clock & sync: the device that sets the tempo is unplugged."
     },
-    "midiSyncLostPlayHelp": "Its clock was lost. The loops keep the last tempo until it is back.",
-    "@midiSyncLostPlayHelp": {
-        "description": "Clock & sync: the clock stopped arriving, and the loops play on."
-    },
-    "midiSyncLostStopHelp": "Its clock was lost, so the loops stopped. When it is back, press Play.",
-    "@midiSyncLostStopHelp": {
-        "description": "Clock & sync: the clock stopped arriving, and the loops stopped."
+    "midiSyncLostHelp": "Its clock was lost. The loops keep the last tempo until it is back.",
+    "@midiSyncLostHelp": {
+        "description": "Clock & sync: the clock stopped arriving. Whether the loops play on is not said: the player may have changed that since."
     },
     "midiSyncRangeHelp": "Its tempo is outside 30 to 300 BPM, so the loops do not follow it.",
     "@midiSyncRangeHelp": {
@@ -12464,6 +12460,10 @@
     "midiClockLostCancelled": "The recording did not start",
     "@midiClockLostCancelled": {
         "description": "Notice body: the lost clock cancelled a recording that was waiting to start."
+    },
+    "midiClockLostNotPlayed": "The loops did not start",
+    "@midiClockLostNotPlayed": {
+        "description": "Notice body: the lost clock cancelled the count-in to Play."
     },
     "midiClockLostPlaying": "The loops keep the last tempo",
     "@midiClockLostPlaying": {
