@@ -302,8 +302,15 @@ class _LoopBoard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: kLoopBlockGap),
+          // Two lines of help and two in a track's button: the row grows with
+          // them at the Large text size, and is the board's at the normal one.
           SizedBox(
-            height: kLoopBlockRowHeight,
+            height:
+                kLoopBlockRowHeight +
+                4 *
+                    (MediaQuery.textScalerOf(context)
+                            .scale(SetupText.help.fontSize!) -
+                        SetupText.help.fontSize!),
             child: LoopBlockRow(
               children: [
                 LoopBlockSpan(span: 2, child: LoopTracksBlock(onOpen: onTrack)),

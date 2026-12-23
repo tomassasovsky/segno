@@ -90,6 +90,12 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - In the Meters view a track's message takes the meter only. The bar segments
   and the bars and layers line stay up, for every track message (owner,
   2026-12-22). A brief pedal value sits in the meter too, not over that line.
+- In the Rings view the ring stays whole, with its count, and the message sits
+  in the room under it, for every track message (owner, 2026-12-23). A message
+  whose words fill that room shows without its mark. A window too small to
+  leave the room gives the message the whole area.
+- The Each track block shares its row with Auto loop detection. The row grows
+  with the Large text size, where a track button's second line wraps.
 - A passing message's time line in the band sits on the band's bottom edge. It
   was drawn against the words.
 - `packages/segno_engine/src/test/bench/take_snap_replay.c` replays recorded

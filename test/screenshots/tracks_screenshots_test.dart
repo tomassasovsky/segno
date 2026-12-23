@@ -3393,18 +3393,36 @@ void main() {
       }, skip: !rendersScreenshots);
     }
 
+    // The longest message under a ring: its words fill the room, with no mark.
+    testWidgets('the longest message under a ring', (tester) async {
+      const locale = Locale('es');
+      await stage(tester, view: TrackView.rings, locale: locale);
+      notices.showOnTrack(
+        1,
+        Notice(
+          id: 'fx',
+          tone: NoticeTone.warning,
+          overline: (l10n) => l10n.noticeEffectsRecorded,
+          title: (l10n) => l10n.fxTakePrintedTitle,
+          body: (l10n) => l10n.fxTakePrintedBody,
+        ),
+      );
+      await shoot(tester, 'track_rings_long_es');
+    }, skip: !rendersScreenshots);
+
     // The NoticeDetect boards (SEG-226): a trimmed first loop said on its
     // column, on its column with nothing for Undo while the take runs on into
-    // an overdub, and in the band from the other bank.
-    for (final (name, undo, bank) in [
-      ('detect', true, 0),
-      ('detect_dub', false, 0),
-      ('detect_band', true, 1),
+    // an overdub, in the band from the other bank, and under its ring.
+    for (final (name, undo, bank, view) in [
+      ('detect', true, 0, TrackView.meters),
+      ('detect_dub', false, 0, TrackView.meters),
+      ('detect_band', true, 1, TrackView.meters),
+      ('detect_rings', true, 0, TrackView.rings),
     ]) {
       for (final locale in const [Locale('en'), Locale('es')]) {
         final suffix = locale.languageCode == 'en' ? '' : '_es';
         testWidgets('a trimmed first loop, $name $locale', (tester) async {
-          await stage(tester, locale: locale);
+          await stage(tester, view: view, locale: locale);
           for (var i = 1; i < 4; i++) {
             await tracks.rename(i, 'TRACK ${i + 1}');
           }

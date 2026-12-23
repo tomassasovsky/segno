@@ -258,6 +258,12 @@ The notice covers the meter for the first 4 s of the new loop. The bar
 segments and the bars and layers line above it stay visible, as the boards draw
 them. The owner chose this for every track message (2026-12-22).
 
+In the Rings view the ring and its count stay whole and the message sits under
+the ring
+([NoticeDetectRings](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectRings),
+[NoticePassingRings](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticePassingRings)).
+The owner approved both boards for every track message (2026-12-23).
+
 ## Technical Considerations
 
 - **Layers.** View → `RecordOptionsCubit` → `LooperRepository` /

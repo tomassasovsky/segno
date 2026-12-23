@@ -282,9 +282,10 @@ class TrackColumn extends StatelessWidget {
       QueueAction.play => trackStateColour(looper, LooperMeterState.playing),
     };
 
-    // A message this track caused takes the meter's, the wave's or the ring's
-    // place for as long as it is up (#1562), and steps aside for a queued
-    // action's cue. The Meters view keeps its segments, bars and layers.
+    // A message this track caused takes the meter's or the wave's place for as
+    // long as it is up (#1562), and steps aside for a queued action's cue. The
+    // Meters view keeps its segments, bars and layers, and the Rings view its
+    // whole ring, with the message under it.
     final body = switch (view) {
       TrackView.meters => TrackMeterBody(
         track: track,
@@ -308,6 +309,7 @@ class TrackColumn extends StatelessWidget {
       TrackView.rings => TrackNotice(
         channel: track.channel,
         yields: queued,
+        under: TrackRingBody.size,
         child: TrackRingBody(
           track: track,
           state: meterState,
