@@ -451,6 +451,17 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
 
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
   // ---- unused by PerformanceRepository: inert defaults ----
   @override
   String get version => 'fake';

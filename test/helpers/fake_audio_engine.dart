@@ -1880,6 +1880,17 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
 
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
   // --- Plugin hosting (scan: part 2; slots: part 3) ---
 
   @override
