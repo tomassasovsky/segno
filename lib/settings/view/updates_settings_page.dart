@@ -297,9 +297,7 @@ class _ThisVersion extends StatelessWidget {
             _meta(l10n, usb.chosen?.version?.toString(), null),
             switch (usb.phase) {
               UsbUpdatePhase.copying => null,
-              UsbUpdatePhase.waiting => l10n.operationBusy(
-                GuardKind.capture.name,
-              ),
+              UsbUpdatePhase.waiting => l10n.updatesUsbWaiting,
               _ => l10n.updatesPagePreparing,
             },
             <Widget>[],

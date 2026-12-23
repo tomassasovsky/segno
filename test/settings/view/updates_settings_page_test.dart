@@ -313,8 +313,7 @@ void main() {
         (
           UsbUpdatePhase.waiting,
           'waiting for a recording',
-          (AppLocalizations l) =>
-              (l.updatesPanelPaused, l.operationBusy('capture')),
+          (AppLocalizations l) => (l.updatesPanelPaused, l.updatesUsbWaiting),
         ),
         (
           UsbUpdatePhase.installing,
