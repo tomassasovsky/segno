@@ -666,11 +666,6 @@ extension MidiControlEditing on ControlCubit {
           switch (op) {
             case MidiActionRun(:final key, :final expectsEnd):
               if (_takeLocked()) continue;
-              // Pressed before a Bounce cleared its sources: a Record would
-              // start over one.
-              if (bounces != null && bounces != _looper.bounceRevision) {
-                continue;
-              }
               final action = ControlAction.tryParse(key);
               if (action == null) {
                 // A mapping this build cannot honour says so, as any
@@ -681,10 +676,9 @@ extension MidiControlEditing on ControlCubit {
               final channels = List<int>.unmodifiable(
                 _channelsForAction(action),
               );
-              final applied = await _runAction(
-                action,
-                channels,
-                control: proposal.mappingId,
+              final applied = await _pressedAt(
+                bounces ?? _looper.bounceRevision,
+                () => _runAction(action, channels, control: proposal.mappingId),
               );
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {

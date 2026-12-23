@@ -654,7 +654,17 @@ void main() {
       expect(persistence.candidates.last, live);
     });
 
-    test('that cannot be saved says so', () async {
+    test('lets go of a control held on the track it replaced', () async {
+      final invalidated = <MixValueTarget>{};
+      coordinator.onInvalidatedValues = invalidated.addAll;
+      await applyTrackLevel(coordinator, .9, channel: 2, releasedValue: .3);
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      expect(invalidated, contains(const TrackVolumeTarget(2)));
+      expect(persistence.candidates.last.trackLevels[2] ?? 1, 1);
+    });
+
+    test('that cannot be saved says so, and is saved later', () async {
       final failures = <MixSettingsOutcome>[];
       final sub = coordinator.failures.listen(failures.add);
       addTearDown(sub.cancel);
@@ -662,7 +672,13 @@ void main() {
       expect((await bounce()).landed, isTrue);
       await coordinator.flush();
       await _turn();
-      expect(failures.single.status, MixSettingsStatus.storageFailed);
+      expect(failures.first.status, MixSettingsStatus.storageFailed);
+      persistence.refuseWrite = false;
+      await coordinator.flush();
+      final tries = persistence.candidates.length;
+      expect(persistence.candidates.last.laneCounts[2], 2);
+      await coordinator.flush();
+      expect(persistence.candidates, hasLength(tries));
     });
   });
 

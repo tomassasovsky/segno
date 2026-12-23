@@ -215,16 +215,34 @@ class LooperRepository {
   /// Completes when those tracks are let go.
   Completer<void>? _bounceDone;
 
+  /// Waits for a Bounce on its way in, but no longer than one may take: a
+  /// device that stopped answering never lets it go.
+  Future<void> _bounceSettled() =>
+      _bounceDone?.future.timeout(_bounceTimeout, onTimeout: () {}) ??
+      Future.syncValue(null);
+
   /// What each destination held before its Bounces, newest last, and what it
   /// held before their Undos: the part the engine does not give back.
   final Map<int, List<_BounceSide>> _bounceUndo = {};
   final Map<int, List<_BounceSide>> _bounceRedo = {};
 
-  /// Counts the Bounces, and Bounce Redos, that cleared a source. A press
-  /// begun before one and acted on after it is dropped: it was meant for the
-  /// take that is gone, and a Record press would start over it.
+  /// Counts the tracks Bounces, and Bounce Redos, have cleared as sources.
   int get bounceRevision => _bounceRevision;
   int _bounceRevision = 0;
+
+  /// [bounceRevision] as a Bounce last cleared each track.
+  final Map<int, int> _bounceCleared = {};
+
+  /// Whether a Record press on track [channel], begun when [bounceRevision]
+  /// was [pressedAt], comes too late: a Bounce has cleared the track since,
+  /// and the take would start over what the Undo gives back. Reported on
+  /// [recordRefusals].
+  bool refuseRecordAfterBounce(int channel, {required int pressedAt}) {
+    if ((_bounceCleared[channel] ?? 0) <= pressedAt) return false;
+    _refusalNotices++;
+    if (!_recordRefusals.isClosed) _recordRefusals.add(channel);
+    return true;
+  }
 
   /// How long a Bounce may take to go in: it waits up to 8 seconds for the
   /// effect tails of the track it replaces.
@@ -377,7 +395,7 @@ class LooperRepository {
   /// Fired when a Bounce, or its Undo or Redo, gave its track another level,
   /// pan, lanes and routes. The owner of the saved mix saves it, and rebuilds
   /// an edit it made from the mix before.
-  void Function()? onMixAdopted;
+  void Function(int channel)? onMixAdopted;
 
   /// The plugin scan catalog over this repository's engine (lazily created so
   /// the scan thread only spins up when something asks for plugins). The
@@ -1177,8 +1195,12 @@ class LooperRepository {
         _mix.settle(pollInterval: pollInterval, attempts: attempts);
     final done = _bounceDone;
     if (done == null) return settle();
-    // With no edit pending, the last result is of an older one.
-    return done.future.then((_) => _mix.settled ? EngineResult.ok : settle());
+    return _bounceSettled().then(
+      // With no edit pending, the last result is of an older one.
+      (_) => _mix.settled
+          ? (_bounceTracks.isEmpty ? EngineResult.ok : EngineResult.notReady)
+          : settle(),
+    );
   }
 
   /// Whether every admitted structural recipe is callback-confirmed.
@@ -5527,7 +5549,7 @@ class LooperRepository {
     required int clearPollAttempts,
   }) async {
     // A Bounce already sent lands or is refused first; none starts meanwhile.
-    if (_bounceDone case final done?) await done.future;
+    if (_bounceDone != null) await _bounceSettled();
     _retireEngineLifetime();
     _bounceUndo.clear();
     _bounceRedo.clear();

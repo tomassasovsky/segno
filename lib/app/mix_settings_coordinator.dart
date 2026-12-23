@@ -187,12 +187,30 @@ class MixSettingsCoordinator {
   /// candidate built before one is stale: it holds what the Bounce replaced.
   int _adoptions = 0;
 
-  /// Whether storage still holds the mix from before the last one.
-  bool _adoptionUnsaved = false;
+  /// The adoption storage holds; behind [_adoptions] until a write succeeds.
+  int _savedAdoption = 0;
 
-  void _adoptMix() {
+  void _adoptMix(int channel) {
     _adoptions++;
-    _adoptionUnsaved = true;
+    // A control held on the track holds the level of what was replaced. Let
+    // go, it would write that to the result.
+    _syncControllerTopology();
+    final replaced = {
+      for (final target in _controllerTargets)
+        if (switch (target) {
+          TrackVolumeTarget(channel: final track) ||
+          TrackPanTarget(channel: final track) ||
+          LaneVolumeTarget(channel: final track) => track == channel,
+          _ => false,
+        })
+          target,
+    };
+    ++_topologyRevision;
+    for (final target in replaced) {
+      _targetRevisions[target] = _topologyRevision;
+      _releasedValues.remove(target);
+    }
+    onInvalidatedValues?.call(Set.unmodifiable(replaced));
     if (_closed) return;
     // An exclusive action owns storage until it ends.
     unawaited(
@@ -204,11 +222,12 @@ class MixSettingsCoordinator {
 
   /// Saves the mix a Bounce left, so the next start brings back what plays.
   Future<MixSettingsOutcome> _saveAdoption() async {
-    _adoptionUnsaved = false;
+    final adoption = _adoptions;
     final device = _device();
     if (device.isEmpty) return _applied;
     try {
       await _persistence.write(device, durableSnapshot);
+      _savedAdoption = adoption;
       return _applied;
     } on Object catch (error) {
       return MixSettingsOutcome(MixSettingsStatus.storageFailed, error: error);
@@ -368,6 +387,9 @@ class MixSettingsCoordinator {
       }
       MixSettingsOutcome result;
       do {
+        if (!controllerOriginsCurrent(origins)) {
+          return const MixSettingsOutcome(MixSettingsStatus.superseded);
+        }
         final current = durableSnapshot;
         final released = Map<MixValueTarget, double>.of(_releasedValues);
         var candidate = _repository.mixSettingsSnapshot;
@@ -607,8 +629,13 @@ class MixSettingsCoordinator {
 
   Future<MixSettingsOutcome> _drain() async {
     var outcome = _applied;
-    while (_pending.isNotEmpty || _adoptionUnsaved) {
-      if (_adoptionUnsaved) {
+    // One try each: a write that failed is tried again by the next edit or
+    // [flush].
+    var tried = 0;
+    bool saves() => _savedAdoption != _adoptions && tried != _adoptions;
+    while (_pending.isNotEmpty || saves()) {
+      if (saves()) {
+        tried = _adoptions;
         final saved = _report(await _saveAdoption());
         if (!saved.isOk) outcome = saved;
         continue;
@@ -866,7 +893,7 @@ class MixSettingsCoordinator {
     _releasedValues
       ..clear()
       ..addAll(acceptedReleased);
-
+    if (persistent) _savedAdoption = adoptions;
     return _applied;
   }
 
@@ -916,6 +943,7 @@ class MixSettingsCoordinator {
   /// agreement, as for every settings owner.
   Future<MixSettingsOutcome> flush() async {
     if (_draining case final draining?) await draining;
+    if (_savedAdoption != _adoptions) await _startDrain();
     return _recovery ?? _applied;
   }
 

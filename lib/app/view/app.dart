@@ -506,13 +506,22 @@ class _AppState extends State<App> {
         (AppLocalizations l10n) => l10n.recoveryBounceTitle,
         (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
       ),
-      (_, RecoveryAction.undo) => (
+      (EngineResult.modeMismatch, RecoveryAction.undo) => (
         (AppLocalizations l10n) => l10n.recoveryModeTitle,
         (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
       ),
-      (_, RecoveryAction.redo) => (
+      (EngineResult.modeMismatch, RecoveryAction.redo) => (
         (AppLocalizations l10n) => l10n.recoveryModeTitle,
         (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+      // Only a Bounce's reports another refusal.
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedUndoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedRedoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
       ),
     };
     _notices.show(

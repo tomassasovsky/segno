@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -328,12 +329,45 @@ void main() {
 
   test('says when the mix is another, once per motion', () async {
     var adopted = 0;
-    repo.onMixAdopted = () => adopted++;
+    repo.onMixAdopted = (channel) => adopted += channel;
     await bounce();
-    expect(adopted, 1);
+    expect(adopted, 2);
     engine.bounceResult = le.EngineResult.notReady;
     await bounce();
-    expect(adopted, 1);
+    expect(adopted, 2);
+  });
+
+  test('a press begun before it cannot record over a cleared source', () async {
+    final refusals = <int>[];
+    final sub = repo.recordRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    final before = repo.bounceRevision;
+    await bounce();
+    expect(repo.refuseRecordAfterBounce(0, pressedAt: before), isTrue);
+    expect(repo.refuseRecordAfterBounce(4, pressedAt: before), isFalse);
+    expect(
+      repo.refuseRecordAfterBounce(0, pressedAt: repo.bounceRevision),
+      isFalse,
+    );
+    await pumpEventQueue();
+    expect(refusals, [0]);
+  });
+
+  test('every refused Undo is reported', () async {
+    final refusals = <RecoveryRefusal>[];
+    final sub = repo.recoveryRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    await bounce();
+    engine
+      ..bounceGroups[(2, redo: false)] = const BounceGroup(
+        destination: 2,
+        sources: {0, 1},
+        whole: true,
+      )
+      ..bounceAdmission = le.EngineResult.capacity;
+    expect(repo.undo(channel: 2), EngineResult.ok);
+    await pumpEventQueue();
+    expect(refusals.single.result, EngineResult.capacity);
   });
 
   test('an Undo elsewhere cannot restore a Clear under it', () async {
@@ -351,5 +385,27 @@ void main() {
     await repo.settleFxRecipes();
     expect(repo.laneEffects(2, 0), isEmpty);
     expect(repo.record(channel: 2), EngineResult.ok);
+  });
+
+  test('a session load does not wait for an engine that is gone', () {
+    fakeAsync((clock) {
+      engine.withholdReceipts = true;
+      BounceOutcome? bounced;
+      unawaited(bounce().then((outcome) => bounced = outcome));
+      clock.elapse(const Duration(milliseconds: 200));
+      expect(engine.bounces, hasLength(1));
+      engine.withholdReceipts = false;
+      var loaded = false;
+      unawaited(
+        repo
+            .applySession(const SessionRig())
+            .whenComplete(() => loaded = true)
+            .catchError((Object _) {}),
+      );
+      clock.elapse(const Duration(seconds: 15));
+      expect(loaded, isTrue);
+      expect(bounced!.landed, isFalse);
+      expect(repo.bounceRevision, 0);
+    });
   });
 }

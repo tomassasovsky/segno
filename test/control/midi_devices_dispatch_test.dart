@@ -234,6 +234,10 @@ class _Looper extends LooperRepository {
 
   @override
   int get bounceRevision => bounceLands ? _bounces++ : _bounces;
+
+  @override
+  bool refuseRecordAfterBounce(int channel, {required int pressedAt}) =>
+      pressedAt < _bounces;
 }
 
 void main() {

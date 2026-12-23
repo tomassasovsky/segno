@@ -272,13 +272,13 @@ extension _Bounce on LooperRepository {
       onLaneChainChanged?.call(channel, lane);
     }
     onTrackChainChanged?.call(channel);
-    onMixAdopted?.call();
+    onMixAdopted?.call(channel);
   }
 
   /// Track [channel] was cleared as a Bounce's source: the bookkeeping of a
   /// player's Clear, whose restore point the Bounce holds.
   void _bounceClearedSource(int channel) {
-    _bounceRevision++;
+    _bounceCleared[channel] = ++_bounceRevision;
     _pendingClearUndo.remove(channel);
     _restoreFxStaged.remove(channel);
     _snapshotForClearRestore(channel);
@@ -401,18 +401,35 @@ extension _Bounce on LooperRepository {
     return outcome;
   }
 
+  /// Tells the player why a Bounce's Undo or Redo changed nothing. The press
+  /// was accepted before the engine answered, so no refusal is silent.
+  EngineResult _reportBounceRecovery(
+    EngineResult result, {
+    required bool redo,
+  }) {
+    if (!result.isOk && !_recoveryRefusals.isClosed) {
+      _recoveryRefusals.add(
+        RecoveryRefusal(
+          action: redo ? RecoveryAction.redo : RecoveryAction.undo,
+          result: result,
+        ),
+      );
+    }
+    return result;
+  }
+
   /// Undoes or redoes the Bounce [step], its cleared sources included.
   Future<EngineResult> _recoverBounce(
     BounceGroup step, {
     required bool redo,
   }) async {
     if (!step.whole) {
-      return _reportRecoveryResult(EngineResult.tracksChanged, redo: redo);
+      return _reportBounceRecovery(EngineResult.tracksChanged, redo: redo);
     }
     final destination = step.destination;
     final sources = step.sources;
     if (_transportReserved || _bounceTracks.isNotEmpty) {
-      return _reportRecoveryResult(EngineResult.notReady, redo: redo);
+      return _reportBounceRecovery(EngineResult.notReady, redo: redo);
     }
     // The sources' chains go back before their takes sound, as for a Clear.
     if (!redo) sources.forEach(_stageClearUndoFx);
@@ -423,14 +440,14 @@ extension _Bounce on LooperRepository {
     final ready = await _reserveBounce({destination, ...sources});
     if (!ready.isOk) {
       unstage();
-      return _reportRecoveryResult(ready, redo: redo);
+      return _reportBounceRecovery(ready, redo: redo);
     }
     final from = redo ? _bounceRedo : _bounceUndo;
     final to = redo ? _bounceUndo : _bounceRedo;
     final side = (from[destination]?.lastOrNull ?? _bounceSide(destination))
         .onLanes(laneCount(destination));
     final chains = _bounceChains(destination, side);
-    return _reportRecoveryResult(
+    return _reportBounceRecovery(
       await _admitBounce(
         () {
           final admission = _engine.recoverBounce(

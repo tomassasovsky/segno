@@ -5871,21 +5871,16 @@ void main() {
           },
         );
 
-        test(
-          'a press begun before a Bounce cleared a source is dropped',
-          () async {
-            var bounces = 0;
-            when(() => looper.bounceRevision).thenAnswer((_) => bounces);
-            await assign();
-            await press(PedalButton.track1);
-            bounces = 1;
-            await release(PedalButton.track1);
-            expect(chainEnabled, isEmpty);
-            // The next press is a new one.
-            await stomp(PedalButton.track1);
-            expect(chainEnabled, isNotEmpty);
-          },
-        );
+        test('a press that waited through a Bounce still acts', () async {
+          // Only a Record over a source it cleared is refused.
+          var bounces = 0;
+          when(() => looper.bounceRevision).thenAnswer((_) => bounces);
+          await assign();
+          await press(PedalButton.track1);
+          bounces = 1;
+          await release(PedalButton.track1);
+          expect(chainEnabled, isNotEmpty);
+        });
 
         test(
           'selected momentary restores its fired track after cursor moves',
