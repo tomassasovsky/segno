@@ -3307,6 +3307,23 @@ void main() {
       await shoot(tester, 'update_ready');
     }, skip: !rendersScreenshots);
 
+    testWidgets('a USB update that failed (SEG-253)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'usbUpdateFailed',
+          tone: NoticeTone.warning,
+          icon: NoticeIcon.usb,
+          title: (l10n) => l10n.usbUpdateFailedTitle,
+          action: NoticeAction(
+            label: (l10n) => l10n.setupInstallFromUsb,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'usb_update_failed');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(

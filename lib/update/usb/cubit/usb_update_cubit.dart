@@ -77,9 +77,11 @@ class UsbUpdateCubit({
     if (!_working) emit(const UsbUpdateState());
   }
 
-  /// Back to the list from a failure.
+  /// Back to the list from a failure, or, with the page closed, the end of
+  /// it.
   void back() {
     if (state.phase != UsbUpdatePhase.failed) return;
+    if (_pages == 0) return emit(const UsbUpdateState());
     emit(state.copyWith(phase: UsbUpdatePhase.reading, clearError: true));
     unawaited(_list(_storage.current));
   }

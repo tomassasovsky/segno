@@ -186,6 +186,11 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.updateReadyOpen,
     secondary: (l) => l.updatesPageDismiss,
   ),
+  _copy(
+    'usb update failed',
+    (l) => l.usbUpdateFailedTitle,
+    action: (l) => l.setupInstallFromUsb,
+  ),
   _copy('waveform window', (l) => l.waveformWindowFailedBanner),
   _copy(
     'fx stop changed',

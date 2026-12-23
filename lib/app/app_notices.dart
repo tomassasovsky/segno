@@ -45,6 +45,12 @@ abstract final class AppNoticeId {
   static const updateReady = 'updateReady';
   static const updateReadyOpen = 'updateReady_open';
   static const updateReadyDismiss = 'updateReady_dismiss';
+
+  /// A USB update failed away from its page.
+  static const usbUpdateFailed = 'usbUpdateFailed';
+
+  /// Opens Install from USB from [usbUpdateFailed].
+  static const usbUpdateFailedOpen = 'usbUpdateFailed_open';
   static const waveformFailed = 'waveformWindowFailed';
   static const bootModeRetired = 'bootModeRetired';
   static const fxStopChanged = 'fxStopChanged';

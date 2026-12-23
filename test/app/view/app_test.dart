@@ -54,6 +54,7 @@ import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -4192,6 +4193,75 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
       await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails away from its page is said once '
+        'nothing covers the message bar, and its button opens Install from '
+        'USB (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openAboutSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isTrue);
+      expect(saidTitles.last, 'USB update failed');
+
+      await pressNoticeAction(tester, AppNoticeId.usbUpdateFailed);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsbUpdatePage), findsOneWidget);
+      expect(
+        find.text('The USB drive was removed before the package was copied.'),
+        findsOneWidget,
+      );
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
+    testWidgets('a USB update that fails with Updates open is not said again '
+        'when it closes (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
     });
 
     testWidgets('Dismiss puts the ready message away', (tester) async {
