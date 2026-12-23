@@ -56,12 +56,6 @@ extension SpeedFactorEngine on SpeedFactor {
   engine.SpeedFactor get toEngine => engine.SpeedFactor.values.byName(name);
 }
 
-/// The looper's speed for an engine factor.
-extension SpeedFactorFromEngine on engine.SpeedFactor {
-  /// The looper factor.
-  SpeedFactor get toRepo => SpeedFactor.values.byName(name);
-}
-
 /// The looper's tempo-follow state for an engine state.
 extension TempoFollowStateFromEngine on engine.TempoFollowState {
   /// The looper state.

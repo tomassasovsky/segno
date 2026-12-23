@@ -44,6 +44,7 @@ import 'package:segno_engine/segno_engine.dart'
         RecordStartEditKind,
         RecordTiming,
         ReopenOutcome,
+        SpeedFactor,
         TempoSource,
         TrackEffect,
         TrackEffectType,
@@ -7174,11 +7175,13 @@ void main() {
       int inputChannel = 0,
       bool reversed = false,
       int anchorLap = 0,
+      int transposeSemitones = 0,
     }) => SessionRigTrack(
       fadeAmount: 1,
       reversed: reversed,
       channel: channel,
       anchorLap: anchorLap,
+      transposeSemitones: transposeSemitones,
       lanes: [
         SessionRigLane(
           lane: 0,
@@ -7274,6 +7277,67 @@ void main() {
       );
       expect(repo.state.tracks[0].state, TrackState.empty);
       expect(repo.state.tracks[0].reversed, isFalse);
+    });
+
+    test('the pitches are installed before the commit and the speed after '
+        'it; a refused pitch fails the load before it commits', () async {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final pcm = Float32List.fromList([1, 1, 1, 1]);
+      SessionRig rig(SpeedFactor speed) => SessionRig(
+        baseLengthFrames: 4,
+        speed: speed,
+        transposeBypass: true,
+        tracks: [rigTrack(0, pcm), rigTrack(1, pcm, transposeSemitones: -7)],
+      );
+      await repo.applySession(
+        rig(SpeedFactor.half),
+        clearPollInterval: Duration.zero,
+      );
+      expect(engine.lastTransposeBypass, isTrue);
+      expect(engine.installedTransposes, {1: -7});
+      expect(repo.state.tracks[1].transpose.stored, -7);
+      expect(engine.lastSpeed, le.SpeedFactor.half);
+
+      engine
+        ..lastSpeed = null
+        ..transposeResult = le.EngineResult.notReady;
+      await expectLater(
+        repo.applySession(
+          rig(SpeedFactor.twice),
+          clearPollInterval: Duration.zero,
+        ),
+        throwsStateError,
+      );
+      expect(
+        engine.calls.where((call) => call == 'commitSession'),
+        hasLength(1),
+      );
+      expect(engine.lastSpeed, isNull);
+    });
+
+    test('a pitch past an octave is refused before the rig is cleared', () {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      expect(
+        repo.applySession(
+          SessionRig(
+            baseLengthFrames: 4,
+            tracks: [
+              rigTrack(
+                0,
+                Float32List.fromList([1, 1, 1, 1]),
+                transposeSemitones: 13,
+              ),
+            ],
+          ),
+          clearPollInterval: Duration.zero,
+        ),
+        throwsStateError,
+      );
+      expect(engine.calls, isNot(contains('clear')));
     });
 
     test(

@@ -50,6 +50,9 @@ class _FakeTrack {
 
   /// The lap the take was played on (#854).
   int anchorLap = 0;
+
+  /// The pitch the player set, in semitones (#1179).
+  int transpose = 0;
   final List<_FakeLane> lanes = [_FakeLane()];
 
   int get liveIndex => undoCount;
@@ -140,6 +143,8 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
   /// test can seed a non-default mode before calling
   /// `SessionRepository.save`, exercising the real `_sessionFrom` wiring.
   LooperMode looperMode = LooperMode.multi;
+  SpeedFactor speed = SpeedFactor.normal;
+  bool transposeBypass = false;
 
   /// The session-level crowned primary track reported by [snapshot] (B5c,
   /// D18); `-1` = none.
@@ -333,6 +338,8 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
     clickVolume: clickVolume,
     countInBars: countInBars,
     looperMode: looperMode,
+    speed: speed,
+    transposeBypass: transposeBypass,
     primaryTrack: primaryTrack,
     quantize: quantize,
     overdubFeedback: overdubFeedback,
@@ -356,6 +363,10 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
           reversed: t.reversed,
           spanFrames: t.spanFrames,
           anchorLap: t.anchorLap,
+          transpose: (
+            stored: t.transpose,
+            effective: transposeBypass ? 0 : t.transpose,
+          ),
           lanes: [
             for (final lane in t.lanes)
               LaneSnapshot(
@@ -446,6 +457,10 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
 
   /// Leaves [span] on track [channel]'s take, as a retime does (#1179).
   void seedSpan(int channel, int span) => _tracks[channel].spanFrames = span;
+
+  /// Transposes track [channel] by [semitones] (#1179).
+  void seedTranspose(int channel, int semitones) =>
+      _tracks[channel].transpose = semitones;
 
   @override
   EngineResult importAnchor(int channel, int anchorLap) => EngineResult.ok;

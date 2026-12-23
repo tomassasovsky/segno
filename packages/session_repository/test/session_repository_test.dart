@@ -14,6 +14,7 @@ import 'package:segno_engine/segno_engine.dart'
         LooperMode,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory;
 import 'package:session_repository/session_repository.dart';
@@ -851,6 +852,22 @@ void main() {
       expect(session.trackFollowTempoOverrides, {0: true});
       expect(session.defaultPitchMode, PitchMode.followsSpeed);
       expect(session.trackPitchModeOverrides, {1: PitchMode.unchanged});
+    });
+
+    test('a save keeps the speed, the bypass and each pitch the player set, '
+        'not the one the bypass plays', () async {
+      final source = FakeSessionEngine()
+        ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+        ..seedTrack(1, Float32List.fromList([2, 2, 2, 2]))
+        ..speed = le.SpeedFactor.half
+        ..transposeBypass = true
+        ..seedTranspose(1, -5);
+      final dir = '${tempDir.path}/s';
+      await repoFor(source).save(dir, settings: const SessionSettings());
+      final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
+      expect(session.speed, SpeedFactor.half);
+      expect(session.transposeBypass, isTrue);
+      expect(session.tracks.map((t) => t.transposeSemitones), [0, -5]);
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {

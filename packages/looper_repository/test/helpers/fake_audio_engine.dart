@@ -363,6 +363,10 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   ({int channel, int semitones})? lastTransposeInstall;
   bool? lastTransposeBypass;
 
+  /// Pitches accepted by [installTranspose], keyed by channel; the next
+  /// [commitSession] publishes them, and a clear drops them with the material.
+  final Map<int, int> installedTransposes = {};
+
   RequestAdmission _admitTranspose(void Function() record) {
     if (!transposeAdmission.isOk) {
       return (result: transposeAdmission, request: 0);
@@ -383,9 +387,10 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   RequestAdmission installTranspose({
     required int channel,
     required int semitones,
-  }) => _admitTranspose(
-    () => lastTransposeInstall = (channel: channel, semitones: semitones),
-  );
+  }) => _admitTranspose(() {
+    lastTransposeInstall = (channel: channel, semitones: semitones);
+    installedTransposes[channel] = semitones;
+  });
 
   /// What the Follow tempo and Pitch settings admit and the receipt each
   /// answers later (#1179), and every admitted call, in order.
@@ -529,6 +534,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     lastChannel = channel;
     calls.add('clear');
     installedReverses.remove(channel);
+    installedTransposes.remove(channel);
     if (importedTracks.remove(channel) != null) {
       importedLanes.removeWhere((key, _) => key.$1 == channel);
       importedLayers.removeWhere((key, _) => key.$1 == channel);
@@ -1925,6 +1931,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
         state: TrackState.stopped,
         fade: installedFades[entry.key] ?? const FadeImage(),
         reversed: installedReverses[entry.key] ?? false,
+        transpose: (stored: installedTransposes[entry.key] ?? 0, effective: 0),
         volume: 1,
         muted: false,
         // The live image's length: a length edit's images differ (#1168).

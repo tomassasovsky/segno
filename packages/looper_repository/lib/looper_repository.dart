@@ -12,6 +12,7 @@ export 'package:audio_values/audio_values.dart'
         LooperMode,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory,
         TrackState;

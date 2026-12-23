@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/session_exception.dart';
@@ -92,6 +93,12 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
+  // 24 is the tracks' names (SEG-252, #2235) and 25 the effects heard on the
+  // inputs (SEG-125, #2243); their steps replace these two. Schema 26 must
+  // not ship before them: a session it wrote would lack their fields.
+  23: _keep,
+  24: _keep,
+  25: _addSpeedAndTranspose,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -571,6 +578,20 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
   final map = m.remove('pedalBindings');
   if (map is String && map.isNotEmpty) {
     c.note('pedalBindings', "dropped; the console's pedal map applies");
+  }
+}
+
+void _keep(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 25 → 26: Speed, each track's Transpose and its bypass (#1179). No earlier
+/// schema saved them, and every earlier session opened at its recorded speed
+/// and pitch, so it keeps that.
+void _addSpeedAndTranspose(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'speed', SpeedFactor.normal.name);
+  _fill(m, c, 'transposeBypass', false);
+  for (final track in _list(m, 'tracks').cast<Map<String, dynamic>>()) {
+    track['transposeSemitones'] = 0;
+    c.note('tracks[${track['channel']}].transposeSemitones', 'defaulted to 0');
   }
 }
 

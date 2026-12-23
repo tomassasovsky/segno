@@ -5290,7 +5290,12 @@ class LooperRepository {
                 rig.recordedTempoBpm > 300 ||
                 rig.recordedLengthFrames <= 0 ||
                 rig.tempoSource == TempoSource.none)) ||
-        rig.tracks.any((t) => t.spanFrames < 0 || t.anchorLap < 0) ||
+        rig.tracks.any(
+          (t) =>
+              t.spanFrames < 0 ||
+              t.anchorLap < 0 ||
+              t.transposeSemitones.abs() > 12,
+        ) ||
         rig.trackFollowTempoOverrides.keys.any((c) => c < 0 || c >= 8) ||
         rig.trackPitchModeOverrides.keys.any((c) => c < 0 || c >= 8)) {
       throw StateError('session audio and tempo cannot be restored');
@@ -5579,6 +5584,16 @@ class LooperRepository {
       crownPrimary(channel: rig.primaryTrack);
     }
 
+    // The bypass outlives the takes it plays (#1179), so the last session's
+    // is replaced here, before this one's pitches go in.
+    if (_intendRunning &&
+        _engine.snapshot().transposeBypass != rig.transposeBypass) {
+      _requireSessionSetting(
+        await setTransposeBypass(bypassed: rig.transposeBypass),
+      );
+      requireCurrent();
+    }
+
     await _importSessionAudio(
       rig,
       revision: revision,
@@ -5601,6 +5616,13 @@ class LooperRepository {
         ),
       );
       _requireSessionSetting(await settleFollowTempo());
+      requireCurrent();
+    }
+
+    // Speed (#1179) needs material and a settled rig, so it follows the
+    // commit and the retime. The clear above left the engine at normal.
+    if (rig.tracks.isNotEmpty && rig.speed != SpeedFactor.normal) {
+      _requireSessionSetting(await setSpeed(rig.speed));
       requireCurrent();
     }
 
@@ -6017,6 +6039,21 @@ class LooperRepository {
           throw StateError('failed to install Session Reverse: ${result.name}');
         }
       }
+      // So is the pitch (#1179): the track is dry until its render lands.
+      for (final track in rig.tracks) {
+        if (track.transposeSemitones == 0) continue;
+        requireCurrent();
+        final result = await installTranspose(
+          channel: track.channel,
+          semitones: track.transposeSemitones,
+        );
+        requireCurrent();
+        if (!result.isOk) {
+          throw StateError(
+            'failed to install Session Transpose: ${result.name}',
+          );
+        }
+      }
       // An empty session establishes no master: the engine stays free to define
       // a fresh loop length.
       // A retimed rig commits on its recorded master (#1179).
@@ -6056,6 +6093,7 @@ class LooperRepository {
                 final primary = track.lanes.first;
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
+                    actual.transpose.stored == track.transposeSemitones &&
                     actual.lengthFrames == primary.livePcm.length &&
                     actual.undoDepth == primary.undoCount &&
                     actual.redoDepth == primary.redoCount;

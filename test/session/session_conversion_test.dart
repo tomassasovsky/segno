@@ -105,6 +105,7 @@ void main() {
     'v21_ableton',
     'v22_button_notes',
     'v23_console_pedals',
+    'v26_speed_transpose',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -116,7 +117,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v23') ? isNull : isNotNull,
+        name.startsWith('v26') ? isNull : isNotNull,
       );
     });
   }

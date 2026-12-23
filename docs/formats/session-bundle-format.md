@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v19** schema. Decode accepts the current schema only (see
+current **v26** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -189,11 +189,11 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v19)
+## Manifest schema (v26)
 
 ```jsonc
 {
-  "version": 19,
+  "version": 26,
   "sampleRate": 48000,
   "channels": 1,
   "baseLengthFrames": 96000,
@@ -229,7 +229,8 @@ string per chain.
           "undoCount": 1,
           "redoCount": 1
         }
-      ]
+      ],
+      "transposeSemitones": 0       // v26: see "Speed and Transpose"
     }
   ],
 
@@ -299,7 +300,11 @@ string per chain.
   "defaultFollowTempo": true,
   "trackFollowTempoOverrides": {},  // channel -> bool
   "defaultPitchMode": "unchanged",  // or "followsSpeed"
-  "trackPitchModeOverrides": {}     // channel -> mode name
+  "trackPitchModeOverrides": {},    // channel -> mode name
+
+  // --- v26: how the takes play (#1179) ---
+  "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
+  "transposeBypass": false
 }
 ```
 
@@ -365,9 +370,21 @@ same holds in reverse for state that has no audio to hang on —
 `oneShotChannels` is session-level precisely so a flag armed on an empty
 channel survives a save.
 
+### Speed and Transpose (v26)
+
+`speed` plays every take at one factor. `transposeSemitones` is the pitch the
+player set on a track, -12 to 12, and `transposeBypass` plays every track at
+its recorded pitch with those kept. The layer WAVs are always the takes as
+recorded. Recall sets the bypass first, installs each pitch after the import
+and before the commit (as it does Fade and Reverse), and sets the speed last,
+once the takes are committed and any retime is done. A transposed track plays
+at its recorded pitch until its render is ready. New session drops all three
+with the takes. The mixdown is the takes as recorded: it leaves Speed and
+Transpose out, as it does Reverse.
+
 ## Versioning
 
-Writing is always the current version (v19). `Session.fromJson` accepts the
+Writing is always the current version (v26). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -502,3 +519,6 @@ envelope):
 - **v19** — each layer's heard image (`heard`, #1713). Earlier schemas
   recorded none, and a layer without one plays clean through its lane's chain
   as it always did, so a v18 bundle converts with nothing filled in.
+- **v26** — how the takes play (#1179): the `speed`, each track's
+  `transposeSemitones` and the `transposeBypass`. No earlier schema saved
+  them, so an older bundle opens at its recorded speed and pitch, as it did.
