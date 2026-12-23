@@ -2,16 +2,25 @@ import 'package:looper_repository/looper_repository.dart';
 
 /// What holds the tempo now (#1179's follow state).
 ///
-/// The engine reports loops recorded with no tempo as having no bar grid,
-/// but holds nothing for them: they take a first tempo and any signature, so
-/// they read as free once no track records.
+/// The engine answers "no bar grid" in two cases that are not about a grid:
+/// during a take, which reads as busy here, and for loops recorded with no
+/// tempo, which hold nothing: they take a first tempo and any signature.
 TempoFollowState tempoHold(LooperState state) {
-  final noTempo =
-      state.tempoFollow == TempoFollowState.noGrid &&
-      state.transport.tempoSource == TempoSource.none &&
-      !state.tracks.any((track) => track.isCapturing);
-  return noTempo ? TempoFollowState.free : state.tempoFollow;
+  if (state.tempoFollow != TempoFollowState.noGrid) return state.tempoFollow;
+  if (state.tracks.any((track) => track.isCapturing)) {
+    return TempoFollowState.busy;
+  }
+  return state.transport.tempoSource == TempoSource.none
+      ? TempoFollowState.free
+      : TempoFollowState.noGrid;
 }
+
+/// Whether the next tempo set is the last until every track is cleared:
+/// loops recorded with no tempo take one, and hold it from then on. A control
+/// that moves the tempo in steps stays off, so a first step can't fix a
+/// tempo nobody chose; typing or tapping one works.
+bool firstTempoStays(LooperState state) =>
+    state.hasContent && state.transport.tempoSource == TempoSource.none;
 
 /// Whether the tempo takes no change now: an external clock owns it, or the
 /// engine's tempo lock holds it ([tempoHold]).
