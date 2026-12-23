@@ -10937,6 +10937,7 @@ static void test_quantize_overdub_arm_disarm_no_phantom_layer(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+  CHECK(!s.tracks[0].pending); /* taken back, not armed again */
   CHECK(s.tracks[0].undo_depth == 0); /* no phantom layer */
 
   le_engine_destroy(e);

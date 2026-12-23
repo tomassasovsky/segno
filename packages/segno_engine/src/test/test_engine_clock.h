@@ -2506,6 +2506,55 @@ static void test_clock_loss_first_take(void) {
   le_engine_destroy(e);
 }
 
+/* With Keep playing, an end the player queued on the loop's top comes there,
+ * and the take plays. With Stop loops it ends at the loss. */
+static void test_clock_loss_queued_end(void) {
+  printf("test_clock_loss_queued_end\n");
+  for (int kind = 0; kind < 4; ++kind) {
+    const int stop = kind & 1, dub = kind >> 1;
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1 + dub, 96000, 120.0f, 4);
+    CHECK(le_engine_set_clock_sync(e, 0, 0, stop) == LE_OK);
+    CHECK(timing_gate(e, 1) == LE_OK);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 60000, NULL);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    while (ct_state(e, 1) != LE_TRACK_RECORDING &&
+           ct_state(e, 1) != LE_TRACK_OVERDUBBING) {
+      ct_run(e, &c, &m, 128, NULL);
+    }
+    ct_run(e, &c, &m, 24000, NULL);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    ct_run(e, &c, &m, 128, NULL);
+    CHECK(e->tracks[1].pending_record);
+    (void)cx_lose(e, &c, &m);
+    CHECK((ct_state(e, 1) == LE_TRACK_STOPPED) == stop);
+    ct_run(e, &c, &m, 96000, NULL);
+    CHECK(ct_state(e, 1) == (stop ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+    CHECK(!e->tracks[1].pending_record);
+    CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 96000);
+    le_engine_destroy(e);
+  }
+}
+
+/* A Start behind a loss in one block is the returned clock's: it stands. */
+static void test_clock_loss_then_start(void) {
+  printf("test_clock_loss_then_start\n");
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 60000, NULL);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_detach_midi_input(e, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+  const double bar = ct_start(e, &c, &m, 0xFA);
+  CHECK(mi_snapshot(e).clock_losses == 1u);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  CHECK(fabs(e->clock.position - ct_since(e, &m, bar)) <= 2.0);
+  le_engine_destroy(e);
+}
+
 /* Sync rounds a lost take up to the length that holds it. Where the buffer
  * has no room for that one, what it could not keep is counted. */
 static void test_clock_loss_sync(void) {
@@ -2763,7 +2812,8 @@ static void test_clock_arm_before_synced(void) {
  * new tempo. */
 static void test_clock_arm_beside_loops(void) {
   printf("test_clock_arm_beside_loops\n");
-  for (int kind = 0; kind < 4; ++kind) { /* at once, Quantize, Sync, Song */
+  for (int run = 0; run < 7; ++run) { /* at once, Quantize, Sync, Song */
+    const int again = run > 3, kind = again ? run - 3 : run;
     mi_fake_capture c;
     le_engine* e = ct_rig(&c, kind == 2   ? LE_LOOPER_MODE_SYNC
                               : kind == 3 ? LE_LOOPER_MODE_SONG
@@ -2791,6 +2841,14 @@ static void test_clock_arm_beside_loops(void) {
     CHECK((ct_state(e, 1) == LE_TRACK_RECORDING) == (kind == 0));
     if (kind != 0) {
       CHECK(mi_snapshot(e).tracks[1].pending_trigger == (kind == 3 ? 3 : 0));
+      if (again) { /* a second press still takes it back */
+        CHECK(le_engine_record(e, 1) == LE_OK);
+        ct_run(e, &c, &m, 192000, NULL);
+        CHECK(ct_state(e, 1) == LE_TRACK_EMPTY);
+        CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+        le_engine_destroy(e);
+        continue;
+      }
       ct_run(e, &c, &m, 192000 - clock->position + 128, NULL);
       CHECK(ct_state(e, 1) == LE_TRACK_RECORDING);
       if (kind != 3) CHECK(e->tracks[1].record_start == 0);
@@ -2810,6 +2868,49 @@ static void test_clock_arm_beside_loops(void) {
   CHECK(fabsf(mi_snapshot(e).tempo_bpm - 126.0f) < 0.05f);
   (void)ct_start(e, &c, &m, 0xFA);
   CHECK(ct_state(e, 1) == LE_TRACK_RECORDING);
+  le_engine_destroy(e);
+}
+
+/* A press on an arm of another kind takes that one back, also once the clock
+ * is away; and one that lands as the clock is back lets the held place go, as
+ * any Record does. */
+static void test_clock_arm_other_presses(void) {
+  printf("test_clock_arm_other_presses\n");
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 0, 0, 120.0f, 0);
+  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+  CHECK(record_start_sound(e, 1) == LE_OK);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 60000, NULL);
+  ct_send(e, &c, &m, 0xFC, 0);
+  for (int i = 0; i < 200; ++i) { /* the master has stopped its clock too */
+    if (i == 40) CHECK(le_engine_record(e, 0) == LE_OK); /* waits for sound */
+    static const float quiet[128];
+    float out[128];
+    ec_now_ns = (uint64_t)llround(cl_time(e, &m));
+    le_engine_process(e, out, quiet, 128);
+  }
+  CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_WAITING);
+  CHECK(mi_snapshot(e).tracks[0].pending_trigger == 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  m.period = 0.0;
+  ct_run(e, &c, &m, 9600, NULL);
+  CHECK(!mi_snapshot(e).tracks[0].pending);
+  CHECK(ct_state(e, 0) == LE_TRACK_EMPTY);
+  le_engine_destroy(e);
+
+  e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+  m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 60000, NULL);
+  ct_send(e, &c, &m, 0xFC, 0);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(e->clock.position > 50000);
+  CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_SYNCED);
+  CHECK(le_push(e, LE_CMD_ARM, 1, (float)LE_ARM_CLOCK) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 1) == LE_TRACK_RECORDING);
+  CHECK(e->clock.position == 1280 && e->tracks[1].record_start == 0);
+  CHECK(mi_snapshot(e).clock_resume_mask == 0u);
   le_engine_destroy(e);
 }
 
@@ -2901,6 +3002,8 @@ static void run_engine_clock_tests(void) {
   test_clock_loss_multi();
   test_clock_loss_overdub();
   test_clock_loss_first_take();
+  test_clock_loss_queued_end();
+  test_clock_loss_then_start();
   test_clock_loss_sync();
   test_clock_loss_count_in();
   test_clock_loss_render_matches_live();
@@ -2908,5 +3011,6 @@ static void run_engine_clock_tests(void) {
   test_clock_arm_follows_start();
   test_clock_arm_before_synced();
   test_clock_arm_beside_loops();
+  test_clock_arm_other_presses();
   test_clock_arm_one_records();
 }

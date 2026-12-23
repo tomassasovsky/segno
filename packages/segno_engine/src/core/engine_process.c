@@ -12149,6 +12149,17 @@ static uint32_t le_clock_dispatch(le_engine* e, const le_midi_port_event* ev,
   }
 }
 
+/* A loss acts where the stream has it, before the bytes behind it: a Start
+ * right after it is the returned clock's. */
+static uint32_t le_clock_losing(le_engine* e, uint32_t events,
+                                uint64_t frame) {
+  if (events & LE_CLOCK_EVENT_LOST) {
+    le_clock_lost(e, frame);
+    atomic_fetch_add_explicit(&e->a_clock_losses, 1u, memory_order_relaxed);
+  }
+  return events;
+}
+
 /* After the drain: loss by silence, the per-beat tempo write, publication. */
 static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns,
                           uint64_t frame) {
@@ -12156,18 +12167,14 @@ static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns,
   e->clock_now_ns = now_ns;
   le_clock_follow* f = &e->clock_follow;
   le_clock_follow_set_den(f, load_i32(&e->a_ts_den));
-  events |= le_clock_follow_check(f, now_ns);
-  if (events & LE_CLOCK_EVENT_LOST) {
-    le_clock_lost(e, frame);
-    atomic_fetch_add_explicit(&e->a_clock_losses, 1u, memory_order_relaxed);
-  }
+  const uint32_t silent = le_clock_follow_check(f, now_ns);
+  le_clock_losing(e, silent, frame);
+  events |= silent;
   if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_LOST |
                 LE_CLOCK_EVENT_WAITING)) {
     /* No phase is carried across a gap (D4). A Start is no gap: its pulses
      * are counted from the downbeat while the follower still acquires. */
-    if (events & (LE_CLOCK_EVENT_LOST | LE_CLOCK_EVENT_WAITING)) {
-      e->clock_follow.mark = 0u;
-    }
+    if (events & LE_CLOCK_EVENT_WAITING) e->clock_follow.mark = 0u;
     if (e->clock_follow.mark == 0u) le_clock_lock_drop(e);
   }
   if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_REACQUIRED)) {
@@ -12203,7 +12210,10 @@ static void le_midi_port_dispatch(le_engine* e, int port, int kind,
       n->events++;
       le_instruments_midi_event(e, port, ev);
       le_chords_midi(e->chords, port, ev->status, ev->data1, ev->data2);
-      if (source) n->clock |= le_clock_dispatch(e, ev, n->now_ns, n->frame);
+      if (source) {
+        n->clock |= le_clock_losing(
+            e, le_clock_dispatch(e, ev, n->now_ns, n->frame), n->frame);
+      }
       break;
     case LE_MIDI_DISPATCH_GAP:
       n->gaps++;
@@ -12217,7 +12227,8 @@ static void le_midi_port_dispatch(le_engine* e, int port, int kind,
       le_chords_midi_gone(e->chords, port);
       if (source) {
         e->clock_action = 0; /* a Start whose downbeat never came */
-        n->clock |= le_clock_follow_lost(&e->clock_follow);
+        n->clock |= le_clock_losing(e, le_clock_follow_lost(&e->clock_follow),
+                                    n->frame);
       }
       break;
     case LE_MIDI_DISPATCH_REBOUND:
@@ -12230,7 +12241,8 @@ static void le_midi_port_dispatch(le_engine* e, int port, int kind,
        * review M2). */
       if (source) {
         e->clock_action = 0; /* a Start whose downbeat never came */
-        n->clock |= le_clock_follow_lost(&e->clock_follow);
+        n->clock |= le_clock_losing(e, le_clock_follow_lost(&e->clock_follow),
+                                    n->frame);
       }
       break;
     default: break;

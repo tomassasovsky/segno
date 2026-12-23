@@ -152,12 +152,17 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
   le_clock_lock_drop(e);
   if (e->count_in_total > 0) le_count_in_reset(e);
   le_song_cancel(e);
-  uint32_t running = 0u;
+  uint32_t running = 0u, ends = 0u;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_PLAYING || st == LE_TRACK_OVERDUBBING) {
       running |= 1u << c;
+    }
+    if (!all && t->pending_record &&
+        (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING)) {
+      ends |= 1u << c; /* a press has queued its end on the loops' grid */
+      continue;
     }
     le_cancel_pending_gesture(t);
     t->park = 0;
@@ -170,8 +175,9 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
         st != LE_TRACK_OVERDUBBING) {
       continue;
     }
-    if (!all && (st == LE_TRACK_PLAYING || t->bar_end_state > 0 ||
-                 t->snap_end > 0 || t->xfade_capture > 0)) {
+    if (!all && (st == LE_TRACK_PLAYING || (ends & (1u << c)) ||
+                 t->bar_end_state > 0 || t->snap_end > 0 ||
+                 t->xfade_capture > 0)) {
       continue; /* it plays, or a press has ended it already */
     }
     /* A take already closing into playback ends stopped too. */
@@ -349,6 +355,7 @@ static void le_clock_arm_begin(le_engine* e, int32_t ch, uint64_t frame) {
  * would, after the sounding section, on the grid or at once. */
 static void le_clock_arm_fire(le_engine* e, int32_t ch, uint64_t frame) {
   le_track* t = &e->tracks[ch];
+  le_clock_hold_release(e, frame); /* as any Record that begins without it */
   if (le_handoff_section(e, ch) && le_handoff_convert_arm(e, ch, frame)) {
     return;
   }
