@@ -34,6 +34,7 @@ abstract final class AppNoticeId {
   static const deviceRestoredPartial = 'deviceRestoredPartial';
   static const midiLost = 'midiLost';
   static const midiRestored = 'midiRestored';
+  static const midiSyncSettings = 'midiSyncSettings';
   static const sessionBootRecovery = 'sessionBootRecovery';
   static const monitorRestore = 'monitorRestore';
   static const powerCycle = 'powerCycle';

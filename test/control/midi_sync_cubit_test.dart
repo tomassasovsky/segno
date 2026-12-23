@@ -347,6 +347,22 @@ void main() {
     expect(cubit.state.offsetDraft, isNull);
   });
 
+  test('an offset confirmed while another change is being saved is saved '
+      'after it', () async {
+    final cubit = await open();
+    await cubit.setOutputClock('drums', on: true);
+    final saving = cubit.setOutputPlayStop('drums', on: true);
+    expect(cubit.state.saving, isTrue);
+    cubit.turnOffset('drums', -4);
+    await cubit.commitOffset();
+    await saving;
+    expect(cubit.state.offsetDraft, isNull);
+    expect(
+      engine.simulatedOutputConfigs.values.single,
+      const le.ClockOutputConfig(clock: true, playStop: true, offsetMs: -4),
+    );
+  });
+
   test('an ignored Song Position and a skipped Session tempo are told once '
       'each', () async {
     final cubit = await open();

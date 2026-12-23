@@ -128,10 +128,13 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     emit(state.withOffsetDraft((id: id, offsetMs: to)));
   }
 
-  /// Saves the drafted offset.
+  /// Saves the drafted offset, after a change still being saved.
   Future<void> commitOffset() async {
+    if (state.saving) {
+      await stream.firstWhere((state) => !state.saving, orElse: () => state);
+    }
     final draft = state.offsetDraft;
-    if (draft == null || state.saving) return;
+    if (isClosed || draft == null) return;
     emit(state.withOffsetDraft(null));
     await _changeOutput(
       draft.id,

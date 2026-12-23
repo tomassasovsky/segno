@@ -1486,6 +1486,31 @@ class _AppViewState extends State<_AppView> {
     }
   }
 
+  /// What went wrong with the MIDI clock settings. The kinds about a tempo
+  /// source are said where one can be chosen (#1228, Part 9b).
+  void _showMidiSync(MidiSyncNotice? notice) {
+    final (title, body) = switch (notice?.kind) {
+      MidiSyncNoticeKind.saveFailed => (
+        (AppLocalizations l10n) => l10n.midiSyncSaveFailedTitle,
+        (AppLocalizations l10n) => l10n.midiSyncSaveFailedBody,
+      ),
+      MidiSyncNoticeKind.settingsUnreadable => (
+        (AppLocalizations l10n) => l10n.midiSyncUnreadableTitle,
+        (AppLocalizations l10n) => l10n.midiSyncUnreadableBody,
+      ),
+      _ => (null, null),
+    };
+    if (title == null) return;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: title,
+        body: body,
+      ),
+    );
+  }
+
   /// Takes the loss warning down once every device it was for is back;
   /// another device's return leaves it up.
   void _clearMidiLost(String device) {
@@ -1919,6 +1944,10 @@ class _AppViewState extends State<_AppView> {
               previous.connection.connectivityDeviceId !=
                   current.connection.connectivityDeviceId,
           listener: (_, state) => _showMidiConnectivity(state),
+        ),
+        BlocListener<MidiSyncCubit, MidiSyncState>(
+          listenWhen: (previous, current) => previous.notice != current.notice,
+          listener: (_, state) => _showMidiSync(state.notice),
         ),
         BlocListener<AudioRecoveryCubit, AudioRecoveryState>(
           listenWhen: (previous, current) => previous.status != current.status,

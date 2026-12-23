@@ -169,6 +169,16 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.deviceRestoredPartialToastBody(2, '3, 7'),
   ),
   _copy(
+    'MIDI clock not saved',
+    (l) => l.midiSyncSaveFailedTitle,
+    body: (l) => l.midiSyncSaveFailedBody,
+  ),
+  _copy(
+    'MIDI clock unreadable',
+    (l) => l.midiSyncUnreadableTitle,
+    body: (l) => l.midiSyncUnreadableBody,
+  ),
+  _copy(
     'midi lost',
     (l) => l.midiLostToastTitle,
     body: (l) => l.midiLostToastBody,

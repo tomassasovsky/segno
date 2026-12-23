@@ -13,6 +13,7 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
+import 'package:segno/control/view/midi_sync/midi_sync_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
@@ -63,6 +64,9 @@ const String segnoCustomSetupRouteName = 'segno/custom-setup';
 
 /// Route name for MIDI controls and Learn.
 const String segnoMidiControlsRouteName = 'segno/midi-controls';
+
+/// Route name for MIDI › Clock & sync.
+const String segnoMidiSyncRouteName = 'segno/midi-sync';
 
 /// Route name for the Library.
 const String segnoLibraryRouteName = 'segno/library';
@@ -212,6 +216,7 @@ const Set<String> _setupRoutes = {
   segnoLoopSettingsRouteName,
   segnoPedalSetupRouteName,
   segnoMidiControlsRouteName,
+  segnoMidiSyncRouteName,
   segnoDeviceSettingsRouteName,
   segnoInputSetupRouteName,
   segnoOutputSetupRouteName,
@@ -311,6 +316,13 @@ Future<void> openMidiControls() => _pushOnce(
   segnoMidiControlsRouteName,
   () =>
       (_) => const MidiControlsPage(),
+);
+
+/// Opens Setup > MIDI > Clock & sync.
+Future<void> openMidiSync() => _pushOnce(
+  segnoMidiSyncRouteName,
+  () =>
+      (_) => const MidiSyncPage(),
 );
 
 /// Pushes Setup > Loop onto the root navigator with the encoder on

@@ -12246,5 +12246,110 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "setupMidiClock": "MIDI clock",
+    "@setupMidiClock": {
+        "description": "MIDI page: the block that leads to Clock & sync. The usual name on other loopers."
+    },
+    "setupMidiClockHelp": "Keeps drum machines, synths and other loopers in time with Segno.",
+    "@setupMidiClockHelp": {
+        "description": "MIDI page: what the MIDI clock is for, for a performer who does not know MIDI."
+    },
+    "midiSyncTitle": "Clock & sync",
+    "@midiSyncTitle": {
+        "description": "Title of Setup > MIDI > Clock & sync, and the row that opens it."
+    },
+    "midiSyncInternalTitle": "Segno sets the tempo",
+    "@midiSyncInternalTitle": {
+        "description": "Clock & sync: the tempo comes from Segno itself, not from another device."
+    },
+    "midiSyncInternalHelp": "Other devices can follow it.",
+    "@midiSyncInternalHelp": {
+        "description": "Clock & sync: under 'Segno sets the tempo'."
+    },
+    "midiSyncTempoSettings": "Tempo & click",
+    "@midiSyncTempoSettings": {
+        "description": "Clock & sync: the button that opens the tempo settings."
+    },
+    "midiSyncSendTitle": "Send MIDI clock",
+    "@midiSyncSendTitle": {
+        "description": "Clock & sync: the list of devices the clock can be sent to."
+    },
+    "midiSyncSendHelp": "Turn on Clock for each device that should play at Segno's tempo, and set that device to follow MIDI clock (often called External sync). The clock is sent while the loops play.",
+    "@midiSyncSendHelp": {
+        "description": "Clock & sync: how to make another device follow Segno."
+    },
+    "midiSyncSilentMode": "Song and Free modes don't send a clock. Choose Multi, Sync or Band in Setup › Loop.",
+    "@midiSyncSilentMode": {
+        "description": "Clock & sync: shown in place of the help while the loop mode sends no clock."
+    },
+    "midiSyncNoOutputs": "Plug in a MIDI device to send it the tempo.",
+    "@midiSyncNoOutputs": {
+        "description": "Clock & sync: no MIDI output is there."
+    },
+    "midiSyncClock": "Clock",
+    "@midiSyncClock": {
+        "description": "Clock & sync: the switch that sends the MIDI clock to a device. The name other loopers use."
+    },
+    "midiSyncPlayStop": "Play/Stop",
+    "@midiSyncPlayStop": {
+        "description": "Clock & sync: the switch that also starts and stops the device with the loops."
+    },
+    "midiSyncOffset": "Offset",
+    "@midiSyncOffset": {
+        "description": "Clock & sync: how much earlier or later a device gets the clock. Read by a screen reader."
+    },
+    "midiSyncEarlier": "Earlier, if the device sounds late",
+    "@midiSyncEarlier": {
+        "description": "Clock & sync: under the left end of the offset slider."
+    },
+    "midiSyncLater": "Later, if it sounds early",
+    "@midiSyncLater": {
+        "description": "Clock & sync: under the right end of the offset slider."
+    },
+    "midiSyncOffsetReset": "Set to 0",
+    "@midiSyncOffsetReset": {
+        "description": "Clock & sync: the button that puts an offset back to 0."
+    },
+    "midiSyncThru": "MIDI Thru",
+    "@midiSyncThru": {
+        "description": "Clock & sync: the switch that passes MIDI In on to MIDI Out. The usual name."
+    },
+    "midiSyncThruHelp": "Passes everything that arrives at MIDI In on to MIDI Out, for a chain of devices.",
+    "@midiSyncThruHelp": {
+        "description": "Clock & sync: what MIDI Thru does, while it is off."
+    },
+    "midiSyncThruOnHelp": "Everything that arrives at MIDI In goes on to MIDI Out. Segno's own clock on MIDI Out is paused meanwhile.",
+    "@midiSyncThruOnHelp": {
+        "description": "Clock & sync: what MIDI Thru does, while it is on."
+    },
+    "midiSyncThruRoute": "MIDI In → MIDI Out",
+    "@midiSyncThruRoute": {
+        "description": "Clock & sync: under the DIN output's name while MIDI Thru is on."
+    },
+    "midiSyncSaveFailedTitle": "MIDI clock setting not saved",
+    "@midiSyncSaveFailedTitle": {
+        "description": "Notice: a change on Clock & sync could not be saved."
+    },
+    "midiSyncSaveFailedBody": "The earlier setting still applies. Try again.",
+    "@midiSyncSaveFailedBody": {
+        "description": "Notice body: a change on Clock & sync could not be saved."
+    },
+    "midiSyncUnreadableTitle": "MIDI clock settings could not be read",
+    "@midiSyncUnreadableTitle": {
+        "description": "Notice: the saved Clock & sync settings are damaged."
+    },
+    "midiSyncUnreadableBody": "No clock is sent. Set it again in Setup › MIDI.",
+    "@midiSyncUnreadableBody": {
+        "description": "Notice body: the saved Clock & sync settings are damaged."
+    },
+    "midiSyncOffsetValue": "{offset} ms",
+    "@midiSyncOffsetValue": {
+        "description": "Clock & sync: an output's offset, signed.",
+        "placeholders": {
+            "offset": {
+                "type": "String"
+            }
+        }
     }
 }

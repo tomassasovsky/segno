@@ -20,7 +20,7 @@ import 'package:segno/theme/theme.dart';
 
 /// The tempo the page shows: the engine's when it has one (a tap or a
 /// derived tempo moves it without this page), else the tempo owner's.
-double _liveBpm(BuildContext context) {
+double liveTempoBpm(BuildContext context) {
   final engine = context.select<LooperBloc, double>(
     (bloc) => bloc.state.transport.tempoBpm,
   );
@@ -68,7 +68,7 @@ class LoopTempoBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final bpm = _liveBpm(context);
+    final bpm = liveTempoBpm(context);
     final signature = context.select<LooperBloc, (int, int)>(
       (bloc) => (bloc.state.transport.tsNum, bloc.state.transport.tsDen),
     );
@@ -97,7 +97,7 @@ class LoopTempoBlock extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: _TempoReadout(bpm: bpm),
+                        child: LoopTempoReadout(bpm: bpm),
                       ),
                     ),
                   ),
@@ -128,9 +128,11 @@ class LoopTempoBlock extends StatelessWidget {
 }
 
 /// The tempo in 76 px figures with BPM after it, or "not set".
-class _TempoReadout extends StatelessWidget {
-  const new({required this.bpm});
+class LoopTempoReadout extends StatelessWidget {
+  /// Creates a [LoopTempoReadout].
+  const new({required this.bpm, super.key});
 
+  /// The tempo, or 0 for none.
   final double bpm;
 
   @override
@@ -360,7 +362,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final live = _liveBpm(context);
+    final live = liveTempoBpm(context);
     _opening ??= live > 0 ? live : 120;
     final bpm = _draft ?? live;
     final fraction = bpm <= 0
@@ -438,7 +440,7 @@ class LoopTempoToolsBlock extends StatelessWidget {
     final scaling = context.select<LooperBloc, ({bool halve, bool double})>(
       (bloc) => loopBarsScaling(bloc.state),
     );
-    final bpm = _liveBpm(context);
+    final bpm = liveTempoBpm(context);
     return SetupBlock(
       title: l10n.setupLoopTempoToolsTitle,
       help: l10n.setupLoopTempoToolsHelp,
