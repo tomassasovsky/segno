@@ -348,7 +348,7 @@ class RenderStillPicture extends RenderProxyBox {
       wide / place.scale,
       high / place.scale,
     );
-    if (!_reuse(place, resting: resting)) {
+    if (!_reuse(place, exact: resting && _rests)) {
       if (_waits && !resting) {
         // Watched as if it were drawn directly, and taken once at rest.
         _drop();
@@ -365,11 +365,11 @@ class RenderStillPicture extends RenderProxyBox {
   }
 
   /// Shows a kept picture of the same look. One taken for another place will
-  /// do until this is at rest ([resting]). Returns whether there was one.
-  bool _reuse(_Place place, {required bool resting}) {
+  /// do unless [exact], when this is at rest. Returns whether there was one.
+  bool _reuse(_Place place, {required bool exact}) {
     final key = _key;
     if (key == null) return false;
-    final kept = _Kept.instance.find(key, place, exact: resting);
+    final kept = _Kept.instance.find(key, place, exact: exact);
     if (kept == null) return false;
     _picture?.dispose();
     _picture = kept.clone();
