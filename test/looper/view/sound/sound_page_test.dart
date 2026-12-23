@@ -484,6 +484,45 @@ void main() {
       expect(boardCase(shared: true).hitTestable(), findsOneWidget);
     });
 
+    testLive('an undo leaves a shared pedal seen close up open', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, trackTile(3));
+      await tap(tester, boardCase(shared: true));
+      await tester.tapAt(faceOf(tester, 't3 Reverb'));
+      await tester.pumpAndSettle();
+      final before = sound.repository.trackEffects(3);
+      final knob = await tester.startGesture(
+        tester.getCenter(key('board_control_0')),
+      );
+      await knob.moveBy(const Offset(40, 0));
+      await knob.moveBy(const Offset(40, 0));
+      await knob.up();
+      await sound.settle(tester);
+      expect(sound.repository.trackEffects(3), isNot(before));
+      await undo(tester, sound);
+      expect(sound.repository.trackEffects(3), before);
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+    });
+
+    testLive('a pedal added to an empty group stands on the board', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, trackTile(3));
+      sound.repository.setTrackEffects(channel: 3, effects: const []);
+      await sound.settle(tester);
+      expect(sound.shared(3), isEmpty);
+      await tester.tap(find.byType(BoardAddButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(sound.shared(3), hasLength(1));
+      expect(boardCase(shared: true).hitTestable(), findsNothing);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+    });
+
     testLive('an undo opens the pedals it is about', (tester, sound) async {
       await tap(tester, trackTile(3));
       await tap(tester, boardCase(shared: true));

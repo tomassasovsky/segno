@@ -550,6 +550,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _openNext(shared ? _open : run, shared: shared);
   }
 
+  /// Has the pedals of [home] on the board when the next ones come: what the
+  /// player adds is not put away in the case.
+  void _shows(FxDestination home) {
+    if (_plan.shape != BoardShape.box) return _touched(home);
+    _openNext(_open, shared: _runs.last.chains.contains(home));
+  }
+
   void _zoom(String id) {
     _endTurn();
     if (_find(id) case final pedal?) _touched(pedal.home);
@@ -616,7 +623,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (at == null) return;
     if (at.spot != _spot) {
       _pick(at.spot, open: at.open);
-    } else {
+    } else if (at.open != _open) {
       _openInput(at.open);
     }
     setState(() {
@@ -708,7 +715,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       unawaited(_swap(old, choice));
       return;
     }
-    _touched(shelf.slot.destination);
+    _shows(shelf.slot.destination);
     _enter = (_) => const Offset(140, 0);
     _toEnd =
         shelf.slot.at >=
@@ -749,6 +756,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _load(FxDestination home, FxLibraryChoice choice, {int way = 1}) {
+    _shows(home);
     _enter = (i) => Offset((160.0 + 60 * i) * way, 0);
     unawaited(_arrives(_edits.load(home, choice)));
   }
@@ -761,7 +769,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (result.committed || !mounted) return;
     if (_enter == enter) _enter = null;
     if (_exit == exit) _exit = null;
-    _toEnd = false;
+    setState(() => _toEnd = false);
   }
 
   Future<void> _save(FxDestination home, String suggested) async {
