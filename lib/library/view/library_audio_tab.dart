@@ -50,9 +50,9 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
             previous.export.runtimeType != current.export.runtimeType &&
             current.export != null,
         listener: (context, state) {
-          if (state.export is LibraryExportRunning) {
-            // New files go to a drive: why it did not eject before is old.
-            context.read<StorageCubit>().forgetEjectFailure();
+          if (state.export case LibraryExportRunning(:final generation?)) {
+            // New files go to it: why it did not eject before is old.
+            context.read<StorageCubit>().forgetEjectFailure(generation);
           }
           unawaited(askLibraryExport(context, state.export!));
         },

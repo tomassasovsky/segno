@@ -374,7 +374,11 @@ void main() {
       await ejecting;
       expect(cubit.state.ejectFailed, 1);
 
-      cubit.forgetEjectFailure();
+      // Files on another drive say nothing about this one.
+      cubit.forgetEjectFailure(2);
+      expect(cubit.state.ejectFailed, 1);
+
+      cubit.forgetEjectFailure(1);
       expect(cubit.state.ejectFailed, isNull);
     });
 

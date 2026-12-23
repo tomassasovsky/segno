@@ -121,6 +121,7 @@ final class LibraryExportRunning extends LibraryAudioExport {
     super.key, {
     required this.name,
     required this.drive,
+    this.generation,
     this.fraction = 0,
     this.cancelling = false,
   });
@@ -132,6 +133,10 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// DAW project render, which go to no drive.
   final String? drive;
 
+  /// Which drive it goes to ([RemovableVolume.generation]); null with no
+  /// [drive].
+  final int? generation;
+
   /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
@@ -140,7 +145,14 @@ final class LibraryExportRunning extends LibraryAudioExport {
   final bool cancelling;
 
   @override
-  List<Object?> get props => [key, name, drive, fraction, cancelling];
+  List<Object?> get props => [
+    key,
+    name,
+    drive,
+    generation,
+    fraction,
+    cancelling,
+  ];
 }
 
 /// The name is taken on the drive: `Keep both` or `Replace`.

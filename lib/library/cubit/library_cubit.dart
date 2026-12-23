@@ -519,7 +519,11 @@ class LibraryCubit({
     _backupCancelRequested = false;
     emit(
       state.copyWith(
-        backup: LibraryBackupRunning(id: id, name: name),
+        backup: LibraryBackupRunning(
+          id: id,
+          name: name,
+          generation: drive.generation,
+        ),
       ),
     );
     OperationGuard? guard;
@@ -562,6 +566,7 @@ class LibraryCubit({
               backup: LibraryBackupRunning(
                 id: id,
                 name: name,
+                generation: drive.generation,
                 fraction: fraction,
               ),
             ),

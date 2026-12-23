@@ -231,7 +231,7 @@ void main() {
     );
     await openLibrary(tester, storageCubit: storage);
     await backUp(tester);
-    verify(storage.forgetEjectFailure).called(1);
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
     expect(find.text(l10n.libraryBackedUp), findsOneWidget);
 
     final eject = find.byKey(const Key('library_eject'));

@@ -71,8 +71,9 @@ class LibraryEjectLine extends StatelessWidget {
 }
 
 /// `Eject` for the drive a copy or a backup just went to, as the Storage page
-/// has it: dimmed while something else is written to the drive, `Cancel`
-/// while it ejects, and gone once it is out or safe to remove.
+/// has it: dimmed while something else is written to the drive or another
+/// drive is ejecting, `Cancel` while it ejects, and gone once it is out or
+/// safe to remove.
 class LibraryEjectButton extends StatefulWidget {
   /// Creates the button for the drive [generation].
   const new({required this.generation, super.key});
@@ -108,7 +109,10 @@ class _LibraryEjectButtonState extends State<LibraryEjectButton> {
     final volume = state.volumes
         .where((v) => v.generation == widget.generation)
         .firstOrNull;
-    final held = (state.holders[widget.generation] ?? const {}).isNotEmpty;
+    // One drive ejects at a time.
+    final held =
+        (state.holders[widget.generation] ?? const {}).isNotEmpty ||
+        state.volumes.any((v) => v.status == RemovableVolumeStatus.ejecting);
     final action = switch (volume?.status) {
       RemovableVolumeStatus.mounted || RemovableVolumeStatus.readOnly => (
         l10n.storageEject,

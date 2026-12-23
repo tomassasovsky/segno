@@ -862,6 +862,7 @@ void main() {
             '$exports/Evening loop',
             name: 'Evening loop',
             drive: 'USB',
+            generation: 3,
             fraction: 0.5,
             cancelling: cancelling,
           );

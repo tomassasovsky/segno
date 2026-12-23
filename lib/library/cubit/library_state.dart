@@ -162,13 +162,21 @@ sealed class LibraryBackup extends Equatable {
 /// Copying: the inline progress with `Cancel`.
 final class LibraryBackupRunning extends LibraryBackup {
   /// Creates the running backup of [id].
-  const new({required super.id, required super.name, this.fraction = 0});
+  const new({
+    required super.id,
+    required super.name,
+    required this.generation,
+    this.fraction = 0,
+  });
+
+  /// Which drive it goes to ([RemovableVolume.generation]).
+  final int generation;
 
   /// The share of its bytes copied.
   final double fraction;
 
   @override
-  List<Object?> get props => [id, name, fraction];
+  List<Object?> get props => [id, name, generation, fraction];
 }
 
 /// Two or more drives can take it: which one is being asked.

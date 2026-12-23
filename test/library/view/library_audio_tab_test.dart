@@ -329,7 +329,7 @@ void main() {
     await tester.pumpAndSettle();
     await press(tester, 'library_audio_main');
     await press(tester, 'library_copy_start');
-    verify(storage.forgetEjectFailure).called(1);
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
     expect(
       find.text(l10n.libraryAudioCopied('USB', 'Performances')),
       findsOneWidget,
@@ -353,7 +353,7 @@ void main() {
     await tester.tap(find.byKey(const Key('library_tab_audio')));
     await tester.pumpAndSettle();
     expect(find.text(l10n.storageEjectFailed), findsOneWidget);
-    verifyNever(storage.forgetEjectFailure);
+    verifyNever(() => storage.forgetEjectFailure(any()));
     expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
     expect(
       find.descendant(of: eject, matching: find.text(l10n.storageEject)),
@@ -374,6 +374,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
     expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while another drive ejects', (tester) async {
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      status: RemovableVolumeStatus.ejecting,
+    );
+    addTearDown(other.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume, other.volume]),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
   });
 
   testWidgets('Eject waits while something else is written to the '
