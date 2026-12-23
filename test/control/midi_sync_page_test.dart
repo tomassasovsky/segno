@@ -199,6 +199,18 @@ void main() {
     expect(isOn(tester, 'midi_sync_clock_drums'), isTrue);
   });
 
+  testWidgets('an output that would not open says nothing is sent', (
+    tester,
+  ) async {
+    await harness.pump(tester, openResult: -1);
+    expect(find.text('Connected'), findsNWidgets(2));
+    await toggle(tester, 'midi_sync_clock_drums');
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.textContaining('Nothing is sent'), findsOneWidget);
+    await harness.tap(tester, 'midi_sync_thru');
+    expect(find.textContaining('Nothing is sent'), findsNWidgets(2));
+  });
+
   testWidgets('no output, and a mode that sends no clock, are said', (
     tester,
   ) async {
@@ -222,20 +234,24 @@ void main() {
     expect(harness.notice?.name, 'saveFailed');
   });
 
-  for (final (language, large) in const [
-    ('en', false),
-    ('es', false),
-    ('en', true),
-    ('es', true),
+  for (final (language, large, blocked) in const [
+    ('en', false, false),
+    ('es', false, true),
+    ('en', true, true),
+    ('es', true, false),
+    ('es', true, true),
   ]) {
-    testWidgets('every word fits in $language, large text $large', (
-      tester,
-    ) async {
+    testWidgets('every word fits in $language, large text $large, output '
+        'blocked $blocked', (tester) async {
       await harness.pump(
         tester,
         locale: Locale(language),
         largeText: large,
-        saved: const MidiSyncSettings(thru: true),
+        saved: const MidiSyncSettings(
+          thru: true,
+          outputs: {'drums': MidiSyncOutput(name: 'Drum machine', clock: true)},
+        ),
+        openResult: blocked ? -1 : 0,
       );
       expect(tester.takeException(), isNull);
       expect(clippedTexts(tester), isEmpty);

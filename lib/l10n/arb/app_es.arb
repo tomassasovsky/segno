@@ -2973,6 +2973,7 @@
     "midiSyncSendHelp": "Activa Clock en cada equipo que deba tocar al tempo de Segno y configura ese equipo para seguir el clock MIDI (suele llamarse External sync). El clock se envía mientras suenan los loops.",
     "midiSyncSilentMode": "Los modos Song y Free no envían clock. Elige Multi, Sync o Band en Setup › Loop.",
     "midiSyncNoOutputs": "Conecta un equipo MIDI para enviarle el tempo.",
+    "midiSyncOutputBlocked": "No se envía nada: el equipo no se puede usar ahora",
     "midiSyncClock": "Clock",
     "midiSyncPlayStop": "Play/Stop",
     "midiSyncOffset": "Desfase",

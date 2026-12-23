@@ -50,6 +50,11 @@ void main() {
     await shot(tester, 'thru');
   }, skip: !rendersScreenshots);
 
+  testWidgets('outputs that would not open', (tester) async {
+    await MidiSyncHarness().pump(tester, saved: _sending, openResult: -1);
+    await shot(tester, 'blocked');
+  }, skip: !rendersScreenshots);
+
   testWidgets('no MIDI output, no tempo, a silent mode', (tester) async {
     await MidiSyncHarness().pump(
       tester,

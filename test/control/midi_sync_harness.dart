@@ -77,7 +77,7 @@ class MidiSyncHarness {
   MidiSyncNoticeKind? get notice => cubit.state.notice?.kind;
 
   /// Shows the page, or [home], with the [outputs] plugged in and [saved]
-  /// settings.
+  /// settings. An output opens with [openResult].
   Future<void> pump(
     WidgetTester tester, {
     List<({String id, String name})> outputs = const [dinPort, drumsPort],
@@ -89,6 +89,7 @@ class MidiSyncHarness {
     Widget home = const MidiSyncPage(),
     Locale locale = const Locale('en'),
     bool largeText = false,
+    int openResult = 0,
   }) async {
     tester.platformDispatcher.localesTestValue = [locale];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
@@ -99,7 +100,8 @@ class MidiSyncHarness {
       ticker: const Stream.empty(),
       midiOutputs: open,
     );
-    _bindings = FakeMidiOutputBindings(devices: outputs);
+    _bindings = FakeMidiOutputBindings(devices: outputs)
+      ..openResult = openResult;
     final devices = _devices = MidiDeviceRepository(
       captures: nativeMidiCaptures(
         client: () => le.MidiClient(bindings: FakeMidiBindings()),

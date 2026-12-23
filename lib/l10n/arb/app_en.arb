@@ -12287,6 +12287,10 @@
     "@midiSyncNoOutputs": {
         "description": "Clock & sync: no MIDI output is there."
     },
+    "midiSyncOutputBlocked": "Nothing is sent: the device can't be used now",
+    "@midiSyncOutputBlocked": {
+        "description": "Clock & sync: under a MIDI output that is plugged in and turned on but would not open."
+    },
     "midiSyncClock": "Clock",
     "@midiSyncClock": {
         "description": "Clock & sync: the switch that sends the MIDI clock to a device. The name other loopers use."

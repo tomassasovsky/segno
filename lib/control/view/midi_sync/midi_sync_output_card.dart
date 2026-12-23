@@ -25,13 +25,17 @@ class MidiSyncOutputCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<MidiSyncCubit>();
-    final (
-      :output,
-      :loaded,
-    ) = context.select<MidiSyncCubit, ({MidiSyncOutput? output, bool loaded})>(
-      (cubit) =>
-          (output: cubit.state.outputOf(device.id), loaded: cubit.state.loaded),
-    );
+    final (:output, :loaded, :blocked) = context
+        .select<
+          MidiSyncCubit,
+          ({MidiSyncOutput? output, bool loaded, bool blocked})
+        >(
+          (cubit) => (
+            output: cubit.state.outputOf(device.id),
+            loaded: cubit.state.loaded,
+            blocked: cubit.state.outputBlocked(device.id),
+          ),
+        );
     if (output == null) return const SizedBox.shrink();
     final open = loaded && !thru;
     return Container(
@@ -58,12 +62,16 @@ class MidiSyncOutputCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      thru
+                      blocked
+                          ? l10n.midiSyncOutputBlocked
+                          : thru
                           ? l10n.midiSyncThruRoute
                           : device.connected
                           ? l10n.midiDeviceConnected
                           : l10n.midiDeviceDisconnected,
-                      style: SetupText.rowSub(context),
+                      style: SetupText.rowSub(context).copyWith(
+                        color: blocked ? context.setupPalette.amber : null,
+                      ),
                     ),
                   ],
                 ),

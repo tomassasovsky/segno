@@ -106,6 +106,16 @@ class MidiSyncState extends Equatable {
     ];
   }
 
+  /// Whether the output [id] is plugged in but would not open, as when
+  /// another program has it. It is tried again while it is used.
+  bool outputBlocked(String id) => outputDevices.any(
+    (device) =>
+        device.id == id &&
+        !device.open &&
+        ((settings.outputs[id]?.clock ?? false) ||
+            (settings.thru && device.isDin)),
+  );
+
   /// What the output [id] is sent; null for one that is not listed.
   MidiSyncOutput? outputOf(String id) {
     for (final device in outputs) {
