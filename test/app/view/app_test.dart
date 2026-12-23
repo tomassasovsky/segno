@@ -4205,6 +4205,68 @@ void main() {
       await pressNoticeAction(tester, AppNoticeId.updateReady, secondary: true);
       expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
       expect(find.byType(UpdatesSettingsPage), findsNothing);
+      expect(
+        context.read<UpdateCubit>().state.dismissed,
+        contains(Version.parse('0.2.0')),
+      );
+    });
+
+    testWidgets('a build that lands staged behind Setup is said once Setup '
+        'closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(openSegnoSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a build that lands staged under the Power screen is said '
+        'once it goes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final power = context.read<PowerCubit>()..press(_named);
+      await tester.pumpAndSettle();
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      power.dismiss();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a version put off is not said at the next start, but is when '
+        'the player downloads it anyway', (tester) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
     });
 
     testWidgets('a build an earlier run staged says it is ready, not that '

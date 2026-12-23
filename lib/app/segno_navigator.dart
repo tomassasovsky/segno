@@ -118,7 +118,12 @@ const String segnoControllerFirmwareRouteName =
     'segno/settings/about/controller';
 
 /// The names of the routes [_pushOnce] currently has on the stack.
-final Set<String> _openRoutes = {};
+///
+/// A listenable, so a message that waits for the stage hears it come back.
+final ValueNotifier<Set<String>> _routes = ValueNotifier(const {});
+
+/// Tells when a route opens or closes.
+Listenable get segnoRouteChanges => _routes;
 
 /// Reads the factory catalogue the add sheet offers, once per process:
 /// true when it is read. A catalogue that fails to load opens nothing.
@@ -180,7 +185,8 @@ Future<void> _pushOnce(
   bool board = false,
 }) async {
   final navigator = segnoNavigatorKey.currentState;
-  if (navigator == null || !_openRoutes.add(name)) return;
+  if (navigator == null || _routes.value.contains(name)) return;
+  _routes.value = {..._routes.value, name};
   try {
     final builder = await page();
     if (builder == null || segnoNavigatorKey.currentState == null) return;
@@ -191,7 +197,7 @@ Future<void> _pushOnce(
               builder,
               // The first Setup page slides the sheet up; the rest change
               // inside it.
-              first: !_openRoutes.any(
+              first: !_routes.value.any(
                 (open) => open != name && _setupRoutes.contains(open),
               ),
               settings: settings,
@@ -201,7 +207,7 @@ Future<void> _pushOnce(
           : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
-    _openRoutes.remove(name);
+    _routes.value = {..._routes.value}..remove(name);
   }
 }
 
@@ -285,7 +291,7 @@ Future<void> openExternalPedals({PedalCtrlJack? jack, bool teach = false}) =>
 
 /// Whether External pedals is open, where a pedal plugged in shows already.
 bool get isSegnoExternalPedalsOpen =>
-    _openRoutes.contains(segnoExternalPedalsRouteName);
+    _routes.value.contains(segnoExternalPedalsRouteName);
 
 /// Pushes Custom setup on [button] in [bank]. [custom] are the assignments to
 /// start from in place of the saved ones, and [onSaved] is told once the page
@@ -430,13 +436,18 @@ Future<void> openControllerFirmware() => _pushOnce(
 /// file: the open call then returns early and the page never appears.
 @visibleForTesting
 void resetSegnoNavigatorForTest() {
-  _openRoutes.clear();
+  _routes.value = const {};
   setupSheetEnabled = false;
 }
 
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>
-    _openRoutes.contains(segnoUpdateSettingsRouteName);
+    _routes.value.contains(segnoUpdateSettingsRouteName);
+
+/// Whether a page without the message bar covers the stage. The Library
+/// draws its own.
+bool get isSegnoMessageBarCovered =>
+    _routes.value.any((name) => name != segnoLibraryRouteName);
 
 /// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header

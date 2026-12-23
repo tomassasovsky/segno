@@ -985,6 +985,9 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
+  /// A build landed staged and the player has not been told yet.
+  bool _updateReadyWaiting = false;
+
   /// The weak-charger message is said once per boot.
   bool _weakChargerShown = false;
 
@@ -1051,6 +1054,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
+    segnoRouteChanges.removeListener(_sayUpdateReady);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1058,6 +1062,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    segnoRouteChanges.addListener(_sayUpdateReady);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1493,7 +1498,7 @@ class _AppViewState extends State<_AppView> {
   /// which opens the Updates page, and Not now, which puts this version off
   /// until a newer one. The page keeps the offer; nothing here needs a
   /// touch. Not said while Updates is already open, nor once the build is
-  /// staged: [_showUpdateReady] says that.
+  /// staged: [_sayUpdateReady] says that.
   void _showUpdate(BuildContext context, UpdateState state) {
     final manifest = state.available;
     if (!state.shouldNotify ||
@@ -1530,19 +1535,27 @@ class _AppViewState extends State<_AppView> {
   }
 
   /// A build is staged and waits for Install and restart: said to a player
-  /// who left Updates, with Open Updates, which lands on that button. Not
-  /// said while Updates is open.
-  void _showUpdateReady(BuildContext context, UpdateState state) {
-    final version = stagedUpdateVersion(state);
-    if (version == null || isSegnoUpdatesSettingsOpen) {
-      _notices.clear(AppNoticeId.updateReady);
+  /// who left Updates, with Open Updates, which lands on that button. It is
+  /// said once, so it waits while a page without the message bar covers the
+  /// stage or the Power screen holds the messages, and opening Updates
+  /// settles it. Dismiss puts this version off, as Not now does.
+  void _sayUpdateReady() {
+    if (!_updateReadyWaiting) return;
+    final updates = context.read<UpdateCubit>();
+    final manifest = updates.state.available;
+    if (isSegnoUpdatesSettingsOpen ||
+        manifest == null ||
+        stagedUpdateVersion(updates.state) == null) {
+      _updateReadyWaiting = false;
       return;
     }
+    if (isSegnoMessageBarCovered || _notices.state.held) return;
+    _updateReadyWaiting = false;
     _notices.show(
       Notice(
         id: AppNoticeId.updateReady,
         icon: NoticeIcon.download,
-        title: (l10n) => l10n.updateReadyTitle(version),
+        title: (l10n) => l10n.updateReadyTitle('${manifest.version}'),
         action: NoticeAction(
           id: AppNoticeId.updateReadyOpen,
           label: (l10n) => l10n.updateReadyOpen,
@@ -1554,7 +1567,10 @@ class _AppViewState extends State<_AppView> {
         secondary: NoticeAction(
           id: AppNoticeId.updateReadyDismiss,
           label: (l10n) => l10n.updatesPageDismiss,
-          onPressed: () => _notices.clear(AppNoticeId.updateReady),
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(updates.dismiss(manifest.version));
+          },
         ),
       ),
     );
@@ -1942,15 +1958,29 @@ class _AppViewState extends State<_AppView> {
               previous.available?.version != current.available?.version,
           listener: _showUpdate,
         ),
-        // The readout's Restarting face follows whether an update installs,
-        // and a build that lands staged is said.
+        // The readout's Restarting face follows whether an update installs.
         BlocListener<UpdateCubit, UpdateState>(
           listenWhen: (previous, current) =>
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
-          listener: (context, state) {
-            _updateDisplayContext();
-            _showUpdateReady(context, state);
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        // A build that lands staged is said, and one an earlier run staged
+        // unless its version was put off.
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              stagedUpdateVersion(previous) != stagedUpdateVersion(current) &&
+              (previous.installInFlight ||
+                  current.shouldNotify ||
+                  stagedUpdateVersion(current) == null),
+          listener: (_, _) {
+            _notices.clear(AppNoticeId.updateReady);
+            _updateReadyWaiting = true;
+            _sayUpdateReady();
           },
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) => previous.held && !current.held,
+          listener: (_, _) => _sayUpdateReady(),
         ),
       ],
       child: StandingNotices(child: rooted),
