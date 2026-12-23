@@ -861,6 +861,21 @@ class _AppState extends State<App> {
               repository: context.read<MidiDeviceRepository>(),
             ),
           ),
+          // The MIDI clock, sent and followed from launch.
+          BlocProvider(
+            lazy: false,
+            create: (context) {
+              final cubit = MidiSyncCubit(
+                settings: context.read<SettingsRepository>(),
+                looper: context.read<LooperRepository>(),
+                devices: context.read<MidiDeviceRepository>(),
+                instruments: widget.instrumentRepository,
+                log: AppLog.sink,
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
           BlocProvider<PowerCubit>.value(value: _runtime.power),
           BlocProvider<ControlCubit>.value(value: _runtime.control),
           // Eager (not lazy): the pedal LINK feature owns the repository's

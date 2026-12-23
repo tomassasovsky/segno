@@ -1227,6 +1227,68 @@ void main() {
     });
   });
 
+  group('MIDI clock settings', () {
+    const settings = MidiSyncSettings(
+      source: (id: 'a', name: 'Drum machine'),
+      followTransport: true,
+      stopLoopsOnLoss: true,
+      outputs: {
+        'b': MidiSyncOutput(
+          name: 'Synth',
+          clock: true,
+          playStop: true,
+          offsetMs: -7,
+        ),
+      },
+      thru: true,
+    );
+
+    test('default to the internal clock, sent nowhere', () async {
+      final loaded = await repository.loadMidiSync();
+      expect(loaded, const MidiSyncSettings());
+      expect(loaded.source, isNull);
+      expect(loaded.outputs, isEmpty);
+      expect(loaded.thru, isFalse);
+    });
+
+    test('come back as they were saved', () async {
+      await repository.saveMidiSync(settings);
+      expect(await repository.loadMidiSync(), settings);
+      await repository.saveMidiSync(settings.withSource(null));
+      expect(await repository.loadMidiSync(), settings.withSource(null));
+    });
+
+    test('are refused when they cannot be read', () async {
+      final saved = settings.encode();
+      for (final raw in [
+        'x',
+        '{}',
+        saved.replaceFirst('"a"', '""'),
+        saved.replaceFirst('-7', '-11'),
+        saved.replaceFirst('"clock":true', '"clock":1'),
+      ]) {
+        store.values['midi.sync'] = raw;
+        await expectLater(repository.loadMidiSync(), throwsFormatException);
+      }
+    });
+
+    test('a refused write keeps the ones before it', () async {
+      await repository.saveMidiSync(settings);
+      store.failAfterWriteKey = 'midi.sync';
+      await expectLater(
+        repository.saveMidiSync(const MidiSyncSettings()),
+        throwsA(
+          isA<MidiSettingsSaveException>().having(
+            (error) => error.checkpointRestored,
+            'restored',
+            isTrue,
+          ),
+        ),
+      );
+      expect(await repository.loadMidiSync(), settings);
+    });
+  });
+
   group('MIDI configuration', () {
     test('is absent until explicitly saved', () async {
       expect(await repository.loadMidiConfiguration(), isNull);

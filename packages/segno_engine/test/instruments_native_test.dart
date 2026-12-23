@@ -388,6 +388,13 @@ void main() {
     expect(engine.attachMidiInput(handle, port: 3), EngineResult.ok);
     engine.pump(frames: 0);
     expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    // A reconfigure keeps it: attaching it again would be a rebind, which
+    // ends the MIDI clock it carries.
+    final rebinds = engine.snapshot().midiInput.rebinds;
+    expect(engine.start(const EngineConfig()), EngineResult.ok);
+    engine.pump(frames: 0);
+    expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    expect(engine.snapshot().midiInput.rebinds, rebinds);
     expect(engine.attachMidiInput(handle, port: 8), EngineResult.invalid);
     expect(engine.detachMidiInput(3), EngineResult.ok);
     engine.pump(frames: 0);

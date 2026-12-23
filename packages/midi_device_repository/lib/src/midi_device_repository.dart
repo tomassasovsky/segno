@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:controller_source/controller_source.dart';
 import 'package:midi_device_repository/src/midi_controller_source.dart';
+import 'package:midi_device_repository/src/midi_outputs.dart';
 import 'package:midi_device_repository/src/models/midi_connection.dart';
+import 'package:midi_device_repository/src/models/midi_output_device.dart';
 
 /// Owns the MIDI input devices and is the single source of MIDI-device truth
 /// in the data layer.
@@ -19,6 +21,9 @@ import 'package:midi_device_repository/src/models/midi_connection.dart';
 /// is published on [connections]; the raw input of every capture is
 /// republished on [activity] and [messages].
 ///
+/// The outputs are listed by the same poll, and only those [useOutputs] names
+/// are opened.
+///
 /// Deliberately **independent of the audio engine**: it never touches
 /// `LooperRepository`, so losing a MIDI device can never restart audio.
 ///
@@ -33,6 +38,8 @@ class MidiDeviceRepository {
   /// The caller supplies those values; this repository does not import a
   /// settings repository.
   ///
+  /// [outputs] are the host's MIDI outputs; null where there are none.
+  ///
   /// [pollInterval] is the hotplug re-enumeration cadence; pass [Duration.zero]
   /// to disable the timer (tests drive [refresh] directly).
   new({
@@ -40,8 +47,10 @@ class MidiDeviceRepository {
     required Future<({String id, String name})?> Function() loadSavedDevice,
     required Future<void> Function({required String id, required String name})
     saveSavedDevice,
+    MidiOutputs? outputs,
     Duration pollInterval = const Duration(seconds: 2),
   }) : _newCapture = captures,
+       _outputPorts = outputs,
        // One never-opened source lists the host's inputs.
        _scanner = _scannerOf(captures),
        // The parameters stay public names. Initializing formals would name
@@ -55,7 +64,8 @@ class MidiDeviceRepository {
     // selection loads (enumerate is a cheap synchronous native call).
     refresh();
     unawaited(_hydrate());
-    if (_scanner != null && pollInterval > Duration.zero) {
+    if ((_scanner != null || _outputPorts != null) &&
+        pollInterval > Duration.zero) {
       _pollTimer = Timer.periodic(pollInterval, (_) => refresh());
     }
   }
@@ -72,6 +82,7 @@ class MidiDeviceRepository {
     }
   }
 
+  final MidiOutputs? _outputPorts;
   final MidiControllerSource Function()? _newCapture;
   final MidiControllerSource? _scanner;
   final Future<({String id, String name})?> Function() _loadSavedDevice;
@@ -81,6 +92,9 @@ class MidiDeviceRepository {
       StreamController<MidiConnection>.broadcast();
   final _messages = StreamController<MidiInputMessage>.broadcast();
   final _activity = StreamController<void>.broadcast();
+  final _outputChanges = StreamController<List<MidiOutputDevice>>.broadcast();
+  List<MidiOutputDevice> _outputs = const [];
+  Set<String> _usedOutputs = const {};
 
   /// One capture per device seen this run, kept across replugs so each open
   /// gets a new [MidiInputSession] epoch.
@@ -108,6 +122,31 @@ class MidiDeviceRepository {
   /// Unmodified musical traffic from every capture; remote enable and Learn
   /// never gate this stream.
   Stream<MidiInputMessage> get messages => _messages.stream;
+
+  /// The outputs plugged in now.
+  List<MidiOutputDevice> get outputs => _outputs;
+
+  /// The outputs plugged in, each time they or what is open of them change.
+  Stream<List<MidiOutputDevice>> get outputChanges => _outputChanges.stream;
+
+  /// Opens the outputs with these [ids], now or when they are plugged in, and
+  /// closes every other.
+  void useOutputs(Set<String> ids) {
+    _usedOutputs = {...ids};
+    _refreshOutputs();
+  }
+
+  void _refreshOutputs() {
+    final ports = _outputPorts;
+    if (ports == null || _disposed) return;
+    final next = ports.refresh(_usedOutputs);
+    if (next.length == _outputs.length &&
+        next.indexed.every((entry) => entry.$2 == _outputs[entry.$1])) {
+      return;
+    }
+    _outputs = List.unmodifiable(next);
+    _outputChanges.add(_outputs);
+  }
 
   /// The current connection, read synchronously.
   MidiConnection get connection => _connection;
@@ -194,6 +233,7 @@ class MidiDeviceRepository {
   /// transition for each device that changed. Invoked by the hotplug poll
   /// timer; also callable directly.
   void refresh() {
+    _refreshOutputs();
     final scanner = _scanner;
     if (scanner == null || _disposed) return;
     final devices = scanner.enumerate();
@@ -294,6 +334,8 @@ class MidiDeviceRepository {
       await source.dispose();
     }
     await _scanner?.dispose();
+    _outputPorts?.dispose();
+    await _outputChanges.close();
     await _messages.close();
     await _activity.close();
     await _controller.close();
