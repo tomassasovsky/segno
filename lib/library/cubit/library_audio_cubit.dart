@@ -683,6 +683,11 @@ class LibraryAudioCubit({
             ? const DriveExportCancelled()
             : StemsNotRendered(path);
       }
+      // The write is short and does not stop, so Cancel is no longer offered.
+      if (state.export case final LibraryExportRunning running
+          when renders && !isClosed) {
+        emit(state.copyWith(export: _running(running, cancelling: true)));
+      }
       await _dawProject(path);
     } on DriveExportCancelled {
       if (!isClosed) emit(state.copyWith(clearExport: true));

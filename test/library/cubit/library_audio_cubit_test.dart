@@ -1126,6 +1126,30 @@ void main() {
         },
       );
 
+      test('Cancel is not offered while the project is written', () async {
+        final written = Completer<String?>();
+        final cubit = await withRecording(
+          capture,
+          dawProject: (_) => written.future,
+        );
+        final writing = cubit.writeProject();
+        render.complete(true);
+        await pumpEventQueue();
+
+        expect(
+          cubit.state.export,
+          isA<LibraryExportRunning>().having(
+            (e) => e.cancelling,
+            'cancelling',
+            isTrue,
+          ),
+        );
+        written.complete(null);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.dawProjectWritten, isTrue);
+      });
+
       test('it shows after a copy of the same take failed', () async {
         drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
         final cubit = await withRecording(capture);

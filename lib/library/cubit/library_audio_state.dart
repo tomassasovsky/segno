@@ -126,7 +126,8 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
-  /// Whether `Cancel` was pressed and it is stopping.
+  /// Whether `Cancel` is no longer offered: it was pressed and the job is
+  /// stopping, or a DAW project's files are being written.
   final bool cancelling;
 
   @override
