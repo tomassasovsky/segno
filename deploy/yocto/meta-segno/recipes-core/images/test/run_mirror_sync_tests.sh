@@ -43,7 +43,7 @@ echo "$now" | tee "$CLOCK"
 """
 
 
-def run(served_version, has_bundle, token="test-token"):
+def run(served_version, has_bundle, token="test-token", version=version):
     with tempfile.TemporaryDirectory(prefix="segno-mirror-sync-") as temp:
         root = Path(temp)
         tools, mirror = root / "bin", root / "mirror"
@@ -86,6 +86,9 @@ for state, served, has_bundle in [
     assert "::error" in result.stdout, (state, result.stdout)
     assert version in result.stdout.split("::error")[1], state
 
+result, _ = run("1.0.0-rc.1", True, version="1.0.0")
+assert result.returncode != 0, "a stuck release candidate passed as newer"
+
 # A later run published first: the mirror is past this version, not stuck.
 result, _ = run("0.1.0-experimental.141", True)
 assert result.returncode == 0, ("superseded", result.stdout, result.stderr)
@@ -95,5 +98,5 @@ assert "::notice::" in result.stdout
 result, calls = run("0.1.0-experimental.139", True, token="")
 assert result.returncode == 0, ("no token", result.stderr)
 assert "::warning::" in result.stdout and not calls
-print("mirror sync: 6 behavior cases passed")
+print("mirror sync: 7 behavior cases passed")
 PY

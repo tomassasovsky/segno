@@ -665,7 +665,9 @@ jobs:
           done
           # A later run on this channel can publish first. The mirror is then
           # already past this version, and that run checks what it serves.
-          newest=$(printf '%s\n' "${mirrored:-}" "$EXPECTED_VERSION" | sort -V | tail -n 1)
+          # `sort -V` puts X.Y.Z-rc.1 after X.Y.Z, but X.Y.Z~rc.1 before it.
+          newest=$(printf '%s\n' "${mirrored:-}" "$EXPECTED_VERSION" \
+              | tr '-' '~' | sort -V | tail -n 1 | tr '~' '-')
           if [ "$newest" != "$EXPECTED_VERSION" ]; then
             echo "::notice::segno serves $mirrored, which is newer than $EXPECTED_VERSION"
             exit 0
