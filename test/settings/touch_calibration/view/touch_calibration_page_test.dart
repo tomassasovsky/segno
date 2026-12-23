@@ -138,6 +138,35 @@ void main() {
     expect(sub('main'), strings.setupDisplaysCalibrateHelp);
   });
 
+  testWidgets('a countdown that ends under a sheet closes the calibration, '
+      'not the sheet', (tester) async {
+    await openCalibration(tester, 'main');
+    await seeArea(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.tapAt(tester.getCenter(target));
+      await tester.pumpAndSettle();
+    }
+    final page = tester.element(find.byType(TouchCalibrationView));
+    showDialog<bool>(
+      context: page,
+      useRootNavigator: false,
+      builder: (_) => const Text('power options'),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+
+    expect(find.text('power options'), findsOneWidget);
+    expect(
+      find.byType(TouchCalibrationView, skipOffstage: false),
+      findsNothing,
+    );
+    expect(
+      find.text(l10n(tester).setupDisplaysCalibrationTimedOut),
+      findsOneWidget,
+    );
+  });
+
   group('main display', () {
     testWidgets('four taps on the corner targets, a line drawn, then Keep, '
         'store the calibration', (tester) async {

@@ -145,6 +145,17 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
     );
   }
 
+  /// Closes this page, not what may have opened over it (Power options).
+  void _leave(TouchCalibrationResult? result) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.pop(context, result);
+    } else {
+      Navigator.of(context).removeRoute(route, result);
+    }
+  }
+
   void _cancel() => context.read<TouchCalibrationCubit>().cancel();
 
   @override
@@ -154,12 +165,9 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
       listener: (context, state) {
         switch (state.phase) {
           case .kept:
-            Navigator.maybePop(context, TouchCalibrationResult.kept);
+            _leave(TouchCalibrationResult.kept);
           case .reverted:
-            Navigator.maybePop(
-              context,
-              state.timedOut ? TouchCalibrationResult.timedOut : null,
-            );
+            _leave(state.timedOut ? TouchCalibrationResult.timedOut : null);
           case .area:
             context.read<TouchCalibrationCubit>().mirrorArea();
           case .capture || .test:
