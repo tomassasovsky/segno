@@ -289,6 +289,8 @@ static void lane_recipe_log(le_engine* e, int ch, int lane,
   int32_t* const view_type = e->fx_snap.lane_type[ch][lane];
   float(*const view)[LE_FX_PARAMS] = e->fx_snap.lane_params[ch][lane];
   const int first = !((e->perf.lane_fx_logged[ch] >> lane) & 1);
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
   e->perf.lane_fx_logged[ch] |= (uint8_t)(1u << lane);
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
       .lanef = {ch, lane, (float)r->enabled}});
@@ -298,6 +300,7 @@ static void lane_recipe_log(le_engine* e, int ch, int lane,
     const int32_t ty = load_i32(&t->type[s]);
     const int renew = (renewed >> s) & 1;
     int flags = load_i32(&t->slot_enabled[s]) ? LE_PLOG_FX_ENTRY_ENABLED : 0;
+    if (r->enabled) flags |= LE_PLOG_FX_ENTRY_CHAIN_ON;
     if (renew) flags |= LE_PLOG_FX_ENTRY_RENEWED;
     if (le_fx_enable_settled_bypassed(t->fx, s)) {
       flags |= LE_PLOG_FX_ENTRY_FROM_BYPASS;
@@ -325,6 +328,11 @@ static void lane_recipe_log(le_engine* e, int ch, int lane,
       view[s][k] = v;
     }
     view_type[s] = ty;
+  }
+  /* A fact the full ring dropped: the next recipe logs the lane whole. */
+  if (atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) !=
+      drops) {
+    e->perf.lane_fx_logged[ch] &= (uint8_t)~(1u << lane);
   }
 }
 

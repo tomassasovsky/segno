@@ -63,6 +63,7 @@ abstract final class FxLog {
     int type, {
     bool on = true,
     bool renewed = true,
+    bool chainOn = true,
     int input = 0,
     double placement = 0,
     double level = 1,
@@ -71,7 +72,7 @@ abstract final class FxLog {
       ..setUint8(0, channel)
       ..setUint8(1, lane)
       ..setUint8(2, slot)
-      ..setUint8(3, (on ? 1 : 0) | (renewed ? 2 : 0))
+      ..setUint8(3, (on ? 1 : 0) | (renewed ? 2 : 0) | (chainOn ? 8 : 0))
       ..setUint8(4, input)
       ..setUint8(6, type)
       ..setFloat32(8, placement, Endian.little)

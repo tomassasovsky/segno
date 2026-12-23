@@ -279,11 +279,16 @@ enum {
 /* LE_PLOG_LANE_FX_ENTRY's flags. Without RENEWED the slot's DSP state goes
  * on; with it the state is reset, and the entry ramps in from bypass
  * (FROM_BYPASS) or plays at full from its first frame, as the live slot's
- * enable ramp stood when the recipe landed. */
+ * enable ramp stood when the recipe landed. CHAIN_ON is the chain's own
+ * switch. The recipe's switches stand over a 310 or 311 of the same frame that
+ * follows it in the file: that press came first (the control thread logs it,
+ * and none is taken between a recipe's admission and its landing), but its
+ * ring is written after the callback's. */
 enum {
   LE_PLOG_FX_ENTRY_ENABLED = 1,
   LE_PLOG_FX_ENTRY_RENEWED = 2,
   LE_PLOG_FX_ENTRY_FROM_BYPASS = 4,
+  LE_PLOG_FX_ENTRY_CHAIN_ON = 8,
 };
 
 /* Pack/unpack helpers for LE_PLOG_SET_LANE_FX_PARAM / _MONITOR_FX_PARAM's

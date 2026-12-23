@@ -269,6 +269,11 @@ static void test_lane_recipe_edits_reach_the_stems(void) {
   rst_delete(r, 4);
   rst_delete(r, 0);
   rst_publish(&t, "both gone");
+  /* A switch pressed in the block the next recipe lands in: the recipe's
+   * own switches stand. */
+  CHECK(le_engine_set_lane_fx_enabled(e, 0, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_set_lane_fx_chain_enabled(e, 0, 0, 0) == LE_OK);
+  rst_publish(&t, "a recipe behind two switches");
   /* Single commands move the same chain. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 1, 2, 0.9f) == LE_OK);
   rst_play(&t, "a setting by command");

@@ -755,9 +755,11 @@ typedef struct le_pd_file {
 /* A sealed part, for the sidecar's `parts` list and the checkpoints. */
 typedef le_perf_sealed_part le_pd_sealed_part;
 
-/* Log entries a cycle may hold past the idle end (#1767); more are written
- * at once. */
-#define LE_PD_MAX_HELD 256
+/* Log entries a cycle may hold past the idle end (#1767): both rings whole,
+ * so none is written ahead of one held before it (a recipe is a burst whose
+ * order matters, SEG-199). */
+#define LE_PD_MAX_HELD \
+  (LE_PERF_LOG_RING_CAPACITY + LE_PERF_LOG_CTRL_RING_CAPACITY)
 
 struct le_perf_drain {
   le_engine* engine;

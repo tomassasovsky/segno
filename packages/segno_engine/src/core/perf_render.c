@@ -2362,12 +2362,16 @@ typedef struct le_pr_fx_chain {
   float params[LE_FX_MAX][LE_FX_PARAMS];
   int32_t enabled[LE_FX_MAX];
   int32_t chain_enabled;
+  /* The frame after the last recipe's (0 none): a switch logged behind it on
+   * its own frame was pressed before it (LE_PLOG_FX_ENTRY_CHAIN_ON). */
+  uint64_t recipe_end;
 } le_pr_fx_chain;
 
 static void le_pr_fx_chain_init_empty(le_pr_fx_chain* c) {
   c->count = 0;
   c->pre = 0;
   c->chain_enabled = 1;
+  c->recipe_end = 0;
   for (int i = 0; i < LE_FX_MAX; ++i) {
     c->type[i] = LE_FX_NONE;
     c->enabled[i] = 1;
@@ -2455,6 +2459,7 @@ static int le_pr_apply_entry(le_fx_state* fx, le_pr_fx_chain* chain,
                     (type != LE_FX_NONE && chain->type[s] != type);
   chain->type[s] = type;
   chain->enabled[s] = (flags & LE_PLOG_FX_ENTRY_ENABLED) != 0;
+  chain->chain_enabled = (flags & LE_PLOG_FX_ENTRY_CHAIN_ON) != 0;
   int ok = 1;
   if (renew) {
     le_fx_defaults(type, chain->params[s]);
@@ -2930,6 +2935,7 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
             if (!le_pr_apply_entry(fx, chain, cmd, m->sample_rate)) {
               w->prepare_failed = 1;
             }
+            chain->recipe_end = log[w->log_index].frame + 1;
             le_pr_chan_any(fx, chain->count);
           }
           break;
@@ -2946,12 +2952,14 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
           break;
         case LE_PLOG_SET_LANE_FX_ENABLED:
           if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
+              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
+              log[w->log_index].frame >= chain->recipe_end) {
             chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
           }
           break;
         case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane) {
+          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
+              log[w->log_index].frame >= chain->recipe_end) {
             chain->chain_enabled = cmd->lanef.value != 0.0f;
           }
           break;

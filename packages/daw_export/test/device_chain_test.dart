@@ -437,24 +437,39 @@ void main() {
       expect(values(devices[2].switching), [1, 0]);
     });
 
-    test('an entry whose channel handling changes gets a device for each', () {
+    test('an entry that stays keeps its one device while its channel '
+        'handling is swept', () {
       final effects = [
         {
           'type': 1,
           'params': [0.3, 0.8],
         },
       ];
-      final devices = devicesOfChain(
-        effects,
-        origin: origin,
-        timeline: timeline([
-          FxLog.laneEntry(24000, 0, 0, 0, 1, renewed: false, level: 0.5),
-        ], effects),
-      ).map(_plugin).toList();
-      expect(devices.map((d) => d.state.level), [1, 0.5]);
-      expect(devices.map((d) => d.state.params.first), [0.3, 0.3]);
-      expect(values(devices[0].switching), [1, 0]);
-      expect(values(devices[1].switching), [0, 1]);
+      final drive = _plugin(
+        devicesOfChain(
+          effects,
+          origin: origin,
+          timeline: timeline([
+            for (var i = 1; i <= 20; i++) ...[
+              FxLog.laneEntry(
+                2400 * i,
+                0,
+                0,
+                0,
+                1,
+                renewed: false,
+                level: 1 - i / 40,
+              ),
+              // The first after the arm logs every setting, as floats.
+              if (i == 1) FxLog.laneParam(2400, 0, 0, 0, 0, 0.3),
+              if (i == 1) FxLog.laneParam(2400, 0, 0, 0, 1, 0.8),
+            ],
+          ], effects),
+        ).single,
+      );
+      expect(drive.state.level, 1);
+      expect(drive.switching, isNull);
+      expect(drive.parameters, isEmpty);
     });
 
     test('switches the Amb / Dub section on while any entry of its rack '

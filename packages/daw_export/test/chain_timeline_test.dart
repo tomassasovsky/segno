@@ -208,6 +208,24 @@ void main() {
       },
     );
 
+    test('a chain published whole stands over a switch pressed before it on '
+        'its frame, which the log carries behind it', () {
+      final timeline = _lane(
+        [
+          FxLog.laneCount(24000, 0, 1, 1),
+          FxLog.laneEntry(24000, 0, 1, 0, 3, renewed: false),
+          FxLog.laneEnabled(24000, 0, 1, 0, on: false),
+          FxLog.laneChain(24000, 0, 1, on: false),
+          FxLog.laneEnabled(48000, 0, 1, 0, on: false),
+        ],
+        effects: [_delay],
+      );
+      expect(
+        _points(timeline.slot(0).single.switching),
+        _are([(2.0, 1.0), (2.0, 0.0)]),
+      );
+    });
+
     test('a slot past the chain length is off, and one entering it comes on, '
         'as the engine seeds it', () {
       final timeline = _lane(

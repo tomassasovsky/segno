@@ -29,7 +29,8 @@ const int kChainSlots = 64;
 /// - a lane chain published whole (`LE_PLOG_LANE_FX_ENTRY`): what each slot
 ///   holds, its channel handling and whether it is on. An entry new in its
 ///   slot starts at its type's defaults; the settings that moved follow as
-///   their own entries;
+///   their own entries. An entry that stays keeps its device, whose channel
+///   handling no parameter can move: it is the one the device started with;
 /// - the chain's length (`..._FX_COUNT`): a slot past it is not run, and a
 ///   slot entering it is switched on.
 ///
@@ -93,23 +94,30 @@ class ChainTimeline {
     double toBeat(int frame) => frame / sampleRate * tempoBpm / 60;
     final devices = <int, List<_SlotDevice>>{};
     final effective = <int, _Steps>{};
+    // The device that stands for the entry each slot holds.
+    final current = <int, _SlotDevice?>{};
 
     // Slot [s]'s devices and effective bit as they stand from [frame] on.
     void observe(int frame, int s) {
       final type = chain.types[s];
       final list = devices.putIfAbsent(s, () => []);
-      final channels = chain.channels[s];
-      if (segnoPlugins.containsKey(type) &&
-          !list.any((d) => d.holds(type, channels))) {
-        list.add(_SlotDevice(type, channels, chain.params[s], frame: frame));
+      final arrived = chain.renewed.remove(s);
+      if (arrived || current[s]?.type != type) {
+        final channels = chain.channels[s];
+        var device = list.where((d) => d.holds(type, channels)).firstOrNull;
+        if (device == null && segnoPlugins.containsKey(type)) {
+          device = _SlotDevice(type, channels, chain.params[s], frame: frame);
+          list.add(device);
+        }
+        current[s] = device;
       }
       final runs = chain.runs(s);
       for (final device in list) {
-        final current = device.holds(type, channels);
+        final held = identical(device, current[s]);
         device.observe(
           frame,
-          on: current && runs,
-          params: current ? chain.params[s] : null,
+          on: held && runs,
+          params: held ? chain.params[s] : null,
         );
       }
       effective
@@ -159,9 +167,9 @@ class ChainTimeline {
   /// The slots that held a Segno effect at some point, in order.
   Iterable<int> get slots => _slots.keys.toList()..sort();
 
-  /// The devices slot [slot] needs, one per effect and channel handling it
-  /// held, the one it held at arm first; empty when it never held a Segno
-  /// effect.
+  /// The devices slot [slot] needs, one per effect and the channel handling
+  /// it came with, the one it held at arm first; empty when it never held a
+  /// Segno effect.
   List<SlotTimeline> slot(int slot) => _slots[slot] ?? const [];
 
   /// Whether any of [slots] runs, the way the engine switches a rack's
@@ -248,8 +256,7 @@ class SlotTimeline {
   /// The `le_fx_type` it runs.
   final int type;
 
-  /// Its channel handling, which no plugin parameter can change: an entry
-  /// that takes another gets a device of its own.
+  /// Its channel handling when it came to the slot.
   final EffectChannels channels;
 
   /// Its settings when the take starts: the arm snapshot's for the effect
@@ -303,8 +310,16 @@ class _Steps {
 
   double get last => _changes.isEmpty ? initial : _changes.last.$2;
 
+  /// The log holds 32-bit values and the arm snapshot 64-bit ones: the same
+  /// setting read from both is no change.
   void set(int frame, double value) {
-    if (value != last) _changes.add((frame, value));
+    if (_f32Of(value) != _f32Of(last)) _changes.add((frame, value));
+  }
+
+  static final Float32List _cell = Float32List(1);
+  static double _f32Of(double value) {
+    _cell[0] = value;
+    return _cell[0];
   }
 
   /// The steps as an envelope: two points at each change's beat, the value
@@ -403,6 +418,13 @@ class _Chain {
     kChainSlots,
     const EffectChannels(),
   );
+
+  /// The slots a new entry came to, until the timeline has seen them.
+  final Set<int> renewed = {};
+
+  /// The frame of the last chain published whole. A switch logged behind it on
+  /// the same frame was pressed before it (`LE_PLOG_FX_ENTRY_CHAIN_ON`).
+  int recipeFrame = -1;
   final List<List<double>> params = [
     for (var s = 0; s < kChainSlots; s++) List.filled(_kParams, 0),
   ];
@@ -432,7 +454,10 @@ class _Chain {
     if (s < 0 || s >= kChainSlots) return s;
     final starts = renewed || types[s] != type;
     types[s] = type;
-    if (starts) _seedDefaults(s);
+    if (starts) {
+      _seedDefaults(s);
+      this.renewed.add(s);
+    }
     channels[s] = handling;
     enabled[s] = on;
     return s;
@@ -510,6 +535,9 @@ final class _LaneCodes extends _OwnerCodes {
       //  float placement, level}
       if (p.getUint8(0) != channel || p.getUint8(1) != lane) return null;
       final flags = p.getUint8(3);
+      chain
+        ..recipeFrame = e.frame
+        ..setChainEnabled(on: flags & 8 != 0);
       return chain.setEntry(
         p.getUint8(2),
         p.getUint8(6),
@@ -537,8 +565,10 @@ final class _LaneCodes extends _OwnerCodes {
         final packed = _i32(p, 8);
         return chain.setParam(packed >> 8, packed & 0xff, _f32(p, 12));
       case _enabled:
+        if (e.frame == chain.recipeFrame) return null;
         return chain.setEnabled(_i32(p, 8), on: _i32(p, 12) != 0);
       default:
+        if (e.frame == chain.recipeFrame) return null;
         return chain.setChainEnabled(on: _f32(p, 8) != 0);
     }
   }

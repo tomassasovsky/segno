@@ -165,7 +165,7 @@ const double _kAmbDubMixDefault = 0.4;
 ///   its engine enable bit the entry's own and the chain's, and its
 ///   switching and setting changes as automation. A slot that held other
 ///   effects during the take has one plugin for each (and for each channel
-///   handling an effect had there), next to each other, each switched on
+///   handling an entry came there with), next to each other, each switched on
 ///   while the slot held it (#1806 D6); one that held
 ///   none at arm gets them where it stands in the chain.
 /// - A run of entries of one rack becomes an Audio Effect Rack named as the
