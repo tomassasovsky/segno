@@ -13,6 +13,7 @@ import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
 import 'package:segno/library/view/library_list.dart';
+import 'package:segno/library/view/library_manage.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
@@ -22,6 +23,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -210,6 +212,15 @@ class _LibraryViewState extends State<LibraryView> {
                       current.outcome == SessionOutcome.newLoop) ||
                   current.error == SessionError.newLoopNotSaved),
           listener: (_, _) => _toTracks(),
+        ),
+        // The 19/05 line says when Internal is nearly full, and its space is
+        // read on occasions only: read it as a save fails (SEG-174).
+        BlocListener<SessionCubit, SessionState>(
+          listenWhen: (previous, current) =>
+              previous.failureCount != current.failureCount &&
+              current.error == SessionError.saveFailed,
+          listener: (context, _) =>
+              unawaited(context.read<StorageCubit>().refresh()),
         ),
       ],
       // The listeners hold in both sections: a footswitch, a recording
@@ -488,7 +499,12 @@ class LibraryFailureLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final message = switch (failure) {
-      LibraryFailure.saveFailed => l10n.librarySaveFailed,
+      LibraryFailure.saveFailed => librarySaveFailedText(
+        l10n,
+        lowInternalSpace: context.select<StorageCubit, bool>(
+          (c) => c.state.lowInternalSpace,
+        ),
+      ),
       LibraryFailure.deleteCurrentRefused => l10n.libraryDeleteCurrentRefused,
       LibraryFailure.folderNotEmpty => l10n.libraryFolderNotEmpty,
       LibraryFailure.captureInProgress => l10n.libraryTakeStillRunning,

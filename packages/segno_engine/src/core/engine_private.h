@@ -74,12 +74,16 @@ extern "C" {
  * few seconds of undrained backlog. */
 #define LE_MIDI_CLOCK_RING_CAPACITY 1024u
 
-/* Performance event log (part 3): 4096 slots absorbs a command storm (a
- * scripted/automated burst of >= 2000 audibility-affecting changes) within one
- * 250ms drain interval without dropping an entry; the control-side ring is
- * far smaller since it only ever sees human-paced UI edits. Both power of
- * two, matching every other ring in this engine. */
-#define LE_PERF_LOG_RING_CAPACITY 4096u
+/* Performance event log (part 3): the largest burst one callback logs is a
+ * take start or a Bounce that publishes every lane's chain (SEG-199): each
+ * lane's switch and length, then every slot and every setting of it. The
+ * rest (half the ring) takes a command storm in the same drain interval. The
+ * control-side ring is far smaller since it only ever sees human-paced UI
+ * edits. Both power of two, matching every other ring in this engine. */
+#define LE_PERF_LOG_RING_CAPACITY 32768u
+_Static_assert(LE_PERF_LOG_RING_CAPACITY >
+                   LE_MAX_LANES * (2 + LE_FX_MAX * (1 + LE_FX_PARAMS)),
+               "the log ring holds a recipe for every lane at once");
 #define LE_PERF_LOG_CTRL_RING_CAPACITY 512u
 
 /* How close to the recorded tempo a tempo change returns the song to it
@@ -1690,9 +1694,11 @@ typedef struct le_track {
    * block is still in the ring and reads as routed, so a burst strands the
    * earlier slots. This flag re-runs the trim from the event drain once the
    * commands have applied and routing is published, so the whole trailing run
-   * frees. Set on an accepted explicit un-route, cleared after the drain's one
-   * trim attempt (a decline while capturing does not re-latch it — the next
-   * un-route does, mirroring the immediate path). */
+   * frees. Set on an accepted explicit un-route; cleared by the first drain
+   * that sees every posted routing command published and is not refused (the
+   * track captures, or the ring is full). A drain before that, such as the
+   * host's snapshot poll, would judge the lanes by their old routing and
+   * leaves the flag set (SEG-27). */
   int32_t pending_lane_trim;
   /* Posted-but-unapplied state-flip accounting. UNDO_TO_EMPTY /
    * REDO_FROM_EMPTY / CLEAR change a_state on the audio thread; until they
@@ -2208,6 +2214,11 @@ typedef struct le_perf_capture {
    * format.md for the audited command table and on-disk format. */
   le_perf_log_ring log_ring;
   le_perf_log_entry log_storage[LE_PERF_LOG_RING_CAPACITY];
+  /* The lanes, one bit each, whose chain a recipe has logged since the arm:
+   * the first one logs every setting, since the chain the callback ran at the
+   * arm may already differ from the arm snapshot's. Audio thread only. */
+  uint8_t lane_fx_logged[LE_MAX_TRACKS];
+  _Static_assert(LE_MAX_LANES <= 8, "lane_fx_logged holds a bit a lane");
 
   /* A second, control-thread-producer instance for the direct-atomic setters
    * that bypass the command ring entirely (FX/monitor params, the limiter,
@@ -2544,6 +2555,12 @@ typedef struct le_heard {
   int32_t src_blk;
   int32_t img_blk;
   int32_t src_logged;
+  /* Callback: what the pass being captured records of the input chain, as
+   * its last write left it: 1 the Pre run (the lane has Post entries, #1741),
+   * 0 the whole chain, between while it fades from one to the other
+   * (SEG-198); and the one it goes to. */
+  float pre_mix;
+  float pre_to;
   /* Control: the ordinal le_engine_import_layer staged last on this lane
    * (-1: none), the only one le_engine_import_layer_heard accepts. */
   int32_t import_ordinal;
@@ -2573,7 +2590,7 @@ enum {
 typedef struct le_heard_rec {
   uint32_t i;   /* the callback frame (le_engine.heard_i) */
   uint8_t kind; /* LE_HEARD_REC_* */
-  uint8_t pad;
+  uint8_t first; /* a write: the first of a fresh take */
   int16_t slot, slot2;
   int32_t a, b, c;
   float g, fb;
@@ -2642,10 +2659,12 @@ typedef struct le_heard_ring {
 } le_heard_ring;
 
 /* A track's capture pass as the callback sees it (callback only): whether
- * it is writing, the clock and loop position of its last write, and how
- * many passes have ended. */
+ * it is writing, whether a fresh take began whose first write is still to be
+ * logged, the clock and loop position of its last write, and how many passes
+ * have ended. */
 typedef struct le_heard_pass {
   int32_t capturing;
+  int32_t fresh;
   uint32_t last_clock;
   int32_t last_pos;
   uint32_t gen;
@@ -2664,6 +2683,8 @@ typedef struct le_heard_end {
   uint32_t lanes;
   int32_t input[LE_MAX_LANES];
   float trim[LE_MAX_LANES];
+  float pre_mix[LE_MAX_LANES]; /* le_heard.pre_mix and pre_to */
+  float pre_to[LE_MAX_LANES];
   le_fx_tempo tempo[LE_MAX_LANES];
 } le_heard_end;
 
@@ -3885,7 +3906,6 @@ struct le_engine {
    * heard_tap_at the run's length for each, and heard_tap_l/r the signal,
    * written by the job, read by the post-pass. */
   _Atomic int32_t heard_mon_pre[LE_MAX_MONITORED_INPUTS];
-  uint64_t heard_post_inputs; /* inputs a capturing lane with Post entries records */
   uint64_t heard_tap_mask;
   int32_t heard_tap_at[LE_MAX_MONITORED_INPUTS];
   float heard_tap_l[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];

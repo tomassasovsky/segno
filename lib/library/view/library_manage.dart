@@ -8,6 +8,7 @@ import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_backup_view.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 
 /// The rows of `More…` under the selected session (SEG-183: one sheet for
@@ -160,6 +161,7 @@ Future<void> _nameSession(
 }) async {
   final l10n = context.l10n;
   final session = context.read<SessionCubit>();
+  final storage = context.read<StorageCubit>();
   await showConsoleRenameSheet(
     context,
     title: l10n.sessionNameHint,
@@ -173,10 +175,15 @@ Future<void> _nameSession(
         return l10n.sessionNameDuplicate(slug);
       }
       await run(raw);
+      final result = session.state;
+      // Internal's space is read on occasions only: read it as a save fails,
+      // for what the sheet says about it.
+      if (result.error == SessionError.saveFailed) await storage.refresh();
       return _refusalOf(
         l10n,
-        session.state,
+        result,
         taken: l10n.sessionNameDuplicate(slug),
+        lowInternalSpace: storage.state.lowInternalSpace,
       );
     },
   );
@@ -256,17 +263,31 @@ Future<void> _move(BuildContext context, SessionSummary summary) async {
   }
 }
 
+/// What the Library says about a failed save: that nothing was changed, and
+/// with [lowInternalSpace] that Internal is nearly full (SEG-174).
+String librarySaveFailedText(
+  AppLocalizations l10n, {
+  required bool lowInternalSpace,
+}) => lowInternalSpace
+    ? '${l10n.librarySaveFailed} ${l10n.storageLowInternal}'
+    : l10n.librarySaveFailed;
+
 /// The sheet's answer to the action that just ran: null when it succeeded,
-/// [taken] for a name collision, else the Library's failure line.
+/// [taken] for a name collision, else the Library's failure line, which says
+/// with [lowInternalSpace] that Internal is nearly full.
 String? _refusalOf(
   AppLocalizations l10n,
   SessionState state, {
   required String taken,
+  bool lowInternalSpace = false,
 }) {
   if (state.status != SessionStatus.failure) return null;
   return switch (state.error) {
     SessionError.nameCollision || SessionError.folderNameCollision => taken,
-    SessionError.saveFailed => l10n.librarySaveFailed,
+    SessionError.saveFailed => librarySaveFailedText(
+      l10n,
+      lowInternalSpace: lowInternalSpace,
+    ),
     _ => l10n.libraryActionFailed,
   };
 }
