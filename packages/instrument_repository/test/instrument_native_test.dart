@@ -118,6 +118,7 @@ void main() {
     'LoungeLizard',
     'StringStudio',
     'Collision',
+    'InstrumentVector',
   ]) {
     test('plays a $device preset through the repository', () async {
       final engine = PumpedNativeEngine();

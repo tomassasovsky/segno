@@ -4,6 +4,7 @@ part of 'wifi_cubit.dart';
 class WifiState extends Equatable {
   /// Creates a [WifiState].
   const new({
+    this.settled = false,
     this.supported = false,
     this.status = WifiStatus.unsupported,
     this.networks = const [],
@@ -18,6 +19,10 @@ class WifiState extends Equatable {
     this.leftSsid,
     this.internet,
   });
+
+  /// Whether the status has been read. Until it has, [supported] and
+  /// [status] are only their defaults, and nothing is known about the radio.
+  final bool settled;
 
   /// Whether the appliance WiFi helper is available.
   final bool supported;
@@ -101,6 +106,7 @@ class WifiState extends Equatable {
   /// network again, the next drop is a loss whatever came before. A status
   /// that is not connected, or a join in flight, clears [internet].
   WifiState copyWith({
+    bool? settled,
     bool? supported,
     WifiStatus? status,
     List<WifiNetwork>? networks,
@@ -122,6 +128,7 @@ class WifiState extends Equatable {
         ? null
         : (connectingSsid ?? this.connectingSsid);
     return WifiState(
+      settled: settled ?? this.settled,
       supported: supported ?? this.supported,
       status: nextStatus,
       networks: networks ?? this.networks,
@@ -143,6 +150,7 @@ class WifiState extends Equatable {
 
   @override
   List<Object?> get props => [
+    settled,
     supported,
     status,
     networks,

@@ -5,8 +5,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 part 'tracks_state.dart';
 
-/// Tracks-view PREFERENCES: the persisted per-track display names and the
-/// lane-cache indicator toggle, plus the (unpersisted) stage view.
+/// Tracks-view PREFERENCES: the persisted per-track display names.
 ///
 /// The track cursor and active bank are NOT here — they are control state,
 /// owned (once, for every surface) by `ControlOverlayCubit`; the record/mute
@@ -41,13 +40,34 @@ class TracksCubit({
     }
   }
 
-  /// Shows [view] on the main display — a presentation change only.
-  void showView(StageView view) {
-    if (view != state.stageView) emit(state.copyWith(stageView: view));
+  /// Renames track [channel] and persists the new [name]. A failed save keeps
+  /// the name for this run.
+  Future<void> rename(int channel, String name) async {
+    try {
+      await _rename(channel, name);
+    } on Object catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
   }
 
-  /// Renames track [channel] and persists the new [name].
-  Future<void> rename(int channel, String name) async {
+  /// Renames each channel in [names], for a new session's template. Every
+  /// name is tried, so one failed write does not leave the rest unwritten;
+  /// the first failure is thrown for the session to report.
+  Future<void> renameAll(Map<int, String> names) async {
+    (Object, StackTrace)? failure;
+    for (final MapEntry(key: channel, value: name) in names.entries) {
+      try {
+        await _rename(channel, name);
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> _rename(int channel, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
     _loadGeneration++;

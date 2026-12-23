@@ -51,10 +51,8 @@ class _Readout {
   Map<Object?, Object?> readout = const {};
   ({({double x, double y}) target, String label})? calibration;
 
-  Stream<Object?> get refusals => link.refusals;
   void markRastered() => link.markRastered();
   void sendActivity() => link.sendActivity();
-  void sendCommand(Map<String, Object?> command) => link.sendCommand(command);
   void sendCalibrationTap(({double x, double y}) tap) =>
       link.sendCalibrationTap(tap);
 }
@@ -314,61 +312,20 @@ void main() {
     expect(touches, 1);
   });
 
-  test('a command on the readout reaches the main screen (#1654)', () async {
-    final link = startReadout();
-    final commands = <Map<Object?, Object?>>[];
-    final heard = service.readoutCommands.listen(commands.add);
-    addTearDown(heard.cancel);
-    await service.open();
-    await settle();
-
-    link
-      ..sendCommand({'kind': 'tempo.nudge', 'delta': 0.1})
-      ..sendCommand({'kind': 'timing.set', 'timing': 'half'});
-    await settle();
-
-    expect(commands, [
-      {'kind': 'tempo.nudge', 'delta': 0.1},
-      {'kind': 'timing.set', 'timing': 'half'},
-    ]);
-  });
-
-  test('a command that is not a map is dropped', () async {
-    startReadout();
-    final commands = <Map<Object?, Object?>>[];
-    final heard = service.readoutCommands.listen(commands.add);
-    addTearDown(heard.cancel);
-    await service.open();
-    await settle();
-
-    directory.ports[screenLinkMainPort]!.send({
-      'op': ScreenLinkOp.command,
-      'command': 'tempo.set fast',
-    });
-    await settle();
-
-    expect(commands, isEmpty);
-  });
-
-  test("a refusal reaches the readout's Loop panel (#1654)", () async {
-    final link = startReadout();
-    final refusals = <Object?>[];
-    final sub = link.refusals.listen(refusals.add);
-    addTearDown(sub.cancel);
-    await service.open();
-    await settle();
-
-    service
-      ..showRefusal('tempoClearLocked')
-      ..showRefusal('tempoClearStopped');
-    await settle();
-    expect(refusals, const ['tempoClearLocked', 'tempoClearStopped']);
-
-    // A closed readout hears none.
+  test('High contrast reaches a readout that is off, and one that comes up '
+      'after it was set', () async {
+    final first = <bool>[];
+    startReadout().link.highContrasts.listen(first.add);
     await service.close();
-    service.showRefusal('tempoClearOther');
     await settle();
-    expect(refusals, hasLength(2));
+    service.setHighContrast(on: true);
+    await settle();
+    expect(first.last, isTrue);
+
+    final second = <bool>[];
+    startReadout().link.highContrasts.listen(second.add);
+    await settle();
+    expect(second, [true]);
   });
 
   group('touch calibration', () {
@@ -399,8 +356,82 @@ void main() {
       expect(link.calibration, isNull);
     });
 
+    test('shows the visible area there and brings its answers back', () async {
+      final link = startReadout();
+      final shown = <PanelInsets>[];
+      final moved = <PanelInsets>[];
+      final answers = <bool>[];
+      link.link.calibrationAreas.listen(shown.add);
+      final heard = [
+        service.calibrationAreas.listen(moved.add),
+        service.calibrationAnswers.listen(answers.add),
+      ];
+      addTearDown(() => Future.wait(heard.map((h) => h.cancel())));
+      await service.open();
+      await settle();
+
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      const wider = (left: 0, top: 2, right: 3, bottom: 4);
+      expect(await service.showCalibrationArea(area), isTrue);
+      link.link
+        ..sendCalibrationArea(wider)
+        ..sendCalibrationAnswer(next: true)
+        ..sendCalibrationAnswer(next: false);
+      await settle();
+      expect(shown, [area]);
+      expect(moved, [wider]);
+      expect(answers, [true, false]);
+    });
+
+    test('a garbled area or answer is dropped, either way, and the link '
+        'goes on', () async {
+      final link = startReadout();
+      final shown = <PanelInsets>[];
+      final moved = <PanelInsets>[];
+      final answers = <bool>[];
+      link.link.calibrationAreas.listen(shown.add);
+      final heard = [
+        service.calibrationAreas.listen(moved.add),
+        service.calibrationAnswers.listen(answers.add),
+      ];
+      addTearDown(() => Future.wait(heard.map((h) => h.cancel())));
+      await service.open();
+      await settle();
+
+      directory.lookup(screenLinkReadoutPort)!.send({
+        'op': ScreenLinkOp.calibrationArea,
+        'area': [1, 2, 3],
+      });
+      directory.lookup(screenLinkMainPort)!
+        ..send({'op': ScreenLinkOp.calibrationArea, 'area': 'wide'})
+        ..send({'op': ScreenLinkOp.calibrationAnswer, 'next': 'yes'});
+      await settle();
+      expect(shown, isEmpty);
+      expect(moved, isEmpty);
+      expect(answers, isEmpty);
+
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      await service.showCalibrationArea(area);
+      link.link
+        ..sendCalibrationArea(area)
+        ..sendCalibrationAnswer(next: false);
+      await settle();
+      expect(shown, [area]);
+      expect(moved, [area]);
+      expect(answers, [false]);
+    });
+
     test('reports an unreachable readout', () async {
       expect(await service.showCalibrationTarget((x: 0.5, y: 0.5)), isFalse);
+      expect(
+        await service.showCalibrationArea((
+          left: 1,
+          top: 2,
+          right: 3,
+          bottom: 4,
+        )),
+        isFalse,
+      );
     });
   });
 

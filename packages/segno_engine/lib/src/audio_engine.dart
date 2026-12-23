@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
@@ -613,6 +614,13 @@ abstract interface class LooperTransport {
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
   /// with a record press continues into overdub instead of playback.
   EngineResult setRecDub({required bool enabled});
+
+  /// Sets whether a free first take's close snaps to the take's own beat
+  /// (SEG-226), off until set: a press within a third of a beat (and
+  /// 300 ms) of a whole beat count closes the loop on it, a late one
+  /// playing on in time and an early one recording up to it.
+  /// [TrackSnapshot.takeSnaps] counts each snapped close.
+  EngineResult setTakeSnap({required bool enabled});
 
   /// Sets track [channel]'s overdub feedback override: `null` inherits the
   /// global [setOverdubFeedback], otherwise the coefficient (clamped to
@@ -1879,6 +1887,30 @@ abstract interface class EngineSelectedRender {
 
   /// Cancels and releases [job]. A file job leaves no partial file.
   EngineResult cancelRender(int job);
+
+  /// Puts a finished memory render on one track. Admission is
+  /// [EngineResult.ok] with the request to read back, or a refusal that
+  /// changed nothing: [EngineResult.notReady] (a track is busy),
+  /// [EngineResult.tracksChanged] (a source changed since the render),
+  /// [EngineResult.modeMismatch], [EngineResult.capacity] or
+  /// [EngineResult.invalid]. A callback refusal changes nothing either.
+  RequestAdmission bounce(BounceRequest request);
+
+  /// Undoes or redoes a whole Bounce, its cleared sources included.
+  /// [EngineResult.invalid] when no Bounce is the next step on its
+  /// destination, [EngineResult.tracksChanged] when a newer edit on one of
+  /// its tracks comes first; the other refusals are [bounce]'s.
+  RequestAdmission recoverBounce(BounceRecovery request);
+
+  /// The Bounce that owns [channel]'s next Undo step (or Redo step, with
+  /// [redo]), or `null` when that step is an ordinary one.
+  BounceGroup? bounceGroup({required int channel, required bool redo});
+
+  /// Asks the Bounce, or the Undo or Redo of one, still on its way to track
+  /// [channel] to end without changing any track. Its receipt then reads
+  /// [EngineResult.tracksChanged], or `ok` when it had already gone in.
+  /// [EngineResult.invalid] when none is on its way.
+  EngineResult withdrawBounce({required int channel});
 }
 
 /// Instrument slots (#1197): up to [kMaxInstruments] synthesized mono
@@ -1913,6 +1945,11 @@ abstract interface class InstrumentHost {
     required double value,
   });
 
+  /// The value each parameter of [device] starts at, in the device's native
+  /// parameter order and units ([InstrumentDevice.params] of them). A pure
+  /// read; the same for the life of the build.
+  List<double> instrumentDeviceDefaults(InstrumentDevice device);
+
   /// Gives instrument [slot] [device] with [values] (exactly
   /// [InstrumentDevice.params] of them, in the device's native parameter
   /// order and the units its presets store; each clamped to its range), in
@@ -1935,6 +1972,56 @@ abstract interface class InstrumentHost {
     required int slot,
     required int param,
     required double value,
+  });
+
+  /// Sets every parameter of the device [slot] plays to [values] (as many as
+  /// the device has, in its native order, each clamped to its range), applied
+  /// together from the next block while its voices sound on. Several
+  /// parameters at once go through this: an Operator wave is built once.
+  /// [EngineResult.noInstrument] when the slot plays no device,
+  /// [EngineResult.invalid] for another number of values or a NaN.
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  });
+
+  /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its
+  /// wavetable: [samples] holds whole frames of [kWavetableFrame] samples,
+  /// at most [kWavetableFramesMax] of them; none goes back to the built-in
+  /// table. The slot keeps it until another is handed over, whatever device
+  /// it plays meanwhile. Built on the calling thread. [EngineResult.invalid]
+  /// for another oscillator or slot, or samples that are not whole frames.
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  });
+
+  /// Hands the sample player of [slot] its zones, at most
+  /// [kSamplerZonesMax]: a note plays every zone whose key and velocity
+  /// ranges hold it. The samples are copied on the calling thread and taken
+  /// at the next block, the voices of the zones they replace fading; none
+  /// means silence. The slot keeps them until others are handed over,
+  /// whatever device it plays meanwhile. [EngineResult.invalid] for another
+  /// slot, too many zones or a zone that is not valid
+  /// ([InstrumentSampleZone.isValid]); [EngineResult.capacity] when memory
+  /// runs out.
+  EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  });
+
+  /// Hands the drum sampler of [slot] its pads' samples, at most one a pad
+  /// (a pad given two plays the last; a pad given none is silent). The
+  /// samples are copied on the calling thread and taken at the next note
+  /// or block. The slot keeps them until others are handed over, whatever
+  /// device it plays meanwhile. [EngineResult.invalid] for another slot, a
+  /// sample that is not valid ([ImpulseSample.isValid]) or more than
+  /// [kImpulsePads] samples; [EngineResult.capacity] when memory runs out.
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]

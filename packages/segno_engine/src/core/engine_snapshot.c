@@ -151,6 +151,8 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_effective_st = load_i32(&tr->a_transpose_eff);
   out->length_history_refusals = atomic_load_explicit(
       &tr->a_length_history_refusals, memory_order_relaxed); /* #1168 */
+  out->take_snaps = atomic_load_explicit(&tr->a_take_snaps,
+                                         memory_order_relaxed); /* SEG-226 */
   /* Timing fields are filled below from one coherent callback tuple. */
   /* The caller fills timing from one coherent family tuple. */
   out->overdub_feedback_override = load_f32(&tr->a_overdub_fb_bits);
@@ -171,8 +173,17 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
 
+/* The latency slot [s]'s effect adds at its published parameters [param]. */
+static int32_t slot_latency(const le_fx_state* fx, int32_t s, int32_t type,
+                            _Atomic uint32_t* param, int sr) {
+  float p[LE_FX_PARAMS];
+  for (int32_t i = 0; i < LE_FX_PARAMS; ++i) p[i] = load_f32(&param[i]);
+  return le_fx_added_latency(fx, s, type, sr, p);
+}
+
 /* The largest added latency (frames) of any record-route or monitor lane
- * chain: the sum of its enabled slots' (the octaver's, an oversampling
+ * chain, and of any input's chain followed by the chain of a track it is
+ * heard through (SEG-125): the sum of its enabled slots' (the octaver's, an oversampling
  * waveshaper's), since a chain's slots run in series. The value the snapshot
  * surfaces so the UI can warn about monitoring lag (part 5). Scanned here on
  * the control thread (a render-rate poll) rather than cached on an fx-change
@@ -180,6 +191,24 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
  * handler, so a control-thread setter can't see the post-commit chain — a
  * pull-time scan of the published a_fx_type / a_fx_count atomics is the
  * only race-free seam. The audio thread never reads this. */
+static int32_t le_chain_latency(const le_fx_state* fx, int32_t n,
+                                int32_t chain_on, _Atomic int32_t* types,
+                                _Atomic int32_t* enabled,
+                                _Atomic uint32_t params[][LE_FX_PARAMS],
+                                int sr) {
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  int32_t lat = 0;
+  /* A bypassed slot settles into a full skip (fx_apply_chain) and adds
+   * no real delay, so disabled slots must not keep the monitoring-lag
+   * warning alive. Granularity: the ~5 ms ramp is far below this
+   * render-rate poll's resolution. */
+  for (int32_t s = 0; chain_on && s < n; ++s) {
+    if (!load_i32(&enabled[s])) continue;
+    lat += slot_latency(fx, s, load_i32(&types[s]), params[s], sr);
+  }
+  return lat;
+}
+
 static int32_t le_max_fx_latency(le_engine* engine) {
   const int sr = load_i32(&engine->a_sample_rate);
   int32_t max_lat = 0;
@@ -187,32 +216,33 @@ static int32_t le_max_fx_latency(le_engine* engine) {
     le_track* tr = &engine->tracks[t];
     for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
       le_lane* ln = &tr->lanes[l];
-      int32_t n = load_i32(&ln->a_fx_count);
-      if (n > LE_FX_MAX) n = LE_FX_MAX;
-      /* A bypassed slot settles into a full skip (fx_apply_chain) and adds
-       * no real delay, so disabled slots must not keep the monitoring-lag
-       * warning alive. Granularity: the ~5 ms ramp is far below this
-       * render-rate poll's resolution. */
-      const int32_t chain_on = load_i32(&ln->a_fx_chain_enabled);
-      int32_t lat = 0;
-      for (int32_t s = 0; s < n; ++s) {
-        if (!(chain_on && load_i32(&ln->a_fx_enabled[s]))) continue;
-        lat += le_fx_added_latency(&ln->fx, s, load_i32(&ln->a_fx_type[s]), sr);
-      }
+      const int32_t lat = le_chain_latency(
+          &ln->fx, load_i32(&ln->a_fx_count), load_i32(&ln->a_fx_chain_enabled),
+          ln->a_fx_type, ln->a_fx_enabled, ln->a_fx_param, sr);
       if (lat > max_lat) max_lat = lat;
     }
   }
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_monitor_input* m = &engine->monitors[c];
-    int32_t n = load_i32(&m->a_fx_count);
-    if (n > LE_FX_MAX) n = LE_FX_MAX;
-    const int32_t chain_on = load_i32(&m->a_fx_chain_enabled);
-    int32_t lat = 0;
-    for (int32_t s = 0; s < n; ++s) {
-      if (!(chain_on && load_i32(&m->a_fx_enabled[s]))) continue;
-      lat += le_fx_added_latency(&m->fx, s, load_i32(&m->a_fx_type[s]), sr);
-    }
+    const int32_t lat = le_chain_latency(
+        &m->fx, load_i32(&m->a_fx_count), load_i32(&m->a_fx_chain_enabled),
+        m->a_fx_type, m->a_fx_enabled, m->a_fx_param, sr);
     if (lat > max_lat) max_lat = lat;
+    for (int32_t t = 0; t < engine->track_count; ++t) {
+      if (load_i32(&engine->live.a_mode[t]) == LE_MONITOR_THROUGH_OFF) continue;
+      le_track* tr = &engine->tracks[t];
+      int records = 0;
+      for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
+        records |= load_i32(&tr->lanes[l].a_input_channel) == c;
+      }
+      if (!records) continue;
+      const int32_t through =
+          lat + le_chain_latency(&tr->bus.fx, load_i32(&tr->bus.a_fx_count),
+                                 load_i32(&tr->bus.a_fx_chain_enabled),
+                                 tr->bus.a_fx_type, tr->bus.a_fx_enabled,
+                                 tr->bus.a_fx_param, sr);
+      if (through > max_lat) max_lat = through;
+    }
   }
   return max_lat;
 }
@@ -666,6 +696,9 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->clock_result = load_i32(&engine->a_clock_result);
   out->clock_losses =
       atomic_load_explicit(&engine->a_clock_losses, memory_order_relaxed);
+  out->clock_tempo_held = load_i32(&engine->a_clock_tempo_held);
+  out->clock_detaches =
+      atomic_load_explicit(&engine->a_clock_detaches, memory_order_relaxed);
   /* Input clip (input clip, S2; trailing block): the audio thread's
    * published verdict. */
   out->input_clip_mask =
@@ -723,6 +756,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
     le_fx_bus* bus = &engine->outputs[b].fx;
     out->fx_draining_output[b] =
         le_fx_draining_of(&bus->fx, load_i32(&bus->a_fx_count));
+    out->output_fault_count[b] = atomic_load_explicit(
+        &engine->outputs[b].a_fault_count, memory_order_relaxed);
   }
   out->tail_reset_rev =
       atomic_load_explicit(&engine->a_tail_reset_rev, memory_order_relaxed);
@@ -796,6 +831,7 @@ void le_engine_get_track(le_engine* engine, int32_t channel,
     out->peel_depth = 0;
     out->history_seq = 0;
     out->length_history_refusals = 0;
+    out->take_snaps = 0;
     out->rms = 0.0f;
     out->peak = 0.0f;
     out->input_mask = 0x1u;

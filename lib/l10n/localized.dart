@@ -50,6 +50,8 @@ extension EngineLocalizations on AppLocalizations {
     'resonance' => paramResonance,
     'time' => paramTime,
     'delay_time' => paramTime,
+    'delay_time_mode' => paramNoteOrTime(paramTime),
+    'delay_ms' => paramInMs(paramTime),
     'delay_mode' => paramMode,
     'delay_freq' => paramFrequency,
     'damp' => paramDamping,
@@ -78,6 +80,8 @@ extension EngineLocalizations on AppLocalizations {
     'scale_root' => paramScaleRoot,
     'scale_type' => paramScaleType,
     'reference' => paramReference,
+    'tracking' => paramTracking,
+    'audio_type' => paramAudioType,
     'harm_mode' => paramMode,
     'harm_source' => paramChordSource,
     'harm_key' => paramKey,
@@ -92,6 +96,8 @@ extension EngineLocalizations on AppLocalizations {
     'voice_1_gender' => paramVoiceGender(1),
     'voice_1_pan' => paramVoicePan(1),
     'voice_1_delay' => paramVoiceDelay(1),
+    'voice_1_delay_mode' => paramNoteOrTime(paramVoiceDelay(1)),
+    'voice_1_delay_ms' => paramInMs(paramVoiceDelay(1)),
     'voice_2' => paramVoice(2),
     'voice_2_interval' => paramVoiceInterval(2),
     'voice_2_chord_interval' => paramVoiceChordInterval(2),
@@ -99,6 +105,8 @@ extension EngineLocalizations on AppLocalizations {
     'voice_2_gender' => paramVoiceGender(2),
     'voice_2_pan' => paramVoicePan(2),
     'voice_2_delay' => paramVoiceDelay(2),
+    'voice_2_delay_mode' => paramNoteOrTime(paramVoiceDelay(2)),
+    'voice_2_delay_ms' => paramInMs(paramVoiceDelay(2)),
     'decay' => paramDecay,
     'volume' => paramVolume,
     'amb_dub_mix' => paramAmbDubMix,
@@ -114,10 +122,16 @@ extension EngineLocalizations on AppLocalizations {
     'formants' => paramFormants,
     'whammy_range' => paramRange,
     'pumper_rate' => paramRate,
+    'pumper_time_mode' => paramNoteOrTime(paramRate),
+    'pumper_hz' => paramInHz(paramRate),
     'slicer_pattern' => paramPattern,
     'slicer_step' => paramStep,
+    'slicer_time_mode' => paramNoteOrTime(paramStep),
+    'slicer_ms' => paramInMs(paramStep),
     'lfo_depth' => paramLfoDepth,
     'lfo_rate' => paramLfoRate,
+    'lfo_time_mode' => paramNoteOrTime(paramLfoRate),
+    'lfo_hz' => paramInHz(paramLfoRate),
     'low_cut' => paramLowCut,
     'low_gain' => paramLowGain,
     'low_freq' => paramLowFreq,
@@ -135,7 +149,7 @@ extension EngineLocalizations on AppLocalizations {
     'air_gain' => paramAirGain,
     'layout' => paramEqLayout,
     'mid_gain' => paramMidGain,
-    'mid_freq' => paramMidFreq,
+    'mid_freq' || 'dub_mid_freq' => paramMidFreq,
     'mid_q' => paramMidQ,
     'threshold' => paramThreshold,
     'ratio' => paramRatio,
@@ -181,6 +195,15 @@ extension EngineLocalizations on AppLocalizations {
         : storedDefaultTrackName(channel),
     channel,
   );
+
+  /// Track [channel]'s name with its number before it (`2 BOOM`); a default
+  /// name already carries it (`TRACK 7`).
+  String numberedTrackName(List<String> names, int channel) {
+    final name = trackName(names, channel);
+    return name == defaultTrackName(channel + 1)
+        ? name
+        : '${channel + 1} $name';
+  }
 
   /// What to CALL hardware input [input], given the rig's [names] — the
   /// input-side twin of [trackName], and for the same reason: two surfaces
@@ -245,17 +268,4 @@ extension EngineLocalizations on AppLocalizations {
         : khz.toStringAsFixed(1);
     return sampleRateKhz(text);
   }
-
-  String sampleRateNote(int rate) => switch (rate) {
-    44100 => sampleRateNoteCd,
-    48000 => sampleRateNoteStudio,
-    96000 => sampleRateNoteHiRes,
-    _ => '',
-  };
-
-  String setupBlurb(int step) => switch (step) {
-    0 => setupBlurbEngine,
-    1 => setupBlurbInput,
-    _ => setupBlurbReady,
-  };
 }

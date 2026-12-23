@@ -78,6 +78,14 @@
 
 /* Ordinary musical setup awaits the pair's zero-frame publication. Tests of
  * admission, FIFO and pending receipts use the production entrypoint below. */
+/* The latency a slot of [type] adds at the type's defaults. */
+static int added_latency(const le_fx_state* fx, int slot, int32_t type,
+                         int sr) {
+  float p[LE_FX_PARAMS] = {0.0f};
+  le_fx_defaults(type, p);
+  return le_fx_added_latency(fx, slot, type, sr, p);
+}
+
 static int record_start_count(le_engine* e, int bars) {
   const int sound = e && bars == 0 && load_i32(&e->a_record_start) < 0;
   const int result = le_engine_set_record_start(e, bars, sound, LE_RECORD_START_COUNT_IN);
@@ -6915,6 +6923,47 @@ static void test_capture_viz_settles_over_master(void) {
   le_engine_destroy(e);
 }
 
+/* While it records, a take over a master draws where it plays in the loop
+ * (SEG-202): pressed half way, it starts half way and wraps at the loop top,
+ * and closing it moves nothing. [off] is the record offset. */
+static void cap_viz_over_master_case(int off) {
+  le_engine* e = tg_make_engine_cap(1000, 100000);
+  float viz[LE_VIZ_POINTS];
+  if (off > 0) {
+    CHECK(le_engine_set_record_offset(e, off) == LE_OK);
+    drain(e);
+  }
+  tg_record_defining_loop(e, 4000);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  tg_advance(e, 2000 - s.master_position_frames);
+  le_engine_record(e, 1);
+  tg_feed(e, 0.8f, 1000); /* loop frames 2000..3000, less the offset */
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  const int shift = off * LE_VIZ_POINTS / 4000;
+  CHECK(viz[0] == 0.0f);
+  CHECK(viz[230 - shift] == 0.0f);
+  CHECK(fabsf(viz[280 - shift] - 0.8f) < 1e-6f);
+  CHECK(fabsf(viz[360 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[410 - shift] == 0.0f);
+
+  tg_feed(e, 0.0f, 1200); /* past the loop top, silent */
+  tg_feed(e, 0.4f, 1000); /* loop frames 200..1200 */
+  cap_viz_read(e, 1, viz);
+  CHECK(fabsf(viz[80 - shift] - 0.4f) < 1e-6f);
+  CHECK(viz[200] == 0.0f);
+  CHECK(fabsf(viz[300 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[450] == 0.0f);
+
+  le_engine_destroy(e);
+}
+
+static void test_capture_viz_over_master_follows_loop(void) {
+  printf("test_capture_viz_over_master_follows_loop\n");
+  cap_viz_over_master_case(0);
+  cap_viz_over_master_case(400);
+}
+
 /* A Sync take over a primary grows past one cycle and snaps up to two: its
  * shape still lands where its audio plays. */
 static void test_capture_viz_settles_auto_multiple(void) {
@@ -6950,6 +6999,14 @@ static void test_capture_viz_settles_auto_multiple(void) {
 static void ana_sleep_us(long us) {
   const struct timespec ts = {us / 1000000L, (us % 1000000L) * 1000L};
   nanosleep(&ts, NULL);
+}
+
+/* Paces a take pushed in 512-frame blocks, [f] the block's first frame:
+ * 40 ms after every 8192 frames (0.17 s), about four times real time. The
+ * analysis ring holds 2.7 s, and a take that overflows it gets no grid, so
+ * a test that feeds faster fails on a slow machine (a sanitizer build). */
+static void ana_pace(int f) {
+  if ((f / 512) % 16 == 15) ana_sleep_us(40000);
 }
 
 /* #1936 part 4: the bar choice. A click track at [bpm] in 4/4: a 10 ms
@@ -6998,6 +7055,89 @@ static void test_analysis_chooses_bars(void) {
   }
 }
 
+/* SEG-226: the grid a live analysis fits to the take [x] ([len] frames),
+ * pushed in blocks with pauses as the callback would; 0 with none. */
+static double ana_grid_of(const float* x, int len, int sr) {
+  le_analysis* a = le_analysis_create(sr, sr * 60);
+  CHECK(a != NULL);
+  if (a == NULL) return 0.0;
+  le_analysis_begin(a);
+  for (int f = 0; f < len; f += 512) {
+    le_analysis_push(a, x + f, len - f < 512 ? len - f : 512);
+    ana_pace(f);
+  }
+  /* The worker refits as it catches up, and a slow build (a sanitizer)
+   * publishes a grid of the first few beats first: take the grid once it
+   * holds for 200 ms. */
+  float period = 0.0f;
+  int held = 0;
+  for (int i = 0; i < 1000 && held < 40; ++i) {
+    ana_sleep_us(5000);
+    float p = 0.0f;
+    if (!le_analysis_grid(a, &p)) p = 0.0f;
+    held = p > 0.0f && p == period ? held + 1 : 0;
+    period = p;
+  }
+  le_analysis_destroy(a);
+  return period;
+}
+
+/* SEG-226: a clicked take's grid holds its beat to well under a millisecond
+ * over sixteen beats, at slow and fast tempos. */
+static void test_analysis_grid_clicks(void) {
+  printf("test_analysis_grid_clicks\n");
+  const int sr = 48000;
+  const double tempos[] = {70.0, 95.0, 120.0, 140.0, 180.0};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    int len = 0;
+    float* x = ana_clicks(sr, tempos[c], 4, &len);
+    const double beat = 60.0 * sr / tempos[c];
+    const double period = ana_grid_of(x, len, sr);
+    printf("  %.0f BPM: beat %.2f, grid %.2f, 16 beats off by %.2f frames\n",
+           tempos[c], beat, period, 16.0 * (period - beat));
+    CHECK(fabs(16.0 * (period - beat)) < 48.0);
+    free(x);
+  }
+}
+
+/* SEG-226: silence and a held tone have no grid. */
+static void test_analysis_grid_no_beat(void) {
+  printf("test_analysis_grid_no_beat\n");
+  const int sr = 48000;
+  const int len = sr * 6;
+  float* x = (float*)calloc((size_t)len, sizeof(float));
+  CHECK(ana_grid_of(x, len, sr) == 0.0);
+  for (int i = 0; i < len; ++i) {
+    x[i] = 0.5f * (float)sin(2.0 * 3.14159265358979323846 * 220.0 * i / sr);
+  }
+  CHECK(ana_grid_of(x, len, sr) == 0.0);
+  free(x);
+}
+
+/* SEG-226: the fit keeps the beat through jitter, a missed beat and an
+ * off-beat onset, and refuses a take that does not start on its beat. */
+static void test_analysis_fit_grid(void) {
+  printf("test_analysis_fit_grid\n");
+  const double beat = 24000.0; /* 120 BPM at 48 kHz */
+  double on[24];
+  int n = 0;
+  for (int b = 0; b < 16; ++b) {
+    if (b == 5) continue; /* missed */
+    const double jitter = (b % 3 - 1) * 200.0; /* +-4 ms */
+    on[n++] = b * beat + jitter;
+    if (b == 9) on[n++] = b * beat + beat / 2.0; /* an off-beat */
+  }
+  double period = 0.0;
+  CHECK(le_analysis_fit_grid(on, n, beat * 1.04, &period) == 1);
+  CHECK(fabs(period - beat) < 30.0);
+  /* The same onsets a third of a beat late: not the take's grid. */
+  for (int i = 0; i < n; ++i) on[i] += beat / 3.0;
+  CHECK(le_analysis_fit_grid(on, n, beat, &period) == 0);
+  /* Too few beats. */
+  const double few[3] = {0.0, beat, 2.0 * beat};
+  CHECK(le_analysis_fit_grid(few, 3, beat, &period) == 0);
+}
+
 /* No beat, no choice: silence and a held tone answer 0. */
 static void test_analysis_no_beat(void) {
   printf("test_analysis_no_beat\n");
@@ -7019,9 +7159,7 @@ static void ana_feed(le_engine* e, const float* x, int len) {
   for (int f = 0; f < len; f += 512) {
     const int n = len - f < 512 ? len - f : 512;
     le_engine_process(e, out, x + f, (uint32_t)n);
-    /* 8192 frames (0.17 s) between pauses: a sixteenth of the ring, so a
-     * worker slow to wake still has room before the ring fills. */
-    if ((f / 512) % 16 == 15) ana_sleep_us(5000);
+    ana_pace(f);
   }
 }
 
@@ -7057,8 +7195,9 @@ static void test_analysis_first_take(void) {
   le_engine_process(e, out, zero, (uint32_t)(sr / 100));
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == len);
-  CHECK(s.tempo_settling == 1);
-  CHECK(s.loop_bars == 4); /* the length's reading, until the answer */
+  /* The length's reading, until the answer. A worker that kept up with the
+   * take may have answered already. */
+  if (s.tempo_settling) CHECK(s.loop_bars == 4);
   CHECK(ana_wait_settled(e, 2000));
   le_engine_get_snapshot(e, &s);
   CHECK(s.loop_bars == 2);
@@ -7067,6 +7206,356 @@ static void test_analysis_first_take(void) {
   CHECK(fabsf(s.recorded_tempo_bpm - s.tempo_bpm) < 1e-3f); /* no retime */
   CHECK(s.master_length_frames == len);
 
+  free(x);
+  le_engine_destroy(e);
+}
+
+/* SEG-226: a free first take of clicks at [bpm], closed [off] frames after
+ * its 8th beat (before it when negative), with the snap [on]; after the
+ * press, [after] silent frames run. Returns the loop's length; [*pos] is
+ * where it plays then, and [*snaps] the track's snapped closes. */
+static int32_t snap_take(double bpm, int32_t off, int32_t after, int on,
+                         int32_t* pos, uint32_t* snaps) {
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, on);
+  int len = 0;
+  float* x = ana_clicks(sr, bpm, 3, &len);
+  const int32_t press = (int32_t)llround(8 * 60.0 * sr / bpm) + off;
+  le_engine_record(e, 0);
+  ana_feed(e, x, press);
+  le_engine_record(e, 0);
+  float zero[512] = {0}, out[512];
+  for (int32_t f = 0; f < after; f += 512) {
+    le_engine_process(e, out, zero,
+                      (uint32_t)(after - f < 512 ? after - f : 512));
+  }
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  *pos = s.master_position_frames;
+  *snaps = s.tracks[0].take_snaps;
+  free(x);
+  le_engine_destroy(e);
+  return s.master_length_frames;
+}
+
+/* SEG-226: a close within a third of a beat (and 300 ms) of a whole beat
+ * lands on it to a millisecond and plays on in time: a late one from the
+ * frames past the line, an early one from the top once the take reaches it.
+ * One outside that stands as pressed, as does every close with the snap
+ * off. */
+static void test_take_snap_window(void) {
+  printf("test_take_snap_window\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const double tempos[] = {70.0, 95.0, 120.0, 140.0, 180.0};
+  const int offs_ms[] = {50, 150, 250};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    const double beat = 60.0 * sr / tempos[c];
+    double window = beat / 3.0;
+    if (window > 0.3 * sr) window = 0.3 * sr;
+    for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
+      for (int sign = -1; sign <= 1; sign += 2) {
+        const int32_t off = sign * offs_ms[o] * sr / 1000;
+        const int32_t press = (int32_t)llround(8 * beat) + off;
+        const int32_t line = (int32_t)llround(llround(press / beat) * beat);
+        const int snapped = fabs((double)(press - line)) <= window;
+        /* Enough frames for an early press to reach its line, and a few
+         * past the close. */
+        const int32_t after = (snapped && line > press ? line - press : 0) +
+                              seam + 64;
+        int32_t pos = 0;
+        uint32_t snaps = 0;
+        const int32_t len = snap_take(tempos[c], off, after, 1, &pos, &snaps);
+        printf("  %.0f BPM, %+d ms: length %d (line %d), at %d, snaps %u\n",
+               tempos[c], sign * offs_ms[o], len, line, pos, snaps);
+        if (snapped) {
+          CHECK(abs(len - line) <= sr / 1000);
+          CHECK(snaps == 1u);
+          /* The clock goes on from the frames the take recorded past its
+           * line and seam, plus one: the seam's last frame ticks it. */
+          CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
+        } else {
+          CHECK(len == press);
+          CHECK(snaps == 0u);
+        }
+      }
+    }
+  }
+  /* The snap off: the press stands. */
+  int32_t pos = 0;
+  uint32_t snaps = 0;
+  const int32_t loop = (int32_t)llround(8 * 60.0 * sr / 120.0);
+  CHECK(snap_take(120.0, 2400, seam, 0, &pos, &snaps) == loop + 2400);
+  CHECK(snaps == 0u);
+  CHECK(pos == 1);
+}
+
+/* SEG-226: presses while an early press waits for its beat line. A Stop
+ * does nothing new (the close is decided: the loop plays); a Clear drops
+ * the wait, and the next take closes where it is pressed. */
+static void test_take_snap_wait_presses(void) {
+  printf("test_take_snap_wait_presses\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = (int32_t)llround(8 * 60.0 * sr / 120.0);
+  const int32_t early = sr / 10; /* 100 ms before beat 8 */
+  float zero[512] = {0}, out[512];
+  le_snapshot s;
+  for (int clear = 0; clear <= 1; ++clear) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 20);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_clicks(sr, 120.0, 3, &len);
+    le_engine_record(e, 0);
+    ana_feed(e, x, loop - early);
+    le_engine_record(e, 0); /* early: records on to the line */
+    le_engine_process(e, out, zero, 512);
+    if (clear) {
+      le_engine_clear(e, 0);
+    } else {
+      le_engine_stop_track(e, 0);
+    }
+    for (int32_t f = 0; f < early + seam + 1024; f += 512) {
+      le_engine_process(e, out, zero, 512);
+    }
+    le_engine_get_snapshot(e, &s);
+    if (clear) {
+      CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+      CHECK(s.master_length_frames == 0);
+      /* A take with no beat after the clear closes as pressed. */
+      le_engine_record(e, 0);
+      for (int32_t f = 0; f < sr; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_engine_record(e, 0);
+      for (int32_t f = 0; f < seam + 1024; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+      CHECK(abs(s.master_length_frames - sr) <= 1024);
+      CHECK(s.tracks[0].take_snaps == 0u);
+    } else {
+      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+      CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
+      CHECK(s.tracks[0].take_snaps == 1u);
+    }
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
+/* SEG-226: a free first take of clicks at 120 BPM, pressed [off] frames
+ * after its 8th beat (before it when negative), with the snap [on], the
+ * record offset [rec_off] and rec/dub [rec_dub]. The clicks go on under the
+ * press for [extra] frames; then the tempo answer settles. *[press] is the
+ * press's length. */
+static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
+                             int on, int32_t extra, int32_t* press) {
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, on);
+  le_engine_set_record_offset(e, rec_off);
+  le_engine_set_rec_dub(e, rec_dub);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  *press = 8 * sr / 2 + off;
+  le_engine_record(e, 0);
+  ana_feed(e, x, *press);
+  le_engine_record(e, 0);
+  ana_feed(e, x + *press, extra);
+  CHECK(ana_wait_settled(e, 3000));
+  /* Until control has handled the close (filed its Undo entry or not). */
+  /* The cache worker makes the take readable first: give it time. */
+  float zero[64] = {0}, out[64];
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
+    le_engine_drain_events(e);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, out, zero, 64);
+      ana_sleep_us(1000);
+    }
+  }
+  CHECK(handled);
+  free(x);
+  return e;
+}
+
+/* SEG-226: the first Undo of a snapped close returns the take as pressed,
+ * sample for sample the image and the tempo an unsnapped close at the press
+ * gives; a second Undo empties the track; Redo returns the press, then the
+ * snap and its tempo. Late and early, with and without a record offset. */
+static void test_take_snap_undo(void) {
+  printf("test_take_snap_undo\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = 8 * sr / 2;
+  const int32_t offs[] = {150 * 48, -100 * 48};
+  const int32_t rec_offs[] = {0, 240};
+  float zero[512] = {0}, out[512];
+  for (size_t r = 0; r < 2; ++r) {
+    for (size_t o = 0; o < 2; ++o) {
+      const int32_t off = offs[o];
+      int32_t press = 0;
+      le_engine* a = snap_close(off, rec_offs[r], 0, 1,
+                                (off < 0 ? -off : 0) + seam + 64, &press);
+      le_engine* b = snap_close(off, rec_offs[r], 0, 0, seam + 64, &press);
+      le_snapshot sa, sb;
+      le_engine_get_snapshot(a, &sa);
+      le_engine_get_snapshot(b, &sb);
+      printf("  %+d ms, offset %d: snap %d (%.3f BPM), press %d (%.3f BPM)\n",
+             off / 48, rec_offs[r], sa.master_length_frames, sa.tempo_bpm,
+             sb.master_length_frames, sb.tempo_bpm);
+      CHECK(sa.master_length_frames == loop);
+      CHECK(sa.tracks[0].take_snaps == 1u);
+      CHECK(sb.master_length_frames == press);
+      const float snap_bpm = sa.tempo_bpm;
+      le_track* t = &a->tracks[0];
+      CHECK(t->undo_count == 1);
+      if (t->undo_count != 1) {
+        /* What the collect saw, to tell which check let the entry go. */
+        printf("    no entry: undo %d, state %d, live %d/%d, rev %u/%u, "
+               "press %d, n %d, cap %d/%d, heard %u, seq %u/%u\n",
+               t->undo_count, le_effective_state(t),
+               load_i32(&t->lanes[0].a_live), a->snap_rec_slot,
+               atomic_load(&t->a_audio_rev), a->snap_rec_rev,
+               a->snap_rec_press, a->snap_rec_n,
+               t->lanes[0].pool_cap[load_i32(&t->lanes[0].a_live)],
+               a->snap_head_cap, a->snap_rec_heard, a->snap_rec_seen,
+               atomic_load(&a->a_snap_rec_seq));
+      }
+      if (t->undo_count == 1) {
+        CHECK(t->undo_stack[0].kind == LE_HIST_LENGTH);
+        CHECK(t->undo_stack[0].len == press);
+        CHECK(t->undo_stack[0].retempo == 1);
+      }
+      /* Undo: the take as pressed. */
+      CHECK(le_engine_undo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == press);
+      CHECK(fabsf(sa.tempo_bpm - sb.tempo_bpm) < 0.01f);
+      const float* ia = t->lanes[0].pool[load_i32(&t->lanes[0].a_live)];
+      const le_track* tb = &b->tracks[0];
+      const float* ib = tb->lanes[0].pool[load_i32(&tb->lanes[0].a_live)];
+      float worst = 0.0f;
+      for (int32_t i = 0; ia != NULL && ib != NULL && i < press; ++i) {
+        const float d = fabsf(ia[i] - ib[i]);
+        if (d > worst) worst = d;
+      }
+      CHECK(ia != NULL && ib != NULL && worst < 1e-6f);
+      /* Undo again: empty. Redo: the press, then the snap. */
+      CHECK(le_engine_undo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.tracks[0].state == LE_TRACK_EMPTY);
+      CHECK(le_engine_redo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == press);
+      CHECK(le_engine_redo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == loop);
+      CHECK(fabsf(sa.tempo_bpm - snap_bpm) < 0.01f);
+      le_engine_destroy(a);
+      le_engine_destroy(b);
+    }
+  }
+}
+
+/* SEG-226: with rec/dub a late snapped close runs on into overdub in time,
+ * from the frames past the line. The overdub writes the take, so its Undo
+ * entry is not filed: Undo peels the overdub, then empties the track. */
+/* SEG-226: once a second track has content, the snapped take's entry (a
+ * re-clock to the press) is dropped, and Undo on the snapped track empties
+ * it as it would without the snap, instead of being refused. */
+static void test_take_snap_undo_second_track(void) {
+  printf("test_take_snap_undo_second_track\n");
+  const int sr = 48000;
+  int32_t press = 0;
+  le_engine* e = snap_close(150 * 48, 0, 0, 1, sr / 100 + 64, &press);
+  CHECK(e->tracks[0].undo_count == 1);
+  float zero[512] = {0}, out[512];
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  for (int i = 0; i < 40; ++i) le_engine_process(e, out, zero, 512);
+  le_engine_drain_events(e);
+  CHECK(e->tracks[0].undo_count == 0);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  le_engine_process(e, out, zero, 512);
+  le_engine_drain_events(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+  le_engine_destroy(e);
+}
+
+static void test_take_snap_rec_dub(void) {
+  printf("test_take_snap_rec_dub\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = 8 * sr / 2;
+  const int32_t extra = seam + 64;
+  int32_t press = 0;
+  le_engine* e = snap_close(150 * 48, 0, 1, 1, extra, &press);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == loop);
+  CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+  CHECK(s.tracks[0].take_snaps == 1u);
+  le_track* t = &e->tracks[0];
+  for (int k = 0; k < t->undo_count; ++k) {
+    CHECK(t->undo_stack[k].kind != LE_HIST_LENGTH);
+  }
+  le_engine_destroy(e);
+  /* In time: the same close's position, measured before the settle runs
+   * the clock on. */
+  le_engine* f = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(f, 1);
+  le_engine_set_rec_dub(f, 1);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  le_engine_record(f, 0);
+  ana_feed(f, x, press);
+  le_engine_record(f, 0);
+  ana_feed(f, x + press, extra);
+  le_engine_get_snapshot(f, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+  CHECK(abs(s.master_position_frames - (1 + press + extra - loop - seam)) <=
+        1);
+  free(x);
+  le_engine_destroy(f);
+}
+
+/* SEG-226: a held tone has no beat to snap to. */
+static void test_take_snap_no_beat(void) {
+  printf("test_take_snap_no_beat\n");
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, 1);
+  const int len = sr * 5 + 1200;
+  float* x = (float*)calloc((size_t)len, sizeof(float));
+  for (int i = 0; i < len; ++i) {
+    x[i] = 0.5f * (float)sin(2.0 * 3.14159265358979323846 * 220.0 * i / sr);
+  }
+  le_engine_record(e, 0);
+  ana_feed(e, x, len);
+  le_engine_record(e, 0);
+  float zero[512] = {0}, out[512];
+  le_engine_process(e, out, zero, (uint32_t)(sr / 100));
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == len);
+  CHECK(s.tracks[0].take_snaps == 0u);
   free(x);
   le_engine_destroy(e);
 }
@@ -7126,8 +7615,6 @@ static void test_analysis_after_clear(void) {
   ana_feed(e, x, len);
   le_engine_record(e, 0);
   le_engine_process(e, out, zero, (uint32_t)(sr / 100));
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tempo_settling == 1); /* analysed */
   CHECK(ana_wait_settled(e, 2000));
   le_engine_get_snapshot(e, &s);
   CHECK(s.loop_bars == 4);
@@ -9847,6 +10334,17 @@ static void test_loopback_exclusion(void) {
   le_engine_destroy(e2);
 }
 
+/* Runs the silence a measurement at 48 kHz on a 2-in / 2-out engine opens
+ * with, up to its burst's first frame. */
+static void latency_settle(le_engine* e) {
+  for (int f = 0; f < 48000 / LE_LATENCY_SETTLE_DIV; ++f) {
+    const float in[2] = {0.0f, 0.0f};
+    float out[2];
+    le_engine_process(e, out, in, 1);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f);
+  }
+}
+
 /* The round-trip latency harness captures the input envelope over a fixed
  * window and cross-correlates it with the pulse to find the round-trip by the
  * correlation peak. It uses the loopback channel(s) when the interface exposes
@@ -9868,6 +10366,7 @@ static void test_loopback_latency_uses_loopback_channel(void) {
   CHECK(le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT,
                                          0.25f, 1) == LE_OK);
   drain(e); // apply MEASURE_LATENCY
+  latency_settle(e);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = 0.0f;
     in[i * 2 + 1] = (i >= RET && i < RET + PULSE) ? 0.5f : 0.0f;
@@ -9886,6 +10385,7 @@ static void test_loopback_latency_uses_loopback_channel(void) {
   le_engine_begin_latency_for_test(e2, 0, LE_LATENCY_LOOPBACK_INPUT,
                                    0.25f, 2);
   drain(e2);
+  latency_settle(e2);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = (i >= RET && i < RET + PULSE) ? 0.5f : 0.0f;
     in[i * 2 + 1] = 0.0f;
@@ -9916,6 +10416,7 @@ static void test_loopback_latency_weak_echo_and_silence(void) {
   le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT, 0.25f,
                                    1);
   drain(e);
+  latency_settle(e);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = 0.0f;
     in[i * 2 + 1] = (i >= RET && i < RET + PULSE) ? 0.02f : 0.0f;
@@ -9933,6 +10434,7 @@ static void test_loopback_latency_weak_echo_and_silence(void) {
   le_engine_begin_latency_for_test(e2, 0, LE_LATENCY_LOOPBACK_INPUT,
                                    0.25f, 2);
   drain(e2);
+  latency_settle(e2);
   for (int i = 0; i < CAP * 2; ++i) in[i] = 0.0f;
   le_engine_process(e2, out, in, CAP);
   le_engine_get_snapshot(e2, &s);
@@ -9959,6 +10461,7 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(le_engine_measure_latency_path(e, 0, LE_LATENCY_LOOPBACK_INPUT, amp,
                                        1) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* sent = calloc((size_t)CAP + 1, sizeof(float));
   CHECK(sent != NULL);
   float peak = 0.0f;
@@ -9984,6 +10487,7 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(le_engine_measure_latency_path(e2, 0, LE_LATENCY_LOOPBACK_INPUT, amp,
                                        2) == LE_OK);
   drain(e2);
+  latency_settle(e2);
   for (int f = 0; f < CAP; ++f) {
     float in[2] = {0.0f, 0.0f};
     float out[2];
@@ -9993,6 +10497,34 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(s.latency_state == LE_LATENCY_TIMEOUT);
   CHECK(s.record_offset_frames == 77);
   le_engine_destroy(e2);
+}
+
+/* What the console was playing when the measurement began is still on its way
+ * back through the loopback, far louder than the burst (SEG-247): the round
+ * trip is still the burst's, not a peak at 0. */
+static void test_loopback_latency_waits_out_earlier_sound(void) {
+  printf("test_loopback_latency_waits_out_earlier_sound\n");
+  enum { SR = 48000, RET = 292, FRAMES = SR / 5 };
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, SR, 2, 2, 100000) == LE_OK);
+  le_engine_set_excluded_input_mask_for_test(e, 0x2u);
+  CHECK(le_engine_measure_latency_path(e, 0, LE_LATENCY_LOOPBACK_INPUT, 1e-4f,
+                                       1) == LE_OK);
+  drain(e);
+  float* sent = calloc((size_t)FRAMES, sizeof(float));
+  CHECK(sent != NULL);
+  for (int f = 0; f < FRAMES; ++f) {
+    float in[2] = {0.0f, f >= RET ? sent[f - RET] : 0.05f};
+    float out[2];
+    le_engine_process(e, out, in, 1);
+    sent[f] = out[0];
+  }
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.latency_state == LE_LATENCY_DONE);
+  CHECK(s.record_offset_frames >= RET && s.record_offset_frames <= RET + 2);
+  free(sent);
+  le_engine_destroy(e);
 }
 
 /* ---- latency path measurement (#1270 Part 2) ---- */
@@ -10034,6 +10566,7 @@ static void test_latency_path_one_output_one_input(void) {
   CHECK(log != NULL);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.latency_state == LE_LATENCY_MEASURING);
@@ -10058,6 +10591,7 @@ static void test_latency_path_request_ids(void) {
   le_engine* e = latency_engine();
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 0, RET, NULL);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -10065,6 +10599,7 @@ static void test_latency_path_request_ids(void) {
 
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 8) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* sent = calloc((size_t)CAP + 1, sizeof(float));
   CHECK(sent != NULL);
   for (int f = 0; f < CAP; ++f) {
@@ -10089,6 +10624,7 @@ static void test_latency_path_wrong_input_times_out(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 1, RET, NULL);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -10137,6 +10673,7 @@ static void test_latency_path_cancel(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, 1000, NULL);
   CHECK(le_engine_cancel_latency(e, 6) == LE_OK);
   drain(e);
@@ -10160,6 +10697,7 @@ static void test_latency_path_cancel(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 9) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, 150, NULL);
   le_engine_mark_device_lost(e);
   latency_echo(e, 1, 1, 0, 150, NULL);
@@ -10216,6 +10754,7 @@ static void test_latency_path_holds_a_sound_arm(void) {
   CHECK(s.tracks[0].pending == 1);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 0, RET, NULL);
   le_engine_get_snapshot(e, &s);
   CHECK(s.latency_state == LE_LATENCY_DONE && s.latency_request == 7u);
@@ -10232,6 +10771,7 @@ static void test_latency_path_restored_offset(void) {
   le_engine* e = latency_engine();
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 8) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, RET, NULL);
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   latency_echo(e, 1, 1, 0, RET, NULL);
@@ -10576,6 +11116,7 @@ static void test_latency_restores_monitoring(void) {
   CHECK(le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT,
                                          0.25f, 1) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* out = calloc((size_t)CAP * 2, sizeof(float));
   float* in = calloc((size_t)CAP * 2, sizeof(float));
   CHECK(out != NULL && in != NULL);
@@ -10628,6 +11169,7 @@ static void test_latency_keeps_monitor_enabled_set_mid_measurement(void) {
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
   CHECK(le_engine_set_monitor_input_output(e, 0, 0x1) == LE_OK);
   drain(e); /* applies the enable while lat_active is still 1 */
+  latency_settle(e);
 
   /* Run the capture window to completion over silence (resolves to TIMEOUT; the
    * completion path — which used to revert a_enabled — runs regardless). */
@@ -10908,11 +11450,30 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
+/* The exports performance_repository makes of every settled track for the arm
+ * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
+static void export_settled_tracks_for_test(le_engine* e) {
+  if (e == NULL) return;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    const int32_t state = load_i32(&t->a_state);
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    if ((state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
+        load_i32(&t->a_layer_in_flight) || len <= 0) {
+      continue;
+    }
+    float* pcm = malloc((size_t)len * sizeof(float));
+    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
+    free(pcm);
+  }
+}
+
 /* Arms a take into `dir` with every other target field at its default (an
  * Internal take: the live sidecar in `dir`, 2 GB parts, the default ring, a
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
+  export_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;
@@ -11216,7 +11777,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 19 = the chords
+/* The version perf_drain.c writes today. 20 = an external MIDI clock's slips
+ * (#1228); 19 = the chords
  * Auto sings on (SEG-85); 18 = the snapshot source's 323
  * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
@@ -11227,7 +11789,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 19
+#define LE_TEST_EVENTS_VERSION 27
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -15251,6 +15813,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15341,6 +15904,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -15431,9 +15995,11 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
   /* The undone layer and the fresh punch-in's completed pass both persisted,
    * in retire order — both retiring layers hold 1.0 (the pre-pass base):
    * the undo restored the track to exactly the same content the fresh
-   * punch-in then dubbed over again. The undo itself staged its target as a
-   * kind-1 source image between them (#1143), so the manifest lists three. */
-  CHECK(count_layer_entries_for_test(json) == 3);
+   * punch-in then dubbed over again. The undo itself staged what the track
+   * played until then (kind 2, SEG-50) and its target as a kind-1 source
+   * image (#1143) between them, so the manifest lists four. */
+  CHECK(count_layer_entries_for_test(json) == 4);
+  CHECK(strstr(json, "\"filename\": \"played-0-") != NULL);
   CHECK(strstr(json, "restore-0-1.pcm") != NULL);
 
   char filename[64];
@@ -15449,7 +16015,7 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
     for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.0f) < 1e-6f);
   }
 
-  CHECK(nth_layer_filename_for_test(json, 2, filename, sizeof(filename)));
+  CHECK(nth_layer_filename_for_test(json, 3, filename, sizeof(filename)));
   snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), filename);
   f = fopen(path, "rb");
   CHECK(f != NULL);
@@ -15539,7 +16105,7 @@ static void test_perf_layer_no_staging_when_unarmed(void) {
 /* Direct ring-level test (no engine, no threads): proves the ring's own
  * full/pop bookkeeping holds at exactly the capacity this engine configures
  * it with (LE_MAX_TRACKS * LE_POOL_SLOTS — the multi-track worst case, see
- * engine_private.h). le_stage_retired_layer's own overrun handling (freeing
+ * engine_private.h). le_stage_layer's own overrun handling (freeing
  * the copied PCM and incrementing a_perf_layer_overruns on a failed push) is
  * covered by test_perf_layer_no_staging_when_unarmed's sibling arm-time
  * paths; this test isolates the ring primitive itself. */
@@ -15574,7 +16140,7 @@ static void test_layer_staging_ring_overflow_returns_zero(void) {
 
 /* Acceptance edge case: two retires landing in the SAME le_engine_drain_events
  * sweep (a burst — no poll between the two passes) exercises
- * le_stage_retired_layer's unconditional-staging-before-generation-check
+ * le_stage_layer's unconditional-staging-before-generation-check
  * ordering differently than the one-retire-per-poll pattern every other test
  * in this cluster uses. Both must still be staged and persisted, in FIFO
  * order, with nothing skipped or reordered. */
@@ -15602,6 +16168,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -21165,6 +21732,153 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+/* SEG-52: two empty tracks waiting on one count-in. The commit starts the
+ * first, then the second start empties it again (close_active_capture) on the
+ * same frame, with no command on that track to ticket. Record on it inside
+ * the committing block is therefore admitted before that block publishes. It
+ * is safe: the emptied take captured no frame, so the block holds none of its
+ * PCM. The hook fills the live buffer with NaN and presses Record at the first
+ * frame that reads the track as emptied; the rest of the block must neither
+ * play nor write that buffer, which stays mapped until the block publishes. */
+static int g_launch_empty_fired, g_launch_empty_rc, g_launch_empty_block;
+static float* g_launch_empty_held;
+static void launch_empty_hook(le_engine* e, int stage) {
+  if (stage != 5) return;
+  if (load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING) return;
+  le_test_fade_hook = NULL;
+  g_launch_empty_fired = 1;
+  le_track* t = &e->tracks[0];
+  le_lane* ln = &t->lanes[0];
+  const int live = load_i32(&ln->a_live);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+  CHECK(load_i32(&t->a_pending_launch) == 0);
+  CHECK(load_i32(&t->a_launch_grace) == 0);
+  g_launch_empty_held = ln->pool[live];
+  for (int i = 0; i < e->max_loop_frames; ++i) g_launch_empty_held[i] = NAN;
+  g_launch_empty_rc = capture_guard_press(e, 0);
+  CHECK(ln->pool[live] != g_launch_empty_held); /* replaced, not zeroed */
+  int retired = 0;
+  for (int i = 0; i < e->retired_count; ++i)
+    if (e->retired_buf[i] == g_launch_empty_held) retired = 1;
+  CHECK(retired);
+}
+
+static void test_record_after_launch_empties_sibling_leaves_block_alone(void) {
+  printf("test_record_after_launch_empties_sibling_leaves_block_alone\n");
+  for (int variant = 0; variant < 4; ++variant) {
+    const int image = variant & 1, with_fx = variant >> 1;
+    le_engine* e = emptying_fixture(1);
+    /* An effect keeps the empty track out of the mixer's idle skip, so the
+     * mixer does load its live pointer every frame. */
+    if (with_fx) {
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    }
+    CHECK(record_start_count(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_pending_launch) == 1);
+    CHECK(load_i32(&e->tracks[2].a_pending_launch) == 1);
+    g_capture_guard_image = image;
+    g_launch_empty_fired = 0;
+    g_launch_empty_rc = 0;
+    g_launch_empty_block = 0;
+    float in[64], out[64];
+    for (int i = 0; i < 64; ++i) in[i] = .1f;
+    le_test_fade_hook = launch_empty_hook;
+    while (!g_launch_empty_fired && g_launch_empty_block++ < 10000) {
+      le_engine_process(e, out, in, 64);
+      for (int i = 0; i < 64; ++i) CHECK(isfinite(out[i]));
+    }
+    le_test_fade_hook = NULL;
+    CHECK(g_launch_empty_fired);
+    CHECK(g_launch_empty_rc == LE_OK);
+    /* Retired buffers are freed by the next drain, not by the callback. */
+    for (int i = 0; i < e->max_loop_frames; ++i)
+      CHECK(isnan(g_launch_empty_held[i]));
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+    CHECK(load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING);
+    le_engine_destroy(e);
+  }
+}
+
+static int ring_room(le_engine* e) {
+  return (int)(e->ring.capacity - 1 -
+               (atomic_load_explicit(&e->ring.tail, memory_order_relaxed) -
+                atomic_load_explicit(&e->ring.head, memory_order_acquire)));
+}
+
+/* SEG-52: a Record that redefines the grid posts a CLEAR ahead of itself.
+ * With no room in the ring for the whole sequence the press must fail before
+ * it changes anything: the undone take stays redoable, with its audio. */
+static void test_record_grid_clear_without_ring_room_changes_nothing(void) {
+  printf("test_record_grid_clear_without_ring_room_changes_nothing\n");
+  for (int image = 0; image <= 1; ++image) {
+    /* 0: no slot at all; 1 and 2: the CLEAR fits, the rest does not. */
+    for (int room = 0; room <= 2 - image; ++room) {
+      le_engine* e = capture_guard_fixture();
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      le_track* t = &e->tracks[0];
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(t->redo_count == 2);
+      const int live = load_i32(&t->lanes[0].a_live);
+      float* const held = t->lanes[0].pool[live];
+      const int32_t empty_len = t->empty_len;
+      le_engine_drain_events(e);
+      while (ring_room(e) > room)
+        CHECK(le_push(e, 0, 0, 0) == LE_OK);
+      const uint64_t posted = e->commands_posted;
+      g_capture_guard_image = image;
+      CHECK(capture_guard_press(e, 0) == LE_ERR_INVALID);
+      CHECK(e->commands_posted == posted);
+      CHECK(t->redo_count == 2);
+      CHECK(t->empty_len == empty_len);
+      CHECK(t->lanes[0].pool[live] == held);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(le_engine_redo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+      float pcm[LOOP_N];
+      CHECK(le_engine_export_track(e, 0, pcm, LOOP_N) == LOOP_N);
+      for (int i = 0; i < LOOP_N; ++i) CHECK(pcm[i] == 1.0f);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* SEG-52: the internal CLEAR must not let anything else into the slots the
+ * press counted. Here the track was cleared in mid overdub and the callback has
+ * not applied it, so a general event drain would top up its shadow slots. */
+static void test_record_grid_clear_keeps_the_ring_room_it_checked(void) {
+  printf("test_record_grid_clear_keeps_the_ring_room_it_checked\n");
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch in */
+  drain(e);
+  pump_frames(e, 1.0f, LOOP_N / 2);
+  le_track* t = &e->tracks[0];
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(load_i32(&t->a_layer_in_flight) != 0);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(t->clear_restore_pending);
+  /* CLEAR, one unmute, RECORD */
+  while (ring_room(e) > 3) CHECK(le_push(e, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(ring_room(e) == 0);
+  drain(e);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+  CHECK(load_i32(&e->a_master_len) == 0);
+  le_engine_destroy(e);
+}
+
 static void test_record_image_deferred_shadow_survives_until_capture(void) {
   printf("test_record_image_deferred_shadow_survives_until_capture\n");
   for (int sound = 0; sound <= 1; ++sound) {
@@ -22911,12 +23625,12 @@ static void test_octaver_resampled_hop_period(void) {
     CHECK(fx != NULL);
     if (fx == NULL) return;
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 44100) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
     le_fx_state_free_buffers(fx);
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 96000) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23166,6 +23880,27 @@ static void test_octaver_psola_no_chatter(void) {
   free(out);
 }
 
+/* Smart Tune's delay follows its Audio Type (row 5), in the snapshot too. */
+static void test_smart_tune_added_latency(void) {
+  printf("test_smart_tune_added_latency\n");
+  le_engine* e = make_configured_engine();
+  le_engine_set_monitor_input(e, 0, 1);
+  le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_SMART_TUNE);
+  le_engine_set_monitor_input_fx_count(e, 0, 1);
+  int32_t at[3];
+  for (int k = 0; k < 3; ++k) {
+    le_engine_set_monitor_input_fx_param(e, 0, 0, 5, (float)k / 2.0f);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    at[k] = s.fx_added_latency_frames;
+  }
+  printf("  %d, %d, %d frames\n", at[0], at[1], at[2]);
+  CHECK(at[1] > 0);
+  CHECK(at[0] != at[1] || at[1] != at[2]);
+  le_engine_destroy(e);
+}
+
 /* Part 5: the snapshot surfaces the octaver's added latency (frames) so the UI
  * can warn about monitoring lag. A PV octaver on a monitor lane reports
  * LE_PV_LATENCY (engine_fx.h); a chain with no octaver reports 0. Informational only — the
@@ -23308,10 +24043,10 @@ static void test_fx_param_descriptors_match_kernels(void) {
   printf("test_fx_param_descriptors_match_kernels\n");
   const int32_t sr = 48000;
 
-  /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
-  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
-                            4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2, 2, 27};
+  /* Counts: each kind's parameters; none for NONE and PLUGIN. */
+  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
+                            4, 2, 3, 1, 3, 2, 4, 3, 6, 2, 2, 3, 2, 4, 5, 11, 4,
+                            6, 4, 7, 6, 2, 2, 31};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
@@ -25351,9 +26086,9 @@ static void test_perf_render_stitching_mid_loop_arm(void) {
   run_perf_render_stitching_case("stitch_armphase", 4800, 4, 16, 8, 6, 2000);
 }
 
-/* A logged retire whose layer a full manifest dropped must fail the stem,
- * never keep playing the pre-retire image. Without drops, an unlisted retire
- * keeps the existing edge tolerance and the stem renders. */
+/* A logged retire the manifest does not list must fail the stem, never keep
+ * playing the pre-retire image, whether or not the bundle counts a drop
+ * (SEG-50). */
 static void test_perf_render_unlisted_retire_fails_stem(void) {
   printf("test_perf_render_unlisted_retire_fails_stem\n");
   const char* dir = render_test_dir("unlisted_retire");
@@ -25392,7 +26127,7 @@ static void test_perf_render_unlisted_retire_fails_stem(void) {
     test_wait_for_render(e, 2000);
     int32_t channel = -1, succeeded = -1;
     CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
-    CHECK(channel == 1 && succeeded == !dropped);
+    CHECK(channel == 1 && succeeded == 0);
     le_engine_destroy(e);
   }
 }
@@ -25506,6 +26241,9 @@ static void test_perf_render_disarm_anchors_by_take_identity(void) {
         lf, first_end,
         (le_command){.code = LE_PLOG_RECORD_END,
                      .take = {.channel = 1, .take_id = 1}});
+    /* It was cleared as it ended: it never played. */
+    test_write_log_entry(lf, first_end,
+                         (le_command){.code = LE_CMD_CLEAR, .arg_i = 1});
     test_write_log_entry(
         lf, settled_end,
         (le_command){.code = LE_PLOG_RECORD_END,
@@ -26631,6 +27369,83 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
     }
   }
 
+  le_engine_destroy(e);
+}
+
+/* SEG-226: a late snapped close goes on from the frames past its beat
+ * line, and the performance render replays it there: the lock fact carries
+ * that position, so the offline master holds parity with the live one. */
+static void test_perf_render_take_snap_phase(void) {
+  printf("test_perf_render_take_snap_phase\n");
+  const char* dir = render_test_dir("takesnap");
+  const int32_t sr = 48000;
+  const int32_t loop = 8 * sr / 2; /* 8 beats at 120 */
+  const int32_t press = loop + 150 * 48;
+  le_engine* e = le_engine_create();
+  le_engine_configure(e, sr, 1, 1, sr * 20);
+  le_engine_set_take_snap(e, 1);
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x, press);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x + press, sr / 2); /* the phrase goes on under the close */
+  float zero[512] = {0}, out[512];
+  for (int32_t f = 0; f < sr; f += 512) le_engine_process(e, out, zero, 512);
+  drain(e);
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.master_length_frames == loop);
+  CHECK(snap.tracks[0].take_snaps == 1u);
+  const uint64_t capture_frames = (uint64_t)snap.perf_frames;
+  float* lane0 = (float*)calloc((size_t)loop, sizeof(float));
+  CHECK(le_engine_export_track_lane(e, 0, 0, lane0, loop) == loop);
+  char wav_path[700];
+  snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
+  test_write_wav_mono(wav_path, lane0, loop, sr);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  char manifest[1200];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\": %d, \"capture_frames\": %llu, "
+           "\"armSnapshot\": {\"followOutput\": false, \"captureMask\": 1, "
+           "\"masterGain\": 1.0, \"limiterOn\": false, "
+           "\"limiterCeiling\": 0.99, \"tracks\": []}, "
+           "\"disarmSnapshot\": {\"tracks\": ["
+           "{\"channel\": 0, \"volume\": 1.0, \"muted\": false, \"lanes\": "
+           "[{\"lane\": 0, \"deferred\": false, \"takeId\": %d, \"pcmRef\": "
+           "\"track0-lane0.wav\", \"effects\": []}]}]}, "
+           "\"layers\": []}",
+           sr, (unsigned long long)capture_frames,
+           snap.tracks[0].settled_take_id);
+  test_write_manifest(dir, manifest);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 20000);
+  char pcm_path[700];
+  snprintf(pcm_path, sizeof(pcm_path), "%s/master-001.wav", dir);
+  FILE* pf = perf_fopen_payload(pcm_path);
+  CHECK(pf != NULL);
+  float* live = (float*)calloc((size_t)capture_frames, sizeof(float));
+  float* offline = (float*)calloc((size_t)capture_frames, sizeof(float));
+  size_t live_n = 0;
+  if (pf != NULL) {
+    live_n = fread(live, sizeof(float), (size_t)capture_frames, pf);
+    fclose(pf);
+  }
+  CHECK(live_n == capture_frames);
+  CHECK(test_read_master_stem(dir, offline, (int32_t)capture_frames) ==
+        (int32_t)capture_frames);
+  /* After the close the loop plays: compare from the press on. */
+  uint64_t bad = 0;
+  for (uint64_t f = (uint64_t)press; f < live_n; ++f) {
+    if (fabsf(offline[f] - live[f]) >= 1e-4f) ++bad;
+  }
+  CHECK(live_n == capture_frames && bad == 0);
+  free(live);
+  free(offline);
+  free(lane0);
+  free(x);
   le_engine_destroy(e);
 }
 
@@ -33110,6 +33925,33 @@ static void fold_arm_at(le_engine* e, int32_t at) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].pending == 1);
+}
+
+/* A Sync take has no end of its own: its buckets span one loop from the loop
+ * top, then two once it runs past it, each frame staying at its place. */
+static void test_capture_viz_sync_take_follows_loop(void) {
+  printf("test_capture_viz_sync_take_follows_loop\n");
+  le_engine* e = fold_make_engine(4000, 100000);
+  float viz[LE_VIZ_POINTS];
+  le_snapshot s;
+  fold_arm_at(e, 2000);
+  tg_feed(e, 0.8f, 1000);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].capture_target_frames == 0);
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  CHECK(viz[230] == 0.0f);
+  CHECK(fabsf(viz[300] - 0.8f) < 1e-6f);
+  CHECK(viz[410] == 0.0f);
+
+  tg_feed(e, 0.0f, 2000); /* frame 5000 from the loop top: two loops now */
+  cap_viz_read(e, 1, viz);
+  CHECK(viz[115] == 0.0f);
+  CHECK(fabsf(viz[150] - 0.8f) < 1e-6f);
+  CHECK(viz[210] == 0.0f);
+  CHECK(viz[300] == 0.0f);
+
+  le_engine_destroy(e);
 }
 
 /* How many of dst[from, to) are [v]. */
@@ -39658,6 +40500,26 @@ static void test_unroute_burst_reclaims_all_trailing_on_drain(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-27: the host polls the snapshot at frame rate, and every poll drains
+ * events. Polls that land after the burst was accepted but before the block
+ * that applies it see the lanes still routed: they must leave the reclaim
+ * pending, so the first drain after that block frees the whole run. */
+static void test_unroute_burst_reclaims_after_polls_before_the_block(void) {
+  printf("test_unroute_burst_reclaims_after_polls_before_the_block\n");
+  le_engine* e = make_reclaim_engine(4);
+  for (int lane = 1; lane <= 3; ++lane) {
+    CHECK(le_engine_set_lane_input(e, 0, lane, -1) == LE_OK);
+    CHECK(reclaim_lane_count(e) == 4); /* a poll: le_engine_get_snapshot */
+  }
+  drain(e); /* the block applies the un-routes */
+  le_engine_drain_events(e);
+  CHECK(e->tracks[0].pending_lane_trim == 0); /* spent once it has acted */
+  drain(e); /* publish the deferred structural trim */
+  CHECK(reclaim_lane_count(e) == 1);
+  CHECK(reclaim_lane_input(e, 0) == 0);
+  le_engine_destroy(e);
+}
+
 /* A recoverable trailing lane fences the DEFERRED burst trim exactly as it
  * fences the immediate one (#594): the drain pass judges by the engine-owned
  * recoverable flag, so a burst that un-routes onto a still-restorable lane
@@ -40761,6 +41623,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_reopen.h"
 #include "test_engine_history_replay.h"
 #include "test_engine_overdub_replay.h"
+#include "test_engine_stem_staging.h"
 #include "test_engine_read_head.h"
 #include "test_engine_stretch.h"
 #include "test_engine_reverse.h"
@@ -40771,6 +41634,81 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_pitch_keep.h"
 #include "test_engine_peel.h"
 #include "test_engine_heard.h"
+
+/* SEG-226: a snapped take that records its heard image (input 0 through a
+ * reverb) gets that image back as pressed with its Undo: both planes equal
+ * an unsnapped close's at the press. */
+static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
+  le_engine* e = heard_engine(48000 * 20);
+  heard_monitor_reverb(e);
+  le_engine_set_take_snap(e, on);
+  int len = 0;
+  float* x = ana_clicks(48000, 120.0, 4, &len);
+  le_record_image image = heard_image(1, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  float o[1024];
+  for (int32_t f = 0; f < at + extra; f += 512) {
+    if (f == at) CHECK(le_engine_record(e, 0) == LE_OK);
+    const int32_t end = f < at ? at : at + extra;
+    const int32_t k = end - f < 512 ? end - f : 512;
+    le_engine_process(e, o, x + f, (uint32_t)k);
+    if (k < 512) f -= 512 - k; /* the next block starts at the at */
+    ana_pace(f);
+  }
+  CHECK(ana_wait_settled(e, 3000));
+  float zero[64] = {0};
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
+    le_engine_drain_events(e);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, o, zero, 64);
+      ana_sleep_us(1000);
+    }
+  }
+  CHECK(handled);
+  free(x);
+  return e;
+}
+
+static void test_take_snap_undo_heard(void) {
+  printf("test_take_snap_undo_heard\n");
+  const int32_t at = 8 * 48000 / 2 + 150 * 48;
+  const int32_t extra = 480 + 64;
+  le_engine* a = snap_heard_close(1, at, extra);
+  le_engine* b = snap_heard_close(0, at, extra);
+  le_snapshot s;
+  le_engine_get_snapshot(a, &s);
+  CHECK(s.tracks[0].take_snaps == 1u);
+  CHECK(a->tracks[0].undo_count == 1);
+  CHECK(le_engine_undo(a, 0) == LE_OK);
+  float zero[64] = {0}, o[128];
+  le_engine_process(a, o, zero, 64);
+  le_engine_drain_events(a);
+  le_engine_get_snapshot(a, &s);
+  CHECK(s.master_length_frames == at);
+  float* al;
+  float* ar;
+  float* bl;
+  float* br;
+  const int ha = le_heard_planes(
+      a, 0, 0, load_i32(&a->tracks[0].lanes[0].a_live), &al, &ar);
+  const int hb = le_heard_planes(
+      b, 0, 0, load_i32(&b->tracks[0].lanes[0].a_live), &bl, &br);
+  CHECK(ha && hb);
+  float worst = 0.0f;
+  for (int32_t i = 0; ha && hb && i < at; ++i) {
+    const float d = fmaxf(fabsf(al[i] - bl[i]), fabsf(ar[i] - br[i]));
+    if (d > worst) worst = d;
+  }
+  CHECK(worst < 1e-6f);
+  le_engine_destroy(a);
+  le_engine_destroy(b);
+}
+
 #include "test_engine_history_seq.h"
 #include "test_engine_tuner.h"
 #include "test_engine_synth.h"
@@ -40803,6 +41741,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_chords.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
+#include "test_engine_bounce_group.h"
 #include "test_engine_clock.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
@@ -40812,12 +41751,15 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_heard_edits.h"
 #include "test_engine_heard_perf.h"
 #include "test_engine_lane_stems.h"
+#include "test_engine_recipe_stems.h"
+#include "test_engine_stop_tail_stems.h"
 #include "test_engine_perf_autostop.h"
 #include "test_engine_perf_raw.h"
 #include "test_engine_perf_render_memory.h"
 #include "test_engine_perf_file_limit.h"
 #include "test_engine_heard_tail.h"
 #include "test_engine_heard_post.h"
+#include "test_engine_dc_edits.h"
 #include "test_engine_trk_jobs.h"
 #include "test_engine_post_tail_stopped.h"
 #include "test_engine_drift.h"
@@ -40827,10 +41769,15 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_electric.h"
 #include "test_engine_tension.h"
 #include "test_engine_collision.h"
+#include "test_engine_wavetable.h"
+#include "test_engine_sampler.h"
+#include "test_engine_impulse.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_bus_fault.h"
+#include "test_engine_live_track.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -40909,6 +41856,30 @@ int main(void) {
     SHARD(run_heard_perf_tests);
     SHARD(run_heard_tail_tests);
     SHARD(run_heard_post_tests);
+    SHARD(test_dc_edits_live_0);
+    SHARD(test_dc_edits_live_1);
+    SHARD(test_dc_edits_live_2);
+    SHARD(test_dc_edits_live_3);
+    SHARD(test_dc_edits_live_4);
+    SHARD(test_dc_edits_live_5);
+    SHARD(test_dc_edits_live_6);
+    SHARD(test_dc_edits_live_7);
+    SHARD(test_dc_edits_live_8);
+    SHARD(test_dc_edits_live_9);
+    SHARD(test_dc_edits_printed);
+    SHARD(test_dc_edits_monitor);
+    SHARD(test_dc_edits_heard_source);
+    SHARD(test_dc_edits_take_source);
+    SHARD(test_dc_edits_take_source_kinds);
+    SHARD(test_dc_edits_take_source_jobs);
+    SHARD(test_dc_edits_rendered);
+    SHARD(test_dc_edits_first_effect);
+    SHARD(test_dc_edits_third_switch);
+    SHARD(test_dc_edits_bounced);
+    SHARD(test_dc_edits_moves);
+    SHARD(test_dc_edits_input_choice);
+    SHARD(test_dc_edits_vinyl_starts);
+    SHARD(test_dc_edits_vinyl_export);
     if (getenv("SEGNO_HEARD_TESTS_ONLY")) return g_failures ? 1 : 0;
   }
   SHARD(test_platform_names_the_calling_thread);
@@ -40919,6 +41890,7 @@ int main(void) {
   SHARD(run_post_tail_stopped_tests);
   SHARD(run_lane_chain_sleep_tests);
   SHARD(run_overdub_stop_park_tests);
+  SHARD(run_live_track_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -40934,6 +41906,9 @@ int main(void) {
   SHARD(run_electric_tests);
   SHARD(run_tension_tests);
   SHARD(run_collision_tests);
+  SHARD(run_wavetable_tests);
+  SHARD(run_sampler_tests);
+  SHARD(run_impulse_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -40997,7 +41972,10 @@ int main(void) {
   SHARD(test_fade_restore_overdub_source_end);
   SHARD(run_history_replay_tests);
   SHARD(run_overdub_replay_tests);
+  SHARD(run_stem_staging_tests);
   SHARD(run_lane_stems_tests);
+  SHARD(run_recipe_stems_tests);
+  SHARD(run_stop_tail_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_peel_tests);
   SHARD(run_history_seq_tests);
@@ -41027,6 +42005,7 @@ int main(void) {
   SHARD(run_chords_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
+  SHARD(run_bounce_group_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -41086,6 +42065,9 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
+  SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
+  SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
   SHARD(test_record_image_deferred_shadow_survives_until_capture);
   SHARD(test_record_image_acceptance_and_arm);
   SHARD(test_armed_image_keeps_live_faders_and_cancel_drops_context);
@@ -41438,9 +42420,21 @@ int main(void) {
   SHARD(test_capture_viz_target_take);
   SHARD(test_capture_viz_settles_defining_take);
   SHARD(test_capture_viz_settles_over_master);
+  SHARD(test_capture_viz_over_master_follows_loop);
+  SHARD(test_capture_viz_sync_take_follows_loop);
   SHARD(test_capture_viz_settles_auto_multiple);
   SHARD(test_analysis_chooses_bars);
   SHARD(test_analysis_no_beat);
+  SHARD(test_analysis_grid_clicks);
+  SHARD(test_analysis_grid_no_beat);
+  SHARD(test_analysis_fit_grid);
+  SHARD(test_take_snap_window);
+  SHARD(test_take_snap_no_beat);
+  SHARD(test_take_snap_wait_presses);
+  SHARD(test_take_snap_undo);
+  SHARD(test_take_snap_rec_dub);
+  SHARD(test_take_snap_undo_second_track);
+  SHARD(test_take_snap_undo_heard);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);
@@ -41540,6 +42534,7 @@ int main(void) {
   SHARD(test_excluded_mask_from_names);
   SHARD(test_loopback_exclusion);
   SHARD(test_loopback_latency_uses_loopback_channel);
+  SHARD(test_loopback_latency_waits_out_earlier_sound);
   SHARD(test_latency_path_one_output_one_input);
   SHARD(test_latency_path_request_ids);
   SHARD(test_latency_path_wrong_input_times_out);
@@ -41589,6 +42584,7 @@ int main(void) {
   SHARD(test_octaver_psola_no_chatter);
   SHARD(test_octaver_psola_engages_without_a_dip);
   SHARD(test_octaver_added_latency);
+  SHARD(test_smart_tune_added_latency);
   SHARD(test_fx_param_descriptors_match_kernels);
   SHARD(test_octaver_hop_stagger_alignment);
   SHARD(test_octaver_reset_mid_frame_is_silent);
@@ -41639,6 +42635,7 @@ int main(void) {
   SHARD(test_perf_render_wet_multi_slot_and_count_shrink);
   SHARD(test_perf_render_wet_plugin_passthrough);
   SHARD(test_perf_render_fresh_midloop_second_track_phase);
+  SHARD(test_perf_render_take_snap_phase);
   SHARD(test_perf_render_fresh_multiloop_second_track_phase);
   SHARD(test_perf_render_aborted_take_does_not_claim_disarm_image);
   SHARD(test_finalize_take_ends_live_take_at_call_frame);
@@ -41886,6 +42883,9 @@ int main(void) {
   SHARD(test_output_setters_reject_invalid_and_clamp);
   SHARD(test_cut_sound_silences_full_wet_chain_at_once);
   SHARD(test_output_bus_honours_disabled_channels);
+  SHARD(test_output_bus_recovers_from_a_bad_frame_in_one_block);
+  SHARD(test_plain_output_bus_drops_only_the_bad_sample);
+  SHARD(test_output_bus_resets_an_effect_that_breaks);
   SHARD(test_fx_retype_mid_drain_starts_clean);
   SHARD(test_perf_follow_survives_configure_and_capture_bus);
   SHARD(test_cut_sound_stops_tracks_and_clears_tails);
@@ -41929,6 +42929,7 @@ int main(void) {
   SHARD(test_recoverable_undo_to_empty_redo_lifecycle);
   SHARD(test_unroute_trims_trailing_lanes_only);
   SHARD(test_unroute_burst_reclaims_all_trailing_on_drain);
+  SHARD(test_unroute_burst_reclaims_after_polls_before_the_block);
   SHARD(test_unroute_burst_recoverable_lane_fences_drain_trim);
   SHARD(test_unroute_never_trims_recoverable_lane);
   SHARD(test_unroute_trim_declines_while_capturing);

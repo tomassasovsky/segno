@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+/// How far in from each side of the Track display's panel the visible area
+/// starts, in whole panel pixels.
+typedef PanelInsets = ({int left, int top, int right, int bottom});
+
 /// The main screen's end of the screen link to the readout on the Track
 /// display (the 7"): showing and hiding the readout and pushing to it what
 /// it draws. The appliance's is `ScreenLinkMain`; the macOS dev host, which
@@ -54,6 +58,10 @@ abstract interface class MainScreenLink {
   /// second screen holds stale facts for the rest of the set.
   Future<void> pushReadout(Map<String, Object?> readout);
 
+  /// Draws the Track display in the high-contrast colours while [on]. It
+  /// holds whether or not the display is open, and through its restarts.
+  void setHighContrast({required bool on});
+
   /// Each time the readout announces it is up — and therefore that it is
   /// holding NOTHING.
   ///
@@ -73,21 +81,26 @@ abstract interface class MainScreenLink {
     String label = '',
   });
 
+  /// Shows the step that finds the part of the Track display the metal leaves
+  /// visible, with its line at [area]. [showCalibrationTarget] replaces it, or
+  /// ends calibration there. Returns `false` when the Track display cannot be
+  /// reached.
+  Future<bool> showCalibrationArea(PanelInsets area);
+
+  /// Each time a player moves a side of the visible area on the Track
+  /// display: the area it makes.
+  Stream<PanelInsets> get calibrationAreas;
+
+  /// Each answer to the visible area's question on the Track display: `true`
+  /// goes on to the touch targets, `false` cancels.
+  Stream<bool> get calibrationAnswers;
+
   /// Each tap on the Track display while it shows a calibration target, as a
   /// point in its normalized coordinates.
   Stream<({double x, double y})> get calibrationTaps;
 
   /// Each time a player touches the readout.
   Stream<void> get windowActivity;
-
-  /// Each change a player asks for on the readout, as the map the readout
-  /// sent. The caller decodes and applies it.
-  Stream<Map<Object?, Object?>> get readoutCommands;
-
-  /// Tells the readout the main screen refused a command it sent, by the
-  /// refusal's wire name. Dropped when the readout is not linked: the panel
-  /// that sent the command is gone with it.
-  void showRefusal(String refusal);
 
   /// Asks the readout whether it draws, for the boot health gate (#976):
   /// `true` once it has rasterized its first frame and answered.
@@ -98,6 +111,9 @@ abstract interface class MainScreenLink {
 /// display.
 class NoopMainScreenLink implements MainScreenLink {
   @override
+  void setHighContrast({required bool on}) {}
+
+  @override
   Stream<void> get windowReady => const Stream.empty();
 
   @override
@@ -105,9 +121,6 @@ class NoopMainScreenLink implements MainScreenLink {
 
   @override
   Stream<({double x, double y})> get calibrationTaps => const Stream.empty();
-
-  @override
-  Stream<Map<Object?, Object?>> get readoutCommands => const Stream.empty();
 
   @override
   Future<bool> open() async => true;
@@ -119,13 +132,19 @@ class NoopMainScreenLink implements MainScreenLink {
   }) async => false;
 
   @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => const Stream.empty();
+
+  @override
+  Stream<bool> get calibrationAnswers => const Stream.empty();
+
+  @override
   Future<void> close() async {}
 
   @override
   Future<void> pushReadout(Map<String, Object?> readout) async {}
-
-  @override
-  void showRefusal(String refusal) {}
 
   @override
   Future<bool> ping() async => false;

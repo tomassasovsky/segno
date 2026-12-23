@@ -80,7 +80,7 @@ class SessionSettingsCoordinator {
   /// need a sound; none without instruments.
   Future<List<String>> installInstruments(SessionInstruments instruments) =>
       _instruments?.installSession(instrumentsFromSession(instruments)) ??
-      Future.value(const []);
+      Future.syncValue(const []);
 
   /// Settles accepted edits and captures their Released values together.
   /// Called inside [runExclusive]; [stillOwned] fences the session lifetime.
@@ -91,6 +91,7 @@ class SessionSettingsCoordinator {
     // Save writes each durable requested value, also one owed after an
     // uncertain receipt: storage holds it and a restart or recall replays it.
     if (!stillOwned()) throw StateError('session changed before save');
+    await _looper.settleBounce();
     if (!_looper.mixSettingsSettled) {
       final result = await _looper.settleMixSettings();
       if (!result.isOk || !stillOwned()) {

@@ -20,8 +20,8 @@ BuiltInEffect _drive(String slotId) => BuiltInEffect(
   params: const [0.3, 0.5, 0.5, 0.5],
 );
 
-/// A Drum Rack Reverb on its sixth ER room of 12, position 9 of the kind's
-/// 16: a rack variant whose shown range is narrower than its kind's.
+/// A Drum Rack Reverb on its sixth ER room of 15, position 9 of the kind's
+/// 19: a rack variant whose shown range is narrower than its kind's.
 BuiltInEffect _reverb(String slotId) => fxModuleEntry(
   kFxModules.firstWhere((module) => module.name == 'Reverb'),
   const FxPreset(
@@ -227,7 +227,7 @@ void main() {
       slotId: 'reverb',
       param: 2,
     );
-    expect(live.value(room), closeTo(5 / 11, 1e-9));
+    expect(live.value(room), closeTo(5 / 14, 1e-9));
     expect(
       live.value(
         const FxParamTarget(
@@ -244,7 +244,7 @@ void main() {
     expect(live.value(const ClickVolumeTarget()), isNull);
     expect(
       (looper.trackEffects(0).single as BuiltInEffect).params[2],
-      closeTo(9 / 15, 1e-9),
+      closeTo(9 / 18, 1e-9),
     );
   });
 

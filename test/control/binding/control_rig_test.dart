@@ -25,8 +25,9 @@ void main() {
       params: {'Pitch': 1, 'Pitch Shift': 0.75, 'Pitch Mix': 1},
     ),
   ).copyWith(slotId: 'pitch');
-  // A Dub Rack Parametric EQ: its one bell is the high-mid band's rows 7..9,
-  // and the low-mid band's rows 4..6 are fixed.
+  // A Dub Rack Parametric EQ: its one bell shows its gain and Q
+  // (rows 7 and 9) and a Mid Freq that sets the gain (row 15); the rest of the
+  // bands are fixed.
   final para = fxModuleEntry(
     kFxModules.firstWhere((module) => module.name == 'Parametric EQ'),
     const FxPreset(
@@ -123,7 +124,7 @@ void main() {
     test('treats a parameter its rack variant hides as gone', () {
       // A binding saved on the bell before it moved to rows 7..9 names row
       // 4: the pedal would move a band nobody sees, so it is stale.
-      for (final param in [4, 5, 6]) {
+      for (final param in [4, 5, 6, 8]) {
         expect(
           rig.valueResolves(
             FxParamTarget(address: track, slotId: 'para', param: param),
@@ -132,13 +133,13 @@ void main() {
           reason: 'row $param is fixed',
         );
       }
-      for (final param in [7, 8, 9]) {
+      for (final param in [7, 9, 15]) {
         expect(
           rig.valueResolves(
             FxParamTarget(address: track, slotId: 'para', param: param),
           ),
           isTrue,
-          reason: 'row $param is the bell',
+          reason: 'row $param is shown',
         );
       }
     });

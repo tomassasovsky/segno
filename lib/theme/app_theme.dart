@@ -1,10 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart';
+import 'package:segno/theme/library_palette.dart';
 import 'package:segno/theme/looper_theme.dart';
 import 'package:segno/theme/notice_theme.dart';
 import 'package:segno/theme/page_transitions.dart';
+import 'package:segno/theme/pedal_board_palette.dart';
+import 'package:segno/theme/readout_palette.dart';
+import 'package:segno/theme/setup_palette.dart';
+import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/spacing_theme.dart';
+import 'package:segno/theme/stage_palette.dart';
+import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/surface_theme.dart';
+import 'package:segno/theme/system_palette.dart';
 import 'package:segno/theme/text_metrics.dart';
 
 /// Maps the app's neutral [SurfaceTheme] tokens onto the structural tokens the
@@ -31,8 +39,8 @@ const _recordMeterColors = <LooperMeterState, Color>{
   // An empty track's bar is its input, while it is the track Record/Play
   // records next (#1936): a grey that clears 3:1 on the tile.
   LooperMeterState.empty: Color(0xFF6E6E73),
-  LooperMeterState.recording: Color(0xFFFF1744),
-  LooperMeterState.overdubbing: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
+  LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   // A stopped loop holds its frozen level; show it (white) rather than hiding
   // the bar, so a loaded-but-paused track stays visible after a stop.
@@ -43,31 +51,30 @@ const _recordMeterColors = <LooperMeterState, Color>{
 /// Track meter (peak bar) color per meter state while in **mute** mode.
 const _muteMeterColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xFF6E6E73),
-  LooperMeterState.recording: Color(0xFFFF1744),
-  LooperMeterState.overdubbing: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
+  LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   LooperMeterState.stopped: Color(0xFFFFFFFF),
   LooperMeterState.muted: Color(0xFFFFFFFF),
 };
 
-/// The Tracks view's meter gradients (SEG-114), after the Looper X's level
-/// meter as the #891 rig renders it: #42E700 at the top of the fill to
-/// #217500 at its foot, half the top's brightness in each channel. Playing
-/// takes those greens; every other state keeps its meter colour at the top
-/// and falls to half of it at the foot.
+/// The stage meter's gradients, as the redesign's TrackMeter board draws
+/// them (SEG-229): each state's colour at the top of the fill, darkening
+/// toward its foot. Stopped is solid. An empty track's bar is its input, while
+/// it is the track Record/Play records next (#1936), in the muted grey.
 const _stageMeterGradients = <LooperMeterState, MeterGradient>{
-  LooperMeterState.empty: (top: Color(0xFF6E6E73), bottom: Color(0xFF37373A)),
+  LooperMeterState.empty: (top: Color(0xFF6B6B75), bottom: Color(0xFF2E2E36)),
   LooperMeterState.recording: (
-    top: Color(0xFFFF1744),
-    bottom: Color(0xFF800C22),
+    top: Color(0xFFFF4D5E),
+    bottom: Color(0xFF8A0E1D),
   ),
   LooperMeterState.overdubbing: (
-    top: Color(0xFFFF1744),
-    bottom: Color(0xFF800C22),
+    top: Color(0xFFFFC24D),
+    bottom: Color(0xFF8A5A05),
   ),
-  LooperMeterState.playing: (top: Color(0xFF42E700), bottom: Color(0xFF217500)),
-  LooperMeterState.stopped: (top: Color(0xFFFFFFFF), bottom: Color(0xFF808080)),
-  LooperMeterState.muted: (top: Color(0xFFFFFFFF), bottom: Color(0xFF808080)),
+  LooperMeterState.playing: (top: Color(0xFF5BE85A), bottom: Color(0xFF1F7A1E)),
+  LooperMeterState.stopped: (top: Color(0xFFF3F4F7), bottom: Color(0xFFF3F4F7)),
+  LooperMeterState.muted: (top: Color(0xFF6B6B75), bottom: Color(0xFF2E2E36)),
 };
 
 /// The high-contrast theme's stage meter: solid, the HC meter colours at both
@@ -79,12 +86,12 @@ const _hcStageMeterGradients = <LooperMeterState, MeterGradient>{
     bottom: Color(0xFFFF5470),
   ),
   LooperMeterState.overdubbing: (
-    top: Color(0xFFFF5470),
-    bottom: Color(0xFFFF5470),
+    top: Color(0xFFFFC24D),
+    bottom: Color(0xFFFFC24D),
   ),
   LooperMeterState.playing: (top: Color(0xFF6EE77F), bottom: Color(0xFF6EE77F)),
   LooperMeterState.stopped: (top: Color(0xFFFFFFFF), bottom: Color(0xFFFFFFFF)),
-  LooperMeterState.muted: (top: Color(0xFFFFFFFF), bottom: Color(0xFFFFFFFF)),
+  LooperMeterState.muted: (top: Color(0xFF8E8E94), bottom: Color(0xFF8E8E94)),
 };
 
 /// Track meter (peak bar) colors per meter state in the **high-contrast**
@@ -93,20 +100,20 @@ const _hcStageMeterGradients = <LooperMeterState, MeterGradient>{
 const _hcRecordMeterColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xFF6E6E6E),
   LooperMeterState.recording: Color(0xFFFF5470),
-  LooperMeterState.overdubbing: Color(0xFFFF5470),
+  LooperMeterState.overdubbing: Color(0xFFFFC24D),
   LooperMeterState.playing: Color(0xFF6EE77F),
   // Visible frozen-level bar for a stopped loop (matches the mute table).
   LooperMeterState.stopped: Color(0xFFFFFFFF),
-  LooperMeterState.muted: Color(0xFFFFFFFF),
+  LooperMeterState.muted: Color(0xFF8E8E94),
 };
 
 const _hcMuteMeterColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xFF6E6E6E),
   LooperMeterState.recording: Color(0xFFFF5470),
-  LooperMeterState.overdubbing: Color(0xFFFF5470),
+  LooperMeterState.overdubbing: Color(0xFFFFC24D),
   LooperMeterState.playing: Color(0xFF6EE77F),
   LooperMeterState.stopped: Color(0xFFFFFFFF),
-  LooperMeterState.muted: Color(0xFFFFFFFF),
+  LooperMeterState.muted: Color(0xFF8E8E94),
 };
 
 /// Waveform stroke color per meter state.
@@ -133,8 +140,8 @@ const _hcMuteMeterColors = <LooperMeterState, Color>{
 /// would black out the mix.
 const _waveformColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xB3FFFFFF),
-  LooperMeterState.recording: Color(0xFFFF1744),
-  LooperMeterState.overdubbing: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
+  LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   LooperMeterState.stopped: Color(0xB3FFFFFF),
   LooperMeterState.muted: Color(0x66FFFFFF),
@@ -147,11 +154,35 @@ const _waveformColors = <LooperMeterState, Color>{
 const _hcWaveformColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xFFFFFFFF),
   LooperMeterState.recording: Color(0xFFFF5470),
-  LooperMeterState.overdubbing: Color(0xFFFF5470),
+  LooperMeterState.overdubbing: Color(0xFFFFC24D),
   LooperMeterState.playing: Color(0xFF6EE77F),
   LooperMeterState.stopped: Color(0xFFFFFFFF),
   LooperMeterState.muted: Color(0x99FFFFFF),
 };
+
+/// The redesign's palettes, as the boards draw them.
+const _palettes = <ThemeExtension<dynamic>>[
+  StagePalette.standard,
+  StagePanelPalette.standard,
+  SetupPalette.standard,
+  SoundBoardPalette.standard,
+  LibraryPalette.standard,
+  ReadoutPalette.standard,
+  SystemPalette.standard,
+  PedalBoardPalette.standard,
+];
+
+/// [_palettes] at high contrast.
+const _hcPalettes = <ThemeExtension<dynamic>>[
+  StagePalette.highContrast,
+  StagePanelPalette.highContrast,
+  SetupPalette.highContrast,
+  SoundBoardPalette.highContrast,
+  LibraryPalette.highContrast,
+  ReadoutPalette.highContrast,
+  SystemPalette.highContrast,
+  PedalBoardPalette.highContrast,
+];
 
 /// Segno's visual themes — named for their palettes, not for any screen or
 /// mode they happen to dress.
@@ -172,7 +203,7 @@ abstract final class AppTheme {
         tileBorder: Color(0xFF17171B),
         waveformColors: _waveformColors,
         waveformBackground: Color(0xFF060607),
-        recordColor: Color(0xFFFF1744),
+        recordColor: Color(0xFFFF3B4E),
         recordMeterColors: _recordMeterColors,
         muteMeterColors: _muteMeterColors,
         stageMeterGradients: _stageMeterGradients,
@@ -202,6 +233,11 @@ abstract final class AppTheme {
     );
   }
 
+  /// The readout's theme: [readout], or [highContrast] while Setup ›
+  /// Appearance › Contrast is High.
+  static ThemeData readoutFor({required bool highContrast}) =>
+      highContrast ? AppTheme.highContrast : readout;
+
   /// High-contrast counterpart of [neon], wired into
   /// `MaterialApp.highContrastTheme` so the OS high-contrast preference
   /// (macOS Increase Contrast / Windows High Contrast) swaps the palette for
@@ -216,6 +252,7 @@ abstract final class AppTheme {
       scheme: scheme,
       scaffoldBackground: const Color(0xFF000000),
       surface: SurfaceTheme.highContrast,
+      palettes: _hcPalettes,
       looper: const LooperTheme(
         tileBackground: Color(0xFF0A0A0B),
         tileBorder: Color(0xFF7A7A80),
@@ -232,11 +269,36 @@ abstract final class AppTheme {
     );
   }
 
+  /// [theme] with overdub drawn in the recording colour wherever a state
+  /// colour is drawn: Setup › Appearance › Overdub colour › Red (SEG-229).
+  static ThemeData overdubAsRecording(ThemeData theme) {
+    final looper = theme.extension<LooperTheme>()!;
+    Map<LooperMeterState, T> swap<T>(Map<LooperMeterState, T> table) => {
+      ...table,
+      LooperMeterState.overdubbing: ?table[LooperMeterState.recording],
+    };
+    return theme.copyWith(
+      extensions: [
+        for (final extension in theme.extensions.values)
+          if (extension is LooperTheme)
+            looper.copyWith(
+              waveformColors: swap(looper.waveformColors),
+              recordMeterColors: swap(looper.recordMeterColors),
+              muteMeterColors: swap(looper.muteMeterColors),
+              stageMeterGradients: swap(looper.stageMeterGradients),
+            )
+          else
+            extension,
+      ],
+    );
+  }
+
   static ThemeData _themed({
     required ColorScheme scheme,
     required Color scaffoldBackground,
     required SurfaceTheme surface,
     required LooperTheme looper,
+    List<ThemeExtension<dynamic>> palettes = _palettes,
   }) {
     final base = _base(scheme);
     return base.copyWith(
@@ -272,6 +334,7 @@ abstract final class AppTheme {
         routingGraphThemeFromSurface(surface),
         SpacingTheme.standard,
         NoticeTheme.standard,
+        ...palettes,
       ],
     );
   }
@@ -289,6 +352,10 @@ abstract final class AppTheme {
     // tests and the screenshots it is checked against (#1631). Padded, the
     // touch size, on every platform.
     materialTapTargetSize: MaterialTapTargetSize.padded,
+    // Touch feedback is iOS-like across the app (owner, SEG-227): no ink
+    // ripple spreads from the finger. A pressed control shows its pressed
+    // highlight at once and lets it fade when the finger lifts.
+    splashFactory: NoSplash.splashFactory,
     fontFamily: SurfaceTheme.displayFont,
     fontFamilyFallback: SurfaceTheme.fontFallback,
     appBarTheme: AppBarTheme(backgroundColor: scheme.surfaceContainerHighest),

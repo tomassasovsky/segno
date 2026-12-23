@@ -14,7 +14,9 @@ editing anything substantive.
    plus the status section for the area you are about to touch.
 2. Read `docs/TRACKING.md`.
 3. List what is already open, through the Atlassian connector
-   (`searchJiraIssuesUsingJql`) and `gh`:
+   (`searchJiraIssuesUsingJql`) and `gh`. With no Atlassian connector in
+   the session, stop here and tell the owner. Do not brainstorm, plan,
+   edit or open a PR until it is connected and the issue exists:
    ```
    JQL: project = SEG AND statusCategory != Done ORDER BY Rank
    gh pr list --state open --limit 200
@@ -227,8 +229,8 @@ Stale-issue triage is a separate procedure:
   `settings_repository`; `lib/theme/looper_theme.dart` importing
   `looper_repository`; `lib/common/pedal_color_display.dart` importing
   `pedal_repository`; `storage_repository` constructing `NativeStorageIo`, `uart_pedal_link.dart`
-  constructing `NativeUartPedalIo`, `native_midi_source.dart` defaulting to a
-  `MidiClient`, and `CpuLoadRepository.system` opening `/proc`;
+  constructing `NativeUartPedalIo`, and `native_midi_source.dart` defaulting to a
+  `MidiClient`;
   `brightness_client`, `touch_calibration_client`, and `wifi_client` depending
   on `spawn_process`; `console_facts_client` holding `StorageUsage`,
   `ConsoleFacts`, and `deleteCapturesOlderThan`; `fitTouchMatrix` living in

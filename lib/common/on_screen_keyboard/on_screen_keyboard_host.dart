@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard.dart';
+import 'package:segno/theme/theme.dart';
 
 /// Wraps the app and supplies an on-screen keyboard whenever a text field takes
 /// focus on a build that has no physical one.
@@ -201,11 +202,11 @@ class _OnScreenKeyboardHostState extends State<OnScreenKeyboardHost> {
     final open = widget.enabled && field != null && !_readOnly;
 
     final layout = layoutForInputType(field?.keyboardType);
-    // The keyboard's rows, plus the panel's own 6px inset. Sized from the
+    // The keyboard's rows, plus the panel's own 24 px inset. Sized from the
     // keys rather than guessed, so a key-height change cannot silently
     // overflow the panel.
     final rows = layout == OnScreenKeyboardLayout.numeric ? 5 : 4;
-    final height = open ? OnScreenKeyboard.heightOf(rows) + 12 : 0.0;
+    final height = open ? OnScreenKeyboard.heightOf(rows) + 48 : 0.0;
     final media = MediaQuery.of(context);
 
     // The SAME shape open or closed. Returning the child bare when closed
@@ -243,14 +244,13 @@ class _OnScreenKeyboardHostState extends State<OnScreenKeyboardHost> {
               skipTraversal: true,
               child: Material(
                 key: const Key('onScreenKeyboard'),
-                elevation: 8,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: context.setupPalette.sheet,
                 child: SafeArea(
                   top: false,
                   child: SizedBox(
                     height: height,
                     child: Padding(
-                      padding: const EdgeInsets.all(6),
+                      padding: const EdgeInsets.all(24),
                       child: OnScreenKeyboard(
                         layout: layout,
                         onKey: _insert,

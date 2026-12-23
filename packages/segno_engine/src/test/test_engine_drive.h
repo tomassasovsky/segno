@@ -128,7 +128,7 @@ static void test_overdrive_at_other_rates(void) {
       lv[k] = lx_tone_db(LE_FX_OVERDRIVE, p, rates[k], 1000.0, -24.0, &finite);
       CHECK(finite);
       le_fx_state* fx = dyn_state(LE_FX_OVERDRIVE, rates[k]);
-      CHECK(le_fx_added_latency(fx, 0, LE_FX_OVERDRIVE, rates[k]) == 0);
+      CHECK(added_latency(fx, 0, LE_FX_OVERDRIVE, rates[k]) == 0);
       dyn_free(fx);
     }
     printf("  drive %.1f tone %.1f: %.2f / %.2f / %.2f dBFS\n", settings[s][0],

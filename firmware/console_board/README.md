@@ -19,7 +19,7 @@ runs the encoder and the ring. segno runs the behavior machine.
 | CTRL1 / CTRL2 ring | GP20 / GP21 | Each jack's ring through 4.7 kΩ (R19/R20). The B switch of a two-switch pedal (a BOSS FS-6's A&B jack) reports as `CTRL n · footswitch B`; its first press on a jack the board has not yet seen a switch on is held 200 ms, so a plug brushing the contact cannot fake it |
 | CTRL1 / CTRL2 present | GP19 / GP22 | The Neutrik NJ6FD-V's ring-normal contact through 4.7 kΩ (R21/R22): high only while the jack is empty, **present = low** against the internal pull-down. Read through `console_presence.h`, which keeps the pad's input buffer off between samples (RP2350-E9). An empty jack reports CTRL kind `NONE` and is classified afresh on the next plug |
 | SMPS mode | GP23 | Driven high: PWM mode, less ADC ripple |
-| Light sensor | GP28 | ADC2 on J22 pin 5, optional (#1564): a TEPT5600 phototransistor from J22's +3V3 (pin 1) through 100 Ω, its load resistor (2.2 kΩ as fitted) and 100 nF to ground (pin 6), all at the J22 end of the lead. Nothing fitted reads as no sensor: see [Light sensor](#light-sensor-and-led-level-firmware-27) |
+| Light sensor | GP28 / GP15 | J22 pin 5 (SDA) and pin 4 (SCL), optional: a VEML7700 on an Adafruit 4162 breakout, powered from J22 pin 1 (+3V3) and pin 6 (GND) (SEG-134). See [Light sensor and LED level](#light-sensor-and-led-level) |
 | PD trigger I2C | GP0 / GP1 | J23: I2C0, 100 kHz, to the STUSB4500 on the SparkFun PD board (its own pull-ups). Provisioned and renegotiated at boot, read once a second: see [PD trigger](#pd-trigger-firmware-23) |
 
 ## The ring carrier
@@ -73,7 +73,7 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-- **Then, at 20 V, it takes the rest of the offer** (firmware 2.10, SEG-136).
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.11, SEG-136).
   The chip reads its NVM only at power-up, so a contract from before the
   profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
   loses power. `pd_trigger_renegotiate` does not wait for that: when the
@@ -89,7 +89,7 @@ console's and reports what was negotiated:
   PDOs from NVM at every power-up, so a soft reset on every boot could
   restart the console in a loop behind a source that answers with a hard
   reset. A mismatch contract is left alone. A board provisioned by firmware
-  2.3 to 2.9 with a short contract still needs one power cycle.
+  2.3 to 2.10 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the
@@ -108,48 +108,40 @@ in segno-hardware reprograms it from an Arduino UNO.
 `firmware/test/test_pd_trigger.cpp` runs the driver against a simulated
 STUSB4500, NVM controller included (`firmware/test/stusb4500_sim.h`).
 
-### Light sensor and LED level (firmware 2.7)
+### Light sensor and LED level
 
 An optional light sensor on J22 lets the app set the LED brightness from the
-room (#1564). The wiring is in segno-hardware's `hardware/segno_wiring.md`.
-`ambient_light.c` is the board's half:
+room (#1564, SEG-134): a Vishay VEML7700 on an Adafruit 4162 breakout. The
+wiring is in segno-hardware's `hardware/segno_wiring.md`.
 
-- **Reading.** GP28 is read about every 10 ms (eight ADC conversions averaged)
-  with the pad's pulls off, at random intervals of 7 to 13 ms: a fixed 10 ms
-  is 100 Hz, the flicker of lamps on 50 Hz mains, and would catch every one
-  at the same phase. One second of readings at random phases is averaged,
-  which takes out mains flicker and dimmer PWM. The board keeps the median of the last five
-  seconds, so a hand, a shadow or a strobe hit shorter than about two seconds
-  never reaches the level, then averages that with a time constant of about
-  3 s. The reported level moves only when the average has moved a quarter of
-  a doubling (about 19 %) from it, so light that hovers does not make the LEDs
-  step back and forth. A real change lands in about 5 to 10 s.
-- **Units.** `AMBIENT` carries the reading, not lux: `2^(level / 16)` ADC
-  counts of 4095, 0 for one count or less, 188 at the top of the range
-  (3500 counts, 2.82 V). The collector runs from J22's +3V3, the Pi's rail,
-  through 100 Ω, and the ADC reads against the Pico's own 3V3, so the top
-  sits below where a saturated sensor reads even with the Pi's rail 0.1 V
-  low. Darkness is reported as 0 exactly, and while the sensor is at the top
-  of its range the level is 188 exactly. The sensor's gain
-  varies 9x between Vishay's bins and its lens is sanded flat, so the board
-  does not guess it. The app calibrates against a dark and a bright reading the
-  owner captures in Settings, and the load resistor can be swapped without
-  touching this firmware.
-- **No sensor.** Every 2 s the board switches the pad's pull-up on for one
-  sample slot, then its pull-down for the next, and reads the pin in each. A
-  pin that follows the pull-up into the top quarter of the scale and the
-  pull-down into the bottom quarter has nothing on it; a fitted load holds it
-  near its own reading. A pin that stays at ground with the pull-up
-  on is shorted there and counts as no sensor too. The first verdict holds at
-  once, and a change needs two probes in a row. With no sensor the board sends
-  `AMBIENT` with sensor 0, and the app offers no automatic brightness.
-- **No blanking.** The pills stay lit while the board reads. The sensor is
-  flush in the plate looking straight up, and every pill, the ring and both
-  screens are flush with or below the plate, at least 76 mm away, about
-  90 degrees off its axis, so the console's own light reaches it only by
-  reflection. The median, the slow average and the hysteresis take that up.
-  If a bench shows the console's light moving the reading by more than the
-  hysteresis, the sampling slot can blank the pills.
+- **Bus.** SDA is GP28 (J22 pin 5) and SCL is GP15 (pin 4). They belong to
+  different I2C controllers of the RP2350, so `veml7700.c` runs the bus in
+  software, at 100 kHz at most. It drives a line low or releases it and never
+  drives it high. A read takes about 1 ms, eight times a second.
+- **Reading.** The sensor stays at gain 1 and 100 ms: 0.07 to 4400 lux in one
+  range. 100 ms is a whole number of flicker cycles on 50 Hz and 60 Hz mains.
+  `ambient_light.c` averages each second and keeps the median of the last five,
+  so a hand, a shadow or a strobe hit shorter than about two seconds never
+  reaches the level, then averages that with a time constant of about 3 s. The
+  reported level moves only when the average has moved a quarter of a doubling
+  (about 19 %) from it, so light that hovers does not make the LEDs step back
+  and forth. A real change lands in about 5 to 10 s.
+- **Units.** `AMBIENT` carries `2^(level / 16) / 16` lux: 0 for 1/16 lux or
+  less, 64 for 1 lux, 255 for 3900 lux or more. The sensor is calibrated at
+  the factory, so no console is calibrated on its own. It sits behind the
+  plate's white diffuser and sees less light than the room has; the app's
+  curve is set for that.
+- **No sensor.** With nothing on J22 no address is acknowledged, and a line
+  shorted to ground is never a free bus. After about a second without an
+  answer the board sends `AMBIENT` with sensor 0, and the app offers no
+  automatic brightness. A sensor plugged in, or one that lost its power, is
+  set up again on the next read.
+- **No blanking.** The pills stay lit while the board reads. The sensor looks
+  straight up through the plate, and every pill, the ring and both screens are
+  flush with or below the plate, at least 76 mm away, so the console's own
+  light reaches it only by reflection. The median, the slow average and the
+  hysteresis take that up. If a bench shows the console's light moving the
+  reading by more than the hysteresis, a read can blank the pills.
 
 `LED_LEVEL` (`0x14`) is the app's answer: how bright the pills and the ring
 are, 1..255 of full. The board scales every pill pixel by it, together with
@@ -266,7 +258,7 @@ compete with the ten-button mask for physical output.
 | `0x04 CTRL` | board → segno | `jack, contact, kind, value` (unchanged four bytes) |
 | `0x05 ENCODER_BUTTON` | board → segno | `pressed (0/1)` — the encoder's push switch, one message per debounced edge (protocol 9) |
 | `0x06 PD_STATUS` | board → segno | `profile, mismatch, mV (LE16), mA (LE16), source max mA (LE16)` — after every `HELLO` (protocol 12) |
-| `0x07 AMBIENT` | board → segno | `sensor (0 none, 1 reading, 2 at the top of the range), level` — the reading, `2^(level / 16)` ADC counts; after every `HELLO`; optional, firmware 2.7 (#1564) |
+| `0x07 AMBIENT` | board → segno | `sensor (0 none, 1 reading), level` — the light, `2^(level / 16) / 16` lux; after every `HELLO`; optional, firmware 2.10 (SEG-134) |
 | `0x10 STATE` | segno → board | 53 bytes: flags, mode, looper mode, global colour, bank, selected track, 8 track LEDs, loop length µs (LE32), master gain, ten RGB triples, active mask (LE16), queued switch, queue progress — see `pedal_link.h` |
 | `0x13 CLEAR_HOLD` | segno → board | `button + 1 (0 none), progress 0..255` — every 20 ms while a clear-track hold runs (0..254), 255 once when it fires (the board flashes the pill); optional, firmware 2.6 (#1534) |
 | `0x14 LED_LEVEL` | segno → board | `level 1..255` of full brightness, for the pills and the ring — when it changes and, once the app has set one, before the `STATE` that answers each `HELLO`; optional, firmware 2.7 (#1564) |
@@ -381,7 +373,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0a 04 (HELLO, protocol 12, fw 2.10), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0b 05 (HELLO, protocol 12, fw 2.11), once a second
 ```
 
 ## Bring-up record

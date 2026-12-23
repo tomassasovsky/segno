@@ -2,11 +2,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/common/system_glyphs.dart';
+import 'package:segno/common/system_steps.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Plymouth field behind the Saving face and the terminal faces, on both
-/// screens.
+/// Plymouth field behind the Track display's power faces. The main screen's
+/// faces stand on the redesign's ground ([SystemPalette.ground]).
 const Color kPowerGoodbyeFill = Color(0xFF08080A);
 
 /// What the Track display shows for [state] (pen 32). It keeps the track
@@ -111,14 +113,20 @@ class PowerGoodbye extends StatelessWidget {
     return AbsorbPointer(
       child: ColoredBox(
         key: const Key('power_goodbye'),
-        color: kPowerGoodbyeFill,
-        child: Center(child: content),
+        color: context.systemPalette.ground,
+        // Drawn over the app, outside its routes: the Material gives the
+        // faces the theme's text style in place of the app's error style.
+        child: Material(
+          type: MaterialType.transparency,
+          child: AppTextDefaults(child: Center(child: content)),
+        ),
       ),
     );
   }
 }
 
-/// "Saving `session`", the step list and the bar.
+/// "Saving `session`", the steps, and what comes after (the SysSaving
+/// board).
 class _SavingFace extends StatelessWidget {
   const new({required this.state});
 
@@ -127,103 +135,50 @@ class _SavingFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final steps = state.steps;
     final current = steps.indexOf(state.step!);
     final session = state.session;
     return Column(
       key: const Key('power_saving'),
       mainAxisSize: MainAxisSize.min,
+      spacing: 56,
       children: [
         AppText(
           session == null ? l10n.powerSaving : l10n.powerSavingSession(session),
           textAlign: TextAlign.center,
-          style: _style(surface.textPrimary, 36, FontWeight.w600),
+          style: TextStyle(
+            color: context.stagePalette.ink,
+            fontSize: 56,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        const SizedBox(height: 40),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < steps.length; i++) ...[
-              if (i > 0) const SizedBox(height: 20),
-              _StepRow(
+        SystemSteps(
+          steps: [
+            for (var i = 0; i < steps.length; i++)
+              (
                 label: powerStepLabel(l10n, steps[i], done: i < current),
                 progress: i < current
-                    ? _StepProgress.done
+                    ? SystemStepProgress.done
                     : i == current
-                    ? _StepProgress.current
-                    : _StepProgress.pending,
+                    ? SystemStepProgress.now
+                    : SystemStepProgress.todo,
               ),
-            ],
           ],
         ),
-        const SizedBox(height: 40),
-        _ProgressBar(value: state.progress, width: 440),
-      ],
-    );
-  }
-}
-
-enum _StepProgress { done, current, pending }
-
-/// One step: a green check once done, a spinner while current, a muted ring
-/// before.
-class _StepRow extends StatelessWidget {
-  const new({required this.label, required this.progress});
-
-  final String label;
-  final _StepProgress progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final marker = switch (progress) {
-      _StepProgress.done => Icon(
-        Icons.check,
-        key: const Key('power_step_done'),
-        size: 28,
-        color: Theme.of(context)
-            .extension<LooperTheme>()!
-            .waveformColor(LooperMeterState.playing),
-      ),
-      _StepProgress.current => Padding(
-        key: const Key('power_step_current'),
-        padding: const EdgeInsets.all(3),
-        child: CircularProgressIndicator(
-          strokeWidth: 2.5,
-          color: surface.accent,
-          backgroundColor: surface.line,
-        ),
-      ),
-      _StepProgress.pending => Container(
-        key: const Key('power_step_pending'),
-        margin: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: surface.line, width: 2.5),
-        ),
-      ),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox.square(dimension: 28, child: marker),
-        const SizedBox(width: 16),
         AppText(
-          label,
-          style: _style(switch (progress) {
-            _StepProgress.done => surface.textSecondary,
-            _StepProgress.current => surface.textPrimary,
-            _StepProgress.pending => surface.textMuted,
-          }, 24),
+          state.action == PowerAction.restart
+              ? l10n.powerSavingThenRestart
+              : l10n.powerSavingThenOff,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.systemPalette.faint, fontSize: 26),
         ),
       ],
     );
   }
 }
 
-/// The ring, "Safe to switch off", the saved line and the unplug line.
+/// The green ring, "Safe to switch off", the saved line and the unplug line
+/// (the SysSafeOff board).
 class _SafeToSwitchOffFace extends StatelessWidget {
   const new({required this.state, required this.unplugToApply});
 
@@ -233,37 +188,41 @@ class _SafeToSwitchOffFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final saved = _savedLine(context, state);
     return Column(
       key: const Key('power_safe_to_switch_off'),
       mainAxisSize: MainAxisSize.min,
+      spacing: 36,
       children: [
-        const _CheckRing(diameter: 112),
-        const SizedBox(height: 32),
+        Container(
+          key: const Key('power_check_ring'),
+          width: 180,
+          height: 180,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: context.systemPalette.green, width: 6),
+          ),
+          child: SystemGlyphIcon(
+            SystemGlyph.check,
+            size: 96,
+            color: context.systemPalette.green,
+            stroke: 2.4,
+          ),
+        ),
         AppText(
           l10n.powerSafeToSwitchOff,
           textAlign: TextAlign.center,
-          style: _style(surface.textPrimary, 48, FontWeight.w600),
+          style: _faceTitle(context),
         ),
-        if (saved != null) ...[
-          const SizedBox(height: 16),
-          AppText(
-            saved,
-            key: const Key('power_saved_at'),
-            textAlign: TextAlign.center,
-            style: _style(surface.textSecondary, 24),
+        if (saved != null || unplugToApply)
+          _FaceLines(
+            lines: [
+              if (saved != null) (const Key('power_saved_at'), saved),
+              if (unplugToApply)
+                (const Key('power_unplug_to_apply'), l10n.powerUnplugToApply),
+            ],
           ),
-        ],
-        if (unplugToApply) ...[
-          const SizedBox(height: 12),
-          AppText(
-            l10n.powerUnplugToApply,
-            key: const Key('power_unplug_to_apply'),
-            textAlign: TextAlign.center,
-            style: _style(surface.textSecondary, 24),
-          ),
-        ],
       ],
     );
   }
@@ -279,34 +238,58 @@ class _RestartingFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final saved = _savedLine(context, state);
-    final sub = _style(surface.textSecondary, 24);
     return Column(
       key: const Key('power_restarting'),
       mainAxisSize: MainAxisSize.min,
+      spacing: 36,
       children: [
         AppText(
           l10n.powerRestarting,
           textAlign: TextAlign.center,
-          style: _style(surface.textPrimary, 48, FontWeight.w600),
+          style: _faceTitle(context),
         ),
-        if (saved != null) ...[
-          const SizedBox(height: 16),
+        _FaceLines(
+          lines: [
+            if (saved != null) (const Key('power_saved_at'), saved),
+            (
+              const Key('power_installing_update'),
+              l10n.powerInstallingUpdate(version),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+TextStyle _faceTitle(BuildContext context) => TextStyle(
+  color: context.stagePalette.ink,
+  fontSize: 64,
+  // Inter's normal line height, as the boards' browser lays it out.
+  height: 1.21,
+  fontWeight: FontWeight.w700,
+);
+
+/// The muted 30 px lines under a terminal face's title, 12 apart.
+class _FaceLines extends StatelessWidget {
+  const new({required this.lines});
+
+  final List<(Key, String)> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        for (final (key, line) in lines)
           AppText(
-            saved,
-            key: const Key('power_saved_at'),
+            line,
+            key: key,
             textAlign: TextAlign.center,
-            style: sub,
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 30),
           ),
-        ],
-        const SizedBox(height: 8),
-        AppText(
-          l10n.powerInstallingUpdate(version),
-          key: const Key('power_installing_update'),
-          textAlign: TextAlign.center,
-          style: sub,
-        ),
       ],
     );
   }
@@ -329,8 +312,8 @@ String? _savedLine(BuildContext context, PowerState state) {
 /// the bare field of a plain restart. No Segno logo (owner, #1543). Draws
 /// nothing for [ReadoutGoodbye.none].
 ///
-/// Proportional like `ConsoleReadoutView`: every figure is the 1024x600
-/// design's, times the limiting-axis scale against it.
+/// Proportional: every figure is the 1024x600 design's, times the
+/// limiting-axis scale against it.
 class ReadoutGoodbyeFace extends StatelessWidget {
   /// Creates a [ReadoutGoodbyeFace] for [readout].
   const new({required this.readout, super.key});

@@ -41,6 +41,7 @@
 #include "../host/plugin_slot.h" /* le_plugin_slot_destroy (teardown of slots) */
 #include "engine_fx.h" /* effects DSP island: chain runner, reset/free, latency */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_live.h"  /* le_live_reset (SEG-125) */
 #include "engine_instruments.h" /* instrument synth lifecycle (#1197) */
 #include "engine_internal.h"
 #include "engine_miniaudio.h"
@@ -425,6 +426,9 @@ static void le_output_bus_reset(le_output_bus* o) {
   store_f32(&o->a_bal_gl_bits, 1.0f);
   store_f32(&o->a_bal_gr_bits, 1.0f);
   le_fx_bus_reset(&o->fx);
+  o->fault_wait = 0;
+  o->reset_wait = 0;
+  o->fx.fx.broken = 0;
 }
 
 /* Clamps a requested device shape to the engine's working ranges: the one
@@ -451,6 +455,9 @@ static void le_clamp_shape(int32_t* sample_rate, int32_t* input_channels,
  * other engine field moves — the first step of both le_engine_configure and
  * a retained reopen. */
 static void le_engine_quiesce_workers(le_engine* engine) {
+  /* A capture this reconfigure ends keeps the images it played (SEG-50):
+   * staged while the slots still hold them. */
+  le_perf_stage_ending(engine);
   /* Loop-stage wet cache (part 2, [R2](d)): join the render worker and free
    * every cache allocation BEFORE any pool buffer is freed or re-pointed —
    * the worker's enqueue copies read pool memory, and the entries' wet buffers
@@ -541,7 +548,7 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_rec_master_len, 0);
   engine->retime_len = 0;
   engine->retime_frac = 0.0;
-  store_i32(&engine->a_retime_len, 0);
+  store_i32(&engine->a_dormant_len, 0);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
     /* Track transport: one lane active by default, empty, one base loop. */
@@ -579,6 +586,8 @@ static int le_engine_reset_material(le_engine* engine,
     tr->log_play_len = 0;
     tr->span_clock = 0;
     store_i32(&tr->a_span_clock, 0);
+    store_i32(&tr->a_back_lap, 0);
+    store_i32(&engine->a_bounce_lap[t], 0);
     store_i32(&tr->a_undo_depth, 0);
     store_i32(&tr->a_clear_restore, 0);
     store_i32(&tr->a_redo_depth, 0);
@@ -728,7 +737,9 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->tail_spare_next = 0; /* #1773: a reopen spares no tail */
     tr->park = 0; /* #1782 */
     tr->gate_spared = 0;
+    tr->stop_muted = 0; /* SEG-125 */
     tr->once_current_pass = 0;
+    tr->once_lag = 0.0;
     tr->length_preset_target_frames = 0;
     tr->pending_record = 0;
     tr->pending_trigger = 0;
@@ -788,7 +799,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&tr->a_clear_generation, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_clear_fade_amount, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_clear_len, 0, memory_order_relaxed);
-    atomic_store_explicit(&tr->a_clear_master_len, 0, memory_order_relaxed);
+    atomic_store_explicit(&tr->a_clear_span, 0, memory_order_relaxed);
     tr->cancel_pending = 0;
     tr->length_pending = 0; /* #1168: an unapplied edit dies with the ring */
     tr->depth_republish = 0;
@@ -798,6 +809,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->pending_target = LE_TRACK_EMPTY;
     tr->pending_len = 0;
     tr->pending_master_len = 0;
+    tr->pending_lap = 0;
     tr->pending_anchor = 0;
     tr->pending_anchor_cmd = 0;
     tr->empty_command = 0;
@@ -885,6 +897,16 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
       (size_t)engine->lat_buf_cap * sizeof(float));
   engine->lat_buf_pos = 0;
   if (engine->lat_buf == NULL) engine->lat_buf_cap = 0;
+  /* A snapped close's saved heads (SEG-226): every lane's clean and heard
+   * planes, one seam each. Prefaulted: the callback writes them. */
+  le_rt_free(engine->snap_head);
+  engine->snap_head_cap = sample_rate / 100;
+  engine->snap_head = (float*)le_rt_alloc_prefaulted(
+      (size_t)LE_MAX_LANES * 3u * (size_t)engine->snap_head_cap *
+      sizeof(float));
+  if (engine->snap_head == NULL) engine->snap_head_cap = 0;
+  engine->snap_save_ch = -1;
+  engine->snap_rec_ready = 0;
   /* Transport POSITION only: the loop clock's length is material
    * (le_engine_reset_material). A new session always starts at the loop
    * head, which is also where a retained reopen parks its stopped loops. */
@@ -961,6 +983,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     le_clock_follow_reset(&engine->clock_follow, load_i32(&engine->a_ts_den));
     store_i32(&engine->a_clock_state, LE_CLOCK_STATE_WAITING);
   }
+  le_clock_lock_reset(engine);
   /* Callback telemetry + the flat dropout tally (#722), cleared together and
    * per session. Rate 0 = INERT on purpose: the device is not open yet at
    * configure time (le_engine_start calls le_engine_configure_callback_budget
@@ -1015,6 +1038,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     store_f32(&engine->a_in_peak_ch_bits[c], 0.0f);
     store_f32(&engine->a_out_peak_ch_bits[c], 0.0f);
   }
+  le_live_reset(engine);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     store_i32(&engine->tracks[t].a_solo, 0);
     memset(&engine->tracks[t].pending_image, 0, sizeof(le_record_image));
@@ -1163,6 +1187,9 @@ int32_t le_engine_reopen_configured(le_engine* engine, int32_t sample_rate,
   if (engine->fade_lifetime == UINT64_MAX) return LE_ERR_INVALID;
   le_clamp_shape(&sample_rate, &input_channels, &output_channels,
                  &max_loop_frames);
+  /* A Bounce the callback never applied is taken back whole (#1202), so its
+   * tracks are not half-applied and keep their takes. */
+  le_bounce_abandon_all(engine);
   uint32_t drop_mask = 0u;
   const int32_t decision = le_engine_reopen_outcome(engine, sample_rate,
                                                     max_loop_frames, &drop_mask);
@@ -1634,6 +1661,7 @@ void le_engine_destroy(le_engine* engine) {
   }
   le_fx_free_kind_table(&engine->all_tracks.fx);
   le_rt_free(engine->lat_buf);
+  le_rt_free(engine->snap_head);
   le_instruments_destroy(engine); /* the synth and its buses (#1197) */
   /* The device is already closed (no audio thread), so the performance-capture
    * rings — including any left retracted-but-allocated by a disarm that could
@@ -1769,6 +1797,7 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
                                       info.buffer_frames);
   le_latency_publish(engine, LE_LATENCY_IDLE);
   engine->lat_active = 0;
+  engine->lat_settle_remaining = 0;
   engine->lat_emit_remaining = 0;
   engine->lat_buf_pos = 0;
 

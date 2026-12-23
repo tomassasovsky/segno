@@ -186,7 +186,7 @@ class AppRuntime {
       takeLocked: () => takeLocked,
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
       // The session commands a control can be assigned, the Sessions face,
-      // and the pedal bindings a session saves and restores.
+      // each session load and the release of held momentaries.
       sessions: sessions.controls,
       // A pedal or MIDI arm records the same rig and names as the toolbar's.
       currentChains: currentChains,
@@ -225,21 +225,7 @@ class AppRuntime {
         instruments: this.instruments,
       ),
       controls: sessions.controls,
-      renameTracks: (names) async {
-        // Every name is tried, so one failed write does not leave the rest
-        // unwritten; the first failure is reported.
-        (Object, StackTrace)? failure;
-        for (final MapEntry(key: channel, value: name) in names.entries) {
-          try {
-            await tracks.rename(channel, name);
-          } on Object catch (error, stack) {
-            failure ??= (error, stack);
-          }
-        }
-        if (failure case (final error, final stack)) {
-          Error.throwWithStackTrace(error, stack);
-        }
-      },
+      renameTracks: tracks.renameAll,
       guards: guards,
     );
     backingView = BackingCubit(player: backingPlayer);

@@ -290,6 +290,7 @@ extension MidiControlEditing on ControlCubit {
   /// Pauses only the edited device, owned by one route/draft identity.
   void beginMidiEdit({required String device, required Object owner}) {
     _midiLearnTimer?.cancel();
+    _midiIncoming = const [];
     _retireMidi(device: device);
     _publishMidi(
       state.copyWith(
@@ -309,11 +310,13 @@ extension MidiControlEditing on ControlCubit {
   }
 
   /// Starts Learn on the edited device in an explicit format and wire
-  /// channel; the mapping it learns names that device.
+  /// channel, hearing only [kind] when one is given; the mapping it learns
+  /// names that device.
   void startMidiLearn(
     MidiProtocol protocol, {
     required Object owner,
     int? channel,
+    ControllerSourceKind? kind,
   }) {
     final edit = state.midiEdit;
     if (edit == null ||
@@ -328,7 +331,12 @@ extension MidiControlEditing on ControlCubit {
     _publishMidi(
       state.copyWith(
         midiEdit: edit.withLearn(
-          MidiLearn(protocol: protocol, token: token, channel: channel),
+          MidiLearn(
+            protocol: protocol,
+            token: token,
+            channel: channel,
+            kind: kind,
+          ),
         ),
       ),
     );
@@ -378,8 +386,15 @@ extension MidiControlEditing on ControlCubit {
           };
     _midiLevelTimer?.cancel();
     _midiLevelTimer = null;
-    _publishMidi(state.copyWith(midiLevels: Map.unmodifiable(_midiLevels)));
+    _publishMidiReadings();
   }
+
+  void _publishMidiReadings() => _publishMidi(
+    state.copyWith(
+      midiLevels: Map.unmodifiable(_midiLevels),
+      midiEdit: state.midiEdit?.withIncoming(_midiIncoming),
+    ),
+  );
 
   /// A device whose capture opened, closed or reopened releases what its
   /// mappings hold; the other devices keep theirs.
@@ -417,7 +432,8 @@ extension MidiControlEditing on ControlCubit {
     if (edit?.device == device &&
         learn != null &&
         learn.isListening &&
-        (learn.channel == null || learn.channel == input.midiChannel)) {
+        (learn.channel == null || learn.channel == input.midiChannel) &&
+        (learn.kind == null || learn.kind == input.kind)) {
       final reading = _midiLearnDecoder.feed(device, input, learn.protocol);
       if (reading != null &&
           reading.delta != 0 &&
@@ -431,10 +447,23 @@ extension MidiControlEditing on ControlCubit {
                 protocol: learn.protocol,
                 token: learn.token,
                 channel: learn.channel,
+                kind: learn.kind,
                 reading: reading,
               ),
             ),
           ),
+        );
+      }
+    }
+    if (edit?.device == device) {
+      final received = _midiLearnDecoder.feed(
+        device,
+        input,
+        MidiProtocol.standard,
+      );
+      if (received != null) {
+        _midiIncoming = List.unmodifiable(
+          [received, ..._midiIncoming].take(MidiEdit.incomingLimit),
         );
       }
     }
@@ -453,7 +482,7 @@ extension MidiControlEditing on ControlCubit {
     }
     _midiLevelTimer ??= Timer(const Duration(milliseconds: 33), () {
       _midiLevelTimer = null;
-      _publishMidi(state.copyWith(midiLevels: Map.unmodifiable(_midiLevels)));
+      _publishMidiReadings();
     });
     if (!_midiCanDispatch(device)) return;
     final readings = [
@@ -463,6 +492,7 @@ extension MidiControlEditing on ControlCubit {
     if (readings.isEmpty) return;
     final revision = _midiIngressRevision;
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final origins = {
       for (final event in readings)
         event: _controlOrigins([
@@ -485,6 +515,7 @@ extension MidiControlEditing on ControlCubit {
           await _applyMidiProposals(
             _midiEngine.prepare(event),
             dispatched: origins[event],
+            bounces: bounces,
           );
         }
       }),
@@ -590,6 +621,7 @@ extension MidiControlEditing on ControlCubit {
   Future<void> _applyMidiProposals(
     List<MidiProposal> proposals, {
     _ControlOrigins? dispatched,
+    int? bounces,
   }) async {
     final session = _looper.sessionRevision;
     final feedbackActions = <ExternalActionResult>[];
@@ -644,10 +676,9 @@ extension MidiControlEditing on ControlCubit {
               final channels = List<int>.unmodifiable(
                 _channelsForAction(action),
               );
-              final applied = await _runAction(
-                action,
-                channels,
-                control: proposal.mappingId,
+              final applied = await _pressedAt(
+                bounces ?? _looper.bounceRevision,
+                () => _runAction(action, channels, control: proposal.mappingId),
               );
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
@@ -687,8 +718,8 @@ extension MidiControlEditing on ControlCubit {
               if (op is MidiParameterEnd) {
                 // A continuous/toggle contribution keeps its accepted sound,
                 // without acquiring new retirement priority or source lifetime.
-                final base = (#retained, target);
                 if (target is FxBindingTarget) {
+                  final base = (#retained, target);
                   final holders = _activationHolders[target];
                   final value = holders?[holder];
                   if (value != null &&
@@ -696,11 +727,14 @@ extension MidiControlEditing on ControlCubit {
                     holders![base] = value;
                   }
                 } else if (target is ControlValueTarget) {
-                  final holders = _parameterHolders[target];
-                  final value = holders?[holder];
-                  if (value != null &&
-                      value.order > (holders?[base]?.order ?? -1)) {
-                    holders![base] = value;
+                  for (final held in [target, ?_tiedTarget(target)]) {
+                    final holders = _parameterHolders[held];
+                    final base = (#retained, held);
+                    final value = holders?[holder];
+                    if (value != null &&
+                        value.order > (holders?[base]?.order ?? -1)) {
+                      holders![base] = value;
+                    }
                   }
                 }
                 _dropMidiHolder(row, target, holder);
@@ -760,6 +794,25 @@ extension MidiControlEditing on ControlCubit {
               }
           }
         }
+        // A tied parameter goes with the one that sets it, unless the
+        // proposal names it too. A release hands it to whatever else holds
+        // it, as it does the parameter itself.
+        final named = {for (final record in rows.values) record.target};
+        ControlValueTarget? tiedUnnamed(ControlValueTarget target) =>
+            switch (_tiedTarget(target)) {
+              final tied? when !named.contains(tied) => tied,
+              _ => null,
+            };
+        for (final record in rows.values) {
+          final target = record.target;
+          if (target is! ControlValueTarget || record.value == null) continue;
+          final tied = tiedUnnamed(target);
+          if (tied == null) continue;
+          values[tied] = record.ending
+              ? _survivingParameter(tied, excluding: record.holder) ??
+                    record.value!
+              : values[target]!;
+        }
         final recorded = <int>{};
         void recordAccepted() {
           for (final index
@@ -798,10 +851,14 @@ extension MidiControlEditing on ControlCubit {
                   );
                 case final ControlValueTarget target:
                   if (_isSharedValue(target)) _retireMixBaseline(target);
-                  (_parameterHolders[target] ??= {})[holder] = (
-                    value: values[target]!,
-                    order: ++_activationOrder,
-                  );
+                  for (final held in [target, ?tiedUnnamed(target)]) {
+                    if (values[held] case final value?) {
+                      (_parameterHolders[held] ??= {})[holder] = (
+                        value: value,
+                        order: ++_activationOrder,
+                      );
+                    }
+                  }
               }
             }
           }
@@ -979,12 +1036,19 @@ extension MidiControlEditing on ControlCubit {
         _activationBase.remove(target);
       }
     } else if (target is ControlValueTarget) {
-      _parameterHolders[target]?.remove(holder);
+      // The holder is this row's alone. It may hold a tied parameter too.
+      for (final holders in _parameterHolders.values) {
+        holders.remove(holder);
+      }
     }
     _midiReleasedValues.remove(holder);
     _midiHolderKeys.remove(row);
     _midiTargets.remove(row);
   }
+
+  /// The parameter a write to [target] moves with it (`fxTiedTarget`).
+  ControlValueTarget? _tiedTarget(ControlValueTarget target) =>
+      target is FxParamTarget ? _looper.fxTiedTarget(target) : null;
 
   /// A MIDI value for [target], as what the binding writes: an owned
   /// value's own coercion, or for an effect parameter the chain's setting for
@@ -1050,8 +1114,8 @@ extension MidiControlEditing on ControlCubit {
         order = entry.value.order;
       }
     }
-    if (winner is MappingTrigger) {
-      return _externalMixReleased[_externalInput(winner)]?[target];
+    if (_externalMixReleased[winner] case final released?) {
+      return released[target];
     }
     return _midiReleasedValues[winner];
   }
@@ -1094,8 +1158,13 @@ extension MidiControlEditing on ControlCubit {
     _syncMidiDurableFx();
   }
 
-  double? _readControlValue(ControlValueTarget target) =>
-      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
+  double? _readControlValue(ControlValueTarget target) => switch (target) {
+    OwnedValueTarget() => _owned.read(target),
+    // A turn builds on the last one, also while a Bounce holds it back.
+    MixValueTarget() =>
+      _mixSettings.waitingValue(target) ?? _live.value(target),
+    _ => _live.value(target),
+  };
 
   bool _controlValueResolves(
     ControlValueTarget target, {
@@ -1139,10 +1208,14 @@ extension MidiControlEditing on ControlCubit {
       }
     }
     _parameterHolders.remove(target);
-    for (final input in PedalCtrlInput.values) {
-      _externalHeldTargets[input]?.remove(target);
-      _externalMixReleased[input]?.remove(target);
-      _externalNumericReleases[input]?.remove(target);
+    for (final held in _externalHeldTargets.values) {
+      held.remove(target);
+    }
+    for (final released in _externalMixReleased.values) {
+      released.remove(target);
+    }
+    for (final released in _externalNumericReleases.values) {
+      released.remove(target);
     }
   }
 
@@ -1167,14 +1240,14 @@ extension MidiControlEditing on ControlCubit {
       }
     }
     targets.forEach(_parameterHolders.remove);
-    for (final input in PedalCtrlInput.values) {
-      _externalHeldTargets[input]?.removeAll(targets);
-      _externalMixReleased[input]?.removeWhere(
-        (target, _) => targets.contains(target),
-      );
-      _externalNumericReleases[input]?.removeWhere(
-        (target, _) => targets.contains(target),
-      );
+    for (final held in _externalHeldTargets.values) {
+      held.removeAll(targets);
+    }
+    for (final released in _externalMixReleased.values) {
+      released.removeWhere((target, _) => targets.contains(target));
+    }
+    for (final released in _externalNumericReleases.values) {
+      released.removeWhere((target, _) => targets.contains(target));
     }
     // Only the sources mapping an invalidated target lose their baseline.
     for (final jack in PedalCtrlJack.values) {

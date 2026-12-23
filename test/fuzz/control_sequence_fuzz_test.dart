@@ -841,7 +841,7 @@ void main() {
     });
 
     test('FX mode: track stomps carry chain state into the trackLeds, and '
-        'Stop is inert (part 5b, #1229)', () {
+        'Stop stops the loop without touching a chain (part 5b, #1229)', () {
       _inHarness((h, fa) {
         h
           ..run(const [_Tap(PedalButton.recPlay)], fa)
@@ -873,8 +873,9 @@ void main() {
             channel: 2,
             effects: [BuiltInEffect(type: TrackEffectType.reverb)],
           );
-        // Stop is inert in FX mode now (pen 10/03, #1229): the former panic
-        // is the Track FX off command. No chain changes, no LED goes dark.
+        // Stop keeps its job in FX mode (FxPedals): it stops the loop. It is
+        // not the Track FX off command (#1229): no chain changes, no LED
+        // goes dark.
         h
           ..settle(fa)
           ..run(const [_Tap(PedalButton.stop)], fa)
@@ -885,13 +886,12 @@ void main() {
         for (final channel in [1, 2]) {
           expect(h.frame.trackLeds[channel], PedalTrackLed.blue);
         }
-        // ...and the loop is untouched: Stop never stops the transport here.
-        expect(h.looper.tracks[0].state, TrackState.playing);
+        expect(h.looper.tracks[0].state, TrackState.stopped);
       });
     });
 
-    test('FX mode: Clear and Rec/Play are inert — a stray stomp cannot erase '
-        'the set (part 5b)', () {
+    test('FX mode: Clear is inert — a stray stomp cannot erase the set — and '
+        'Rec/Play keeps its job (part 5b)', () {
       _inHarness((h, fa) {
         h
           ..run(const [_Tap(PedalButton.recPlay)], fa)
@@ -901,10 +901,14 @@ void main() {
           ..run(const [_SetMode(InteractionMode.fx)], fa)
           ..settle(fa)
           ..run(const [_Tap(PedalButton.clear)], fa)
-          ..run(const [_Tap(PedalButton.recPlay)], fa)
           ..settle(fa);
         expect(h.looper.tracks[0].state, TrackState.playing); // still there
         expect(h.control.state.mode, InteractionMode.fx); // no home-and-reset
+        h
+          ..run(const [_Tap(PedalButton.recPlay)], fa)
+          ..settle(fa);
+        expect(h.looper.tracks[0].state, TrackState.overdubbing);
+        expect(h.control.state.mode, InteractionMode.fx);
       });
     });
 

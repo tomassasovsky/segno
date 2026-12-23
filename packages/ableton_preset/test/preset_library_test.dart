@@ -244,6 +244,114 @@ void main() {
     expect([for (final entry in entries) entry.name], ['A', 'B']);
   });
 
+  test('keeps the wavetables it finds, and lists only the presets', () async {
+    write('Instruments/Drift/Bass/Deep.adv', drift());
+    write('Wavetables/Vector_Sprite_Retro Chip.wav', const [1, 2, 3]);
+    write('Samples/Kick.wav', const [1, 2, 3]);
+    final kept = Directory.systemTemp.createTempSync('preset_library_kept_');
+    addTearDown(() => kept.deleteSync(recursive: true));
+    final library = await PresetLibrary.scan(
+      root,
+      wavetablesInto: LiveWavetables(kept),
+    );
+    expect([for (final entry in library.entries) entry.name], ['Deep']);
+    expect(
+      [for (final file in kept.listSync()) p.basename(file.path)],
+      ['Vector_Sprite_Retro Chip.wav'],
+    );
+  });
+
+  group('with samplesInto', () {
+    late Directory kept;
+
+    setUp(() {
+      kept = Directory.systemTemp.createTempSync('preset_library_samples_');
+    });
+
+    tearDown(() => kept.deleteSync(recursive: true));
+
+    List<int> sampler(List<String> places) => gzipped(
+      samplerPreset('OriginalSimpler', [
+        for (final at in places) samplePart(at),
+      ]),
+    );
+
+    File keptAt(String place) =>
+        File(p.joinAll([kept.path, ...p.posix.split(place)]));
+
+    test('copies each sample a preset names from the drive', () async {
+      write('Presets/Keys.adv', sampler(['Samples/Keys/A.wav', '../x.wav']));
+      write(
+        'Presets/More.adv',
+        sampler(['Samples/Keys/A.wav', 'Samples/B.aif']),
+      );
+      write('Library/Samples/Keys/A.wav', const [1, 2]);
+      // Found at the drive's top when no library folder holds it.
+      write('Samples/B.aif', const [3]);
+      write('Samples/Unnamed.wav', const [4]);
+      var released = false;
+      final library = await PresetLibrary.scan(
+        root,
+        samplesInto: LiveSamples(kept),
+        filesRead: () => released = true,
+      );
+      expect(released, isTrue);
+      expect(library.entries, hasLength(2));
+      expect(keptAt('Samples/Keys/A.wav').readAsBytesSync(), [1, 2]);
+      expect(keptAt('Samples/B.aif').readAsBytesSync(), [3]);
+      expect(keptAt('Samples/Unnamed.wav').existsSync(), isFalse);
+    });
+
+    test("copies the samples an Impulse preset's slots hold, with their "
+        'analysis files', () async {
+      write(
+        'Presets/Kit.adv',
+        gzipped(impulsePreset(['Samples/Kit/Kick.wav', null, 'Samples/S.aif'])),
+      );
+      write('Library/Samples/Kit/Kick.wav', const [1]);
+      write('Library/Samples/Kit/Kick.wav.asd', const [6, 73]);
+      write('Samples/S.aif', const [2]);
+      await PresetLibrary.scan(root, samplesInto: LiveSamples(kept));
+      expect(keptAt('Samples/Kit/Kick.wav').readAsBytesSync(), [1]);
+      expect(keptAt('Samples/Kit/Kick.wav.asd').readAsBytesSync(), [6, 73]);
+      expect(keptAt('Samples/S.aif').readAsBytesSync(), [2]);
+      expect(keptAt('Samples/S.aif.asd').existsSync(), isFalse);
+    });
+
+    test('skips a sample no folder holds', () async {
+      write('Keys.adv', sampler(['Samples/Gone.wav']));
+      await PresetLibrary.scan(root, samplesInto: LiveSamples(kept));
+      expect(kept.listSync(), isEmpty);
+    });
+
+    test('stops when asked while copying', () async {
+      write('Keys.adv', sampler(['Samples/A.wav']));
+      write('Samples/A.wav', const [1]);
+      // The last time a whole scan asks is before the copy.
+      var asks = 0;
+      final probe = Directory.systemTemp.createTempSync('preset_probe_');
+      addTearDown(() => probe.deleteSync(recursive: true));
+      await PresetLibrary.scan(
+        root,
+        samplesInto: LiveSamples(probe),
+        stopped: () {
+          asks++;
+          return false;
+        },
+      );
+      var asked = 0;
+      await expectLater(
+        PresetLibrary.scan(
+          root,
+          samplesInto: LiveSamples(kept),
+          stopped: () => ++asked >= asks,
+        ),
+        throwsA(isA<PresetScanStopped>()),
+      );
+      expect(keptAt('Samples/A.wav').existsSync(), isFalse);
+    });
+  });
+
   test('lists nothing for a folder that does not exist', () async {
     final library = await PresetLibrary.scan(
       Directory(p.join(root.path, 'none')),

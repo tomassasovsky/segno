@@ -6,25 +6,31 @@ import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_list.dart';
+import 'package:segno/library/view/library_manage.dart';
+import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
+import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// The full-screen Library (pen `01 CURRENT UX` 19/01): saved sessions with
 /// search, folders and a preview that never loads, and the Audio section
-/// (pen 18/01) with recordings and session mixdowns.
+/// (`LibAudio`) with recordings and session exports.
 ///
 /// Provides the page's [LibraryCubit], selecting the current session, and
 /// re-reads the session catalog so the list is fresh. The Audio section's
@@ -126,8 +132,8 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
-  /// Shows [section]: Audio reads its folders afresh each time it shows,
-  /// and leaving it ends its Preview.
+  /// Shows [section]: Audio reads its lists afresh each time it shows, and
+  /// leaving it ends its Listen.
   void _show(BuildContext context, LibrarySection section) {
     final library = context.read<LibraryCubit>();
     if (library.state.section == section) return;
@@ -141,7 +147,6 @@ class _LibraryViewState extends State<LibraryView> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final audio = context.select<LibraryCubit, bool>(
       (c) => c.state.section == LibrarySection.audio,
     );
@@ -185,7 +190,8 @@ class _LibraryViewState extends State<LibraryView> {
           listener: (context, _) =>
               unawaited(context.read<SessionCubit>().refreshSessions()),
         ),
-        // A track that starts recording ends Listen and Preview (plan D10).
+        // A track that starts recording ends Listen in both sections (plan
+        // D10).
         BlocListener<LooperBloc, LooperState>(
           listenWhen: trackStartedCapturing,
           listener: (context, _) {
@@ -206,60 +212,89 @@ class _LibraryViewState extends State<LibraryView> {
                   current.error == SessionError.newLoopNotSaved),
           listener: (_, _) => _toTracks(),
         ),
+        // The 19/05 line says when Internal is nearly full, and its space is
+        // read on occasions only: read it as a save fails (SEG-174).
+        BlocListener<SessionCubit, SessionState>(
+          listenWhen: (previous, current) =>
+              previous.failureCount != current.failureCount &&
+              current.error == SessionError.saveFailed,
+          listener: (context, _) =>
+              unawaited(context.read<StorageCubit>().refresh()),
+        ),
       ],
       // The listeners hold in both sections: a footswitch, a recording
       // track and a New session act the same from Audio.
       child: Material(
         type: MaterialType.transparency,
-        child: LoopSettingsFrame(
-          key: const Key('library_page'),
-          tabs: LibrarySectionTabs(onShow: (s) => _show(context, s)),
-          // The Audio section (pen 18/01): its title follows the export in
-          // front of the player (20/08 `Exporting audio`, 20/12 `Exported to
-          // USB`).
-          title: audio
-              ? switch (context.select<LibraryAudioCubit, LibraryAudioExport?>(
-                  (c) => c.state.export,
-                )) {
-                  LibraryExportRunning() => l10n.libraryAudioExporting,
-                  LibraryExportDone() => l10n.libraryAudioExported,
-                  _ => l10n.libraryAudioTitle,
-                }
-              : l10n.libraryTitle,
-          onBack: () => Navigator.pop(context),
-          onStage: _toTracks,
-          actions: audio ? null : const LibraryActions(),
-          children: audio
-              ? const [
-                  Positioned(
-                    left: 0,
-                    top: 128,
-                    right: 0,
-                    height: 820,
-                    child: LibraryAudioTab(),
-                  ),
-                ]
-              : [
-                  // 19/05 shortens the layout by 60 to make room for the line.
-                  Positioned(
-                    left: 0,
-                    top: 128,
-                    right: 0,
-                    height: failure != null ? 760 : 820,
-                    child: const LibrarySessionsTab(),
-                  ),
-                  if (failure != null)
-                    Positioned(
-                      left: 0,
-                      top: 916,
-                      right: 0,
-                      height: 33,
-                      child: LibraryFailureLine(
-                        failure: failure,
-                        refusedBy: session.refusedBy,
+        child: ColoredBox(
+          color: context.stagePalette.band,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox.fromSize(
+                key: const Key('library_page'),
+                size: kLibraryCanvas,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    NoticeBar(
+                      restingRule: context.stagePalette.bandRule,
+                      // The backup shows its progress on the Library's own
+                      // view and card, not twice.
+                      leaves: const {AppNoticeId.backup},
+                      child: LibraryHeader(
+                        leading: LibraryHeaderButton.close(
+                          key: const Key('library_close'),
+                          semanticLabel: context.l10n.close,
+                          onTap: _toTracks,
+                        ),
+                        title: Row(
+                          children: [
+                            LibrarySectionTabs(
+                              onShow: (s) => _show(context, s),
+                            ),
+                            const SizedBox(width: 24),
+                            // The app's messages (#1562), in the band.
+                            const Expanded(
+                              child: NoticeBarMessage(
+                                leaves: {AppNoticeId.backup},
+                              ),
+                            ),
+                          ],
+                        ),
+                        trailing: audio
+                            ? const [LibraryAudioSearch()]
+                            : const [
+                                LibrarySessionSearch(),
+                                LibraryNewSessionButton(),
+                              ],
                       ),
                     ),
-                ],
+                    Expanded(
+                      child: audio
+                          ? const LibraryAudioTab()
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const LibrarySessionList(),
+                                Expanded(
+                                  child: LibraryPreviewCard(
+                                    failure: failure == null
+                                        ? null
+                                        : LibraryFailureLine(
+                                            failure: failure,
+                                            refusedBy: session.refusedBy,
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -280,9 +315,10 @@ bool trackStartedCapturing(LooperState previous, LooperState current) {
   return false;
 }
 
-/// The Library's crumb tabs: `Sessions` and `Audio`, 180 x 64 each.
+/// The header's two titles, `Sessions` and `Audio`, 36/800 and 28 apart:
+/// the section on screen in ink, the other muted, a tap away.
 class LibrarySectionTabs extends StatelessWidget {
-  /// Creates the tabs; [onShow] switches the section.
+  /// Creates the titles; [onShow] switches the section.
   const new({required this.onShow, super.key});
 
   /// Shows a section.
@@ -297,26 +333,80 @@ class LibrarySectionTabs extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        LoopChoiceButton(
+        LibrarySectionTitle(
           key: const Key('library_tab_sessions'),
           label: l10n.librarySessions,
-          selected: section == LibrarySection.sessions,
+          shown: section == LibrarySection.sessions,
           onTap: () => onShow(LibrarySection.sessions),
-          width: 180,
-          height: 64,
         ),
-        SizedBox(width: context.spacing.md),
-        LoopChoiceButton(
+        const SizedBox(width: 28),
+        LibrarySectionTitle(
           key: const Key('library_tab_audio'),
           label: l10n.libraryAudio,
-          selected: section == LibrarySection.audio,
+          shown: section == LibrarySection.audio,
           onTap: () => onShow(LibrarySection.audio),
-          width: 180,
-          height: 64,
         ),
       ],
     );
   }
+}
+
+/// The header's `Search sessions`.
+class LibrarySessionSearch extends StatelessWidget {
+  /// Creates the field.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) => LibrarySearchField(
+    key: const Key('library_search'),
+    label: context.l10n.librarySearchSessions,
+    query: context.select<LibraryCubit, String>((c) => c.state.query),
+    onSearch: context.read<LibraryCubit>().search,
+  );
+}
+
+/// One of the header's section titles, a tap target as tall as the header's
+/// buttons.
+class LibrarySectionTitle extends StatelessWidget {
+  /// Creates the title [label].
+  const new({
+    required this.label,
+    required this.shown,
+    required this.onTap,
+    super.key,
+  });
+
+  /// The section's name.
+  final String label;
+
+  /// Whether its section is on screen.
+  final bool shown;
+
+  /// Shows its section.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: shown,
+    label: label,
+    excludeSemantics: true,
+    child: LoopFocusable(
+      radius: 12,
+      onActivate: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 64,
+          child: Center(
+            widthFactor: 1,
+            child: LibraryTitle(label, muted: !shown),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The failures the Library reports on its 19/05 line.
@@ -363,6 +453,8 @@ LibraryFailure? libraryFailureOf(SessionState state) {
   if (state.failedSessionId != null) return null;
   return switch (state.error) {
     SessionError.bootPersistence => null,
+    // The stage's own Undo failed; the stage says so.
+    SessionError.audioNotRestored => null,
     SessionError.sampleRateMismatch ||
     SessionError.unsupportedVersion ||
     SessionError.unconvertible ||
@@ -399,7 +491,12 @@ class LibraryFailureLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final message = switch (failure) {
-      LibraryFailure.saveFailed => l10n.librarySaveFailed,
+      LibraryFailure.saveFailed => librarySaveFailedText(
+        l10n,
+        lowInternalSpace: context.select<StorageCubit, bool>(
+          (c) => c.state.lowInternalSpace,
+        ),
+      ),
       LibraryFailure.deleteCurrentRefused => l10n.libraryDeleteCurrentRefused,
       LibraryFailure.folderNotEmpty => l10n.libraryFolderNotEmpty,
       LibraryFailure.captureInProgress => l10n.libraryTakeStillRunning,
@@ -412,71 +509,35 @@ class LibraryFailureLine extends StatelessWidget {
     };
     return Semantics(
       liveRegion: true,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: AppText(
-          message,
-          key: const Key('library_failure'),
-          style: TextStyle(color: context.surface.rec, fontSize: 23, height: 1),
+      child: AppText(
+        message,
+        key: const Key('library_failure'),
+        style: TextStyle(
+          color: context.libraryPalette.failure,
+          fontSize: 22,
+          height: 1.4,
         ),
       ),
     );
   }
 }
 
-/// The title row's actions: the `Internal` / `USB` location segment and
-/// `New session`, which asks first (19/02) and is inert while another session
-/// action runs.
-class LibraryActions extends StatelessWidget {
-  /// Creates the Library's title-row actions.
+/// The header's `+ New session`, which asks first and is inert while
+/// another session action runs.
+class LibraryNewSessionButton extends StatelessWidget {
+  /// Creates the button.
   const new({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final location = context.select<LibraryCubit, LibraryLocation>(
-      (c) => c.state.location,
-    );
     final busy = context.select<SessionCubit, bool>(
       (c) => c.state.status == SessionStatus.working,
     );
-    final cubit = context.read<LibraryCubit>();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        LoopChoiceButton(
-          key: const Key('library_location_internal'),
-          label: l10n.libraryInternal,
-          selected: location == LibraryLocation.internal,
-          onTap: () => cubit.setLocation(LibraryLocation.internal),
-          width: 160,
-          height: 64,
-        ),
-        SizedBox(width: context.spacing.md),
-        LoopChoiceButton(
-          key: const Key('library_location_usb'),
-          label: l10n.libraryUsb,
-          selected: location == LibraryLocation.usb,
-          onTap: () => cubit.setLocation(LibraryLocation.usb),
-          width: 160,
-          height: 64,
-        ),
-        const SizedBox(width: 40),
-        Opacity(
-          // Inert while another session action runs, and drawn so.
-          opacity: busy ? context.surface.disabledOpacity : 1,
-          child: LoopOutlinedButton(
-            key: const Key('library_new_loop'),
-            // Wide enough for `New session` at the label size, and wider
-            // for a language whose words are longer.
-            width: 190,
-            fitLabel: true,
-            tone: LoopButtonTone.accent,
-            label: l10n.libraryNewLoop,
-            onTap: busy ? null : () => unawaited(startNewLoop(context)),
-          ),
-        ),
-      ],
+    return LibraryButton(
+      key: const Key('library_new_loop'),
+      look: LibraryButtonLook.primary,
+      label: context.l10n.libraryNewSessionButton,
+      onTap: busy ? null : () => unawaited(startNewLoop(context)),
     );
   }
 }

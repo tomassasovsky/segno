@@ -2000,3 +2000,25 @@ slot pins removed, the image staging removed, the shadow reclaim removed, and
 the state-command mark removed (reopen). Removing the lane-growth term from
 the busy rule survives: the routing preparation and the cache's readiness
 gate refuse the same case first, so the term is a second guard.
+
+### Tempo follow (SEG-212, `fix/bounce-follows-tempo`)
+
+Built as 4.6 describes. Before this the recipe used `a_len` for a source's
+span (4.4) and ignored its ratio to the song.
+
+- **Span and layout.** A source's span is `le_track_play_span`. The job stages
+  the recorded take, then one setup unit per lane lays it out over the span in
+  the order it is heard, so the prints, the Post states and Once count in song
+  frames. A span equal to the take keeps the old path, sample for sample.
+- **Pitch Unchanged renders its own stretch.** The plan has the job stage the
+  published SOURCE entry. It calls the cache worker's stretch with the same
+  seed, preset and fold instead, so a stopped track or one whose render is
+  still pending also renders at its own pitch. The result matches the live
+  output to 1e-6.
+- **Laps.** `le_render_take` returns a source's span, from which the callback
+  works out how far the tempo has moved since the render
+  (`le_render_ref_lap`).
+- **History.** A BOUNCE entry stores its lap, the lap and the clock of the take
+  that replaced it, and the recorded tempo and length.
+
+Transpose is still not printed, and `pending_mask` is never set.

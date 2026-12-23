@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,14 +29,17 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/cubit/fade_durations_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -45,9 +49,13 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
+
+class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
+    implements LooperBloc;
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
@@ -82,6 +90,50 @@ MidiMapping _mapping() => MidiMapping(
       low: 0.2,
       high: 0.8,
     ),
+  ],
+);
+
+/// The mapping the board draws: CC 22, all channels, one full level range.
+MidiMapping _boardMapping() => MidiMapping(
+  id: 'm1',
+  source: MidiSource(
+    device: 'usb',
+    kind: ControllerSourceKind.midiCc,
+    number: 22,
+  ),
+  behavior: MidiBehavior.continuous,
+  controls: [
+    MidiParameterControl(
+      key: const TrackVolumeTarget(0).canonicalString(),
+      low: 0,
+      high: const TrackVolumeTarget(0).mappingTop,
+    ),
+  ],
+);
+
+/// Several destinations of every shape.
+MidiMapping _fullMapping() => MidiMapping(
+  id: 'full',
+  source: _source,
+  behavior: MidiBehavior.continuous,
+  controls: [
+    MidiParameterControl(
+      key: const TrackVolumeTarget(0).canonicalString(),
+      low: 0.2,
+      high: 0.8,
+    ),
+    MidiParameterControl(
+      key: const FxChainTarget(FxAddress(stage: FxStage.track))
+          .canonicalString(),
+      low: 0,
+      high: 1,
+    ),
+    MidiParameterControl(
+      key: const DefaultDecayTarget().canonicalString(),
+      low: 0,
+      high: 1,
+    ),
+    MidiParameterControl(key: 'retired:parameter', low: 0.3, high: 0.7),
   ],
 );
 
@@ -133,6 +185,7 @@ void main() {
       ),
     );
     when(() => looper.sessionRevision).thenReturn(1);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(1);
     when(() => looper.laneCount(any())).thenReturn(1);
     when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -233,12 +286,21 @@ void main() {
     bool malformed = false,
     bool routeEntry = false,
     MidiMapping? savedMapping,
+    MidiMapping? extra,
     OneShotSnapshot? oneShotSnapshot,
     RecordStartSnapshot? recordStartSnapshot,
+    ClickModeSnapshot? clickModeSnapshot,
+    bool sheet = false,
+    Locale? locale,
+    TransportState transport = const TransportState(),
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
+    // The Learn row's dot moves for as long as it listens.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final settings = SettingsRepository(store: store);
@@ -255,7 +317,7 @@ void main() {
         jsonEncode({
           'version': 1,
           'enabled': true,
-          'mappings': [(savedMapping ?? _mapping()).toJson()],
+          'mappings': [(savedMapping ?? _mapping()).toJson(), ?extra?.toJson()],
         }),
       );
     }
@@ -273,6 +335,7 @@ void main() {
     addTearDown(() => unawaited(mix.close()));
     final tempo = MockClickTempoSettings();
     when(() => tempo.recordStartSnapshot).thenReturn(recordStartSnapshot);
+    when(() => tempo.clickModeSnapshot).thenReturn(clickModeSnapshot);
     if (recordStartSnapshot != null) {
       when(() => tempo.state).thenReturn(
         tempo.state.copyWith(
@@ -335,6 +398,13 @@ void main() {
       ),
       tunerSettings: TunerSettings(settings: settings),
     );
+    // The page reads the clock's tempo from here.
+    final looperBloc = _MockLooperBloc();
+    whenListen(
+      looperBloc,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(transport: transport),
+    );
     final tracks = TracksCubit(settings: settings);
     final midi = MidiSetupCubit(repository: devices);
     addTearDown(() => unawaited(control.close()));
@@ -352,6 +422,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),
             ),
@@ -368,6 +439,7 @@ void main() {
           ],
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
+            locale: locale,
             navigatorKey: routeEntry ? segnoNavigatorKey : null,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -375,6 +447,7 @@ void main() {
               fontFamily: SurfaceTheme.displayFont,
               brightness: Brightness.dark,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,
@@ -383,6 +456,8 @@ void main() {
             ),
             home: routeEntry
                 ? const Scaffold(body: Text('Stage root'))
+                : sheet
+                ? const SetupSheetPage(child: MidiControlsPage())
                 : const MidiControlsPage(),
           ),
         ),
@@ -394,6 +469,22 @@ void main() {
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)));
     await tester.pumpAndSettle();
+  }
+
+  /// CC [number] at [value] on channel 1.
+  Future<void> receive(WidgetTester tester, int number, int value) async {
+    messages.add(
+      MidiInputMessage(
+        const MidiInputSession('usb', 1),
+        RawControllerInput(
+          kind: ControllerSourceKind.midiCc,
+          id: number,
+          value: value,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
   }
 
   Future<void> shot(WidgetTester tester, String name) async {
@@ -409,6 +500,17 @@ void main() {
       await pump(tester, seeded: true);
       await shot(tester, 'connected');
     });
+    // Appearance › Setup opens as › Sheet: the page at full size in the
+    // sheet, its body scrolling.
+    testWidgets('in the Setup sheet', (tester) async {
+      await pump(tester, seeded: true, sheet: true);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_midi.png'),
+      );
+    }, skip: !rendersScreenshots);
+
     testWidgets('continuous range editor', (tester) async {
       await pump(tester, seeded: true);
       await tap(tester, 'midi_row_edit_m1');
@@ -524,12 +626,8 @@ void main() {
         ),
       );
       await tap(tester, 'midi_row_edit_m1');
-      expect(
-        find.byKey(Key('midi_range_low_${target.canonicalString()}')),
-        findsOneWidget,
-      );
-      expect(find.text('100%'), findsOneWidget);
-      expect(find.text('200%'), findsOneWidget);
+      expect(find.text('LO 100%'), findsOneWidget);
+      expect(find.text('HI 200%'), findsOneWidget);
       await shot(tester, 'click_range');
     });
     testWidgets('Playback range offers Loop and Once endpoints', (
@@ -556,10 +654,7 @@ void main() {
         ),
       );
       await tap(tester, 'midi_row_edit_m1');
-      expect(
-        find.byKey(Key('midi_range_low_${target.canonicalString()}')),
-        findsOneWidget,
-      );
+      await tap(tester, 'midi_control_${target.canonicalString()}');
       expect(find.text('Loop'), findsWidgets);
       expect(find.text('Once'), findsWidgets);
       await shot(tester, 'playback_range');
@@ -602,8 +697,8 @@ void main() {
         ),
       );
       await tap(tester, 'midi_row_edit_m1');
-      expect(find.text('Off · Keep layers'), findsNWidgets(2));
-      expect(find.text('100%'), findsNWidgets(2));
+      expect(find.text('LO Off · Keep layers'), findsNWidgets(2));
+      expect(find.text('HI 100%'), findsNWidgets(2));
       await shot(tester, 'decay_ranges');
     });
     testWidgets('Record length range reads Auto to 64 bars', (tester) async {
@@ -625,6 +720,7 @@ void main() {
       );
       await tap(tester, 'midi_row_edit_m1');
       final key = target.canonicalString();
+      await tap(tester, 'midi_control_$key');
       expect(find.byKey(Key('midi_range_low_$key')), findsOneWidget);
       expect(find.text('Auto'), findsWidgets);
       expect(find.text('64 bars'), findsWidgets);
@@ -652,6 +748,7 @@ void main() {
       expect(timing.state.recordTimingReady, isTrue);
       await tap(tester, 'midi_row_edit_m1');
       final key = target.canonicalString();
+      await tap(tester, 'midi_control_$key');
       expect(find.byKey(Key('midi_range_low_$key')), findsOneWidget);
       expect(find.text('Immediately'), findsWidgets);
       expect(find.text('1/16 note'), findsWidgets);
@@ -681,6 +778,7 @@ void main() {
         ),
       );
       await tap(tester, 'midi_row_edit_m1');
+      await tap(tester, 'midi_control_${target.canonicalString()}');
       expect(find.text('4 bars'), findsWidgets);
       expect(find.text('Off'), findsWidgets);
       await shot(tester, 'count_in_range');
@@ -696,16 +794,101 @@ void main() {
       );
       await shot(tester, 'decay_destination');
     });
-    testWidgets('explicit format before learning', (tester) async {
+    testWidgets('message formats', (tester) async {
       await pump(tester);
       await tap(tester, 'midi_add_mapping');
+      await tap(tester, 'midi_format');
       await shot(tester, 'formats');
     });
-    testWidgets('waiting for the learned source', (tester) async {
+    testWidgets('waiting for the first control', (tester) async {
       await pump(tester);
       await tap(tester, 'midi_add_mapping');
-      await tap(tester, 'midi_format_standard');
       await shot(tester, 'listening');
+    });
+    // The ExternalMidiLearn board: a saved mapping that listens again, with
+    // the last messages and the clock coming in.
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      testWidgets('the board, ${locale.languageCode}', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: _boardMapping(),
+          transport: const TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.external,
+          ),
+        );
+        await tap(tester, 'midi_row_edit_m1');
+        await tap(tester, 'midi_kind_midiCc');
+        for (final value in [74, 81, 88]) {
+          await receive(tester, 22, value);
+        }
+        await tap(tester, 'midi_learn');
+        await shot(tester, 'board_${locale.languageCode}');
+      });
+      testWidgets('learned, ${locale.languageCode}', (tester) async {
+        await pump(tester, locale: locale, savedMapping: _boardMapping());
+        await tap(tester, 'midi_row_edit_m1');
+        await tap(tester, 'midi_learn');
+        await receive(tester, 22, 88);
+        await tester.pumpAndSettle();
+        await shot(tester, 'learned_${locale.languageCode}');
+      });
+      testWidgets('a full editor, ${locale.languageCode}', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: _fullMapping(),
+          extra: _boardMapping(),
+        );
+        await tap(tester, 'midi_row_edit_full');
+        await tap(tester, 'midi_channel_all');
+        await tap(tester, 'midi_learn');
+        await receive(tester, 22, 88);
+        await tester.pumpAndSettle();
+        await tap(tester, 'midi_knob_false');
+        await tap(tester, 'midi_channel');
+        await tap(tester, 'midi_channel_15');
+        await tap(tester, 'midi_channel');
+        await tap(tester, 'midi_channel_0');
+        store.refuse = true;
+        await shot(tester, 'full_${locale.languageCode}');
+      });
+      testWidgets('one destination, ${locale.languageCode}', (tester) async {
+        await pump(tester, locale: locale, seeded: true);
+        await tap(tester, 'midi_row_edit_m1');
+        await tap(
+          tester,
+          'midi_control_${const TrackVolumeTarget(0).canonicalString()}',
+        );
+        await shot(tester, 'destination_${locale.languageCode}');
+      });
+      testWidgets('Hear click ends, ${locale.languageCode}', (tester) async {
+        final key = const ClickModeValueTarget().canonicalString();
+        await pump(
+          tester,
+          clickModeSnapshot: const ClickModeSnapshot(
+            mode: ClickMode.off,
+            captureLocked: false,
+          ),
+          locale: locale,
+          savedMapping: MidiMapping(
+            id: 'm1',
+            source: _source,
+            behavior: MidiBehavior.momentary,
+            controls: [MidiParameterControl(key: key, low: 0, high: 1)],
+          ),
+        );
+        await tap(tester, 'midi_row_edit_m1');
+        await tap(tester, 'midi_control_$key');
+        await shot(tester, 'click_ends_${locale.languageCode}');
+      });
+    }
+    testWidgets('channels', (tester) async {
+      await pump(tester, seeded: true);
+      await tap(tester, 'midi_row_edit_m1');
+      await tap(tester, 'midi_channel');
+      await shot(tester, 'channels');
     });
     testWidgets('unavailable target stays repairable', (tester) async {
       await pump(
@@ -735,10 +918,10 @@ void main() {
     ) async {
       await pump(tester, seeded: true);
       store.refuse = true;
-      await tap(tester, 'midi_control_enabled');
+      await tap(tester, 'midi_listen_off');
       expect(control.state.midiRemotePaused, isTrue);
-      expect(find.byKey(const Key('midi_retry_off')), findsOneWidget);
-      expect(find.byKey(const Key('midi_resume_on')), findsOneWidget);
+      expect(find.byKey(const Key('midi_listen_notice')), findsOneWidget);
+      expect(find.byKey(const Key('midi_storage_notice')), findsOneWidget);
       await shot(tester, 'paused');
     });
     testWidgets('damaged configuration remains recoverable', (tester) async {

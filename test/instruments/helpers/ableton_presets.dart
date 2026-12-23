@@ -7,6 +7,9 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/instruments/view/meld_editor_layout.dart';
+import 'package:segno/instruments/view/operator_editor_layout.dart';
+import 'package:segno/instruments/view/wavetable_editor_layout.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -123,32 +126,41 @@ PresetScan fixtureScan(
   List<AbletonParameter> parameters,
   List<FixturePreset> presets, {
   Map<String, Completer<void>> held = const {},
-}) => (root, {required stopped, stopRequested, filesRead}) async {
-  await held[root.path]?.future;
-  filesRead?.call();
-  return PresetLibrary([
-    for (final p in presets)
-      if (p.root == root.path)
-        LibraryEntry(
-          path: p.path,
-          name: p.name,
-          folderPath: [if (p.folder.isNotEmpty) p.folder],
-          preset: AbletonPreset(
-            device: p.device,
-            kind: p.rack ? PresetKind.rack : PresetKind.device,
-            name: p.name,
-            folderPath: [if (p.folder.isNotEmpty) p.folder],
-            values: {
-              ...p.device == 'Drift'
-                  ? driftStored(parameters, shift: p.shift)
-                  : deviceStored(p.device, shift: p.shift),
-              if (p.unreadable) 'Filter_Frequency': const StoredValue('loud'),
-            },
-            unread: const [],
-          ),
-        ),
-  ]);
-};
+}) =>
+    (
+      root, {
+      required stopped,
+      stopRequested,
+      filesRead,
+      wavetablesInto,
+      samplesInto,
+    }) async {
+      await held[root.path]?.future;
+      filesRead?.call();
+      return PresetLibrary([
+        for (final p in presets)
+          if (p.root == root.path)
+            LibraryEntry(
+              path: p.path,
+              name: p.name,
+              folderPath: [if (p.folder.isNotEmpty) p.folder],
+              preset: AbletonPreset(
+                device: p.device,
+                kind: p.rack ? PresetKind.rack : PresetKind.device,
+                name: p.name,
+                folderPath: [if (p.folder.isNotEmpty) p.folder],
+                values: {
+                  ...p.device == 'Drift'
+                      ? driftStored(parameters, shift: p.shift)
+                      : deviceStored(p.device, shift: p.shift),
+                  if (p.unreadable)
+                    'Filter_Frequency': const StoredValue('loud'),
+                },
+                unread: const [],
+              ),
+            ),
+      ]);
+    };
 
 /// An Ableton library listing [presets] on Internal and, while [drives]
 /// lists it, on [stageKit].
@@ -205,10 +217,18 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
       device: device,
       folder: '',
     ),
+  // A rack, under a device this build does not play.
+  const FixturePreset(
+    'Kit One',
+    device: 'InstrumentGroupDevice',
+    folder: '',
+    rack: true,
+  ),
 ];
 
 /// A sound of [device] for its editor's screens: every switch on, every
-/// slider part of the way along, every choice a different one.
+/// slider part of the way along, every choice a different one. Operator's
+/// oscillator A plays its drawn wave, and Meld's modulation has a few amounts.
 AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
   final layout = deviceEditorLayoutOf(device)!;
   final values = {for (final p in parameters) p.name: p.min};
@@ -231,9 +251,89 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
       EditorControlKind.selector => p.min + i % choices,
     });
   }
+  if (device == 'Operator') {
+    values[operatorWaveForm(0)] = operatorDrawnWave * 1;
+    for (var i = 0; i < 4; i++) {
+      values[operatorHarmonicCount(i)] = 1;
+      for (var k = 0; k < 64; k++) {
+        values[operatorHarmonic(i, k)] = k.isEven ? 1 / (k / 4 + 1) : 0.2;
+      }
+    }
+  }
+  values.addAll({
+    for (final name in values.keys)
+      if (name.startsWith('ModulationConnections/')) name: 0,
+  });
+  // A stored setting the editor does not show, at the value presets keep.
+  if (device == 'OriginalSimpler' || device == 'MultiSampler') {
+    values['Player/LoopModulators/IsModulated'] = 0;
+  }
+  if (device == 'InstrumentMeld') {
+    for (final (source, target, amount) in const [
+      ('modEnvA', 'filterFrequency', 0.62),
+      ('modEnvA', 'oscMacro1', 0.18),
+      ('lfo1A', 'detune', 0.04),
+      ('lfo1A', 'pan', -0.35),
+      ('lfo1A', 'filterMacro1', 0.2),
+      ('lfo1A', 'oscMacro2', -0.5),
+      ('lfo1A', 'tone', 0.12),
+      ('lfo1A', 'lfo2Rate', 0.3),
+      ('velocity', 'volume', 0.5),
+      ('key', 'filterFrequency', 0.33),
+      ('modWheel', 'oscMacro1', 0.75),
+    ]) {
+      values[meldAmount(source, target)] = amount;
+    }
+  }
+  if (device == 'InstrumentVector') {
+    for (final (source, target, amount) in const [
+      ('env2', 'filter1Frequency', 0.55),
+      ('env2', 'osc1Position', 0.3),
+      ('lfo1', 'osc1Pitch', 0.05),
+      ('lfo1', 'osc1Pan', -0.4),
+      ('velocity', 'volume', 0.5),
+      ('modWheel', 'osc2Position', 0.7),
+    ]) {
+      values[wavetableAmount(source, target)] = amount;
+    }
+  }
+  if (device == 'MultiSampler') {
+    values.addAll({
+      for (final name in values.keys)
+        if (name.contains('/ModConnections.')) name: 0,
+    });
+    // source, connection, target (its stored index), amount
+    for (final (source, i, target, amount) in const [
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 0, 12, 40.0),
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 1, 19, -25.0),
+      ('AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst', 0, 10, 65.0),
+      ('VelDst', 0, 18, 50.0),
+      ('KeyDst', 1, 19, -30.0),
+      ('MidiCtrl.2', 0, 27, 80.0),
+    ]) {
+      values['$source/ModConnections.$i/Connection'] = target.toDouble();
+      values['$source/ModConnections.$i/Amount'] = amount;
+    }
+  }
   return AbletonSound(
     device: device,
     presetName: 'Night Garden',
     values: values,
   );
 }
+
+/// The setting of how much [source] changes [target] in Wavetable's
+/// matrix, by the names its editor gives them.
+String wavetableAmount(String source, String target) => [
+  for (final row in wavetableModulationRows(source))
+    for (final control in row.controls)
+      if (control.label == target) control.parameter,
+].single;
+
+/// The setting of how much [source] changes [target] in Meld's engine
+/// [engine], by the names its editor gives them.
+String meldAmount(String source, String target, {String engine = 'A'}) => [
+  for (final row in meldModulationRows(engine, source))
+    for (final control in row.controls)
+      if (control.label == target) control.parameter,
+].single;

@@ -4,6 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/app/fx_trial.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/looper/model/fx_destination.dart';
@@ -39,11 +40,15 @@ final class FxEditResult {
   /// Creates an [FxEditResult]. An applied or unsaved edit is [committed];
   /// a stale one is when [chainCommitted] says the chain was written and
   /// confirmed before the destination moved on.
-  const new(this.status, {this.groupId, bool chainCommitted = false})
-    : committed =
-          chainCommitted ||
-          status == FxEditStatus.applied ||
-          status == FxEditStatus.unsaved;
+  const new(
+    this.status, {
+    this.groupId,
+    this.before,
+    bool chainCommitted = false,
+  }) : committed =
+           chainCommitted ||
+           status == FxEditStatus.applied ||
+           status == FxEditStatus.unsaved;
 
   /// The outcome of the edit.
   final FxEditStatus status;
@@ -55,7 +60,19 @@ final class FxEditResult {
 
   /// New group identity when this was an addition.
   final String? groupId;
+
+  /// The chain from before a [committed] edit of its entries, which
+  /// [FxCubit.restoreChain] puts back.
+  final List<TrackEffect>? before;
 }
+
+/// A chain with a library choice on it: its entries, the added group's
+/// stable identity, and how to take it off again if it is only a trial.
+typedef _Addition = ({
+  List<TrackEffect> entries,
+  String? groupId,
+  FxTrial trial,
+});
 
 /// Where the Effects page is pointed, and what each strip remembers.
 ///
@@ -165,54 +182,238 @@ class FxCubit({
         (expectedDestination != null &&
             state.destination != expectedDestination);
     if (stale()) return const FxEditResult(FxEditStatus.stale);
-    final current = _currentChain(address);
-    if (current == null) return const FxEditResult(FxEditStatus.refused);
+    final live = _currentChain(address);
+    if (live == null) return const FxEditResult(FxEditStatus.refused);
+    // A trial is not part of the chain: an edit is made to what is, and
+    // writing it takes the trial off.
+    final current = _persistence.withoutTrials(address, live);
     final proposed = change(current);
     if (proposed == null || proposed.entries.length > kTrackEffectMax) {
       return const FxEditResult(FxEditStatus.refused);
     }
-    if (identical(proposed.entries, current)) {
+    if (identical(proposed.entries, live)) {
       return const FxEditResult(FxEditStatus.unchanged);
     }
+    if (stale()) return const FxEditResult(FxEditStatus.stale);
+    final failed = await _writeChain(
+      address,
+      live,
+      proposed.entries,
+      onConfirmed: () => _persistence.retainConfirmed(address, _settings),
+    );
+    if (failed != null) return FxEditResult(failed);
+    return await _save(
+      address,
+      groupId: proposed.groupId,
+      before: current,
+      stale: stale,
+    );
+  }
+
+  /// Puts [next] on the engine in place of [live] at [address] and waits for
+  /// the audio callback to take it: null once it has, else why it did not.
+  /// The trials [next] leaves out are over then; [trial] is the one it
+  /// carries, if any. [weigh] is false for a write that only takes a trial
+  /// off: the chain from before it always comes back, even when the room it
+  /// had was used meanwhile.
+  Future<FxEditStatus?> _writeChain(
+    FxAddress address,
+    List<TrackEffect> live,
+    List<TrackEffect> next, {
+    FxTrial? trial,
+    void Function()? onConfirmed,
+    bool weigh = true,
+  }) async {
+    final generation = _repository.mixGeneration;
+    final session = _repository.sessionRevision;
     // Admission (#887, Architecture 10): an edit that adds processing must
     // fit what is left; one that removes it always lands.
-    if (_overBudget(address, current, proposed.entries)) {
-      return const FxEditResult(FxEditStatus.overBudget);
+    if (weigh && _overBudget(address, live, next)) {
+      return FxEditStatus.overBudget;
     }
-    if (stale()) return const FxEditResult(FxEditStatus.stale);
+    final ended = _persistence.trialsAt(address);
     final ticket = _persistence.beginPending();
     var confirmed = false;
     try {
-      final admitted = _replaceChain(address, proposed.entries);
-      if (!admitted.isOk) return const FxEditResult(FxEditStatus.refused);
+      // Marked before it is on the chain, so no save can catch it unmarked.
+      if (trial != null) _persistence.beginTrial(address, trial);
+      final admitted = _replaceChain(address, next);
+      if (!admitted.isOk) {
+        if (trial != null) _persistence.endTrials(address, [trial]);
+        return FxEditStatus.refused;
+      }
       final applied = await _repository.settleFxRecipes(
         waitForCallback: true,
         cancelled: () => !_sameRig(generation, session),
       );
       confirmed = applied.isOk && _sameRig(generation, session);
-      if (confirmed) _persistence.retainConfirmed(address, _settings);
+      if (confirmed) {
+        _persistence.endTrials(address, ended);
+        onConfirmed?.call();
+      }
     } on Object {
-      return const FxEditResult(FxEditStatus.refused);
+      return FxEditStatus.refused;
     } finally {
       _persistence.finishPending(ticket);
     }
-    if (!_sameRig(generation, session)) {
-      return const FxEditResult(FxEditStatus.stale);
-    }
-    if (!confirmed) return const FxEditResult(FxEditStatus.refused);
+    if (!_sameRig(generation, session)) return FxEditStatus.stale;
+    if (!confirmed) return FxEditStatus.refused;
+    if (trial == null) _showNoTrial(address);
+    return null;
+  }
+
+  /// Saves the confirmed chain at [address], as the edit's outcome.
+  Future<FxEditResult> _save(
+    FxAddress address, {
+    required String? groupId,
+    required bool Function() stale,
+    List<TrackEffect>? before,
+  }) async {
     try {
       await _persistence.saveConfirmed(address, _settings);
     } on Object {
-      return FxEditResult(FxEditStatus.unsaved, groupId: proposed.groupId);
+      return FxEditResult(
+        FxEditStatus.unsaved,
+        groupId: groupId,
+        before: before,
+      );
     }
     if (stale()) {
       return FxEditResult(
         FxEditStatus.stale,
-        groupId: proposed.groupId,
+        groupId: groupId,
+        before: before,
         chainCommitted: true,
       );
     }
-    return FxEditResult(FxEditStatus.applied, groupId: proposed.groupId);
+    return FxEditResult(FxEditStatus.applied, groupId: groupId, before: before);
+  }
+
+  /// The newest trial and where it plays, until it ends.
+  ({FxAddress address, FxTrial trial, String? groupId})? _trial;
+
+  /// Plays [choice] live on the chain at [address] without adding it
+  /// (SEG-217): where adding it would put it, inside the rack [rackId] when
+  /// one is named, else at the end with [placement], or in place of the rack
+  /// already built from the same factory preset. It takes the place of a
+  /// trial already playing, and no save writes it.
+  ///
+  /// [stopTrial] takes it off again; adding the same choice keeps it.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> tryChoice(
+    FxAddress address,
+    FxLibraryChoice choice, {
+    required FxPlacement placement,
+    String? rackId,
+  }) async {
+    final live = _currentChain(address);
+    if (live == null || isClosed) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final current = _persistence.withoutTrials(address, live);
+    final sameRack = rackId == null && choice is FxRackChoice
+        ? fxRackFromPreset(current, choice.preset.id)?.rack
+        : null;
+    final addition = rackId != null
+        ? _intoRack(current, rackId, choice)
+        : sameRack != null
+        ? _inPlaceOf(current, sameRack.id, choice)
+        : _atEnd(current, choice, placement);
+    if (addition == null || addition.entries.length > kTrackEffectMax) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final trial = addition.trial;
+    final before = _trial;
+    _trial = (address: address, trial: trial, groupId: addition.groupId);
+    // Before the write: the chain never shows the trial as its own.
+    emit(state.copyWith(trialSlots: {...state.trialSlots, ...trial.added}));
+    final failed = await _writeChain(
+      address,
+      live,
+      addition.entries,
+      trial: trial,
+    );
+    final newest = identical(_trial?.trial, trial);
+    if (failed != null) {
+      // What played before plays on when the engine never took this one.
+      if (newest && !_persistence.trialsAt(address).contains(trial)) {
+        _trial = before;
+        if (!isClosed) {
+          emit(state.copyWith(trialSlots: before?.trial.added ?? const {}));
+        }
+      }
+      return FxEditResult(failed);
+    }
+    if (newest && !isClosed) {
+      emit(state.withTrying(choice, trialSlots: trial.added));
+    }
+    return FxEditResult(FxEditStatus.applied, groupId: addition.groupId);
+  }
+
+  /// Takes the trial off its chain, which is then as it was before. Nothing
+  /// to do when none is playing.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> stopTrial() async {
+    final address = _trial?.address;
+    final live = address == null ? null : _currentChain(address);
+    if (address == null || live == null) {
+      _trial = null;
+      if (!isClosed) emit(state.withTrying(null));
+      return const FxEditResult(FxEditStatus.unchanged);
+    }
+    final current = _persistence.withoutTrials(address, live);
+    if (identical(current, live)) {
+      _persistence.endTrials(address, _persistence.trialsAt(address));
+      _showNoTrial(address);
+      return const FxEditResult(FxEditStatus.unchanged);
+    }
+    final failed = await _writeChain(address, live, current, weigh: false);
+    return FxEditResult(failed ?? FxEditStatus.applied);
+  }
+
+  /// Shows that no trial plays at [address], unless a newer one already does.
+  void _showNoTrial(FxAddress address) {
+    if (_trial?.address != address ||
+        _persistence.trialsAt(address).isNotEmpty) {
+      return;
+    }
+    _trial = null;
+    if (!isClosed) emit(state.withTrying(null));
+  }
+
+  /// Makes the trial playing at [address] part of the chain when it is of
+  /// [choice], as it sounds now and with no change to the audio; null when it
+  /// is not.
+  Future<FxEditResult>? _keepTrial(FxAddress address, FxLibraryChoice choice) {
+    final playing = _trial;
+    if (playing == null ||
+        playing.address != address ||
+        state.trying != choice ||
+        _persistence.trialsAt(address).singleOrNull != playing.trial) {
+      return null;
+    }
+    final live = _currentChain(address);
+    if (live == null ||
+        identical(_persistence.withoutTrials(address, live), live)) {
+      return null;
+    }
+    final generation = _repository.mixGeneration;
+    final session = _repository.sessionRevision;
+    _persistence.endTrials(address, [playing.trial]);
+    _showNoTrial(address);
+    return _save(
+      address,
+      groupId: playing.groupId,
+      stale: () => !_validLife(generation, session),
+    );
+  }
+
+  @override
+  Future<void> close() {
+    // Leaving Effects ends a trial. The write outlives this cubit: the
+    // repository and the persistence belong to the app.
+    if (_trial != null) unawaited(stopTrial());
+    return super.close();
   }
 
   /// Whether [next] would add more processing at [address] than is left
@@ -242,19 +443,40 @@ class FxCubit({
   ) {
     final address = destination.address;
     if (address == null) {
-      return Future.value(const FxEditResult(FxEditStatus.refused));
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
     }
-    final added = withFreshSlotIds(
-      _entriesFor(choice, placement: destination.defaultPlacement),
-    );
-    if (added.isEmpty) {
-      return Future.value(const FxEditResult(FxEditStatus.refused));
-    }
-    final groupId = added.first.rack?.id ?? added.first.slotId;
-    return _editChain(
-      address,
-      (current) => (entries: [...current, ...added], groupId: groupId),
-      expectedDestination: destination,
+    return _keepTrial(address, choice) ??
+        _editChain(
+          address,
+          (current) =>
+              _edit(_atEnd(current, choice, destination.defaultPlacement)),
+          expectedDestination: destination,
+        );
+  }
+
+  static ({List<TrackEffect> entries, String? groupId})? _edit(
+    _Addition? addition,
+  ) => addition == null
+      ? null
+      : (entries: addition.entries, groupId: addition.groupId);
+
+  static Set<String> _slotsOf(List<TrackEffect> added) => {
+    for (final fx in added) ?fx.slotId,
+  };
+
+  /// [current] with [choice] after it as a new group, or null when the choice
+  /// holds no effect.
+  static _Addition? _atEnd(
+    List<TrackEffect> current,
+    FxLibraryChoice choice,
+    FxPlacement placement,
+  ) {
+    final added = withFreshSlotIds(_entriesFor(choice, placement: placement));
+    if (added.isEmpty) return null;
+    return (
+      entries: [...current, ...added],
+      groupId: added.first.rack?.id ?? added.first.slotId,
+      trial: FxTrial(added: _slotsOf(added)),
     );
   }
 
@@ -264,7 +486,20 @@ class FxCubit({
     FxAddress address,
     String rackId,
     FxLibraryChoice choice,
-  ) => _editChain(address, (current) {
+  ) =>
+      _keepTrial(address, choice) ??
+      _editChain(
+        address,
+        (current) => _edit(_intoRack(current, rackId, choice)),
+      );
+
+  /// [current] with [choice] inside the rack [rackId], or null when the rack
+  /// is gone or cannot take it.
+  static _Addition? _intoRack(
+    List<TrackEffect> current,
+    String rackId,
+    FxLibraryChoice choice,
+  ) {
     final group = fxChainGroups(current)
         .where((entry) => entry.rack?.id == rackId)
         .firstOrNull;
@@ -289,8 +524,13 @@ class FxCubit({
         group.channels,
       ),
       groupId: rackId,
+      trial: FxTrial.inRack(
+        added: _slotsOf(added),
+        rackId: rackId,
+        order: [for (final fx in group.entries) ?fx.slotId],
+      ),
     );
-  });
+  }
 
   /// Re-adds the factory rack [rackId] was built from: a fresh build of
   /// [choice] takes the old rack's place and stage.
@@ -305,26 +545,40 @@ class FxCubit({
   ) {
     final address = destination.address;
     if (address == null) {
-      return Future.value(const FxEditResult(FxEditStatus.refused));
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
     }
-    return _editChain(address, (current) {
-      final group = fxChainGroups(current)
-          .where((entry) => entry.rack?.id == rackId)
-          .firstOrNull;
-      if (group == null) return null;
-      final added = withFreshSlotIds(
-        _entriesFor(choice, placement: group.placement),
-      );
-      if (added.isEmpty) return null;
-      return (
-        entries: [
-          ...current.sublist(0, group.start),
-          ...added,
-          ...current.sublist(group.end),
-        ],
-        groupId: added.first.rack?.id,
-      );
-    }, expectedDestination: destination);
+    return _keepTrial(address, choice) ??
+        _editChain(
+          address,
+          (current) => _edit(_inPlaceOf(current, rackId, choice)),
+          expectedDestination: destination,
+        );
+  }
+
+  /// [current] with [choice] in the place and stage of the rack [rackId], or
+  /// null when the rack is gone.
+  static _Addition? _inPlaceOf(
+    List<TrackEffect> current,
+    String rackId,
+    FxLibraryChoice choice,
+  ) {
+    final group = fxChainGroups(current)
+        .where((entry) => entry.rack?.id == rackId)
+        .firstOrNull;
+    if (group == null) return null;
+    final added = withFreshSlotIds(
+      _entriesFor(choice, placement: group.placement),
+    );
+    if (added.isEmpty) return null;
+    return (
+      entries: [
+        ...current.sublist(0, group.start),
+        ...added,
+        ...current.sublist(group.end),
+      ],
+      groupId: added.first.rack?.id,
+      trial: FxTrial(added: _slotsOf(added), replaced: group.entries),
+    );
   }
 
   /// Renames the current rack without changing its stable identity.
@@ -405,6 +659,187 @@ class FxCubit({
           groupId: null,
         );
       });
+
+  /// Puts [choice] into the chain before the entry at [at] ([fxInsertAt]).
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> insertChoice(
+    FxDestination destination,
+    FxLibraryChoice choice, {
+    required int at,
+  }) => _insert(
+    destination,
+    _entriesFor(choice, placement: destination.defaultPlacement),
+    at: at,
+  );
+
+  /// Puts a copy of [entry], from any chain, at the end of [destination]'s:
+  /// its settings and power, under an identity of its own, so nothing assigned
+  /// to the original drives the copy.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> copyEntry(
+    FxDestination destination,
+    TrackEffect entry,
+  ) => _insert(destination, [
+    switch (entry.inRack(null)) {
+      final BuiltInEffect fx => fx.copyWith(
+        placement: destination.defaultPlacement,
+      ),
+      final PluginEffect fx => fx.copyWith(
+        placement: destination.defaultPlacement,
+      ),
+    },
+  ]);
+
+  Future<FxEditResult> _insert(
+    FxDestination destination,
+    List<TrackEffect> entries, {
+    int? at,
+  }) {
+    final address = destination.address;
+    if (address == null || entries.isEmpty) {
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
+    }
+    final added = withFreshSlotIds(entries);
+    return _editChain(address, (current) {
+      final place = at ?? current.length;
+      if (place < 0 || place > current.length) return null;
+      return (
+        entries: fxInsertAt(current, place, added),
+        groupId: added.first.slotId,
+      );
+    });
+  }
+
+  /// Moves one effect along the chain, in or out of a rack, so that [to]
+  /// entries stand before it ([fxMoveEntry]).
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> moveEntry(FxAddress address, String slotId, int to) =>
+      _editChain(address, (current) {
+        if (!current.any((entry) => entry.slotId == slotId)) return null;
+        return (entries: fxMoveEntry(current, slotId, to), groupId: slotId);
+      });
+
+  /// Puts [choice]'s first effect in the place of [slotId]
+  /// ([fxSwapEntry]), under an identity of its own.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> swapEntry(
+    FxAddress address,
+    String slotId,
+    FxLibraryChoice choice,
+  ) {
+    final entry = withFreshSlotIds(
+      _entriesFor(choice, placement: FxPlacement.post),
+    ).firstOrNull;
+    return _editChain(address, (current) {
+      if (entry == null || !current.any((fx) => fx.slotId == slotId)) {
+        return null;
+      }
+      return (
+        entries: fxSwapEntry(current, slotId, entry),
+        groupId: entry.slotId,
+      );
+    });
+  }
+
+  /// Removes one effect, whether it is in a rack or on its own.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> removeEntry(FxAddress address, String slotId) =>
+      _editChain(address, (current) {
+        final index = current.indexWhere((entry) => entry.slotId == slotId);
+        if (index < 0) return null;
+        return (
+          entries: fxRemoveRange(current, index, index + 1),
+          groupId: null,
+        );
+      });
+
+  /// Moves the entry [slotId] of [from]'s chain into [to]'s chain at [at],
+  /// with its settings. It gets a new slot id there. `into` is the edit of
+  /// [to]'s chain and `out` the edit of [from]'s, which is null when the entry
+  /// never arrived.
+  // ignore: prefer_void_public_cubit_methods
+  Future<({FxEditResult into, FxEditResult? out})> carryEntry(
+    FxDestination from,
+    String slotId,
+    FxDestination to, {
+    required int at,
+  }) async {
+    final source = from.address;
+    final entry = source == null
+        ? null
+        : _currentChain(source)
+              ?.where((entry) => entry.slotId == slotId)
+              .firstOrNull;
+    if (source == null || entry == null) {
+      return (into: const FxEditResult(FxEditStatus.refused), out: null);
+    }
+    final into = await _insert(to, [entry.inRack(null)], at: at);
+    if (!into.committed || into.status == FxEditStatus.stale) {
+      return (into: into, out: null);
+    }
+    return (into: into, out: await removeEntry(source, slotId));
+  }
+
+  /// Makes [choice] the whole chain of [destination]. A factory rack comes
+  /// with the pedals its preset has switched on; the others are its spares
+  /// ([fxSpareModules]).
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> replaceSound(
+    FxDestination destination,
+    FxLibraryChoice choice,
+  ) {
+    final address = destination.address;
+    final placement = destination.defaultPlacement;
+    final on = switch (choice) {
+      FxRackChoice(:final preset) => fxFactoryRack(
+        preset,
+        placement: placement,
+        onlyEnabled: true,
+      ),
+      // One rack under the sound's name, so the chain says which it is.
+      FxSavedChoice(:final preset) => fxNamed(
+        _entriesFor(choice, placement: placement),
+        preset.name,
+        art: preset.art,
+      ),
+      _ => const <TrackEffect>[],
+    };
+    final added = withFreshSlotIds(
+      on.isEmpty ? _entriesFor(choice, placement: placement) : on,
+    );
+    if (address == null || added.isEmpty) {
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
+    }
+    return _editChain(
+      address,
+      (_) =>
+          (entries: added, groupId: added.first.rack?.id ?? added.first.slotId),
+    );
+  }
+
+  /// Calls [address]'s whole chain [name], as one rack with [art]: what it
+  /// was just saved as. Nothing about its sound changes.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> nameSound(
+    FxAddress address,
+    String name, {
+    String? art,
+  }) => _editChain(
+    address,
+    (current) => (entries: fxNamed(current, name, art: art), groupId: null),
+  );
+
+  /// Puts back [before], the chain an earlier edit of [address] replaced
+  /// ([FxEditResult.before]). What the player has set since on an effect that
+  /// is still there stays ([fxRestored]).
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> restoreChain(
+    FxAddress address,
+    List<TrackEffect> before,
+  ) => _editChain(
+    address,
+    (current) => (entries: fxRestored(before, current), groupId: null),
+  );
 
   /// Moves one current group to the requested stage.
   // ignore: prefer_void_public_cubit_methods
@@ -621,11 +1056,50 @@ class FxCubit({
     // A setting can change what an entry costs (the octaver's mode).
     if (_overBudget(address, chain, [
       ...chain.sublist(0, index),
-      effect.copyWith(params: [...effect.params]..[parameter] = value),
+      fxEntryWithSettings(effect, {parameter: value}),
       ...chain.sublist(index + 1),
     ])) {
       return const FxEditResult(FxEditStatus.overBudget);
     }
+    return _writeParameter(address, index, parameter, value);
+  }
+
+  /// Puts every setting of [slotId] back to how the pedal comes
+  /// ([fxEntryResets]). It is weighed once, as a whole, so it lands whole or
+  /// not at all.
+  // ignore: prefer_void_public_cubit_methods
+  FxEditResult resetEffect(FxAddress address, String slotId) {
+    final chain = _currentChain(address);
+    final index = chain?.indexWhere((entry) => entry.slotId == slotId) ?? -1;
+    if (index < 0 || isClosed) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final effect = chain![index];
+    if (effect is! BuiltInEffect) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final resets = fxEntryResets(effect);
+    if (resets.isEmpty) return const FxEditResult(FxEditStatus.unchanged);
+    if (_overBudget(address, chain, [
+      ...chain.sublist(0, index),
+      fxEntryWithSettings(effect, resets),
+      ...chain.sublist(index + 1),
+    ])) {
+      return const FxEditResult(FxEditStatus.overBudget);
+    }
+    for (final MapEntry(key: param, :value) in resets.entries) {
+      final result = _writeParameter(address, index, param, value);
+      if (result.status != FxEditStatus.applied) return result;
+    }
+    return const FxEditResult(FxEditStatus.applied);
+  }
+
+  FxEditResult _writeParameter(
+    FxAddress address,
+    int index,
+    int parameter,
+    double value,
+  ) {
     final result = switch (address.stage) {
       FxStage.input => _repository.setMonitorEffectParam(
         input: address.index,
@@ -699,6 +1173,13 @@ class FxCubit({
     switch (choice) {
       case FxSingleChoice(:final type):
         return [BuiltInEffect(type: type, placement: placement, rack: into)];
+      case FxModuleChoice(:final module, :final preset):
+        final entry = fxLoneModule(
+          module,
+          preset: preset,
+          placement: placement,
+        );
+        return [if (entry != null) entry.copyWith(rack: into)];
       case FxSavedChoice(:final preset):
         final rack =
             into ??
@@ -747,30 +1228,25 @@ class FxCubit({
     );
   }
 
-  /// Moves to [kind], landing on the source that kind was left on.
-  void showKind(FxDestinationKind kind) {
-    if (state.kind == kind) return;
-    emit(state.copyWith(kind: kind));
-  }
-
-  /// Selects [index] within the current kind.
-  ///
-  /// Switching tracks resets the part to Whole track: a part index means a
-  /// lane of the track it was chosen on, and carrying it to another track
-  /// would open a stranger's second part — or nothing at all.
-  void selectSource(int index) {
-    if (state.index == index) return;
+  /// Weighs what appending [added] to each of [chains] would cost there
+  /// against the processing left, into [FxState.fitsAt].
+  void weighPlaces(
+    Map<FxAddress, List<TrackEffect>> chains,
+    List<TrackEffect> added,
+  ) {
+    final room = _repository.fxRoomNs;
     emit(
-      state.kind == FxDestinationKind.recordedTrack
-          ? state.copyWith(index: index, part: FxTrackPart.whole)
-          : state.copyWith(index: index),
+      state.copyWith(
+        fitsAt: {
+          for (final MapEntry(key: address, value: chain) in chains.entries)
+            address:
+                _repository.fxGrowthNs({
+                  address: [...chain, ...added],
+                }) <=
+                room,
+        },
+      ),
     );
-  }
-
-  /// Selects which part of the current recorded track is being edited.
-  void selectPart(FxTrackPart part) {
-    if (state.kind != FxDestinationKind.recordedTrack) return;
-    emit(state.copyWith(part: part));
   }
 
   /// Points the page at [destination] outright — for an entry from somewhere

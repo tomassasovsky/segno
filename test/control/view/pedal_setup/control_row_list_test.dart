@@ -23,7 +23,6 @@ void main() {
           destination: 'Track 1',
           name: 'Overdub',
           value: value,
-          valueKey: const Key('value'),
           taken: taken,
           onTap: () {},
         ),
@@ -39,7 +38,9 @@ void main() {
         await pumpTile(tester, value: value);
 
         expect(
-          tester.getRect(find.byKey(const Key('value'))).right,
+          tester
+              .getRect(find.textContaining(RegExp('^(On|Held|−17|A value)')))
+              .right,
           closeTo(contentRight(tester), 0.01),
         );
       });
@@ -51,7 +52,9 @@ void main() {
       await pumpTile(tester, value: 'A value far too long to fit ' * 6);
 
       expect(tester.takeException(), isNull);
-      final rect = tester.getRect(find.byKey(const Key('value')));
+      final rect = tester.getRect(
+        find.textContaining(RegExp('^(On|Held|−17|A value)')),
+      );
       expect(rect.right, closeTo(contentRight(tester), 0.01));
       expect(
         rect.left,

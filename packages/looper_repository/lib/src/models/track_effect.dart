@@ -266,6 +266,7 @@ class FxParamInfo extends Equatable {
     this.steps = 0,
     this.curve = FxParamCurve.linear,
     this.off = FxParamOff.none,
+    this.heard = true,
   }) : _source = null;
 
   new _fromEngine(engine.FxParamInfo p)
@@ -281,6 +282,7 @@ class FxParamInfo extends Equatable {
         engine.FxParamOff.atMin => FxParamOff.atMin,
         engine.FxParamOff.atMax => FxParamOff.atMax,
       },
+      heard = p.heard,
       _source = p;
 
   /// The engine descriptor this mirrors, kept so the mapping below does not
@@ -313,6 +315,9 @@ class FxParamInfo extends Equatable {
 
   /// Where the parameter turns its effect off.
   final FxParamOff off;
+
+  /// Whether the parameter reaches the sound (see the engine's `heard`).
+  final bool heard;
 
   /// Whether [setting] is where the effect is off.
   bool isOffAt(double setting) => switch (off) {
@@ -443,7 +448,8 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl (#887 part 7).
+  /// The Looper X's vinyl, matched to its output (SEG-206), then a 5 Hz
+  /// high-pass that takes out the DC offset the pedal's carries. No latency.
   vinyl(18),
 
   /// The Looper X's degrade, matched to its output (SEG-130). No latency at
@@ -614,6 +620,10 @@ sealed class TrackEffect extends Equatable {
   /// without its own name it would be indistinguishable from every other one.
   String? get module;
 
+  /// This entry as a module of [rack], or as a single effect when null, which
+  /// `copyWith` cannot say.
+  TrackEffect inRack(FxRack? rack);
+
   /// Every field but the settings a controller sweeps: what the entry is,
   /// where it sits and whether it is on. A parameter write leaves it equal,
   /// so a reader of the rig's structure can skip that write. Equality is
@@ -701,6 +711,21 @@ class BuiltInEffect extends TrackEffect {
 
   @override
   int get typeCode => type.code;
+
+  @override
+  BuiltInEffect inRack(FxRack? rack) => BuiltInEffect._sameType(
+    type: type,
+    params: params,
+    enabled: enabled,
+    slotId: slotId,
+    placement: placement,
+    channels: channels,
+    rack: rack,
+    module: module,
+    presetId: presetId,
+    variant: variant,
+    source: source,
+  );
 
   /// Returns a copy with the given fields replaced. [params] is copied.
   ///
@@ -864,6 +889,25 @@ class PluginEffect extends TrackEffect {
 
   @override
   int get typeCode => engine.kPluginFxCode;
+
+  @override
+  PluginEffect inRack(FxRack? rack) => PluginEffect(
+    ref: ref,
+    paramValues: paramValues,
+    params: params,
+    name: name,
+    state: state,
+    unavailable: unavailable,
+    unsupported: unsupported,
+    versionChanged: versionChanged,
+    loading: loading,
+    enabled: enabled,
+    slotId: slotId,
+    placement: placement,
+    channels: channels,
+    rack: rack,
+    module: module,
+  );
 
   /// Returns a copy with the given fields replaced.
   PluginEffect copyWith({

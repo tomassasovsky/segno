@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
@@ -12,6 +14,19 @@ import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
+
+/// Reads one of Live's wavetables by the name Live gives it (`Basic
+/// Shapes`): whole frames of `kWavetableFrame` samples, or null when this
+/// console does not hold it.
+typedef WavetableReader = Future<Float32List?> Function(String name);
+
+Future<Float32List?> _noWavetables(String name) async => null;
+
+/// Reads one of the samples Live's presets play by its place in Live's Core
+/// Library (`Samples/...`), or null when this console does not hold it.
+typedef SampleReader = Future<LiveSample?> Function(String place);
+
+Future<LiveSample?> _noSamples(String place) async => null;
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -66,8 +81,12 @@ class InstrumentRepository {
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
     required OpenMidiCaptures midiCaptures,
+    WavetableReader wavetables = _noWavetables,
+    SampleReader samples = _noSamples,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
+       _readWavetable = wavetables,
+       _readSample = samples,
        _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
@@ -89,6 +108,8 @@ class InstrumentRepository {
   static const int minimumVoiceLimit = 8;
 
   final AudioEngine _engine;
+  final WavetableReader _readWavetable;
+  final SampleReader _readSample;
   final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
@@ -122,6 +143,42 @@ class InstrumentRepository {
   /// new synth epoch so every port is attached again.
   final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
+
+  /// The wavetable each slot's oscillators were handed, by name ('' the
+  /// built-in one), or asked for and still being read.
+  final _tablesSent = List<List<String>>.generate(
+    kMaxInstruments,
+    (_) => ['', ''],
+  );
+
+  /// The zones each slot's sample player was handed, or asked for and still
+  /// being read; null when none were.
+  final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+
+  /// The pad samples each slot's drum sampler was handed, or asked for and
+  /// still being read; null when none were. The engine keeps them apart
+  /// from the sample player's zones.
+  final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+
+  /// The samples each slot's zones ([_zonesMissing]) or pads
+  /// ([_padsMissing]) name that this console did not hold when they were
+  /// sent: [retryMissingSamples] sends them again once one can be read.
+  final _zonesMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+  final _padsMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+
+  /// Samples read, by place, most recently used last.
+  final _sampleCache = <String, LiveSample>{};
+
+  var _disposed = false;
+
+  /// Wavetables read, by name, most recently used last.
+  final _tableCache = <String, Float32List>{};
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
 
@@ -131,6 +188,9 @@ class InstrumentRepository {
   /// The slots a sustain contributor held at the last snapshot: a CC64 the
   /// engine took from a MIDI device as much as Dart's own.
   int _engineSustain = 0;
+
+  /// [parametersOfDevice]'s answers: they never change for a build.
+  final _deviceParameters = <String, List<AbletonParameter>>{};
 
   /// The engine's sounds.
   SynthCatalogue get _sounds => _catalogue ??= _engine.synthCatalogue();
@@ -178,8 +238,13 @@ class InstrumentRepository {
   /// The parameters of Live device [device] (its element name, `Drift`) in
   /// the order the engine takes them, or empty when this build does not play
   /// it.
-  List<AbletonParameter> parametersOfDevice(String device) =>
-      abletonDevices[device]?.editable ?? const [];
+  List<AbletonParameter> parametersOfDevice(String device) {
+    final table = abletonDevices[device];
+    if (table == null) return const [];
+    return _deviceParameters[device] ??= table.editable(
+      _engine.instrumentDeviceDefaults(table.engine),
+    );
+  }
 
   /// Each instrument slot's live monitor peak, `0..1`, on every snapshot
   /// that changes one; zero while its Hear live is off or muted.
@@ -387,31 +452,33 @@ class InstrumentRepository {
   }
 
   /// Sets parameter [name] of the device sound [id] plays to [value] as a
-  /// draft: audible at once (that one parameter is sent), not saved until
-  /// the definition is written. The value is kept within the parameter's
-  /// range, and whole for a stepped one. [EngineResult.invalid] for an
-  /// unknown instrument, one that plays no device sound this build plays or
-  /// is auditioning a patch, a parameter the device does not offer, or a
-  /// value that is not finite. An audition drops the draft, as it drops a
-  /// patch's.
-  EngineResult setDeviceParamDraft(String id, String name, double value) {
+  /// draft, as [setDeviceParamDrafts] does.
+  EngineResult setDeviceParamDraft(String id, String name, double value) =>
+      setDeviceParamDrafts(id, {name: value});
+
+  /// Sets the parameters [values] names of the device sound [id] plays as a
+  /// draft: audible at once and together, not saved until the definition is
+  /// written. Each value is kept within its parameter's range, and whole for
+  /// a stepped one. [EngineResult.invalid], changing nothing, for an unknown
+  /// instrument, one that plays no device sound this build plays or is
+  /// auditioning a patch, a parameter the device does not offer, or a value
+  /// that is not finite. An audition drops the draft, as it drops a patch's.
+  EngineResult setDeviceParamDrafts(String id, Map<String, double> values) {
     final instrument = workingCopy.byId(id);
     final sound = _state.deviceDrafts[id] ?? instrument?.sound;
     if (sound is! AbletonSound ||
         !plays(sound) ||
-        !value.isFinite ||
         _state.auditions.containsKey(id)) {
       return EngineResult.invalid;
     }
-    final parameter = parametersOfDevice(sound.device)
-        .where((p) => p.name == name)
-        .firstOrNull;
-    if (parameter == null) return EngineResult.invalid;
+    final settled = {
+      for (final p in parametersOfDevice(sound.device))
+        if (values[p.name] case final value? when value.isFinite)
+          p.name: p.settle(value),
+    };
+    if (settled.length != values.length) return EngineResult.invalid;
     _state = _state.copyWith(
-      deviceDrafts: {
-        ..._state.deviceDrafts,
-        id: sound.withValue(name, parameter.settle(value)),
-      },
+      deviceDrafts: {..._state.deviceDrafts, id: sound.withValues(settled)},
     );
     _reconcile();
     return EngineResult.ok;
@@ -440,6 +507,7 @@ class InstrumentRepository {
   /// Stops observing snapshots and captures, and detaches every port this
   /// attached.
   Future<void> dispose() async {
+    _disposed = true;
     await _captureChanges.cancel();
     _ports.values.forEach(_engine.detachMidiInput);
     _ports.clear();
@@ -518,6 +586,14 @@ class InstrumentRepository {
       // previews end with it.
       _epoch = instruments.synthEpoch;
       _sent.fillRange(0, kMaxInstruments, null);
+      for (final tables in _tablesSent) {
+        tables.fillRange(0, tables.length, '');
+      }
+      _zonesSent.fillRange(0, kMaxInstruments, null);
+      _padsSent.fillRange(0, kMaxInstruments, null);
+      for (final places in [..._zonesMissing, ..._padsMissing]) {
+        places.clear();
+      }
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -703,6 +779,20 @@ class InstrumentRepository {
   /// (every parameter with it): another patch or device, or another saved
   /// device sound, whatever its preset's name.
   void _sendSlot(int slot, _SlotImage want) {
+    if (want.device == InstrumentDevice.wavetable) {
+      _sendTables(slot, want.saved?.wavetables ?? const []);
+    }
+    // A slot that plays another device lets its samples go.
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.sampler ? want.saved : null,
+      _zonesSent,
+    );
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.impulse ? want.saved : null,
+      _padsSent,
+    );
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -728,21 +818,213 @@ class InstrumentRepository {
       if (result.isOk) _sent[slot] = want;
       return;
     }
+    if (want.device case final device?) {
+      final changed = [
+        for (var p = 0; p < want.values.length; p++)
+          if (sent.values[p] != want.values[p]) p,
+      ];
+      final result = changed.length == 1
+          ? _engine.setInstrumentDeviceParam(
+              slot: slot,
+              param: changed.single,
+              value: want.values[changed.single],
+            )
+          : _engine.setInstrumentDeviceParams(
+              slot: slot,
+              device: device,
+              values: want.values,
+            );
+      if (result.isOk) _sent[slot] = want;
+      return;
+    }
     var all = true;
     for (var p = 0; p < want.values.length; p++) {
       final value = want.values[p];
       if (sent.values[p] == value) continue;
-      final result = want.device == null
-          ? _engine.setInstrumentParam(slot: slot, param: p, value: value)
-          : _engine.setInstrumentDeviceParam(
-              slot: slot,
-              param: p,
-              value: value,
-            );
-      all &= result.isOk;
+      all &= _engine
+          .setInstrumentParam(slot: slot, param: p, value: value)
+          .isOk;
     }
     if (all) _sent[slot] = want;
   }
+
+  /// Hands [slot]'s two oscillators the wavetables [names] give, each once
+  /// read; a name this console does not hold plays the built-in table.
+  void _sendTables(int slot, List<String> names) {
+    for (var osc = 0; osc < 2; osc++) {
+      final name = osc < names.length ? names[osc] : '';
+      if (_tablesSent[slot][osc] == name) continue;
+      _tablesSent[slot][osc] = name;
+      unawaited(_sendTable(slot, osc, name));
+    }
+  }
+
+  Future<void> _sendTable(int slot, int osc, String name) async {
+    final frames = name.isEmpty ? null : await _readTable(name);
+    // Another table was asked for meanwhile, or the engine started over.
+    if (_disposed || _tablesSent[slot][osc] != name) return;
+    final result = _engine.setInstrumentWavetable(
+      slot: slot,
+      oscillator: osc,
+      samples: frames ?? Float32List(0),
+    );
+    if (!result.isOk) _tablesSent[slot][osc] = '';
+  }
+
+  Future<Float32List?> _readTable(String name) async {
+    if (_tableCache.remove(name) case final frames?) {
+      return _tableCache[name] = frames;
+    }
+    Float32List? frames;
+    try {
+      frames = await _readWavetable(name);
+    } on Object {
+      frames = null;
+    }
+    if (frames != null &&
+        (frames.isEmpty ||
+            frames.length % kWavetableFrame != 0 ||
+            frames.length > kWavetableFrame * kWavetableFramesMax)) {
+      frames = null;
+    }
+    // One this console does not hold yet may be copied in later.
+    if (frames == null) return null;
+    _tableCache[name] = frames;
+    while (_tableCache.length > _tableCacheSize) {
+      _tableCache.remove(_tableCache.keys.first);
+    }
+    return frames;
+  }
+
+  /// How many wavetables are kept read: each is at most 1 MiB.
+  static const _tableCacheSize = 16;
+
+  /// Hands [slot]'s sample player ([_zonesSent]) or drum sampler
+  /// ([_padsSent]) the zones [sound] plays, each sample once read; a zone
+  /// whose sample this console does not hold is left out.
+  void _sendZones(
+    int slot,
+    AbletonSound? sound,
+    List<List<SampleZone>?> sentTo,
+  ) {
+    final zones = sound?.zones ?? const <SampleZone>[];
+    final sent = sentTo[slot];
+    if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
+    sentTo[slot] = zones;
+    unawaited(_sendZonesOf(slot, sound, zones, sentTo));
+  }
+
+  Future<void> _sendZonesOf(
+    int slot,
+    AbletonSound? sound,
+    List<SampleZone> zones,
+    List<List<SampleZone>?> sentTo,
+  ) async {
+    final table = abletonDevices[sound?.device];
+    final read = <(List<double>, LiveSample)>[];
+    final missing = <String>{};
+    for (final zone in zones) {
+      final settings = table?.zoneValues(zone);
+      final sample = settings == null ? null : await _sample(zone.place);
+      if (settings != null && sample == null) missing.add(zone.place);
+      if (settings == null || sample == null) continue;
+      read.add((settings, sample));
+    }
+    // Other zones were asked for meanwhile, or the engine started over.
+    if (_disposed || !identical(sentTo[slot], zones)) return;
+    final result = identical(sentTo, _padsSent)
+        ? _engine.setImpulseSamples(
+            slot: slot,
+            samples: [
+              for (final (settings, sample) in read)
+                ImpulseSample(
+                  pad: settings[0].toInt(),
+                  start: settings[1],
+                  end: settings[2],
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate.round(),
+                  markers: sample.markers,
+                ),
+            ],
+          )
+        : _engine.setInstrumentSamples(
+            slot: slot,
+            zones: [
+              for (final (settings, sample) in read)
+                InstrumentSampleZone(
+                  settings: settings,
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate,
+                  markers: sample.markers,
+                ),
+            ],
+          );
+    if (!result.isOk) sentTo[slot] = null;
+    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
+      ..clear()
+      ..addAll(missing);
+  }
+
+  /// Sends again the zones or pads of each slot that was handed them
+  /// without a sample ([_zonesMissing], [_padsMissing]) that can now be
+  /// read: after a drive's samples are copied in, say. A slot is sent
+  /// nothing while its samples are still missing, since a new set fades the
+  /// notes it is playing.
+  Future<void> retryMissingSamples() async {
+    var any = false;
+    for (final (sentTo, missing) in [
+      (_zonesSent, _zonesMissing),
+      (_padsSent, _padsMissing),
+    ]) {
+      for (var slot = 0; slot < kMaxInstruments; slot++) {
+        final places = missing[slot];
+        if (places.isEmpty) continue;
+        final sent = sentTo[slot];
+        for (final place in [...places]) {
+          if (await _sample(place) == null) continue;
+          if (_disposed || !identical(sentTo[slot], sent)) break;
+          places.clear();
+          sentTo[slot] = null;
+          any = true;
+          break;
+        }
+      }
+    }
+    if (any && !_disposed) _reconcile();
+  }
+
+  Future<LiveSample?> _sample(String place) async {
+    if (_sampleCache.remove(place) case final sample?) {
+      return _sampleCache[place] = sample;
+    }
+    LiveSample? sample;
+    try {
+      sample = await _readSample(place);
+    } on Object {
+      sample = null;
+    }
+    // One this console does not hold yet may be copied in later
+    // ([retryMissingSamples]).
+    if (sample == null) return null;
+    _sampleCache[place] = sample;
+    var bytes = 0;
+    for (final kept in _sampleCache.values) {
+      bytes += kept.int16?.lengthInBytes ?? kept.float32!.lengthInBytes;
+    }
+    while (bytes > _sampleCacheBytes && _sampleCache.length > 1) {
+      final oldest = _sampleCache.remove(_sampleCache.keys.first)!;
+      bytes -= oldest.int16?.lengthInBytes ?? oldest.float32!.lengthInBytes;
+    }
+    return sample;
+  }
+
+  /// How many bytes of samples are kept read; the engine holds its own copy
+  /// of the ones it plays.
+  static const int _sampleCacheBytes = 64 << 20;
 }
 
 bool _listEquals<T>(List<T> a, List<T>? b) {

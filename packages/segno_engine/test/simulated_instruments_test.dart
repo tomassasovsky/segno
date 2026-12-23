@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno_engine/segno_engine.dart';
@@ -174,6 +175,20 @@ void main() {
     expect(engine.snapshot().instruments.sustainMask, 0);
   });
 
+  test('the drum sampler ignores the sustain pedal', () {
+    engine.setInstrumentDevice(
+      slot: 0,
+      device: InstrumentDevice.impulse,
+      values: List<double>.filled(InstrumentDevice.impulse.params, 0),
+    );
+    expect(
+      engine.instrumentSustain(slot: 0, origin: 100, on: true),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedSustain(0), isEmpty);
+    expect(engine.snapshot().instruments.sustainMask, 0);
+  });
+
   test('a seventeenth contributor is refused and counted', () {
     engine.setInstrument(slot: 0, patch: pad);
     for (var o = 0; o < 17; o++) {
@@ -242,6 +257,25 @@ void main() {
       EngineResult.ok,
     );
     expect(engine.simulatedDeviceValues(0)[3], 0.25);
+    // Every parameter at once: the voice sounds on.
+    expect(
+      engine.setInstrumentDeviceParams(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: drift,
+      ),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedDeviceValues(0), drift);
+    expect(voices()[0], 1);
+    expect(
+      engine.setInstrumentDeviceParams(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: const [1],
+      ),
+      EngineResult.invalid,
+    );
     expect(
       engine.setInstrumentDeviceParam(
         slot: 0,
@@ -255,6 +289,235 @@ void main() {
     expect(engine.simulatedDevice(0), isNull);
     expect(engine.simulatedDeviceValues(0), isEmpty);
     expect(voices()[0], 0);
+  });
+
+  test('a slot keeps the sample zones it was handed, and refuses bad ones', () {
+    final zone = InstrumentSampleZone(
+      settings: sampleZoneSettings(4),
+      int16: Int16List.fromList([1, 2, 3, 4]),
+      channels: 1,
+      sampleRate: 44100,
+      markers: const [0, 2, 2, 4],
+    );
+    expect(engine.simulatedSampleZones(0), isEmpty);
+    expect(
+      engine.setInstrumentSamples(slot: 0, zones: [zone, zone]),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedSampleZones(0), [zone, zone]);
+    expect(zone.frames, 4);
+    expect(engine.instrumentCalls.last, 'setInstrumentSamples');
+    expect(
+      engine.setInstrumentSamples(slot: kMaxInstruments, zones: [zone]),
+      EngineResult.invalid,
+    );
+    for (final bad in [
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        channels: 1,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        int16: Int16List(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(3),
+        channels: 2,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 3,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: const [0],
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4)..[0] = double.nan,
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 0,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: const [3, 1],
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: const [0, 5],
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: List.filled(kSamplerMarkersMax + 1, 0),
+      ),
+    ]) {
+      expect(bad.isValid, isFalse);
+      expect(
+        engine.setInstrumentSamples(slot: 0, zones: [bad]),
+        EngineResult.invalid,
+      );
+    }
+    expect(
+      engine.setInstrumentSamples(
+        slot: 0,
+        zones: List.filled(kSamplerZonesMax + 1, zone),
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.simulatedSampleZones(0), [zone, zone]);
+    expect(engine.setInstrumentSamples(slot: 0, zones: []), EngineResult.ok);
+    expect(engine.simulatedSampleZones(0), isEmpty);
+    expect(InstrumentDevice.sampler.params, 230);
+  });
+
+  test('a slot keeps the pad samples it was handed, and refuses bad ones', () {
+    final sample = ImpulseSample(
+      pad: 2,
+      start: 0,
+      end: 3,
+      channels: 2,
+      sampleRate: 44100,
+      int16: Int16List(8),
+      markers: const [0, 2, 4],
+    );
+    expect(
+      engine.setImpulseSamples(slot: 1, samples: [sample]),
+      EngineResult.ok,
+    );
+    expect(engine.instrumentCalls.last, 'setImpulseSamples');
+    expect(engine.simulatedImpulseSamples(1), [sample]);
+    expect(sample.frames, 4);
+    for (final bad in [
+      ImpulseSample(
+        pad: -1,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: kImpulsePads,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: double.nan,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: double.infinity,
+        channels: 1,
+        sampleRate: 44100,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 0,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 10000000,
+        float32: Float32List(4),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 3,
+        sampleRate: 44100,
+        float32: Float32List(6),
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+        int16: Int16List(4),
+        float32: Float32List(4),
+      ),
+      const ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+      ),
+      ImpulseSample(
+        pad: 0,
+        start: 0,
+        end: 1,
+        channels: 1,
+        sampleRate: 44100,
+        float32: Float32List(4),
+        markers: const [0, 5],
+      ),
+    ]) {
+      expect(
+        engine.setImpulseSamples(slot: 1, samples: [bad]),
+        EngineResult.invalid,
+      );
+    }
+    expect(
+      engine.setImpulseSamples(slot: kMaxInstruments, samples: [sample]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setImpulseSamples(
+        slot: 1,
+        samples: List.filled(kImpulsePads + 1, sample),
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.simulatedImpulseSamples(1), [sample]);
+    expect(engine.setImpulseSamples(slot: 1, samples: []), EngineResult.ok);
+    expect(engine.simulatedImpulseSamples(1), isEmpty);
+    expect(
+      InstrumentDevice.impulse.params,
+      4 + kImpulsePads * kImpulsePadFields,
+    );
   });
 
   test('the voice limit steals the oldest voice, sustained ones first', () {
@@ -351,4 +614,22 @@ void main() {
       'instrumentRelease',
     ]);
   });
+}
+
+/// A zone over every key and velocity, rooted at middle C, playing the whole
+/// of [frames] frames.
+List<double> sampleZoneSettings(int frames) {
+  final s = List<double>.filled(kSamplerZoneSettings, 0);
+  s[1] = 127; // key max
+  s[3] = 127; // key fade max
+  s[4] = 1; // velocity min
+  s[5] = 127; // velocity max
+  s[6] = 1; // velocity fade min
+  s[7] = 127; // velocity fade max
+  s[12] = 60; // root key
+  s[14] = 100; // tune scale
+  s[16] = 1; // volume
+  s[18] = frames - 1.0; // end
+  s[26] = 3; // release loop mode: the sustain loop plays on
+  return s;
 }

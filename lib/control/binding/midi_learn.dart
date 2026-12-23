@@ -8,6 +8,7 @@ class MidiLearn extends Equatable {
     required this.protocol,
     required this.token,
     this.channel,
+    this.kind,
     this.reading,
   });
 
@@ -20,6 +21,9 @@ class MidiLearn extends Equatable {
   /// Zero-based wire channel, or null for All.
   final int? channel;
 
+  /// The only kind of message it hears, or null for any the format carries.
+  final ControllerSourceKind? kind;
+
   /// Complete received sample; never replayed as a performance command.
   final MidiControlEvent? reading;
 
@@ -27,5 +31,5 @@ class MidiLearn extends Equatable {
   bool get isListening => reading == null;
 
   @override
-  List<Object?> get props => [protocol, token, channel, reading];
+  List<Object?> get props => [protocol, token, channel, kind, reading];
 }

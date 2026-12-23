@@ -7,27 +7,38 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/foot_mixer_monitors_cubit.dart';
+import 'package:segno/looper/cubit/foot_mixer_pans_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/view/foot_pedal_rows.dart';
-import 'package:segno/looper/view/foot_top_bar.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/looper/view/performance_pedal.dart';
+import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
-/// The accepted ten-pedal performance Mixer, driven by the shared
-/// Control owner.
-/// Bars show gain settings; they never pretend to meter live audio.
+/// The Mixer foot mode on the stage (`STAGE / Mixer foot mode`): each column
+/// shows its channel's gain, its track pedal selects it and a hold mutes it;
+/// Undo and Clear move the selected channel's volume, and Bank pages and
+/// switches between Tracks and Inputs. The bars show gain settings; they
+/// never pretend to meter live audio.
 class FootMixerView extends StatelessWidget {
-  /// Creates the performance surface within the real Tracks hierarchy.
+  /// Creates a [FootMixerView].
   const new({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          FootMixerMonitorsCubit(repository: context.read<LooperRepository>()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) => FootMixerMonitorsCubit(
+            repository: context.read<LooperRepository>(),
+          ),
+        ),
+        BlocProvider(
+          create: (context) =>
+              FootMixerPansCubit(repository: context.read<LooperRepository>()),
+        ),
+      ],
       child: const _FootMixerLive(),
     );
   }
@@ -39,18 +50,6 @@ class _FootMixerLive extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final monitors = context.watch<FootMixerMonitorsCubit>().state;
-    return _FootMixerContent(monitors: monitors);
-  }
-}
-
-class _FootMixerContent extends StatelessWidget {
-  const new({required this.monitors});
-
-  final Map<int, InputMonitor> monitors;
-
-  @override
-  Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
     final selection = context.select<ControlCubit, FootMixerSelection>(
       (cubit) => cubit.state.footMixer,
     );
@@ -63,205 +62,31 @@ class _FootMixerContent extends StatelessWidget {
       (bloc) => bloc.state.liveSources,
     );
     final l10n = context.l10n;
-    final surface = context.surface;
-    final isInput = projection.selection.domain == FootMixerDomain.inputs;
-    final selected = projection.selected;
-    String name(FootMixerChannel channel) => isInput
-        ? l10n.inputName(inputs.names, channel.channel, sources: sources)
-        : l10n.displayTrackName(
-            tracks.nameOf(channel.channel),
-            channel.channel,
-          );
-    String status(FootMixerChannel channel) {
-      if (channel.muted) return l10n.readoutStateMuted;
-      if (channel.monitorMode == MonitorMode.off) return l10n.footMixerHearOff;
-      if (channel.monitorMode == MonitorMode.auto && !channel.live) {
-        return l10n.footMixerAutoOff;
-      }
-      return '';
-    }
-
-    return DefaultTextStyle.merge(
-      style: TextStyle(
-        fontWeight: FontWeight.w400,
-        fontFamily: SurfaceTheme.displayFont,
-        color: surface.textPrimary,
-      ),
-      child: Column(
-        key: const Key('foot_mixer_view'),
-        children: [
-          FootTopBar(
-            exitKey: const Key('foot_mixer_exit'),
-            onExit: () => control.setMode(InteractionMode.record),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(60, 24, 60, 24),
-              child: FittedBox(
-                child: SizedBox(
-                  width: 1800,
-                  height: 880,
-                  child: Stack(
-                    children: [
-                      PositionedDirectional(
-                        start: 40,
-                        top: 16,
-                        child: AppText(
-                          l10n.footMixerTitle,
-                          style: const TextStyle(fontSize: 40),
-                        ),
-                      ),
-                      PositionedDirectional(
-                        start: 940,
-                        top: 140,
-                        width: 540,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                for (final domain in FootMixerDomain.values)
-                                  LoopChoiceButton(
-                                    label: domain == FootMixerDomain.tracks
-                                        ? l10n.signalSectionTracks
-                                        : l10n.signalSectionInputs,
-                                    selected:
-                                        projection.selection.domain == domain,
-                                    onTap: () =>
-                                        control.selectFootMixerDomain(domain),
-                                    width: 156,
-                                    height: 72,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 24),
-                            AppText(
-                              selected == null
-                                  ? isInput
-                                        ? l10n.footMixerEmptyInputs
-                                        : l10n.footMixerEmptyTracks
-                                  : name(selected),
-                              style: const TextStyle(fontSize: 30),
-                            ),
-                            if (selected != null) ...[
-                              const SizedBox(height: 12),
-                              AppText(
-                                isInput
-                                    ? l10n.footMixerLiveVolume
-                                    : l10n.footMixerPlaybackVolume,
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  color: surface.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              Row(
-                                children: [
-                                  AppText(
-                                    l10n.footMixerPercent(
-                                      (selected.gain * 100).round(),
-                                    ),
-                                    key: const Key('foot_mixer_selected_gain'),
-                                    style: const TextStyle(
-                                      fontSize: 48,
-                                      fontFamily: SurfaceTheme.monoFont,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 24),
-                                  Expanded(
-                                    child: AppText(
-                                      status(selected),
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        color: surface.warning,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              LinearProgressIndicator(
-                                key: const Key('foot_mixer_gain_bar'),
-                                value: (selected.gain / projection.maximumGain)
-                                    .clamp(0, 1),
-                                minHeight: 10,
-                                color: selected.muted
-                                    ? surface.textMuted
-                                    : surface.textPrimary,
-                                backgroundColor: surface.controlStrong,
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  AppText(l10n.footMixerPercent(0)),
-                                  AppText(
-                                    l10n.footMixerPercent(
-                                      (projection.maximumGain * 100).round(),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: FootPedalRows(
-                          pedal: (button) => _FootMixerPedal(
-                            button: button,
-                            projection: projection,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FootMixerPedal extends StatelessWidget {
-  const new({required this.button, required this.projection});
-
-  final PedalButton button;
-  final FootMixerProjection projection;
-
-  @override
-  Widget build(BuildContext context) {
     final control = context.read<ControlCubit>();
-    final tracks = context.watch<TracksCubit>().state;
-    final inputs = context.watch<InputsCubit>().state;
-    final cursor = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.cursor,
-    );
-    final sources = context.select<LooperBloc, List<LiveSource>>(
-      (bloc) => bloc.state.liveSources,
-    );
-    final l10n = context.l10n;
     final isInput = projection.selection.domain == FootMixerDomain.inputs;
     final selected = projection.selected;
-    String name(FootMixerChannel channel) => isInput
-        ? l10n.inputName(inputs.names, channel.channel, sources: sources)
-        : l10n.displayTrackName(
-            tracks.nameOf(channel.channel),
-            channel.channel,
-          );
-    final first = projection.selection.page * 4 + 1;
+    String name(int channel) => isInput
+        ? l10n.inputName(inputs.names, channel, sources: sources)
+        : l10n.displayTrackName(tracks.nameOf(channel), channel);
+    final contacts = FootContacts(
+      pressed: control.footMixerPressed,
+      released: control.footMixerReleased,
+      cancelled: control.footMixerCancelled,
+      activate: control.activateFootMixerPedal,
+    );
+    const mode = InteractionMode.mixer;
+
+    // Bank goes to the next page, and its hold to the other domain.
+    final next = (projection.selection.page + 1) % projection.pageCount;
+    final first = next * 4 + 1;
     final last = (first + 3).clamp(0, projection.channelCount);
     // Inputs pages name what they hold: the jacks by number, the instruments
     // that follow them by kind (#1197).
     final lastJack = last.clamp(0, projection.jackCount);
-    final pageLabel = projection.channelCount == 0
-        ? l10n.footMixerEmptyInputs
-        : !isInput
+    final nextPage = !isInput
         ? l10n.footMixerTracksPage(first, last)
+        : projection.channelCount == 0
+        ? l10n.footMixerEmptyInputs
         : first > projection.jackCount
         ? l10n.footMixerInstrumentsPage
         : last > projection.jackCount
@@ -271,91 +96,315 @@ class _FootMixerPedal extends StatelessWidget {
         : first == last
         ? l10n.footMixerInputPage(first)
         : l10n.footMixerInputsPage(first, last);
-    final role = FootMixerProjection.pedalRoles[button]!;
-    final channel = role.slot == null ? null : projection.channels[role.slot!];
-    // Whether this pedal's slot holds a channel of the inventory: positions,
-    // not channel numbers, since an instrument's channel is its source.
-    final inInventory =
-        role.slot != null &&
-        projection.selection.page * 4 + role.slot! < projection.channelCount;
-    final title = switch (role.press) {
-      FootMixerAction.recordPlay => l10n.actionRecordPlay,
-      FootMixerAction.stop => l10n.actionStop,
-      FootMixerAction.exit => l10n.actionModeExit,
-      FootMixerAction.decrease => l10n.footMixerVolumeDown,
-      FootMixerAction.increase => l10n.footMixerVolumeUp,
-      FootMixerAction.nextPage => pageLabel,
-      FootMixerAction.selectChannel => inInventory ? name(channel!) : '—',
-      FootMixerAction.toggleMute ||
-      FootMixerAction.reset ||
-      FootMixerAction.switchDomain => '',
-    };
-    final hint = switch (role.hold) {
-      FootMixerAction.reset =>
-        selected != null &&
-                (role.press == FootMixerAction.increase
-                    ? !projection.canIncrease
-                    : !projection.canDecrease)
-            ? l10n.footMixerLimitReset
-            : l10n.footMixerHoldReset,
-      FootMixerAction.switchDomain =>
-        isInput ? l10n.footMixerHoldTracks : l10n.footMixerHoldInputs,
-      FootMixerAction.toggleMute when channel!.available =>
-        channel.muted ? l10n.footMixerHoldUnmute : l10n.footMixerHoldMute,
-      _ => '',
-    };
-    final detail = channel != null
-        ? channel.available
-              ? channel.muted
-                    ? l10n.footMixerMutedLevel((channel.gain * 100).round())
-                    : l10n.footMixerPercent((channel.gain * 100).round())
-              : inInventory
-              ? l10n.readoutStateEmpty
-              : ''
-        : switch (role.press) {
-            FootMixerAction.recordPlay => l10n.displayTrackName(
-              tracks.nameOf(cursor),
-              cursor,
-            ),
-            FootMixerAction.stop => l10n.actionScopeAllTracks,
-            _ => '',
-          };
-    final hold = context.select<ControlCubit, ({bool pending, Duration after})>(
-      (cubit) => (
-        pending: cubit.state.pendingHolds.contains(button),
-        after: cubit.state.holdThreshold,
+    final reset = l10n.footMixerPercent(100);
+    final selectedName = selected == null ? null : name(selected.channel);
+    final strip = {
+      PedalButton.undo: FootPedal(
+        button: PedalButton.undo,
+        press: selectedName == null
+            ? l10n.footMixerVolumeDown
+            : l10n.footVolumeDownOf(selectedName),
+        hold: reset,
+        enabled: selected != null,
       ),
+      PedalButton.mode: FootPedal(
+        button: PedalButton.mode,
+        press: l10n.actionModeExit,
+      ),
+      PedalButton.clear: FootPedal(
+        button: PedalButton.clear,
+        press: selectedName == null
+            ? l10n.footMixerVolumeUp
+            : l10n.footVolumeUpOf(selectedName),
+        hold: reset,
+        enabled: selected != null,
+      ),
+      PedalButton.bank: FootPedal(
+        button: PedalButton.bank,
+        press: nextPage,
+        hold: isInput ? l10n.signalSectionTracks : l10n.signalSectionInputs,
+      ),
+    };
+
+    return FootStage(
+      key: const Key('foot_mixer_view'),
+      body: FootColumns(
+        children: [
+          for (final (slot, channel) in projection.channels.indexed)
+            _MixerColumn(
+              key: ValueKey((projection.selection.domain, slot)),
+              slot: slot,
+              channel: channel,
+              projection: projection,
+              name: channel.available || isInput && channel.channel >= 0
+                  ? name(channel.channel)
+                  : '',
+              contacts: contacts,
+            ),
+        ],
+      ),
+      strip: FootStrip(pedals: strip, mode: mode, contacts: contacts),
     );
-    return PerformancePedal(
-      keyPrefix: 'foot_mixer_pedal',
-      button: button,
-      holdPending: hold.pending,
-      holdThreshold: hold.after,
-      label: switch (button) {
-        PedalButton.recPlay => '●+▶',
-        PedalButton.stop => '■',
-        PedalButton.undo => l10n.footMixerUndo,
-        PedalButton.clear => l10n.footMixerClear,
-        PedalButton.bank => l10n.footMixerBank,
-        PedalButton.mode => l10n.footMixerMode,
-        _ => '${role.slot! + 1}',
-      },
-      title: title,
-      detail: detail,
-      hint: hint,
-      enabled:
-          channel?.available ??
-          (role.hold != FootMixerAction.reset || selected != null),
-      selected:
-          role.press == FootMixerAction.exit ||
-          (channel != null && selected?.channel == channel.channel),
-      onPressed: control.footMixerPressed,
-      onReleased: control.footMixerReleased,
-      onCancelled: control.footMixerCancelled,
-      onActivate: () => control.activateFootMixerPedal(button),
-      onHold: role.hold == null
-          ? null
-          : () => control.activateFootMixerPedal(button, hold: true),
+  }
+}
+
+/// One Mixer column: the channel's gain over a bar to the domain's ceiling,
+/// with the 100% line.
+class _MixerColumn extends StatelessWidget {
+  const new({
+    required this.slot,
+    required this.channel,
+    required this.projection,
+    required this.name,
+    required this.contacts,
+    super.key,
+  });
+
+  final int slot;
+  final FootMixerChannel channel;
+  final FootMixerProjection projection;
+  final String name;
+  final FootContacts contacts;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final isInput = projection.selection.domain == FootMixerDomain.inputs;
+    final selected =
+        channel.available && projection.selected?.channel == channel.channel;
+    final button = PedalButton.values[PedalButton.track1.index + slot];
+    final pedal = channel.available
+        ? FootPedal(
+            button: button,
+            press: selected ? l10n.footSelected : l10n.footSelect,
+            hold: channel.muted
+                ? l10n.footUnmuteTrack(name)
+                : l10n.footMuteTrack(name),
+          )
+        : FootPedal(
+            button: button,
+            press: '',
+            kind: FootPedalKind.inert,
+            enabled: false,
+          );
+    final sub = [
+      if (channel.muted) l10n.readoutStateMuted,
+      if (!channel.muted && channel.monitorMode == MonitorMode.off)
+        l10n.footMixerHearOff,
+      if (!channel.muted &&
+          channel.monitorMode == MonitorMode.auto &&
+          !channel.live)
+        l10n.footMixerAutoOff,
+      if (selected && isInput) l10n.footMixerLiveVolume,
+      if (selected && !isInput) l10n.footMixerPlaybackVolume,
+    ].join(' · ');
+    final channelNumber = channel.channel < 0 ? slot : channel.channel;
+    // Setup › Appearance › Mixer mode: level only, or level and pan.
+    final showsPan = context.select<AppearanceCubit, bool>(
+      (cubit) => cubit.state.mixerMode == MixerModeShows.levelAndPan,
+    );
+    final pans = context.watch<FootMixerPansCubit>().state;
+    final pan = (isInput ? pans.inputs : pans.tracks)[channel.channel] ?? 0;
+    return FootColumn(
+      channel: isInput ? slot : channelNumber,
+      inputName: isInput ? name : null,
+      mode: InteractionMode.mixer,
+      pedal: pedal,
+      contacts: contacts,
+      selected: selected,
+      body: channel.available
+          ? _GainBody(
+              percent: (channel.gain * 100).round(),
+              fill: (channel.gain / projection.maximumGain).clamp(0.0, 1.0),
+              unity: 1 / projection.maximumGain,
+              muted: channel.muted,
+              selected: selected,
+              sub: sub,
+              pan: showsPan ? pan : null,
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+}
+
+class _GainBody extends StatelessWidget {
+  const new({
+    required this.percent,
+    required this.fill,
+    required this.unity,
+    required this.muted,
+    required this.selected,
+    required this.sub,
+    this.pan,
+  });
+
+  final int percent;
+  final double fill;
+  final double unity;
+  final bool muted;
+  final bool selected;
+  final String sub;
+
+  /// The channel's pan, `-1` .. `1`, or null when the Mixer shows level
+  /// only.
+  final double? pan;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final pan = this.pan;
+    final barColour = selected
+        ? context.stagePalette.ink.withValues(alpha: 0.9)
+        : muted
+        ? context.stagePalette.segmentMuted
+        : context.stagePalette.segmentGrey;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        FootFigure(
+          key: const Key('foot_mixer_gain'),
+          text: l10n.footMixerPercent(percent),
+          size: 48,
+          colour: muted ? context.stagePalette.dim : context.stagePalette.ink,
+          sub: sub,
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: ColoredBox(
+              color: context.stagePalette.well,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final h = constraints.maxHeight;
+                  return Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: h * fill,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 120),
+                          color: barColour,
+                        ),
+                      ),
+                      if (unity < 1) ...[
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: h * unity,
+                          height: 2,
+                          child: ColoredBox(color: context.stagePalette.faint),
+                        ),
+                        Positioned(
+                          right: 12,
+                          bottom: h * unity + 6,
+                          child: AppText(
+                            l10n.footMixerPercent(100),
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: context.stagePalette.dim,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        if (pan != null) FootPan(pan: pan, muted: muted),
+      ],
+    );
+  }
+}
+
+/// A channel's pan under its gain: `L 30`, `C` or `R 30` at the side it
+/// leans to, over a line with a mark where the pan sits.
+class FootPan extends StatelessWidget {
+  /// Creates a [FootPan].
+  const new({required this.pan, this.muted = false, super.key});
+
+  /// `-1` (left) .. `1` (right).
+  final double pan;
+
+  /// Drawn dim, as the muted gain is.
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final amount = (pan.abs() * 100).round();
+    final text = amount == 0
+        ? l10n.footMixerPanCentre
+        : pan < 0
+        ? l10n.footMixerPanLeft(amount)
+        : l10n.footMixerPanRight(amount);
+    final colour = muted ? context.stagePalette.dim : context.stagePalette.ink;
+    return SizedBox(
+      key: const Key('foot_mixer_pan'),
+      height: 32,
+      child: Row(
+        spacing: 14,
+        children: [
+          SizedBox(
+            width: 92,
+            child: AppText(
+              text,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: colour,
+              ),
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final w = constraints.maxWidth;
+                final at = (pan.clamp(-1.0, 1.0) + 1) / 2 * w;
+                return Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      height: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.stagePalette.segment,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: w / 2 - 1,
+                      width: 2,
+                      height: 14,
+                      child: ColoredBox(color: context.stagePalette.faint),
+                    ),
+                    Positioned(
+                      left: (at - 3).clamp(0.0, w - 6),
+                      width: 6,
+                      height: 24,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colour,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

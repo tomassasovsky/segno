@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/on_screen_keyboard/keyboard_panel.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
@@ -29,42 +29,40 @@ import 'package:segno/theme/theme.dart';
 Future<String?> showConsoleRenameSheet(
   BuildContext context, {
   required String title,
-  required String subtitle,
   required String current,
   required String fieldLabel,
+  String? subtitle,
+  String? hint,
+  String? actionLabel,
+  bool capsLock = false,
   bool allowEmpty = false,
   bool useRootNavigator = false,
   RouteSettings? routeSettings,
   Future<String?> Function(String name)? onSave,
-}) {
-  final surface = context.surface;
-  return showModalBottomSheet<String>(
-    context: context,
-    useRootNavigator: useRootNavigator,
-    routeSettings: routeSettings,
-    barrierColor: surface.scrim.withValues(alpha: 0.62),
-    isDismissible: false,
-    enableDrag: false,
-    backgroundColor: Colors.transparent,
-    // Material caps a bottom sheet at 640px wide, which would make a toy of a
-    // keyboard on a 1920px console. Same override the join sheet takes.
-    constraints: const BoxConstraints(),
-    isScrollControlled: true,
-    builder: (_) => _ConsoleRenameSheet(
-      title: title,
-      subtitle: subtitle,
-      current: current,
-      fieldLabel: fieldLabel,
-      allowEmpty: allowEmpty,
-      onSave: onSave,
-    ),
-  );
-}
+}) => showKeyboardPanel<String>(
+  context,
+  useRootNavigator: useRootNavigator,
+  routeSettings: routeSettings,
+  builder: (_) => _ConsoleRenameSheet(
+    title: title,
+    subtitle: subtitle,
+    hint: hint,
+    actionLabel: actionLabel,
+    capsLock: capsLock,
+    current: current,
+    fieldLabel: fieldLabel,
+    allowEmpty: allowEmpty,
+    onSave: onSave,
+  ),
+);
 
 class _ConsoleRenameSheet extends StatefulWidget {
   const new({
     required this.title,
     required this.subtitle,
+    required this.hint,
+    required this.actionLabel,
+    required this.capsLock,
     required this.current,
     required this.fieldLabel,
     required this.allowEmpty,
@@ -72,7 +70,10 @@ class _ConsoleRenameSheet extends StatefulWidget {
   });
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
+  final String? hint;
+  final String? actionLabel;
+  final bool capsLock;
   final String current;
   final String fieldLabel;
   final bool allowEmpty;
@@ -83,15 +84,6 @@ class _ConsoleRenameSheet extends StatefulWidget {
 }
 
 class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
-  /// The title's size: a full-size page's heading.
-  static const double _titleSize = 28;
-
-  /// The subtitle's and an error's size: a full-size page's notes.
-  static const double _noteSize = 24;
-
-  /// The typed name's size, the Wi-Fi password sheet's.
-  static const double _fieldSize = 26;
-
   /// The sheet holds its own text — there is no [TextField] to hold it.
   late String _name = widget.current;
   bool _saving = false;
@@ -170,164 +162,34 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final spacing = context.spacing;
-
-    // Full size, as the pages it rises over (#1631): the page's 32 inset, a
-    // 28 px title over 24 px notes, a 64 high Cancel and the Wi-Fi password
-    // sheet's 26 px entry. The keys keep the console keyboard's own size, as
-    // on that sheet.
+    final error = _saveError;
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Container(
+      child: KeyboardPanel(
         key: const Key('console_rename_sheet'),
-        decoration: BoxDecoration(
-          color: surface.card,
-          border: Border.all(color: surface.borderStrong),
+        cancelKey: const Key('console_rename_cancel'),
+        title: widget.title,
+        subtitle: widget.subtitle,
+        onCancel: () => Navigator.of(context).pop(),
+        field: KeyboardField(
+          text: _name,
+          label: widget.fieldLabel,
+          textKey: const Key('console_rename_field'),
+          onClear: () => setState(() => _name = ''),
         ),
-        padding: EdgeInsets.all(spacing.xxl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                AppText(
-                  widget.title,
-                  style: TextStyle(
-                    color: surface.textPrimary,
-                    fontSize: _titleSize,
-                    height: 1.17,
-                    leadingDistribution: TextLeadingDistribution.even,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                SizedBox(width: spacing.xl),
-                Expanded(
-                  child: AppText(
-                    widget.subtitle,
-                    style: TextStyle(
-                      color: surface.textMuted,
-                      fontSize: _noteSize,
-                      height: 1.21,
-                      leadingDistribution: TextLeadingDistribution.even,
-                    ),
-                  ),
-                ),
-                SizedBox(width: spacing.xl),
-                ConsoleDialogButton(
-                  key: const Key('console_rename_cancel'),
-                  label: l10n.cancel,
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            SizedBox(height: spacing.lg),
-            ConsoleEntryField(
-              text: _name,
-              label: widget.fieldLabel,
-              textKey: const Key('console_rename_field'),
-              fontSize: _fieldSize,
-            ),
-            if (_saveError case final error?) ...[
-              SizedBox(height: spacing.sm),
-              AppText(
-                error,
-                key: const Key('console_rename_error'),
-                style: TextStyle(
-                  color: surface.warning,
-                  fontSize: _noteSize,
-                  height: 1.2,
-                ),
-              ),
-            ],
-            // The keys sit on the keyboard's edges (#1672), on the sheet's
-            // inset like the field.
-            SizedBox(height: spacing.lg),
-            OnScreenKeyboard(
-              layout: OnScreenKeyboardLayout.text,
-              showNumberRow: true,
-              doneLabel: l10n.save,
-              onKey: _type,
-              onBackspace: _backspace,
-              onDone: () => unawaited(_submit()),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// What a console sheet's keys are typing, with a caret showing the keys
-/// below are live: a name here, an exact tempo in the Tempo page's keypad.
-///
-/// Set in the mono face, as the mockup draws it and as the join sheet's field
-/// is: this is the literal string that will be stored, so it is shown in the
-/// face the console uses for literal machine values rather than the one it
-/// uses for prose.
-class ConsoleEntryField extends StatelessWidget {
-  /// Creates a [ConsoleEntryField] showing [text], announced as [label].
-  const new({
-    required this.text,
-    required this.label,
-    this.textKey,
-    this.fontSize = 18,
-    super.key,
-  });
-
-  /// The typed text's size: 18 in the console's sheets, larger on a
-  /// full-size page (#1672). The caret follows it.
-  final double fontSize;
-
-  /// What has been typed so far.
-  final String text;
-
-  /// The announced name of the field.
-  final String label;
-
-  /// The typed text's key, for tests.
-  final Key? textKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Semantics(
-      textField: true,
-      label: label,
-      value: text,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-        decoration: BoxDecoration(
-          color: surface.background,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: surface.accent),
-        ),
-        child: Row(
-          children: [
-            Flexible(
-              child: AppText(
-                text,
-                key: textKey,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: surface.textPrimary,
-                  fontFamily: SurfaceTheme.monoFont,
-                  fontSize: fontSize,
-                  height: 1.17,
-                  leadingDistribution: TextLeadingDistribution.even,
-                ),
-              ),
-            ),
-            const SizedBox(width: 2),
-            Container(
-              width: 2,
-              height: fontSize * 22 / 18,
-              color: surface.accent,
-            ),
-          ],
+        note: error ?? widget.hint,
+        noteColor: error == null
+            ? context.setupPalette.faint
+            : context.setupPalette.red,
+        noteKey: error == null ? null : const Key('console_rename_error'),
+        keys: OnScreenKeyboard(
+          layout: OnScreenKeyboardLayout.text,
+          capsLock: widget.capsLock,
+          doneLabel: widget.actionLabel ?? l10n.save,
+          onKey: _type,
+          onBackspace: _backspace,
+          onDone: () => unawaited(_submit()),
         ),
       ),
     );

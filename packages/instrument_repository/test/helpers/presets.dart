@@ -2,8 +2,12 @@
 // a Live preset, with invented values, gzipped here. No Ableton preset or
 // data is copied into them (SEG-109's boundary).
 
+// The fixtures' markup is split across adjacent strings at tag boundaries.
+// ignore_for_file: missing_whitespace_between_adjacent_strings
+
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -64,7 +68,11 @@ AbletonSound driftSound({String preset = 'Bass One', double shift = 0}) =>
 /// Every parameter of [device] as a preset stores it, invented by
 /// [storedValue].
 Map<String, String> deviceStored(String device, {double shift = 0}) => {
-  for (final p in abletonDevices[device]!.editable)
+  for (final p in InstrumentRepository(
+    engine: MockAudioEngine(),
+    snapshots: const Stream.empty(),
+    midiCaptures: OpenMidiCaptures(),
+  ).parametersOfDevice(device))
     p.name: storedValue(p, shift: shift),
 };
 
@@ -81,6 +89,39 @@ List<int> devicePreset(String device, Map<String, String> stored) {
     group[path.last] = value;
   }
   return _gzipped('<$device><LomId Value="0" />${_markup(root)}</$device>');
+}
+
+/// A sample player preset file's bytes: [device] storing [stored] as
+/// [devicePreset] does, and one sample zone for each of [zones], storing its
+/// settings the same way.
+List<int> samplerPreset(
+  String device,
+  Map<String, String> stored,
+  List<Map<String, String>> zones,
+) {
+  Map<String, Object> tree(Map<String, String> values) {
+    final root = <String, Object>{};
+    for (final MapEntry(:key, :value) in values.entries) {
+      final path = key.split('/');
+      var group = root;
+      for (final name in path.take(path.length - 1)) {
+        group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
+      }
+      group[path.last] = value;
+    }
+    return root;
+  }
+
+  final parts = [
+    for (final zone in zones)
+      '<MultiSamplePart Id="0">${_markup(tree(zone))}</MultiSamplePart>',
+  ].join();
+  final body = _markup(tree(stored)).replaceFirst(
+    '<Player>',
+    '<Player><MultiSampleMap><SampleParts>$parts</SampleParts>'
+        '</MultiSampleMap>',
+  );
+  return _gzipped('<$device><LomId Value="0" />$body</$device>');
 }
 
 /// [group]'s elements; a connection is one element name with its target in
@@ -106,6 +147,14 @@ List<int> rackPreset() => _gzipped(
   '<LomId Value="0" /></InstrumentGroupDevice></Device></GroupDevicePreset>',
 );
 
+/// A Simpler preset file's bytes: one zone, playing the sample at [place].
+List<int> simplerPreset(String place) => _gzipped(
+  '<OriginalSimpler><Player><MultiSampleMap><SampleParts>'
+  '<MultiSamplePart Id="0"><SampleRef><FileRef>'
+  '<RelativePath Value="$place" /></FileRef></SampleRef></MultiSamplePart>'
+  '</SampleParts></MultiSampleMap></Player></OriginalSimpler>',
+);
+
 /// Writes [bytes] to [path] under [root], making its folders.
 void writePreset(Directory root, String path, List<int> bytes) =>
     File('${root.path}/$path')
@@ -119,3 +168,25 @@ List<int> _gzipped(String body) => gzip.encode(
     'Creator="Segno test">$body</Ableton>',
   ),
 );
+
+/// A wavetable file's bytes: [samples] as 16-bit mono PCM.
+List<int> wavetableFile(Float32List samples) {
+  final data = ByteData(44 + samples.length * 2)
+    ..setUint32(4, 36 + samples.length * 2, Endian.little)
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, 44100, Endian.little)
+    ..setUint32(28, 88200, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little)
+    ..setUint32(40, samples.length * 2, Endian.little);
+  final bytes = data.buffer.asUint8List()
+    ..setAll(0, 'RIFF'.codeUnits)
+    ..setAll(8, 'WAVEfmt '.codeUnits)
+    ..setAll(36, 'data'.codeUnits);
+  for (var i = 0; i < samples.length; i++) {
+    data.setInt16(44 + i * 2, (samples[i] * 32768).round(), Endian.little);
+  }
+  return bytes;
+}

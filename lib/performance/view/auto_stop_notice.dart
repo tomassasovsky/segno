@@ -2,19 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
-import 'package:segno/performance/view/performance_completion_sheet.dart';
+import 'package:segno/performance/view/saved_notice_hold.dart';
 
-/// Tells the player, when they come back, that a capture stopped on its own
-/// (#1767): nothing was played for the idle period, or it reached its
-/// longest length. A capture stops this way when nobody is at the console,
-/// so the passing warning waits for the player's next touch, key, encoder,
-/// pedal or MIDI message ([IdleDimCubit.activities]) and is said then. The
-/// capture dialog does not open for such a take (onPerformanceRecorderState),
-/// so this is the one message. A new capture forgets it.
+/// Tells the player, when they come back, why a take stopped on its own
+/// (#1767, SEG-232 `Performance recording: auto-stop`): nothing was played
+/// for the idle period, it reached its longest length, the disk filled, the
+/// drive was unplugged. An idle or length-limit stop waits for the
+/// player's next touch, key, encoder, pedal or MIDI message
+/// ([IdleDimCubit.activities]); the others are said at once, or once
+/// the band's `SAVING` pill has gone ([SavedNoticeHold]). It is the one
+/// message such a take gets. A new take forgets a waiting one.
 class PerformanceAutoStopNotice extends StatefulWidget {
   /// Creates a [PerformanceAutoStopNotice] around [child].
   const new({required this.child, super.key});
@@ -36,21 +39,38 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
     super.dispose();
   }
 
-  void _sayWhenBack(PerformanceStopReason reason) {
+  /// An idle or length-limit stop happens while no one is there, so it
+  /// waits for the player's next touch, pedal or MIDI. Every other reason
+  /// (the disk filled, the drive went) happens while they play: said now.
+  void _say(PerformanceStopReason reason) {
     unawaited(_back?.cancel());
+    _back = null;
     final notices = context.read<NoticesCubit>();
-    _back = context.read<IdleDimCubit>().activities.listen((_) {
-      unawaited(_back?.cancel());
-      _back = null;
-      notices.show(
+    final hold = context.read<SavedNoticeHold>();
+    final unattended =
+        reason == PerformanceStopReason.idle ||
+        reason == PerformanceStopReason.lengthLimit;
+    // Not beside the band's `SAVING` pill (SEG-242).
+    void show() => hold.show(
+      () => notices.show(
         Notice(
           id: AppNoticeId.performance,
           tone: NoticeTone.warning,
-          title: (l10n) => perfAutoStopTitle(l10n, reason)!,
-          body: (l10n) => l10n.perfStoppedKept,
+          title: (l10n) => perfStoppedTitle(l10n, reason),
+          // The other reasons say themselves what became of the take.
+          body: unattended ? (l10n) => l10n.perfStoppedKept : null,
           explains: true,
         ),
-      );
+      ),
+    );
+    if (!unattended) {
+      show();
+      return;
+    }
+    _back = context.read<IdleDimCubit>().activities.listen((_) {
+      unawaited(_back?.cancel());
+      _back = null;
+      show();
     });
   }
 
@@ -62,10 +82,10 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
         listener: (context, state) {
           switch (state) {
             case PerformanceRecorderCompleted(
-                  result: PerformanceRecordStoppedEarly(:final reason),
-                )
-                when perfStoppedOnItsOwn(state.result):
-              _sayWhenBack(reason);
+              result: PerformanceRecordStoppedEarly(:final reason),
+              discarded: false,
+            ):
+              _say(reason);
             case PerformanceRecorderArmed():
               unawaited(_back?.cancel());
               _back = null;
@@ -77,8 +97,16 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
       );
 }
 
-/// Whether [result] is a take that stopped on its own (#1767).
-bool perfStoppedOnItsOwn(PerformanceRecordResult? result) =>
-    result is PerformanceRecordStoppedEarly &&
-    (result.reason == PerformanceStopReason.idle ||
-        result.reason == PerformanceStopReason.lengthLimit);
+/// Why a take stopped on its own, as the band says it.
+String perfStoppedTitle(AppLocalizations l10n, PerformanceStopReason reason) =>
+    switch (reason) {
+      PerformanceStopReason.idle => l10n.perfStoppedIdle(
+        PerformanceRepository.idleStopAfter.inMinutes,
+      ),
+      PerformanceStopReason.lengthLimit => l10n.perfStoppedLengthLimit,
+      PerformanceStopReason.diskFull => l10n.perfStoppedDiskFull,
+      PerformanceStopReason.deviceChanged => l10n.perfStoppedDeviceChange,
+      PerformanceStopReason.volumeLost => l10n.perfStoppedVolumeLost,
+      PerformanceStopReason.reserveReached => l10n.perfStoppedReserve,
+      PerformanceStopReason.slowStorage => l10n.perfStoppedSlowStorage,
+    };

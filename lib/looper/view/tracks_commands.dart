@@ -121,13 +121,14 @@ class TracksCommands {
     final overlay = context.read<ControlCubit>()..toggleMode();
     final l10n = context.l10n;
     _announce(switch (overlay.state.mode) {
-      InteractionMode.record => l10n.a11yModeRecord,
-      InteractionMode.mute => l10n.a11yModeMute,
+      InteractionMode.record => l10n.plateStateRecord,
+      InteractionMode.mute => l10n.plateStateMute,
       InteractionMode.fx => l10n.a11yModeFx,
       InteractionMode.custom => l10n.a11yModeCustom,
       InteractionMode.mixer => l10n.actionModeMixer,
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
+      InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -280,6 +281,7 @@ class TracksCommands {
     if (mode == InteractionMode.mixer ||
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
+        mode == InteractionMode.speed ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -307,7 +309,7 @@ class TracksCommands {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyG) {
-      unawaited(openFx());
+      unawaited(openSound());
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {
@@ -379,6 +381,7 @@ class TracksCommands {
           case InteractionMode.mixer:
           case InteractionMode.fade:
           case InteractionMode.reverse:
+          case InteractionMode.speed:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -440,13 +443,32 @@ class TracksCommands {
 /// or unconvertible manifest version), falling back to the raw message
 /// otherwise. Wired as the `TracksView`'s session [BlocListener].
 void showSessionOutcome(BuildContext context, SessionState state) {
-  final notice = sessionOutcomeNotice(state);
-  if (notice != null) context.read<NoticesCubit>().show(notice);
+  final notices = context.read<NoticesCubit>();
+  // Read when it can be used: the Undo outlives the view that showed it.
+  final session = state.droppedAudio == DroppedAudio.undoable
+      ? context.read<SessionCubit>()
+      : null;
+  final notice = sessionOutcomeNotice(
+    state,
+    undoDroppedAudio: session == null
+        ? null
+        : () {
+            notices.clear(AppNoticeId.sessionAudioDropped);
+            unawaited(session.undoDroppedAudio());
+          },
+  );
+  if (notice != null) notices.show(notice);
 }
 
 /// The message for a settled session action, or null when the outcome is
 /// shown elsewhere (the Library's own result, a boot recovery).
-Notice? sessionOutcomeNotice(SessionState state) {
+///
+/// A Save that dropped the open session's audio (SEG-110) says so, with
+/// [undoDroppedAudio] as its Undo while the takes can still come back.
+Notice? sessionOutcomeNotice(
+  SessionState state, {
+  VoidCallback? undoDroppedAudio,
+}) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
     tone: NoticeTone.success,
@@ -466,6 +488,23 @@ Notice? sessionOutcomeNotice(SessionState state) {
   switch (state.status) {
     case SessionStatus.success:
       switch (state.outcome) {
+        case SessionOutcome.saved when state.droppedAudio != null:
+          final undoable =
+              state.droppedAudio == DroppedAudio.undoable &&
+              undoDroppedAudio != null;
+          return Notice(
+            id: AppNoticeId.sessionAudioDropped,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.sessionSavedWithoutAudio,
+            action: undoable
+                ? NoticeAction(
+                    id: AppNoticeId.sessionAudioDroppedUndo,
+                    icon: NoticeIcon.undo,
+                    label: (l10n) => l10n.sessionSavedWithoutAudioUndo,
+                    onPressed: undoDroppedAudio,
+                  )
+                : null,
+          );
         case SessionOutcome.saved:
           return confirm((l10n) => l10n.sessionSaved);
         // A quick Save with no open session names the session itself (plan
@@ -556,6 +595,9 @@ Notice? sessionOutcomeNotice(SessionState state) {
         SessionError.captureInProgress => refuse(
           (l10n) => l10n.libraryTakeStillRunning,
         ),
+        SessionError.audioNotRestored => refuse(
+          (l10n) => l10n.sessionAudioNotRestored,
+        ),
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
         ),
@@ -620,9 +662,9 @@ void onPerformanceArmRefusedWhileFinishing(
   );
 }
 
-/// Reacts to a settled [PerformanceRecorderCubit] transition: opens the
-/// completion sheet when a capture finishes, or says in the top bar why a
-/// capture did not start or was not kept. Boot-time crash salvage opens
+/// Reacts to a settled [PerformanceRecorderCubit] transition: says in the
+/// band that a take was saved, or why a take did not start or was not
+/// kept. Boot-time crash salvage opens
 /// nothing here: it recovers silently in the repository (D-SALVAGE, #679);
 /// only a press refused while it runs is answered (#1633).
 /// Wired as the `TracksView`'s performance [BlocListener].
@@ -635,15 +677,32 @@ void onPerformanceRecorderState(
     NoticeTone tone = NoticeTone.warning,
     NoticeText? body,
     NoticeAction? action,
-  }) => context.read<NoticesCubit>().show(
-    Notice(
-      id: AppNoticeId.performance,
-      tone: tone,
-      title: title,
-      body: body,
-      action: action,
-    ),
-  );
+    bool detailed = false,
+    bool delivered = false,
+  }) {
+    // The stage can be gone by the time a held notice shows.
+    final notices = context.read<NoticesCubit>();
+    final hold = context.read<SavedNoticeHold>();
+    void show() => notices.show(
+      Notice(
+        id: AppNoticeId.performance,
+        tone: tone,
+        title: title,
+        body: body,
+        action: action,
+        detailed: detailed,
+      ),
+    );
+    // What is said about a delivered take waits until the band's pill has
+    // gone (SEG-242); any other says itself now, after a held one.
+    if (delivered) {
+      hold.show(show);
+    } else {
+      hold.flush();
+      show();
+    }
+  }
+
   // A refused arm has to say so. Silently doing nothing is indistinguishable
   // from a dead control, and the operator would simply press again (#640).
   if (state is PerformanceRecorderIdle && state.lowDiskBlocked) {
@@ -705,44 +764,58 @@ void onPerformanceRecorderState(
     );
     return;
   }
-  // Entering Rendering opens the dialog on its rendering face; entering
-  // Completed opens it for a capture the operator hid (or one whose render
-  // was instant). While it is already up it morphs in place — the show
-  // function refuses to stack a second copy.
-  // A take that stopped on its own (#1767) stopped with nobody there: no
-  // dialog waits for them; PerformanceAutoStopNotice tells them when they
-  // come back.
-  // A take an Open or a New session ended (#1229, #1910) is not drawn over the
-  // new session either: the stage says it was saved once it is delivered.
-  // One that did not come out whole, or that dropped frames, still opens
-  // the dialog, which is where the player reads what is wrong with it.
-  if (state is PerformanceRecorderRendering) {
-    if (!state.stoppedOnItsOwn && !state.endedBySessionChange) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
+  // While a take is written the band's timer says so (SEG-232); nothing
+  // opens over the stage.
+  if (state is! PerformanceRecorderCompleted) return;
+  if (state.discarded) {
+    say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
     return;
   }
-  if (state is PerformanceRecorderCompleted) {
-    if (state.discarded) {
-      say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
-    } else if (state.endedBySessionChange &&
-        state.result is PerformanceRecordDone &&
-        !state.hadGlitch) {
-      context.read<NoticesCubit>().show(
-        Notice(
-          id: AppNoticeId.performance,
-          tone: NoticeTone.success,
-          title: (l10n) => l10n.perfSavedBySessionChange,
-          body: (l10n) => l10n.perfSavedFindInLibrary,
-          // Kept: the session's own notice arrives around the same time
-          // and would otherwise replace it unread.
-          detailed: true,
-        ),
-      );
-    } else if (!perfStoppedOnItsOwn(state.result)) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
-  }
+  final result = state.result;
+  // A take that stopped on its own is said when the player is back
+  // (PerformanceAutoStopNotice).
+  if (result == null || result is PerformanceRecordStoppedEarly) return;
+  // Saved (`Performance recording: saved`): the take's length and tracks,
+  // and the way to the Library, where it is renamed or deleted. One that
+  // did not come out whole, or that dropped frames, says that instead.
+  final duration = state.duration;
+  final recorded = {for (final t in state.tracks) ?t.group}.length;
+  say(
+    (l10n) => switch (result) {
+      PerformanceRecordPartial() => l10n.perfPartial,
+      _ when state.hadGlitch => l10n.perfCaptureGlitch,
+      _ => l10n.perfSaved,
+    },
+    tone: result is PerformanceRecordDone && !state.hadGlitch
+        ? NoticeTone.success
+        : NoticeTone.warning,
+    body: duration == null
+        ? null
+        : (l10n) => perfSavedFacts(l10n, duration, recorded),
+    action: NoticeAction(
+      label: (l10n) => l10n.stageLibrary,
+      onPressed: () => unawaited(openLibrary()),
+    ),
+    // Kept until read: an Open or New session's own notice arrives around
+    // the same time and would replace it unread, and a take that did not
+    // come out whole has to be seen.
+    detailed:
+        state.endedBySessionChange ||
+        result is! PerformanceRecordDone ||
+        state.hadGlitch,
+    delivered: true,
+  );
+}
+
+/// `6:12 · 4 tracks`: how long a saved take ran, `1:15:04` past the hour,
+/// and the looper tracks it recorded, when it recorded any.
+String perfSavedFacts(AppLocalizations l10n, Duration duration, int tracks) {
+  final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+  final length = duration.inHours > 0
+      ? '${duration.inHours}:'
+            '${(duration.inMinutes % 60).toString().padLeft(2, '0')}:$seconds'
+      : '${duration.inMinutes}:$seconds';
+  return tracks == 0 ? length : l10n.perfSavedFacts(length, tracks);
 }
 
 /// Try again on the notice that says [count] takes could not be recovered

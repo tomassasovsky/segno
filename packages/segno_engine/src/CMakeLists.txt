@@ -37,6 +37,7 @@ add_library(segno_engine SHARED
   core/engine_cache.c        # Loop-stage wet cache (scheduler + render worker)
   core/engine_heard.c        # the heard image: what a take was heard as (#1713)
   core/engine_heard_tail.c   # the heard image's rendered tails (#1713)
+  core/engine_live.c         # the live input through a track's chain (SEG-125)
   core/engine_mix_heard.c    # the mixer with the heard image compiled in (#1713)
   core/engine_mix_jobs.c     # the mixer whose track chains run as jobs (#1729)
   core/engine_render.c       # shared render recipe: Bounce + Save selected audio
@@ -64,6 +65,8 @@ add_library(segno_engine SHARED
   core/synth_patch.c         # the 19 patches + le_synth_patch_info & co.
   core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
   core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
+  core/ableton_filters.c     # the filter circuits Operator and Wavetable share
+  core/ableton_env.c         # the envelope and Clean filter Operator and the sampler share
   core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
   core/meld_osc.c            # Meld's oscillators
   core/meld_filter.c         # Meld's filters
@@ -71,6 +74,9 @@ add_library(segno_engine SHARED
   core/electric_voice.c      # the Electric device (electric_voice.h, SEG-109)
   core/tension_voice.c       # the Tension device (tension_voice.h, SEG-109)
   core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
+  core/wavetable_voice.c     # the Wavetable device (wavetable_voice.h, SEG-109)
+  core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
+  core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -198,13 +204,17 @@ endif()
 # default). test/engine_build.sh passes the same flag to the scripts' builds.
 if(NOT MSVC)
   set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/operator_voice.c core/ableton_filters.c core/ableton_env.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/analog_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

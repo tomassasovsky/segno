@@ -39,6 +39,10 @@ class FxStompFace extends Equatable {
   /// own. A still pedal's never turn.
   final bool live;
 
+  /// The same pedal with its LED showing [led].
+  FxStompFace withLed(FxStompLed led) =>
+      FxStompFace(spec: spec, name: name, knobs: knobs, led: led, live: live);
+
   @override
   List<Object?> get props => [spec, name, knobs, led, live];
 }
@@ -72,7 +76,7 @@ class FxStompKnob extends Equatable {
 }
 
 /// The controls a pedal of [look] shows as knobs on a face with room for
-/// [room], as positions into [controls] (an entry's [fxEntryControls]).
+/// [room], as positions into [controls] (an entry's `fxPedalControls`).
 ///
 /// Every control while they fit. A variant with more shows the first [room]
 /// in the order of [controls], except where [kFxStompKnobKeys] names the ones

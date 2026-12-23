@@ -93,7 +93,6 @@ cd "$(dirname "$0")/.."
 
 # package  runner  floor
 PACKAGES="
-cpu_load_repository   flutter 100
 session_repository    flutter 97
 looper_repository     flutter 95
 performance_repository flutter 99

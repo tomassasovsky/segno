@@ -1,33 +1,39 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/foot_fx_words.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_names.dart';
-import 'package:segno/looper/view/foot_pedal_rows.dart';
-import 'package:segno/looper/view/foot_top_bar.dart';
-import 'package:segno/looper/view/performance_pedal.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/edit_panel/fx_chain_editor.dart'
+    show fxBlockSub;
+import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/looper/view/fx/fx_art_view.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The accepted ten-pedal FX face (pen 10/03 `noDGu`, #1229): every
-/// bindable switch names what its FX binding drives, with a Toggle or Hold
-/// line, and lights exactly as its LED does. An unbound track switch toggles
-/// its own track's chain; unbound Rec/Play, Stop, Undo and Clear do nothing
-/// here and are drawn dimmed.
+/// The FX foot mode on the stage (`FootFxStates`): each column lists the one
+/// chain its pedal reaches, its own track's or the one the pedal is bound to,
+/// and its card names what a press turns on and off and says which it is.
+/// Clear shows only when bound; Rec/Play, Stop and Undo keep their looper
+/// jobs, so their strip slots stay empty as in Tracks.
 class FootFxView extends StatelessWidget {
-  /// Creates the performance surface within the real Tracks hierarchy.
+  /// Creates a [FootFxView].
   const new({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
+    final l10n = context.l10n;
     final controlState = context.watch<ControlCubit>().state;
-    // An Equatable projection, so meter and playhead ticks do not redraw the
-    // ten pedals (the stage's #638 budget).
+    // An Equatable projection, so meter and playhead ticks do not redraw it.
     final pedals = context.select<LooperBloc, FootFxProjection>(
       (bloc) => projectFootFx(
         controlState,
@@ -35,206 +41,295 @@ class FootFxView extends StatelessWidget {
         chainAt: controlState.rig.chainEntriesAt,
       ),
     );
-    final l10n = context.l10n;
-    final surface = context.surface;
-    return DefaultTextStyle.merge(
-      style: TextStyle(
-        fontWeight: FontWeight.w400,
-        fontFamily: SurfaceTheme.displayFont,
-        color: surface.textPrimary,
-      ),
-      child: Column(
-        key: const Key('foot_fx_view'),
+    final control = context.read<ControlCubit>();
+    final contacts = FootContacts(
+      pressed: control.footFxPressed,
+      released: control.footFxReleased,
+      cancelled: control.footFxCancelled,
+      activate: control.activateFootFxPedal,
+    );
+    final words = FootFxWords(l10n, context.watch<TracksCubit>().state.names);
+    final clear = pedals[PedalButton.clear];
+    final clearPress = words.press(clear);
+    // The cards line up: a hold on one keeps its place under all four.
+    final holds = PedalBindingKey.trackButtons.any(
+      (button) => pedals[button].hold != null,
+    );
+    return FootStage(
+      key: const Key('foot_fx_view'),
+      body: FootColumns(
         children: [
-          FootTopBar(
-            exitKey: const Key('foot_fx_exit'),
-            onExit: () => control.activateFootFxPedal(PedalButton.mode),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(60, 24, 60, 24),
-              child: FittedBox(
-                child: SizedBox(
-                  width: 1800,
-                  height: 880,
-                  child: Stack(
-                    children: [
-                      PositionedDirectional(
-                        start: 40,
-                        top: 16,
-                        child: AppText(
-                          l10n.actionModeFx,
-                          style: const TextStyle(fontSize: 40),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: FootPedalRows(
-                          pedal: (button) =>
-                              _FootFxPedal(pedal: pedals[button]),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          for (final button in PedalBindingKey.trackButtons)
+            _FxColumn(
+              key: ValueKey(pedals[button].channel),
+              pedal: pedals[button],
+              selected: controlState.cursor == pedals[button].channel,
+              holdSpace: holds,
+              words: words,
+              contacts: contacts,
             ),
-          ),
         ],
+      ),
+      strip: FootStrip(
+        mode: InteractionMode.fx,
+        contacts: contacts,
+        pedals: {
+          PedalButton.mode: FootPedal(
+            button: PedalButton.mode,
+            press: l10n.actionModeExit,
+          ),
+          if (clearPress != null)
+            PedalButton.clear: FootPedal(
+              button: PedalButton.clear,
+              press: clearPress,
+              switched: words.switched(clear),
+            ),
+          PedalButton.bank: FootPedal(
+            button: PedalButton.bank,
+            press: controlState.activeBank == 0
+                ? l10n.footMixerTracksPage(5, 8)
+                : l10n.footMixerTracksPage(1, 4),
+          ),
+        },
       ),
     );
   }
 }
 
-class _FootFxPedal extends StatelessWidget {
-  const new({required this.pedal});
+class _FxColumn extends StatelessWidget {
+  const new({
+    required this.pedal,
+    required this.selected,
+    required this.holdSpace,
+    required this.words,
+    required this.contacts,
+    super.key,
+  });
 
   final FootFxPedal pedal;
+  final bool selected;
+  final bool holdSpace;
+  final FootFxWords words;
+  final FootContacts contacts;
 
   @override
   Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
-    final trackNames = context.watch<TracksCubit>().state.names;
-    final bank = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.activeBank,
-    );
-    final l10n = context.l10n;
-    final button = pedal.button;
-    final binding = pedal.binding;
-    final target = pedal.target;
-
-    String slotName() => l10n.footFxSlot(
-      bank == 0 ? 'A' : 'B',
-      button.index - PedalButton.track1.index + 1,
-    );
-    final String title;
-    var detail = '';
-    var hint = '';
-    switch (pedal.role) {
-      case FootFxRole.exit:
-        title = l10n.actionModeExit;
-      case FootFxRole.bank:
-        title = l10n.footFadeBank(bank == 0 ? 'A' : 'B');
-        detail = l10n.footReverseSwitchBank;
-      case FootFxRole.inert:
-        title = switch (button) {
-          PedalButton.recPlay => l10n.actionRecordPlay,
-          PedalButton.stop => l10n.actionStop,
-          PedalButton.undo => l10n.actionUndo,
-          _ => l10n.actionOperationClear,
-        };
-      case FootFxRole.trackChain:
-        final channel = pedal.channel!;
-        title = _chainName(l10n, pedal.effects) ?? slotName();
-        detail = l10n.footFxToggle;
-        hint = l10n.trackName(trackNames, channel);
-      case FootFxRole.binding:
-        if (pedal.stale || target == null) {
-          title = l10n.footFxTargetMissing;
-        } else {
-          final entries = pedal.targetEntries;
-          title =
-              _targetName(l10n, target, entries) ??
-              // A chain of several racks reads as the pedal's own slot.
-              (entries != null &&
-                      entries.isNotEmpty &&
-                      PedalBindingKey.trackButtons.contains(button)
-                  ? slotName()
-                  : bindingTargetLabel(l10n, trackNames, target));
-        }
-        detail = binding!.behavior == BindingBehavior.momentary
-            ? l10n.footFxHold
-            : l10n.footFxToggle;
-        final holdTarget = binding.decodeHoldTarget();
-        hint = holdTarget != null
-            ? l10n.footFxHoldAction(
-                _targetName(l10n, holdTarget, pedal.holdEntries) ??
-                    bindingTargetLabel(l10n, trackNames, holdTarget),
-              )
-            : target == null || pedal.stale
-            ? ''
-            : fxStageLabel(l10n, trackNames, target.address);
-    }
-
-    // The Pending Hold cue (#1229) on a pedal whose hold is armed.
-    final holdCue = context
-        .select<ControlCubit, ({bool pending, Duration after})>(
-          (cubit) => (
-            pending: cubit.state.pendingHolds.contains(button),
-            after: cubit.state.holdThreshold,
+    final press = words.press(pedal);
+    final hold = words.hold(pedal);
+    return FootColumn(
+      channel: pedal.channel!,
+      mode: InteractionMode.fx,
+      selected: selected,
+      contacts: contacts,
+      holdSpace: holdSpace,
+      // On an empty chain a press has nothing to turn, but a hold bound to
+      // something else still acts.
+      pedal: press == null && hold == null
+          ? FootPedal(
+              button: pedal.button,
+              press: '',
+              kind: FootPedalKind.inert,
+              enabled: false,
+            )
+          : FootPedal(
+              button: pedal.button,
+              press: press ?? '',
+              hold: hold,
+              switched: press == null ? null : words.switched(pedal),
+            ),
+      body: FootPanel(
+        // The board's 18, inside the panel's 2 px edge.
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, constraints) => _FxChain(
+            pedal: pedal,
+            words: words,
+            height: constraints.maxHeight,
           ),
-        );
-    return PerformancePedal(
-      keyPrefix: 'foot_fx_pedal',
-      button: button,
-      holdPending: holdCue.pending,
-      holdThreshold: holdCue.after,
-      label: switch (button) {
-        PedalButton.recPlay => '●+▶',
-        PedalButton.stop => '■',
-        PedalButton.undo => l10n.footMixerUndo,
-        PedalButton.clear => l10n.footMixerClear,
-        PedalButton.bank => l10n.footMixerBank,
-        PedalButton.mode => l10n.footMixerMode,
-        _ => '${button.index - PedalButton.track1.index + 1}',
-      },
-      title: title,
-      detail: detail,
-      // The held contact's Toggle/Hold line brightens while a momentary is
-      // down (pen `ri60q`).
-      detailHighlighted:
-          binding != null &&
-          binding.behavior == BindingBehavior.momentary &&
-          pedal.lit,
-      hint: hint,
-      // A stale binding stays pressable: its stomp is refused with a notice,
-      // on screen and by foot alike (§3 rule 2). Only a switch with nothing
-      // behind it is dimmed.
-      enabled: pedal.available,
-      selected: pedal.lit,
-      onPressed: control.footFxPressed,
-      onReleased: control.footFxReleased,
-      onCancelled: control.footFxCancelled,
-      onActivate: () => control.activateFootFxPedal(button),
-      onHold: (binding?.hasHold ?? false) || button == PedalButton.bank
-          ? () => control.activateFootFxPedal(button, hold: true)
-          : null,
+        ),
+      ),
     );
   }
 }
 
-/// What a chain is called on the face (pen 10/03 names racks: `Funk Wah`):
-/// the rack's name when every entry belongs to one rack, the effect's name
-/// for a single standalone effect, and null when the chain is empty or spans
-/// several racks.
-String? _chainName(AppLocalizations l10n, List<TrackEffect> entries) {
-  if (entries.isEmpty) return null;
-  if (fxSoleRack(entries) case final rack?) return rack.name;
-  if (entries.length == 1) return fxBlockName(l10n, entries.single);
-  return null;
+/// The chain a column's pedal reaches, in [height]: its name, then its
+/// effects, as many as fit whole and how many more there are.
+class _FxChain extends StatelessWidget {
+  const new({required this.pedal, required this.words, required this.height});
+
+  final FootFxPedal pedal;
+  final FootFxWords words;
+  final double height;
+
+  static const double _gap = 16;
+  static const double _lineHeight = 34;
+
+  /// How many of [count] effects fit in [room], the gap before each counted:
+  /// all of them, or as many as leave room for the line that counts the rest.
+  static int _fitting(int count, double room) {
+    int rows(double room) =>
+        math.max(0, room ~/ (_EffectRow.height + _gap)).clamp(0, count);
+    final all = rows(room);
+    return all == count ? count : rows(room - _lineHeight - _gap);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final press = pedal.press;
+    final address = press?.target?.address;
+    if (press != null && (press.reading == null || address == null)) {
+      return FootSoft(l10n.footFxUnavailable, size: 24);
+    }
+    if (press == null || address == null || pedal.emptyChain) {
+      return const _Line(null);
+    }
+    // Read live, not from the binding's rig: a setting shows as it moves.
+    final effects = watchFxChain(context, address);
+    final chainOn = watchFxChainOn(context, address);
+    final shown = _fitting(effects.length, height - _lineHeight);
+    final more = effects.length - shown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: _gap,
+      children: [
+        _Line(words.chainName(pedal, press), key: const Key('foot_fx_chain')),
+        if (effects.isEmpty) const _Line(null),
+        for (final (index, effect) in effects.take(shown).indexed)
+          _EffectRow(
+            key: ValueKey(effect.slotId ?? index),
+            effect: effect,
+            chainOn: chainOn,
+          ),
+        if (more > 0)
+          _Line(l10n.footFxMore(more), key: const Key('foot_fx_more')),
+      ],
+    );
+  }
 }
 
-/// The name of what [target] drives: the chain's rack or effect for a chain
-/// target, the rack a rack target names, the one effect a slot target names;
-/// null when [entries] (the chain the target reaches) is empty or gone, when
-/// a chain target's chain spans several racks, or when the named rack or
-/// effect is gone.
-String? _targetName(
-  AppLocalizations l10n,
-  FxBindingTarget target,
-  List<TrackEffect>? entries,
-) {
-  if (entries == null || entries.isEmpty) return null;
-  return switch (target) {
-    FxChainTarget() => _chainName(l10n, entries),
-    FxSlotTarget(:final slotId) => switch (entries.where(
-      (entry) => entry.slotId == slotId,
-    )) {
-      final matches when matches.isNotEmpty => fxBlockName(l10n, matches.first),
-      _ => null,
-    },
-    FxRackTarget(:final rackId) => fxSoleRack([
-      for (final entry in entries)
-        if (entry.rack?.id == rackId) entry,
-    ])?.name,
-  };
+/// One quiet line in a column's panel; null says there are no effects.
+class _Line extends StatelessWidget {
+  const new(this.text, {super.key});
+
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: _FxChain._lineHeight,
+    child: FootSoft(
+      text ?? context.l10n.footFxNoEffects,
+      size: 24,
+      colour: context.stagePalette.muted,
+      maxLines: 1,
+    ),
+  );
+}
+
+/// One effect in a column's chain: its pedal, its name and its first setting,
+/// or Off. Grey while the effect or its chain is off.
+class _EffectRow extends StatelessWidget {
+  const new({required this.effect, required this.chainOn, super.key});
+
+  final TrackEffect effect;
+  final bool chainOn;
+
+  /// The row's height, its pedal's.
+  static const double height = 84;
+
+  /// Drops every colour, by the luminance of each.
+  static const ColorFilter _grey = ColorFilter.matrix(<double>[
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ]);
+
+  static const ColorFilter _asIs = ColorFilter.matrix(<double>[
+    1, 0, 0, 0, 0, //
+    0, 1, 0, 0, 0, //
+    0, 0, 1, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final on = effect.effectiveEnabled && chainOn;
+    final art = fxEntryArt(effect, live: true, chainOn: chainOn);
+    return AnimatedOpacity(
+      opacity: on ? 1 : 0.4,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : footSwapDuration,
+      curve: Curves.easeOut,
+      child: SizedBox(
+        height: height,
+        child: Row(
+          spacing: 16,
+          children: [
+            Container(
+              width: 58,
+              height: height,
+              // The board's picture keeps this margin round the pedal.
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: art == null
+                  ? const _NoArt()
+                  : ColorFiltered(
+                      colorFilter: on ? _asIs : _grey,
+                      child: FxArtView(art: art, fallback: const _NoArt()),
+                    ),
+            ),
+            Expanded(
+              child: AppText(
+                fxBlockName(l10n, effect),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 28,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: AppText(
+                effect.effectiveEnabled
+                    ? fxBlockSub(l10n, effect, chainOn: true)
+                    : l10n.footFxOff,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontSize: 24,
+                  height: 1.2,
+                  color: context.stagePalette.muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The place of an effect with no pedal drawn for it (a plugin): a blank
+/// pedal.
+class _NoArt extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: 48,
+      height: 76,
+      decoration: BoxDecoration(
+        color: context.stagePalette.tile,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: context.stagePalette.edge, width: 2),
+      ),
+    ),
+  );
 }

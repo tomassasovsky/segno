@@ -9,12 +9,21 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
+import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
+
+class _MockPedal extends MockCubit<PedalState> implements PedalCubit;
+
+class _MockAudio extends MockCubit<AudioSetupState> implements AudioSetupCubit;
 
 void main() {
   late FakePedalLink link;
@@ -28,26 +37,52 @@ void main() {
     stagePresses = 0;
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  /// [covered]: under the console's startup screen, which waits on a pedal
+  /// board that never answers.
+  Future<void> pump(WidgetTester tester, {bool covered = false}) async {
     // Inside the test's zone, so the link's events are delivered by pump.
     link = FakePedalLink();
     pedal = PedalRepository(link);
     link.hello();
     await tester.pump();
+    final pedalCubit = _MockPedal();
+    final audio = _MockAudio();
+    whenListen(
+      pedalCubit,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(),
+    );
+    whenListen(
+      audio,
+      const Stream<AudioSetupState>.empty(),
+      initialState: const AudioSetupState(),
+    );
     await tester.pumpWidget(
-      BlocProvider(
-        create: (_) => EncoderCubit(pedal: pedal),
-        child: BlocProvider<ControlCubit>.value(
-          value: control,
-          child: MaterialApp(
-            navigatorKey: segnoNavigatorKey,
-            theme: AppTheme.neon,
-            builder: (context, child) => EncoderNavigation(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => EncoderCubit(pedal: pedal)),
+          BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<PedalCubit>.value(value: pedalCubit),
+          BlocProvider<AudioSetupCubit>.value(value: audio),
+        ],
+        child: MaterialApp(
+          navigatorKey: segnoNavigatorKey,
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) {
+            final stage = EncoderNavigation(
               onStagePress: () async => stagePresses++,
               child: child!,
-            ),
-            home: const Scaffold(body: Text('stage')),
-          ),
+            );
+            return covered
+                ? StartupCover(
+                    pedalTimeout: const Duration(milliseconds: 100),
+                    child: stage,
+                  )
+                : stage;
+          },
+          home: const Scaffold(body: Text('stage')),
         ),
       ),
     );
@@ -111,6 +146,58 @@ void main() {
       verifyNever(() => control.encoderTurned(any()));
       await finish(tester);
     });
+
+    testWidgets('the encoder waits while the startup screen covers the '
+        'stage', (tester) async {
+      await pump(tester, covered: true);
+      await turn(tester, 3);
+      await press(tester);
+      verifyNever(() => control.encoderTurned(any()));
+      expect(stagePresses, 0);
+      // No pedal board answers: the cover goes after its timeout.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      await turn(tester, 2);
+      verify(() => control.encoderTurned(2)).called(1);
+      await finish(tester);
+    });
+  });
+
+  group('a layer over the stage that holds focus', () {
+    testWidgets('takes the press and the turn before the stage', (
+      tester,
+    ) async {
+      await pump(tester);
+      var presses = 0;
+      final turns = <int>[];
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      segnoNavigatorKey.currentState!.overlay!.insert(
+        OverlayEntry(
+          builder: (_) => Actions(
+            actions: <Type, Action<Intent>>{
+              StageEncoderPressIntent: CallbackAction<StageEncoderPressIntent>(
+                onInvoke: (_) => presses++,
+              ),
+              StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+                onInvoke: (intent) => turns.add(intent.delta),
+              ),
+            },
+            child: Focus(focusNode: focus, child: const SizedBox()),
+          ),
+        ),
+      );
+      await tester.pump();
+      focus.requestFocus();
+      await tester.pump();
+      await press(tester);
+      await turn(tester, 2);
+      expect(presses, 1);
+      expect(turns, [2]);
+      expect(stagePresses, 0);
+      verifyNever(() => control.encoderTurned(any()));
+      await finish(tester);
+    });
   });
 
   group('over a page', () {
@@ -138,6 +225,31 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('focus going round a long page scrolls to it', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(height: 100, child: SingleChildScrollView(child: stops([]))),
+      );
+      final view = tester.getRect(find.byType(SingleChildScrollView));
+      void sees(String key) {
+        expect(focused(tester, key), isTrue);
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.top, greaterThanOrEqualTo(view.top), reason: key);
+        expect(rect.bottom, lessThanOrEqualTo(view.bottom), reason: key);
+      }
+
+      await turn(tester, 3);
+      sees('c');
+      await turn(tester, 1);
+      await tester.pump();
+      sees('a');
+      await turn(tester, -1);
+      await tester.pump();
+      sees('c');
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);
@@ -146,6 +258,46 @@ void main() {
       await press(tester);
       expect(activated, ['b']);
       expect(stagePresses, 0);
+      await finish(tester);
+    });
+
+    testWidgets('a focused layer takes the encoder before the focus moves', (
+      tester,
+    ) async {
+      final activated = <String>[];
+      final turns = <int>[];
+      var presses = 0;
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await pump(tester);
+      await openPage(
+        tester,
+        Column(
+          children: [
+            Actions(
+              actions: <Type, Action<Intent>>{
+                StageEncoderPressIntent:
+                    CallbackAction<StageEncoderPressIntent>(
+                      onInvoke: (_) => presses++,
+                    ),
+                StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+                  onInvoke: (intent) => turns.add(intent.delta),
+                ),
+              },
+              child: Focus(focusNode: focus, child: const SizedBox()),
+            ),
+            stops(activated),
+          ],
+        ),
+      );
+      focus.requestFocus();
+      await tester.pump();
+      await turn(tester, 2);
+      await press(tester);
+      expect(turns, [2]);
+      expect(presses, 1);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(activated, isEmpty);
       await finish(tester);
     });
 

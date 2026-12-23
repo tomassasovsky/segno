@@ -1,7 +1,7 @@
 /* The C library's rand() as glibc makes it (TYPE_3): an additive feedback
  * generator of degree 31, separation 3, its first 310 words dropped. The
- * Looper X's degrade draws from it (SEG-130); each instance here holds its
- * own, seeded by the engine per slot (le_fx_kind_rand_seed). */
+ * Looper X's vinyl and degrade draw from it (SEG-130); each instance here
+ * holds its own, seeded by the engine per slot (le_fx_kind_rand_seed). */
 #ifndef ENGINE_FX_LX_RAND_H
 #define ENGINE_FX_LX_RAND_H
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -209,6 +210,7 @@ void main() {
       ),
     ).thenAnswer((_) async => EngineResult.ok);
     when(() => repository.mixSettingsSettled).thenReturn(true);
+    when(() => repository.mixWaitsForBounce(any())).thenReturn(false);
     when(() => repository.mixRecoveryRequired).thenReturn(false);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
@@ -1362,6 +1364,26 @@ void main() {
     );
 
     blocTest<MonitorCubit, MonitorState>(
+      'an output chosen for an input that was never heard is heard, and one '
+      'taken away is not',
+      build: build,
+      act: (cubit) async {
+        await cubit.setMode(0, MonitorMode.off);
+        await cubit.setMode(1, MonitorMode.off);
+        await cubit.setOutputMask(0, 0x2);
+        await cubit.setOutputMask(1, 0x2, hear: true);
+      },
+      verify: (cubit) async {
+        expect(cubit.state.forInput(0).mode, MonitorMode.off);
+        expect(cubit.state.forInput(1).mode, MonitorMode.on);
+        verifyInOrder([
+          () => repository.setMonitorOutput(input: 1, mask: 0x2),
+          () => repository.setMonitorInputMode(input: 1, mode: MonitorMode.on),
+        ]);
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
       'setVolume updates, applies, and persists the gain',
       build: build,
       act: (cubit) async {
@@ -1518,6 +1540,40 @@ void main() {
         final decoded = decodeFxChain(await settings.loadMonitorEffects(0));
         expect(decoded.chainEnabled, isFalse);
         expect(((decoded.entries.single) as BuiltInEffect).params.first, 0.9);
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
+      "the Dub EQ's Mid Freq sets its gain, even back to where it stands",
+      setUp: () async {
+        await settings.saveMonitorEffects(
+          0,
+          encodeTrackEffects([
+            fxModuleEntry(
+              kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+              const FxPreset(
+                family: 'Dub Rack',
+                name: 'p',
+                id: 'p',
+                type: 0,
+                params: {},
+              ),
+            ),
+          ]),
+        );
+      },
+      build: build,
+      act: (cubit) async {
+        await cubit.load();
+        cubit
+          ..setEffectParam(0, 0, 15, 0.25)
+          ..setEffectParam(0, 0, 7, 0.9)
+          ..setEffectParam(0, 0, 15, 0.25);
+      },
+      verify: (cubit) {
+        final eq = cubit.state.forInput(0).effects.single as BuiltInEffect;
+        expect(eq.params[15], 0.25);
+        expect(eq.params[7], 0.25);
       },
     );
 

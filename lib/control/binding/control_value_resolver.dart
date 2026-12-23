@@ -130,7 +130,7 @@ extension ControlValueResolver on LooperRepository {
   /// A binding's endpoints and a controller's value (MIDI, an expression
   /// pedal, an External button) are points of the range the rack shows, which
   /// for a rack variant can be narrower than the kind's (the Drum Rack's
-  /// ER rooms, 12 of the Reverb's 16 modes), as is what `RigRules.value`
+  /// ER rooms, 15 of the Reverb's 19 modes), as is what `RigRules.value`
   /// reports. The control layer converts each controller value with this as
   /// it comes in; holders, persistence and the chain hold the kind's setting.
   /// A target that does not resolve passes through.
@@ -139,6 +139,25 @@ extension ControlValueResolver on LooperRepository {
         final slot? => fxEntryKindSetting(slot.effect, target.param, shown),
         null => shown,
       };
+
+  /// The parameter that moves with [target] because its rack variant ties the
+  /// two ([fxEntryWrites]: the Dub EQ's Mid Freq sets its Mid Gain), or null.
+  /// It takes the same setting. A controller's write names both, so what it
+  /// holds, releases and saves covers both.
+  FxParamTarget? fxTiedTarget(FxParamTarget target) {
+    final slot = _paramSlot(target);
+    if (slot == null) return null;
+    for (final param in fxEntryWrites(slot.effect, target.param, 0).keys) {
+      if (param != target.param) {
+        return FxParamTarget(
+          address: target.address,
+          slotId: target.slotId,
+          param: param,
+        );
+      }
+    }
+    return null;
+  }
 
   /// [target] as the source-keyed control it drives now
   /// ([MixValueTarget.bySource]): an instrument's level or pan resolves

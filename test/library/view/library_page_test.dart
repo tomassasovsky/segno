@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,19 +14,19 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
-import 'package:segno/common/console_surface.dart'
-    show ConsoleBanner, ConsoleBannerTone;
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
+import 'package:segno/library/view/library_widgets.dart';
+import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
@@ -180,6 +181,7 @@ void main() {
     Stream<LooperState> looperStates = const Stream.empty(),
     List<String>? trackNames,
     AssetBundle? assets,
+    bool lowInternalSpace = false,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: looperState);
@@ -227,6 +229,14 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider(
+              create: (_) => testStorageCubit(low: lowInternalSpace),
+            ),
+            BlocProvider(
+              create: (_) => FxPresetsCubit(
+                settings: SettingsRepository(store: FakeKeyValueStore()),
+              ),
+            ),
           ],
           child: DefaultAssetBundle(
             bundle: assets ?? TestAssetBundle(),
@@ -276,24 +286,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Opens More on the selected session.
+  Future<void> openMore(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('library_more')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the Backups page through More.
+  Future<void> openBackups(WidgetTester tester) async {
+    await openMore(tester);
+    await tester.tap(find.byKey(const Key('fx_option_backups')));
+    await tester.pumpAndSettle();
+  }
+
   group('the shell', () {
-    testWidgets('draws the title, the Sessions tab, the locations and New '
-        'session', (tester) async {
+    testWidgets('draws the close cross, the Sessions and Audio titles, the '
+        'search and New session', (tester) async {
       await openLibrary(tester);
 
       expect(find.byKey(const Key('library_page')), findsOneWidget);
-      expect(find.text(l10n.libraryTitle), findsOneWidget);
-      expect(find.byKey(const Key('library_tab_sessions')), findsOneWidget);
-      expect(
-        find.byKey(const Key('library_location_internal')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('library_location_usb')), findsOneWidget);
+      expect(find.byKey(const Key('library_close')), findsOneWidget);
+      expect(find.text(l10n.librarySessions), findsOneWidget);
+      expect(find.text(l10n.libraryAudio), findsOneWidget);
+      expect(find.byKey(const Key('library_search')), findsOneWidget);
+      expect(find.text(l10n.libraryNewSessionButton), findsOneWidget);
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('library_new_loop')),
-            )
+            .widget<LibraryButton>(find.byKey(const Key('library_new_loop')))
             .onTap,
         isNotNull,
       );
@@ -314,9 +333,7 @@ void main() {
 
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('library_new_loop')),
-            )
+            .widget<LibraryButton>(find.byKey(const Key('library_new_loop')))
             .onTap,
         isNull,
       );
@@ -327,97 +344,71 @@ void main() {
       verify(session.refreshSessions).called(1);
     });
 
-    testWidgets('places the list and the preview on the pen grid', (
-      tester,
-    ) async {
+    testWidgets('places the header, the list and the selected session on '
+        "the board's grid", (tester) async {
       await openLibrary(tester);
 
-      // Main area starts under the 96 top bar; the layout at (32, 128), the
-      // settings pages' one inset (#1590), across the content width.
-      expect(
-        tester.getTopLeft(find.byKey(const Key('library_search'))),
-        const Offset(32, 96 + 128),
-      );
-      expect(tester.getSize(row('s-cur')), const Size(709, 148));
-      expect(
-        tester.getRect(find.byKey(const Key('library_preview'))),
-        const Rect.fromLTWH(32 + 765, 96 + 128, 1920 - 64 - 765, 820),
-      );
+      // The header is 112 high with the 520 x 64 search centred in it.
+      final search = tester.getRect(find.byKey(const Key('library_search')));
+      expect(search.size, const Size(520, 64));
+      expect(search.center.dy, closeTo(56, 1));
+      // Rows are 84 high, 24 in from the list's left edge.
+      final first = tester.getRect(row('s-cur'));
+      expect(first.height, 84);
+      expect(first.left, 24);
+      // The selected session fills the rest of the width, right of the
+      // 1040-wide list.
+      final preview = tester.getRect(find.byKey(const Key('library_preview')));
+      expect(preview.left, closeTo(1040, 2));
+      expect(preview.right, 1920);
+      expect(preview.top, closeTo(112, 2));
     });
   });
 
-  group('edges (#1590)', () {
-    testWidgets('the search, New folder and the rows share the list edges, '
-        'with token gaps between the controls', (tester) async {
+  group('edges', () {
+    testWidgets("the track cards end at Delete's right edge", (tester) async {
       await openLibrary(tester);
-      final search = tester.getRect(find.byKey(const Key('library_search')));
-      final folder = tester.getRect(
-        find.byKey(const Key('library_new_folder')),
-      );
-      final first = tester.getRect(row('s-cur'));
+      final delete = tester.getRect(find.byKey(const Key('library_delete')));
+      final track = tester.getRect(find.byKey(const Key('library_track_3')));
+      final load = tester.getRect(find.byKey(const Key('library_load')));
+      final first = tester.getRect(find.byKey(const Key('library_track_0')));
 
-      expect(first.left, search.left);
-      expect(first.right, folder.right);
-      expect(folder.left - search.right, SpacingTheme.standard.md);
-      expect(
-        tester.getRect(find.byKey(const Key('library_folder_unfiled'))).left -
-            tester.getRect(find.byKey(const Key('library_folder_all'))).right,
-        SpacingTheme.standard.sm,
-      );
-    });
-
-    testWidgets("the preview's track rows end at its buttons' right edge", (
-      tester,
-    ) async {
-      await openLibrary(tester);
-      final manage = tester.getRect(find.byKey(const Key('library_manage')));
-      final returnTo = tester.getRect(
-        find.byKey(const Key('library_return_to_tracks')),
-      );
-      final track = tester.getRect(find.byKey(const Key('library_track_0')));
-
-      expect(returnTo.right, manage.right);
-      expect(track.right, manage.right);
+      expect(track.right, delete.right);
+      expect(first.left, load.left);
     });
   });
 
   group('rows', () {
-    testWidgets('one per saved session, the current one reading Current '
-        'session and the others their date and track count', (tester) async {
-      await openLibrary(tester);
+    testWidgets('one per saved session: name, tempo, tracks and when it was '
+        'saved, the open one marked LOADED', (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 9, 20)), () async {
+        await openLibrary(tester);
 
-      expect(inRow('s-cur', 'Evening loop'), findsOneWidget);
-      expect(inRow('s-cur', l10n.libraryCurrentSession), findsOneWidget);
-      expect(inRow('s-gig', '7 Sep · 1 track'), findsOneWidget);
-      // No saved date (a stat failure) leaves only the track count.
-      expect(inRow('s-new', 'no tracks'), findsOneWidget);
+        expect(inRow('s-cur', 'Evening loop'), findsOneWidget);
+        expect(inRow('s-cur', l10n.libraryLoaded), findsOneWidget);
+        expect(inRow('s-cur', '84'), findsOneWidget);
+        expect(inRow('s-cur', '3'), findsOneWidget);
+        expect(inRow('s-gig', '7 Sep'), findsOneWidget);
+        expect(inRow('s-gig', l10n.libraryNoTempo), findsOneWidget);
+        expect(inRow('s-gig', l10n.libraryLoaded), findsNothing);
+        // No saved date (a stat failure) leaves the column empty.
+        expect(inRow('s-new', '0'), findsOneWidget);
+      });
     });
 
-    testWidgets('the track strip fills the populated channels', (tester) async {
-      await openLibrary(tester);
-
-      for (final channel in [0, 1, 2]) {
-        expect(
-          find.descendant(
-            of: row('s-cur'),
-            matching: find.byKey(Key('library_strip_${channel}_filled')),
-          ),
-          findsOneWidget,
-        );
-      }
-      expect(
-        find.descendant(
-          of: row('s-cur'),
-          matching: find.byKey(const Key('library_strip_3_empty')),
+    testWidgets('the open session is listed first', (tester) async {
+      await openLibrary(
+        tester,
+        state: SessionState(
+          currentSessionId: 's-gig',
+          currentSessionName: 'Night set',
+          sessions: _catalog,
+          folders: const ['Gigs'],
         ),
-        findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: row('s-gig'),
-          matching: find.byKey(const Key('library_strip_4_filled')),
-        ),
-        findsOneWidget,
+        tester.getTopLeft(row('s-gig')).dy,
+        lessThan(tester.getTopLeft(row('s-cur')).dy),
       );
     });
 
@@ -436,7 +427,6 @@ void main() {
       for (final fact in ['84 BPM', '4/4', '3 tracks']) {
         expect(inPreview(find.text(fact)), findsOneWidget);
       }
-      expect(inPreview(find.text('15 FX · 0 backing tracks')), findsOneWidget);
       expect(find.byKey(const Key('library_return_to_tracks')), findsOneWidget);
       expect(find.byKey(const Key('library_open_session')), findsNothing);
     });
@@ -454,6 +444,38 @@ void main() {
       expect(find.byKey(const Key('library_return_to_tracks')), findsNothing);
       verify(() => repository.readPreview('s-gig')).called(1);
       verifyNever(() => session.open(any()));
+    });
+
+    testWidgets('Return to tracks turns into Load session in place: one '
+        'button, the old word gone before the new one shows', (tester) async {
+      await openLibrary(tester);
+      final button = find.byKey(const Key('library_load'));
+      final element = tester.element(button);
+
+      await tester.tap(row('s-gig'));
+      double shown(String key) {
+        final word = find.byKey(Key(key));
+        if (word.evaluate().isEmpty) return 0;
+        return tester
+            .widget<FadeTransition>(
+              find
+                  .ancestor(of: word, matching: find.byType(FadeTransition))
+                  .first,
+            )
+            .opacity
+            .value;
+      }
+
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        final out = shown('library_return_to_tracks');
+        final into = shown('library_open_session');
+        expect(out == 0 || into == 0, isTrue, reason: 'frame $i');
+      }
+      await tester.pumpAndSettle();
+      expect(tester.element(button), same(element));
+      expect(shown('library_open_session'), 1);
+      expect(find.byKey(const Key('library_return_to_tracks')), findsNothing);
     });
 
     testWidgets('Open session opens the selected id once', (tester) async {
@@ -510,7 +532,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(inRow('s-gig', l10n.libraryCurrentSession), findsOneWidget);
+      expect(inRow('s-gig', l10n.libraryLoaded), findsOneWidget);
       expect(find.byKey(const Key('library_return_to_tracks')), findsOneWidget);
     });
 
@@ -540,11 +562,11 @@ void main() {
       // A press that did nothing: a warning (#1562).
       expect(
         tester
-            .widget<ConsoleBanner>(
+            .widget<LibraryRefusalLine>(
               find.byKey(const Key('library_open_refused')),
             )
-            .tone,
-        ConsoleBannerTone.warning,
+            .failed,
+        isFalse,
       );
 
       // The refusal belongs to Night set, not to whatever is selected next.
@@ -622,15 +644,12 @@ void main() {
       await tester.tap(row('s-gig'));
       await tester.pumpAndSettle();
 
-      final opacity = tester.widget<Opacity>(
-        find
-            .ancestor(
-              of: find.byKey(const Key('library_open_session')),
-              matching: find.byType(Opacity),
-            )
-            .first,
+      expect(
+        tester
+            .widget<LibraryButton>(find.byKey(const Key('library_load')))
+            .onTap,
+        isNull,
       );
-      expect(opacity.opacity, lessThan(1));
     });
 
     testWidgets('a selection the search hides is not previewed', (
@@ -647,48 +666,12 @@ void main() {
   });
 
   group('type', () {
-    TextStyle styleOf(WidgetTester tester, Finder text) =>
-        tester.widget<Text>(text).style!;
-
-    testWidgets('the musical facts and track figures are in the mono face', (
+    testWidgets('the figures in the list are tabular, so columns line up', (
       tester,
     ) async {
       await openLibrary(tester);
-
-      for (final fact in ['84 BPM', '4/4', '3 tracks']) {
-        expect(
-          styleOf(tester, inPreview(find.text(fact))).fontFamily,
-          SurfaceTheme.monoFont,
-        );
-      }
-      expect(
-        styleOf(
-          tester,
-          find
-              .descendant(
-                of: find.byKey(const Key('library_track_1')),
-                matching: find.text('4'),
-              )
-              .first,
-        ).fontFamily,
-        SurfaceTheme.monoFont,
-      );
-    });
-
-    testWidgets('the search placeholder is drawn like a query, as the pen '
-        'draws it', (tester) async {
-      await openLibrary(tester);
-      final context = tester.element(find.byKey(const Key('library_search')));
-      expect(
-        styleOf(
-          tester,
-          find.descendant(
-            of: find.byKey(const Key('library_search')),
-            matching: find.text(l10n.librarySearchSessions),
-          ),
-        ).color,
-        context.surface.textPrimary,
-      );
+      final style = tester.widget<Text>(inRow('s-cur', '84')).style!;
+      expect(style.fontFeatures, contains(const FontFeature.tabularFigures()));
     });
   });
 
@@ -701,13 +684,20 @@ void main() {
     // Not the wall clock's day, so the label must read [now].
     final now = DateTime(2025, 3, 4, 15, 30);
 
-    testWidgets('a session saved today reads as today, with the time', (
-      tester,
-    ) async {
+    testWidgets('within the hour it reads in minutes, then today with the '
+        'time', (tester) async {
       final context = await contextOf(tester);
       expect(
-        savedDateLabel(context, DateTime(2025, 3, 4, 9, 5), now: now),
-        l10n.sessionDateToday('09:05'),
+        savedColumnLabel(context, DateTime(2025, 3, 4, 15, 28), now: now),
+        l10n.librarySavedMinutesAgo(2),
+      );
+      expect(
+        savedColumnLabel(context, DateTime(2025, 3, 4, 15, 30), now: now),
+        l10n.librarySavedMinutesAgo(1),
+      );
+      expect(
+        savedColumnLabel(context, DateTime(2025, 3, 4, 9, 5), now: now),
+        l10n.librarySavedTodayAt('09:05'),
       );
     });
 
@@ -716,14 +706,14 @@ void main() {
     ) async {
       final context = await contextOf(tester);
       expect(
-        savedDateLabel(context, DateTime(2025, 3, 3, 23, 59), now: now),
-        l10n.sessionDateYesterday,
+        savedColumnLabel(context, DateTime(2025, 3, 3, 23, 59), now: now),
+        l10n.librarySavedYesterday,
       );
       expect(
-        savedDateLabel(context, DateTime(2025, 2, 7, 10), now: now),
+        savedColumnLabel(context, DateTime(2025, 2, 7, 10), now: now),
         '7 Feb',
       );
-      expect(savedDateLabel(context, null, now: now), isEmpty);
+      expect(savedColumnLabel(context, null, now: now), isEmpty);
     });
   });
 
@@ -744,8 +734,7 @@ void main() {
         tester,
         volumes: _OneDrive(volume(RemovableVolumeStatus.unsupported)),
       );
-      await tester.tap(find.byKey(const Key('library_location_usb')));
-      await tester.pumpAndSettle();
+      await openBackups(tester);
 
       expect(find.byKey(const Key('library_unusable_usb')), findsOneWidget);
       expect(find.text(l10n.libraryUsbUnsupported('hfsplus')), findsOneWidget);
@@ -757,8 +746,7 @@ void main() {
         tester,
         volumes: _OneDrive(volume(RemovableVolumeStatus.mountFailed)),
       );
-      await tester.tap(find.byKey(const Key('library_location_usb')));
-      await tester.pumpAndSettle();
+      await openBackups(tester);
 
       expect(find.text(l10n.libraryUsbMountFailed), findsOneWidget);
     });
@@ -768,44 +756,40 @@ void main() {
         tester,
         volumes: _OneDrive(volume(RemovableVolumeStatus.ejected)),
       );
-      await tester.tap(find.byKey(const Key('library_location_usb')));
-      await tester.pumpAndSettle();
+      await openBackups(tester);
 
       expect(find.byKey(const Key('library_connect_usb')), findsOneWidget);
     });
   });
 
   group('preview', () {
-    testWidgets('each track shows bars, layers and FX, and a clip at its '
-        'share of the longest track', (tester) async {
+    testWidgets('a card per track of the first bank: its name and length, '
+        'and empty where nothing was recorded', (tester) async {
       await openLibrary(tester);
 
-      final lane = tester.getSize(
-        find.descendant(
-          of: find.byKey(const Key('library_track_1')),
-          matching: find.byKey(const Key('library_track_clip')),
-        ),
+      Finder inCard(int channel, String text) => find.descendant(
+        of: find.byKey(Key('library_track_$channel')),
+        matching: find.text(text),
       );
-      double clipWidth(int channel) => tester
-          .getSize(
-            find.descendant(
-              of: find.byKey(Key('library_track_$channel')),
-              matching: find.byKey(const Key('library_track_clip')),
-            ),
-          )
-          .width;
-      expect(clipWidth(0), closeTo(lane.width / 2, 0.5));
-      expect(clipWidth(2), closeTo(lane.width / 4, 0.5));
-      expect(lane.height, 74);
+      expect(inCard(0, 'TRACK 1'), findsOneWidget);
+      expect(inCard(0, '2 ${l10n.stageBarsUnit(2)}'), findsOneWidget);
+      expect(inCard(1, '4 ${l10n.stageBarsUnit(4)}'), findsOneWidget);
+      expect(inCard(3, l10n.libraryTrackEmpty), findsOneWidget);
+      expect(find.byKey(const Key('library_track_4')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const Key('library_track_0')),
-          matching: find.text('Track 1'),
-        ),
-        findsOneWidget,
+        tester.getSize(find.byKey(const Key('library_track_0'))).height,
+        220,
       );
-      expect(find.text('FX 3'), findsNWidgets(3));
-      expect(find.text('layers'), findsNWidgets(3));
+    });
+
+    testWidgets('a track in the second bank brings its row of cards', (
+      tester,
+    ) async {
+      await openLibrary(tester);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('library_track_7')), findsOneWidget);
     });
 
     testWidgets('a track without bars shows seconds', (tester) async {
@@ -813,19 +797,20 @@ void main() {
       await tester.tap(row('s-gig'));
       await tester.pumpAndSettle();
 
-      expect(inPreview(find.text('1.5')), findsOneWidget);
-      expect(inPreview(find.text(l10n.librarySecondsUnit)), findsOneWidget);
+      expect(
+        inPreview(find.text('1.5 ${l10n.librarySecondsUnit}')),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('a session without audio says so', (tester) async {
+    testWidgets('a session without audio shows four empty cards', (
+      tester,
+    ) async {
       await openLibrary(tester);
       await tester.tap(row('s-new'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const Key('library_preview_no_tracks')),
-        findsOneWidget,
-      );
+      expect(inPreview(find.text(l10n.libraryTrackEmpty)), findsNWidgets(4));
     });
 
     testWidgets('a session saved by a newer build shows the refusal', (
@@ -928,20 +913,18 @@ void main() {
     });
   });
 
-  group('USB', () {
-    testWidgets('with no drive says to connect one and keeps internal a tap '
-        'away', (tester) async {
+  group('Backups', () {
+    testWidgets('with no drive says to connect one, and Back returns to the '
+        'Library', (tester) async {
       await openLibrary(tester);
-
-      await tester.tap(find.byKey(const Key('library_location_usb')));
-      await tester.pumpAndSettle();
+      await openBackups(tester);
 
       expect(find.byKey(const Key('library_connect_usb')), findsOneWidget);
       expect(find.text(l10n.libraryConnectUsb), findsOneWidget);
       expect(find.text(l10n.libraryConnectUsbBody), findsOneWidget);
       expect(row('s-cur'), findsNothing);
 
-      await tester.tap(find.byKey(const Key('library_location_internal')));
+      await tester.tap(find.byKey(const Key('library_backups_back')));
       await tester.pumpAndSettle();
       expect(row('s-cur'), findsOneWidget);
     });
@@ -979,17 +962,12 @@ void main() {
       expect(find.text('stage'), findsOneWidget);
     });
 
-    testWidgets('Stage and Back return to Tracks', (tester) async {
+    testWidgets('the close cross returns to Tracks', (tester) async {
       await openLibrary(tester);
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      await tester.tap(find.byKey(const Key('library_close')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_page')), findsNothing);
-
-      await tester.tap(find.text('stage'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('library_page')), findsNothing);
+      expect(find.text('stage'), findsOneWidget);
     });
   });
 
@@ -1027,8 +1005,16 @@ void main() {
       folders: const ['Gigs'],
     );
 
-    Future<void> open(WidgetTester tester, {SessionState? state}) =>
-        openLibrary(tester, state: state ?? current(), states: states.stream);
+    Future<void> open(
+      WidgetTester tester, {
+      SessionState? state,
+      bool lowInternalSpace = false,
+    }) => openLibrary(
+      tester,
+      state: state ?? current(),
+      states: states.stream,
+      lowInternalSpace: lowInternalSpace,
+    );
 
     /// Moves the mocked cubit to [next] the way a real action settles.
     Future<void> settle(SessionState next) async {
@@ -1041,7 +1027,22 @@ void main() {
         await tester.tap(row(select));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const Key('library_manage')));
+      await tester.tap(find.byKey(const Key('library_more')));
+      await tester.pumpAndSettle();
+    }
+
+    /// Selects [select], when given, and presses the selected session's
+    /// [name] button (`rename`, `duplicate`, `delete`).
+    Future<void> press(
+      WidgetTester tester,
+      String name, {
+      String? select,
+    }) async {
+      if (select != null) {
+        await tester.tap(row(select));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(Key('library_$name')));
       await tester.pumpAndSettle();
     }
 
@@ -1050,25 +1051,28 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('lists Save, Save as, Duplicate, Rename, Move and Delete, '
-        'with Delete disabled on the open session', (tester) async {
+    testWidgets('More lists Save, Save as, Move, Hide from pedal, Back up '
+        'and the backups; Delete is off on the open session', (tester) async {
       await open(tester);
+      expect(
+        tester
+            .widget<LibraryButton>(find.byKey(const Key('library_delete')))
+            .onTap,
+        isNull,
+      );
       await manage(tester);
 
-      for (final label in [
-        l10n.sessionSave,
-        l10n.sessionSaveAs,
-        l10n.sessionDuplicate,
-        l10n.sessionRename,
-        l10n.libraryMoveToFolder,
-        l10n.sessionDelete,
+      for (final option in [
+        'save',
+        'saveAs',
+        'move',
+        'pedal',
+        'backUp',
+        'backups',
       ]) {
-        expect(find.text(label), findsOneWidget);
+        expect(find.byKey(Key('fx_option_$option')), findsOneWidget);
       }
-      await tester.tap(find.byKey(const Key('fx_option_delete')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('fx_options_sheet')), findsOneWidget);
-      verifyNever(() => session.deleteSession(any()));
+      expect(find.text(l10n.libraryMoveToFolder), findsOneWidget);
     });
 
     testWidgets('Save writes the live rig back', (tester) async {
@@ -1123,12 +1127,37 @@ void main() {
       expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
     });
 
+    testWidgets('a Save as that fails to write says so in the sheet, and '
+        'that Internal is nearly full', (tester) async {
+      when(() => session.saveAs(any())).thenAnswer(
+        (_) => settle(
+          current(
+            status: SessionStatus.failure,
+            error: SessionError.saveFailed,
+          ),
+        ),
+      );
+      await open(tester, lowInternalSpace: true);
+      await manage(tester);
+      await choose(tester, 'saveAs');
+      await type(tester, 'Bridge');
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('console_rename_sheet')),
+          matching: find.text(
+            '${l10n.librarySaveFailed} ${l10n.storageLowInternal}',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Duplicate copies the selected session under a new name', (
       tester,
     ) async {
       await open(tester);
-      await manage(tester, select: 's-gig');
-      await choose(tester, 'duplicate');
+      await press(tester, 'duplicate', select: 's-gig');
       await type(tester, 'Night set copy');
 
       verify(() => session.duplicateSession('s-gig', 'Night set copy'))
@@ -1138,8 +1167,7 @@ void main() {
     testWidgets('Rename renames the selected session and may keep its own '
         'name', (tester) async {
       await open(tester);
-      await manage(tester, select: 's-gig');
-      await choose(tester, 'rename');
+      await press(tester, 'rename', select: 's-gig');
       await type(tester, 'Night set');
 
       verify(() => session.renameSession('s-gig', 'Night set')).called(1);
@@ -1188,8 +1216,7 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      await manage(tester, select: 's-gig');
-      await choose(tester, 'delete');
+      await press(tester, 'delete', select: 's-gig');
 
       expect(
         find.text(l10n.sessionDeleteConfirmTitle('Night set')),
@@ -1204,8 +1231,7 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      await manage(tester, select: 's-gig');
-      await choose(tester, 'delete');
+      await press(tester, 'delete', select: 's-gig');
       await tester.tap(find.byKey(const Key('console_confirm_cancel')));
       await tester.pumpAndSettle();
       verifyNever(() => session.deleteSession(any()));
@@ -1217,36 +1243,31 @@ void main() {
       when(() => repository.readPreview('s-gig'))
           .thenThrow(const FormatException('bad'));
       await open(tester);
-      await manage(tester, select: 's-gig');
-      await choose(tester, 'delete');
+      await press(tester, 'delete', select: 's-gig');
       await tester.tap(find.byKey(const Key('console_confirm_confirm')));
       await tester.pumpAndSettle();
       verify(() => session.deleteSession('s-gig')).called(1);
     });
 
-    testWidgets('Manage and New folder wait while an action runs', (
-      tester,
-    ) async {
+    testWidgets('the buttons wait while an action runs', (tester) async {
       await open(tester, state: current(status: SessionStatus.working));
-      await tester.tap(find.byKey(const Key('library_manage')));
-      await tester.tap(find.byKey(const Key('library_new_folder')));
+      await tester.tap(find.byKey(const Key('library_more')));
+      await tester.tap(find.byKey(const Key('library_rename')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('fx_options_sheet')), findsNothing);
       expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
     });
 
-    testWidgets('New folder creates a folder; a taken name answers in the '
-        'sheet', (tester) async {
+    testWidgets('a new folder whose name is taken answers in the sheet', (
+      tester,
+    ) async {
       await open(tester);
-      await tester.tap(find.byKey(const Key('library_new_folder')));
-      await tester.pumpAndSettle();
+      await manage(tester);
+      await choose(tester, 'move');
+      await choose(tester, '\u0000new');
       await type(tester, 'Gigs');
       expect(find.text(l10n.libraryFolderNameTaken('Gigs')), findsOneWidget);
       verifyNever(() => session.createFolder(any()));
-
-      await type(tester, 'Demos');
-      verify(() => session.createFolder('Demos')).called(1);
-      expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
     });
 
     testWidgets('the chips are the catalog folders', (tester) async {
@@ -1255,7 +1276,7 @@ void main() {
     });
   });
 
-  group("a row's options (#1921)", () {
+  group('pedal visibility (#1921)', () {
     setUp(() {
       when(() => session.setShownOnFace(any(), shown: any(named: 'shown')))
           .thenAnswer((_) async {});
@@ -1273,31 +1294,17 @@ void main() {
       hiddenFromFace: hidden,
     );
 
-    Finder options(String id) => find.byKey(Key('library_row_options_$id'));
+    /// Selects [id] and opens More on it.
+    Future<void> options(WidgetTester tester, String id) async {
+      await tester.tap(row(id));
+      await tester.pumpAndSettle();
+      await openMore(tester);
+    }
 
-    testWidgets('every row has a three-dot button, named for its session', (
-      tester,
-    ) async {
-      await openLibrary(tester);
-
-      for (final summary in _catalog) {
-        expect(options(summary.id), findsOneWidget, reason: summary.id);
-      }
-      expect(
-        find.descendant(
-          of: options('s-gig'),
-          matching: find.byIcon(LucideIcons.ellipsis),
-        ),
-        findsOneWidget,
-      );
-      expect(find.bySemanticsLabel('Options for Night set'), findsOneWidget);
-    });
-
-    testWidgets('it offers to hide a session that is on the pedal, and '
+    testWidgets('More offers to hide a session that is on the pedal, and '
         'hides it', (tester) async {
       await openLibrary(tester);
-      await tester.tap(options('s-gig'));
-      await tester.pumpAndSettle();
+      await options(tester, 's-gig');
 
       expect(
         find.descendant(
@@ -1318,8 +1325,7 @@ void main() {
       tester,
     ) async {
       await openLibrary(tester, state: withHidden({'s-gig'}));
-      await tester.tap(options('s-gig'));
-      await tester.pumpAndSettle();
+      await options(tester, 's-gig');
 
       expect(find.text('Show on pedal'), findsOneWidget);
       expect(find.text('Hide from pedal'), findsNothing);
@@ -1331,8 +1337,7 @@ void main() {
 
     testWidgets('Cancel changes nothing', (tester) async {
       await openLibrary(tester);
-      await tester.tap(options('s-gig'));
-      await tester.pumpAndSettle();
+      await options(tester, 's-gig');
       await tester.tap(find.byKey(const Key('fx_options_cancel')));
       await tester.pumpAndSettle();
 
@@ -1341,57 +1346,14 @@ void main() {
       );
     });
 
-    testWidgets('opening the options does not select the row', (tester) async {
-      await openLibrary(tester);
-      await tester.tap(options('s-gig'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('fx_options_cancel')));
-      await tester.pumpAndSettle();
-
-      expect(
-        inPreview(find.byKey(const Key('library_preview_name'))),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('library_preview_name')))
-            .data,
-        'Evening loop',
-      );
-    });
-
-    testWidgets('a hidden session says so on its row, and the others do not', (
-      tester,
-    ) async {
-      await openLibrary(tester, state: withHidden({'s-gig', 's-cur'}));
-
-      expect(
-        find.descendant(
-          of: row('s-gig'),
-          matching: find.textContaining('1 track · Hidden from pedal'),
-        ),
-        findsOneWidget,
-      );
-      // The open session can be hidden too.
-      expect(
-        inRow('s-cur', 'Current session · Hidden from pedal'),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: row('s-new'),
-          matching: find.textContaining('Hidden from pedal'),
-        ),
-        findsNothing,
-      );
-    });
-
-    testWidgets('the buttons wait while a session action runs', (tester) async {
+    testWidgets('More waits while a session action runs', (tester) async {
       await openLibrary(
         tester,
         state: withHidden(const {}, status: SessionStatus.working),
       );
-      await tester.tap(options('s-gig'));
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('library_more')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('fx_options_sheet')), findsNothing);
@@ -1521,19 +1483,60 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a failed save says nothing was changed, under a shorter '
-        'layout', (tester) async {
+    testWidgets('a failed save says nothing was changed, above the '
+        "selected session's buttons", (tester) async {
       await failWith(tester, SessionError.saveFailed);
 
       expect(find.text(l10n.librarySaveFailed), findsOneWidget);
       expect(
-        tester.getTopLeft(find.byKey(const Key('library_failure'))).dy,
-        closeTo(96 + 916, 8),
+        find.descendant(
+          of: find.byKey(const Key('library_preview')),
+          matching: find.byKey(const Key('library_failure')),
+        ),
+        findsOneWidget,
       );
       expect(
-        tester.getSize(find.byKey(const Key('library_preview'))).height,
-        760,
+        tester.getBottomLeft(find.byKey(const Key('library_failure'))).dy,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const Key('library_return_to_tracks')))
+              .dy,
+        ),
       );
+    });
+
+    testWidgets('a failed save says when Internal is nearly full, though '
+        'nothing had read it before', (tester) async {
+      await openLibrary(tester, states: states.stream, lowInternalSpace: true);
+      states.add(failed(SessionError.saveFailed));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('${l10n.librarySaveFailed} ${l10n.storageLowInternal}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('another failure never names the storage', (tester) async {
+      await openLibrary(tester, states: states.stream, lowInternalSpace: true);
+      states.add(failed(SessionError.unknown));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('library_failure')), findsOneWidget);
+      expect(find.textContaining(l10n.storageLowInternal), findsNothing);
+    });
+
+    testWidgets('the line shows with no session shown too', (tester) async {
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(find.byKey(const Key('library_search')));
+      await tester.pumpAndSettle();
+      await type(tester, 'zzz');
+      states.add(failed(SessionError.saveFailed));
+      await tester.pump();
+      await tester.pump();
+
+      expect(inPreview(find.text(l10n.libraryNoSelection)), findsOneWidget);
+      expect(find.text(l10n.librarySaveFailed), findsOneWidget);
     });
 
     testWidgets('an Open stopped by an unfinished take says so on the line, '
@@ -1587,10 +1590,6 @@ void main() {
         failedSessionId: 's-gig',
       );
       expect(find.byKey(const Key('library_failure')), findsNothing);
-      expect(
-        tester.getSize(find.byKey(const Key('library_preview'))).height,
-        820,
-      );
     });
 
     testWidgets('a failure from before the Library opened is not shown', (
@@ -1779,8 +1778,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('always asks, naming the session that stays and drawing its '
-        'tracks giving way to empty ones', (tester) async {
+    testWidgets('always asks, naming the session that stays and offering '
+        'to keep the setup', (tester) async {
       await tapNewLoop(
         tester,
         looperState: LooperState(
@@ -1802,16 +1801,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(l10n.libraryNewLoopKeeps), findsOneWidget);
-      Finder slot(String strip, int channel, String fill) => find.descendant(
-        of: find.byKey(Key(strip)),
-        matching: find.byKey(Key('library_strip_${channel}_$fill')),
-      );
-      expect(slot('new_loop_before', 0, 'filled'), findsOneWidget);
-      expect(slot('new_loop_before', 1, 'empty'), findsOneWidget);
-      expect(slot('new_loop_before', 2, 'filled'), findsOneWidget);
-      for (var c = 0; c < 8; c++) {
-        expect(slot('new_loop_after', c, 'empty'), findsOneWidget);
-      }
       verifyNever(() => session.newLoop(template: any(named: 'template')));
     });
 
@@ -1844,13 +1833,8 @@ void main() {
     });
 
     group('Start with (#1513, 19/07)', () {
-      Finder slot(int channel, String look) => find.descendant(
-        of: find.byKey(const Key('new_loop_after')),
-        matching: find.byKey(Key('library_strip_${channel}_$look')),
-      );
-
       bool selected(WidgetTester tester, String key) =>
-          tester.widget<LoopChoiceButton>(find.byKey(Key(key))).selected;
+          tester.widget<NewLoopStartCard>(find.byKey(Key(key))).selected;
 
       Future<void> chooseEds(WidgetTester tester) async {
         await tester.tap(find.byKey(const Key('new_loop_template_eds')));
@@ -1864,7 +1848,7 @@ void main() {
 
         expect(selected(tester, 'new_loop_template_empty'), isTrue);
         expect(selected(tester, 'new_loop_template_eds'), isFalse);
-        expect(find.text(l10n.libraryNewLoopKeeps), findsOneWidget);
+        expect(find.text(l10n.libraryNewLoopEmptySummary), findsOneWidget);
         expect(find.byKey(const Key('new_loop_names')), findsNothing);
       });
 
@@ -1878,11 +1862,8 @@ void main() {
 
         expect(selected(tester, 'new_loop_template_eds'), isTrue);
         expect(find.text(l10n.libraryNewLoopEdsSummary), findsOneWidget);
-        expect(find.text(l10n.libraryNewLoopKeeps), findsNothing);
+        expect(find.byKey(const Key('new_loop_tick')), findsOneWidget);
         expect(find.text(l10n.libraryNewLoopNamesShared), findsOneWidget);
-        for (var c = 0; c < 8; c++) {
-          expect(slot(c, c < 4 ? 'setup' : 'empty'), findsOneWidget);
-        }
 
         await tester.tap(find.byKey(const Key('new_loop_start')));
         await tester.pumpAndSettle();
@@ -1984,6 +1965,69 @@ void main() {
         expect(find.byKey(const Key('new_loop_sheet')), findsNothing);
         verifyNever(() => session.newLoop(template: any(named: 'template')));
       });
+
+      for (final locale in const [Locale('en'), Locale('es')]) {
+        testWidgets('the sheet keeps one size whatever is chosen and said '
+            '(${locale.languageCode})', (tester) async {
+          tester.platformDispatcher.localesTestValue = [locale];
+          addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+          when(() => looperRepository.fxRoomNs).thenReturn(0);
+          await tapNewLoop(
+            tester,
+            trackNames: [
+              'Lead guitar',
+              'Keys and pads',
+              'Backing vocals',
+              'Percussion',
+              for (var c = 4; c < 8; c++) 'TRACK ${c + 1}',
+            ],
+          );
+          Size sheet() =>
+              tester.getSize(find.byKey(const Key('new_loop_sheet')));
+          final empty = sheet();
+
+          await chooseEds(tester);
+          // Over the budget, with four replaced names: the longest lines.
+          expect(find.byKey(const Key('new_loop_summary')), findsOneWidget);
+          expect(sheet(), empty);
+
+          await tester.tap(find.byKey(const Key('new_loop_keep')));
+          await tester.pumpAndSettle();
+          expect(sheet(), empty);
+
+          await tester.tap(find.byKey(const Key('new_loop_template_empty')));
+          await tester.pumpAndSettle();
+          expect(sheet(), empty);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets("without the setup, Ed's setup over the budget can start, "
+          'and the new session drops the effects and tempo', (tester) async {
+        when(
+          () => session.newLoop(
+            template: any(named: 'template'),
+            keepSetup: any(named: 'keepSetup'),
+          ),
+        ).thenAnswer((_) async {});
+        when(() => looperRepository.fxRoomNs).thenReturn(0);
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+        expect(find.text(l10n.libraryNewLoopEdsOverBudget), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('new_loop_keep')));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.libraryNewLoopEdsOverBudget), findsNothing);
+        await tester.tap(find.byKey(const Key('new_loop_start')));
+        await tester.pumpAndSettle();
+
+        verify(
+          () => session.newLoop(
+            template: any(named: 'template', that: isNotNull),
+            keepSetup: false,
+          ),
+        ).called(1);
+      });
     });
 
     testWidgets('a started new session is played on the stage (19/06)', (
@@ -2076,7 +2120,7 @@ void main() {
     Finder listenButton() => find.byKey(const Key('library_listen'));
 
     String labelOf(WidgetTester tester) =>
-        tester.widget<LoopOutlinedButton>(listenButton()).label!;
+        tester.widget<LibraryButton>(listenButton()).label;
 
     Future<void> listen(WidgetTester tester) async {
       await tester.tap(listenButton());
@@ -2146,11 +2190,11 @@ void main() {
       // Nothing to play it with: red, not a warning (#1562).
       expect(
         tester
-            .widget<ConsoleBanner>(
+            .widget<LibraryRefusalLine>(
               find.byKey(const Key('library_listen_refused')),
             )
-            .tone,
-        ConsoleBannerTone.failure,
+            .failed,
+        isTrue,
       );
     });
 
@@ -2267,35 +2311,31 @@ void main() {
     });
   });
 
-  group('lane peaks (plan D11)', () {
-    testWidgets('a lane draws its peaks when they were read', (tester) async {
+  group('track cards', () {
+    testWidgets("a card's level is the mean of its peaks", (tester) async {
       when(() => repository.readPeaks(any(), any())).thenAnswer((call) async {
         final track = call.positionalArguments[1] as SessionPreviewTrack;
-        return track.channel == 1 ? Float32List.fromList([0.25, 1]) : null;
+        return track.channel == 1 ? Float32List.fromList([0.25, 0.75]) : null;
       });
       await openLibrary(tester);
 
-      final peaks = find.byKey(const Key('library_track_peaks'));
-      expect(peaks, findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('library_track_1')),
-          matching: peaks,
-        ),
-        findsOneWidget,
+      final level = find.descendant(
+        of: find.byKey(const Key('library_track_1')),
+        matching: find.byKey(const Key('library_track_level')),
       );
-      final painter =
-          tester.widget<CustomPaint>(peaks).painter! as LibraryPeaksPainter;
-      expect(painter.peaks, [0.25, 1]);
+      expect(tester.widget<FractionallySizedBox>(level).heightFactor, 0.5);
     });
 
-    testWidgets('a lane whose read failed draws its length only', (
+    testWidgets('a track whose peaks could not be read shows no level', (
       tester,
     ) async {
       await openLibrary(tester);
 
-      expect(find.byKey(const Key('library_track_clip')), findsNWidgets(3));
-      expect(find.byKey(const Key('library_track_peaks')), findsNothing);
+      final level = find.descendant(
+        of: find.byKey(const Key('library_track_0')),
+        matching: find.byKey(const Key('library_track_level')),
+      );
+      expect(tester.widget<FractionallySizedBox>(level).heightFactor, 0);
     });
   });
 
@@ -2363,7 +2403,10 @@ void main() {
     ) async {
       when(() => session.createFolder(any())).thenAnswer((_) async {});
       await openLibrary(tester, state: withFolders(const ['Gigs']));
-      await tester.tap(find.byKey(const Key('library_new_folder')));
+      await openMore(tester);
+      await tester.tap(find.byKey(const Key('fx_option_move')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('fx_option_\u0000new')));
       await tester.pumpAndSettle();
       await type(tester, 's-20261006-120000');
 
@@ -2396,7 +2439,7 @@ void main() {
     });
   });
 
-  group('Manage on another session', () {
+  group('More on another session', () {
     testWidgets('its Save rows name the open session they save', (
       tester,
     ) async {
@@ -2404,7 +2447,7 @@ void main() {
       await openLibrary(tester);
       await tester.tap(row('s-gig'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('library_manage')));
+      await tester.tap(find.byKey(const Key('library_more')));
       await tester.pumpAndSettle();
 
       expect(
@@ -2427,7 +2470,7 @@ void main() {
       await openLibrary(tester, state: SessionState(sessions: _catalog));
       await tester.tap(row('s-gig'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('library_manage')));
+      await tester.tap(find.byKey(const Key('library_more')));
       await tester.pumpAndSettle();
 
       expect(

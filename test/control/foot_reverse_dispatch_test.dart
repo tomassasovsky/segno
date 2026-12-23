@@ -384,6 +384,24 @@ void main() {
     }
   });
 
+  test("the Mix tab's Reverse reports its refusal in every mode", () async {
+    final rig = _Rig()..engine.overdubbing.add(0);
+    rig.engine.publish();
+    await rig.poll();
+    try {
+      for (final mode in [InteractionMode.record, InteractionMode.fx]) {
+        rig.control.setMode(mode);
+        await _pump();
+        final before = rig.control.state.footReverseFailure;
+        await rig.control.toggleTrackReverse(0); // overdubbing
+        expect(rig.engine.toggles, isEmpty);
+        expect(rig.control.state.footReverseFailure, before + 1);
+      }
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('a toggle is refused during a Session transition', () async {
     final rig = await enter();
     try {

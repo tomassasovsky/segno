@@ -13,27 +13,27 @@ import 'package:segno/control/binding/pedal_binding.dart';
 ///
 /// ## Invariants the constructor enforces
 ///
-/// Bindings on MODE or Bank are DROPPED, not rejected loudly (B12). A
+/// Bindings on MODE or Bank (B12), and on Rec/Play, Stop and Undo, which
+/// keep their jobs in FX mode ([PedalBindingKey.keepsItsJob]), are DROPPED,
+/// not rejected loudly. Loading a set made before that rule clears them. A
 /// hand-edited settings string or a session bundle from a future build could
 /// carry one, and refusing the whole set over it would cost the user every
 /// other binding they made; dropping the one that cannot be honored keeps the
 /// rest and matches how the rest of the persistence layer treats corruption.
 ///
-/// ## Merge rule (A12)
-///
-/// [resolveAgainst] implements the pinned rule: a session with ANY bindings
-/// overrides the global set WHOLESALE. There is no per-button merging — a
-/// session either brings its own complete remap or defers entirely to the
-/// globals. Per-button merging was rejected because a half-session/half-global
-/// map is a layout no screen can show honestly, and the performer could not
-/// predict which half a given switch came from.
+/// The console's set is the only one: a session carries no pedal map
+/// (SEG-197).
 class PedalBindingSet extends Equatable {
   /// Creates a set from [bindings], keeping the LAST entry for a repeated key
   /// and dropping any binding on an unbindable control.
   factory(Iterable<PedalBinding> bindings) {
     final byKey = <PedalBindingKey, PedalBinding>{};
     for (final binding in bindings) {
-      if (PedalBindingKey.unbindable.contains(binding.key.button)) continue;
+      final button = binding.key.button;
+      if (PedalBindingKey.unbindable.contains(button) ||
+          PedalBindingKey.keepsItsJob.contains(button)) {
+        continue;
+      }
       byKey[binding.key] = binding;
     }
     return PedalBindingSet._(Map.unmodifiable(byKey));
@@ -70,7 +70,7 @@ class PedalBindingSet extends Equatable {
 
   final Map<PedalBindingKey, PedalBinding> _byKey;
 
-  /// Whether any control carries a binding — the (A12) merge discriminator.
+  /// Whether no control carries a binding.
   bool get isEmpty => _byKey.isEmpty;
 
   /// Whether at least one control carries a binding.
@@ -132,14 +132,6 @@ class PedalBindingSet extends Equatable {
             binding,
     ]);
   }
-
-  /// The set that actually applies, given this as the GLOBAL set and
-  /// [session] as the loaded session's own (A12).
-  ///
-  /// Wholesale: a non-empty [session] set wins entirely; otherwise the
-  /// globals apply. Never merges the two.
-  PedalBindingSet resolveAgainst(PedalBindingSet session) =>
-      session.isNotEmpty ? session : this;
 
   /// The canonical encoding — a JSON array of [PedalBinding.toJson] maps in
   /// [bindings] order. Byte-stable for equal sets, so a save→load round-trip

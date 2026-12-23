@@ -1,119 +1,103 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/common/console_surface.dart';
-import 'package:segno/common/pen_icons.dart';
-import 'package:segno/common/top_bar_layout.dart';
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/cubit/cpu_load_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/cubit/record_timing_cubit.dart';
+import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/view/backing_click_dialog.dart';
-import 'package:segno/looper/view/loop_settings/loop_select.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/looper/view/track_meters.dart';
+import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
+import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/looper/view/stage_band_status.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
+import 'package:segno/looper/view/stage_lock_layer.dart';
+import 'package:segno/looper/view/stage_menu.dart';
+import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The stage's top bar (the accepted design): Library, the record light and
-/// the CPU load at the leading edge, the session name centred on the whole
-/// bar, and at the trailing edge the bank, the view menu, the Tuner and
-/// Settings. Track, Wave and Mixer are choices behind the view icon, not tabs
-/// in the track area; the bank indicator also changes bank.
+/// The stage's top band (SEG-228, `STAGE / Top band`): the session name
+/// at the leading edge with the foot mode under it outside Record, then the
+/// tempo and the loop mode with its start rule, then Menu and Lock.
+///
+/// The tempo opens the tempo panel under the band, and the loop mode Loop
+/// settings on its Loop mode tab. Sessions, Sound, Instruments, Setup and
+/// Record performance are behind the menu button ([StageMenuLayer]).
+///
+/// Locked, the readouts ignore touches, Menu folds away and Lock turns into
+/// the white unlock square, the one way back ([StageLockButton]).
 ///
 /// Each element subscribes to its own slice, so a session rename rebuilds the
-/// name and a bank change the bank button.
+/// name and a tempo change the tempo.
 class StageTopBar extends StatelessWidget {
   /// Creates a [StageTopBar].
   const new({super.key});
 
-  /// The bar's height — the pen's 96.
-  static const double height = 96;
+  /// The band's height: the redesign's 112.
+  static const double height = 112;
 
-  /// The stage's inset from the screen edges — the pen's 60. The footer and
-  /// the track run share it.
+  /// The track run's inset from the screen edges: the pen's 60.
   static const double sideInset = 60;
 
-  /// The gap between the trailing buttons — the pen's 24.
+  /// The least room a band message keeps on the centre, whatever the
+  /// session name or the readouts on the right: its mark and a few words
+  /// on two lines.
+  static const double messageRoom = 360;
+
+  /// The band's own inset from the screen edges: the board's 24.
+  static const double bandInset = 24;
+
+  /// The narrowest row the band's groups fit at full size. In a narrower
+  /// window the row is laid out at this width and scaled down as one piece.
+  static const double rowWidth = 1200;
+
+  /// How much the row is scaled in a stage [width] wide.
+  static double rowScale(double width) =>
+      ((width - 2 * bandInset) / rowWidth).clamp(0, 1).toDouble();
+
+  /// The board's gap between the band's groups.
   static const double _gap = 24;
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    return SizedBox(
+    final locked = context.select<StageLockCubit, bool>(
+      (cubit) => cubit.state.locked,
+    );
+    return Container(
       key: const Key('stage_top_bar'),
       height: height,
-      child: NoticeBar(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: sideInset),
-          child: TopBarLayout(
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _StageIconButton(
-                  key: const Key('stage_library'),
-                  semanticLabel: l10n.stageLibrary,
-                  onTap: () => unawaited(openLibrary()),
-                  child: PenIconView(
-                    icon: PenIcon.library,
-                    size: 28,
-                    color: surface.textPrimary,
-                  ),
+      decoration: BoxDecoration(
+        color: context.stagePalette.band,
+        border: Border(
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
+        ),
+      ),
+      // The backing panel hangs from the band: its pill and the menu's
+      // Backing track open it (SEG-232).
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontFamily: SurfaceTheme.displayFont),
+        child: StageNoticeBand(
+          child: StageBackingPanelHost(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: bandInset),
+              child: _NarrowScale(
+                child: _BandRow(
+                  locked: locked,
+                  message: StageNoticeMessage.shows(context),
+                  backing: StageBackingPill.roomOf(context),
                 ),
-                const SizedBox(width: _gap),
-                const _RecordLight(),
-                const _CpuLoad(),
-              ],
-            ),
-            // The session name, or a message in its place (#1562).
-            centre: const _StageMessage(),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const _BackingClickButton(),
-                const _ResetMixerButton(),
-                const _BankButton(),
-                const SizedBox(width: _gap),
-                const _ViewButton(),
-                const SizedBox(width: _gap),
-                // The Tuner by touch; feet reach it through MODE or an
-                // assignment.
-                _StageIconButton(
-                  key: const Key('stage_tuner'),
-                  semanticLabel: l10n.actionModeTuner,
-                  bordered: true,
-                  onTap: () => context.read<ControlCubit>().setMode(
-                    InteractionMode.tuner,
-                  ),
-                  child: Icon(
-                    LucideIcons.guitar,
-                    size: 28,
-                    color: surface.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: _gap),
-                _StageIconButton(
-                  key: const Key('stage_settings'),
-                  semanticLabel: l10n.stageSettings,
-                  bordered: true,
-                  onTap: () => unawaited(openSegnoSettings()),
-                  child: Icon(
-                    LucideIcons.settings,
-                    size: 28,
-                    color: surface.textPrimary,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -122,129 +106,662 @@ class StageTopBar extends StatelessWidget {
   }
 }
 
-/// The bar's centre: the session name, or a message in its place (#1562).
-///
-/// A track's message is said on its card when the card is on screen and
-/// free to say it, and here otherwise: the other bank's tracks, a card the
-/// Track view gives to a queued action's cue, and every track on the
-/// Mixer, whose strips are all controls and only ring.
-class _StageMessage extends StatelessWidget {
-  const new();
+/// Menu and Lock (`Top band: icon Lock`). Nothing beside them moves
+/// sideways: locking fades Menu out where it sits in 160 ms, eased out,
+/// while Lock turns white in place ([StageLockButton]); unlocking fades it
+/// back. The held pill grows to the left over Menu's place and the loop
+/// mode, which fades out under it ([opened]) and back as it closes. Menu
+/// sits 16 from the loop mode, the board's 24 less its 8, and 10 from Lock.
+/// With reduced motion the change is instant.
+class _TrailingButtons extends StatelessWidget {
+  const new({required this.locked, required this.opened});
+
+  final bool locked;
+
+  /// How far the held pill is open.
+  final ValueNotifier<double> opened;
 
   @override
-  Widget build(BuildContext context) {
-    final view = context.select<TracksCubit, StageView>(
-      (cubit) => cubit.state.stageView,
-    );
-    final bank = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.activeBank,
-    );
-    // One bit per channel whose card says its own message: an int, so a
-    // meter tick that changes none of them rebuilds nothing.
-    final cards = context.select<LooperBloc, int>((bloc) {
-      if (view == StageView.mixer) return 0;
-      final looper = bloc.state;
-      var mask = 0;
-      for (final track in looper.tracks) {
-        final channel = track.channel;
-        if (channel ~/ ControlState.tracksPerBank != bank) continue;
-        final cue = track.pending || looper.songWaitingSection == channel;
-        if (view == StageView.track && cue) continue;
-        mask |= 1 << channel;
-      }
-      return mask;
-    });
-    final countingIn = context.select<LooperBloc, bool>((bloc) {
-      final transport = bloc.state.transport;
-      return transport.countingIn && transport.countInBeatsLeft > 0;
-    });
-    return NoticeBarMessage(
-      fallback: const _CountInOrSessionName(),
-      // A count-in shows over a standing must-act message, which comes back
-      // when the take starts: the count is over in a few beats.
-      fallbackOverMustAct: countingIn,
-      trackCards: (channel) => cards & (1 << channel) != 0,
-    );
-  }
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TweenAnimationBuilder<double>(
+        tween: Tween(end: locked ? 1 : 0),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : StageLockButton.morph,
+        curve: Curves.easeOut,
+        builder: (context, folded, menu) =>
+            _MenuFade(folded: folded, locked: locked, child: menu!),
+        child: const _MenuButton(),
+      ),
+      // The held pill is wider than Lock: it overflows to the left, over
+      // Menu's place and the loop mode, and takes no room in the row.
+      SizedBox.square(
+        dimension: StageLockButton.size,
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          minWidth: 0,
+          maxWidth: double.infinity,
+          child: StageLockButton(opened: opened),
+        ),
+      ),
+    ],
+  );
 }
 
-/// The centre line with no passing message on it: the beats left of a
-/// running count-in (SEG-194), else the session name. The footer names the
-/// count-in that is set, so the running count is here, on the line the
-/// player reads for what the stage is doing now. The count also shows over
-/// a standing must-act message; a passing message takes the line for its
-/// time.
-class _CountInOrSessionName extends StatelessWidget {
+/// Menu at a point of its fade: [folded] 0 is Menu, 1 is its empty place.
+/// Locked, Menu takes no touch, focus or reader: a tap on Menu just after
+/// Lock must not open the menu over the locked stage.
+class _MenuFade extends StatelessWidget {
+  const new({required this.folded, required this.locked, required this.child});
+
+  final double folded;
+  final bool locked;
+  final Widget child;
+
+  /// Menu's place: 16, Menu's 64 and the 10 before Lock.
+  static const double slot = 16 + StageLockButton.size + 10;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 10),
+    child: IgnorePointer(
+      ignoring: locked,
+      child: ExcludeFocus(
+        excluding: locked,
+        child: ExcludeSemantics(
+          excluding: locked,
+          child: Opacity(opacity: 1 - folded, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The band's tempo, loop mode and buttons. It owns how far the held pill
+/// is open, so the loop mode fades under the pill as it grows.
+class _BandTail extends StatefulWidget {
+  const new({required this.locked});
+
+  final bool locked;
+
+  @override
+  State<_BandTail> createState() => _BandTailState();
+}
+
+class _BandTailState extends State<_BandTail> {
+  final ValueNotifier<double> _opened = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _opened.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      AbsorbPointer(
+        absorbing: widget.locked,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _TempoBlock(),
+            const SizedBox(width: 20),
+            ValueListenableBuilder<double>(
+              valueListenable: _opened,
+              builder: (context, opened, mode) =>
+                  Opacity(opacity: 1 - opened, child: mode),
+              // At least as wide as the held pill reaches past Menu's
+              // place, so the pill never covers the tempo: only a short
+              // rule under long words (`Empieza al instante`) needs it.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: math.max(
+                    0,
+                    StageLockButton.heldWidthOf(context) -
+                        StageLockButton.size -
+                        _MenuFade.slot -
+                        20,
+                  ),
+                ),
+                child: const Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: 1,
+                  child: _LoopModeBlock(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      _TrailingButtons(locked: widget.locked, opened: _opened),
+    ],
+  );
+}
+
+/// Lays the band's row out at [StageTopBar.rowWidth] and scales it down
+/// as one piece in a window narrower than that, so no group overflows or
+/// squeezes the name to nothing.
+class _NarrowScale extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) =>
+        constraints.maxWidth >= StageTopBar.rowWidth
+        ? child
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: StageTopBar.rowWidth,
+              height: StageTopBar.height,
+              child: child,
+            ),
+          ),
+  );
+}
+
+/// Under the session name in a foot mode: the mode, outlined in its colour,
+/// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
+/// tap goes back to Tracks, so a console with no pedal board plugged in can
+/// always leave.
+class _FootModeChip extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
-    final beatsLeft = context.select<LooperBloc, int>((bloc) {
-      final transport = bloc.state.transport;
-      return transport.countingIn ? transport.countInBeatsLeft : 0;
-    });
-    if (beatsLeft <= 0) return const _SessionName();
-    return AppText(
-      context.l10n.countingInLabel(beatsLeft),
-      key: const Key('stage_count_in'),
-      textAlign: TextAlign.center,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: context.noticeTheme.barTitle.copyWith(
-        color: context.surface.rec,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    final mode = context.select<ControlCubit, InteractionMode>(
+      (cubit) => cubit.state.mode,
+    );
+    if (mode == InteractionMode.record) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final color = context.stagePalette.footMode(mode);
+    final label = l10n.stageFootModeChip(footModeName(l10n, mode));
+    return FocusableTapTarget(
+      key: const Key('stage_foot_mode'),
+      semanticLabel: l10n.stageFootModeChipBack(label),
+      borderRadius: 8,
+      onTap: () => context.read<ControlCubit>().setMode(InteractionMode.record),
+      child: PressDim(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color, width: 2),
+          ),
+          child: AppText(
+            label.toUpperCase(),
+            maxLines: 1,
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// A 60×60 icon target, bordered like the pen's trailing buttons or bare like
-/// its Library mark.
-class _StageIconButton extends StatelessWidget {
+/// What the band's chip calls a foot mode: `Fade`, `Mixer`, `Multiply`.
+String footModeName(AppLocalizations l10n, InteractionMode mode) =>
+    switch (mode) {
+      InteractionMode.record => l10n.readoutFootModeTracks,
+      InteractionMode.mute => l10n.plateStateMute,
+      InteractionMode.fx => l10n.actionModeFx,
+      InteractionMode.custom => l10n.actionModeCustom,
+      InteractionMode.mixer => l10n.footMixerTitle,
+      InteractionMode.fade => l10n.actionModeFade,
+      InteractionMode.reverse => l10n.actionModeReverse,
+      InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.peel => l10n.actionModePeel,
+      InteractionMode.tuner => l10n.actionModeTuner,
+      InteractionMode.multiply => l10n.actionModeMultiply,
+      InteractionMode.divide => l10n.actionModeDivide,
+      InteractionMode.sessions => l10n.actionModeSessions,
+    };
+
+/// The menu button: three lines, or the close cross on white while the menu
+/// is open (`STAGE / Top band`). It owns the menu's layer, which draws over
+/// the stage under the band.
+class _MenuButton extends StatefulWidget {
+  const new();
+
+  @override
+  State<_MenuButton> createState() => _MenuButtonState();
+}
+
+class _MenuButtonState extends State<_MenuButton> {
+  final OverlayPortalController _menu = OverlayPortalController();
+
+  /// Asks the open menu to run its closing motion.
+  final ValueNotifier<int> _closeRequests = ValueNotifier(0);
+
+  /// Whether the menu is open and not on its way out: the button shows the
+  /// cross. It turns back as soon as the menu starts to close.
+  bool _open = false;
+
+  void _toggle() {
+    if (_open) {
+      setState(() => _open = false);
+      _closeRequests.value++;
+    } else if (!_menu.isShowing) {
+      StageLayers.dismissOpen();
+      setState(() {
+        _open = true;
+        _menu.show();
+      });
+    }
+  }
+
+  void _closed() {
+    if (!mounted) return;
+    setState(() {
+      _open = false;
+      if (_menu.isShowing) _menu.hide();
+    });
+  }
+
+  @override
+  void dispose() {
+    _closeRequests.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final open = _open;
+    return OverlayPortal(
+      controller: _menu,
+      overlayChildBuilder: (_) =>
+          StageMenuLayer(onClose: _closed, closeRequests: _closeRequests),
+      child: _BandButton(
+        key: const Key('stage_menu_button'),
+        semanticLabel: open ? l10n.stageMenuClose : l10n.stageMenu,
+        onTap: _toggle,
+        inverted: open,
+        // The lines turn into the cross: a quarter turn and a cross-fade in
+        // the menu's 160 ms, while the button fills white.
+        child: AnimatedSwitcher(
+          duration: _BandButton.morph,
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeOut,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: RotationTransition(
+              turns: Tween<double>(begin: -0.25, end: 0).animate(animation),
+              child: child,
+            ),
+          ),
+          child: open
+              ? StageGlyphView(
+                  key: const ValueKey('close'),
+                  glyph: StageGlyph.close,
+                  color: context.stagePalette.band,
+                  stroke: 2.4,
+                )
+              : StageGlyphView(
+                  key: const ValueKey('menu'),
+                  glyph: StageGlyph.menu,
+                  color: context.stagePalette.ink,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A 64-high band button (`STAGE / Top band`): 12 radius, a 2 px edge, white
+/// when [inverted], and the board's pressed fill while a finger is on it.
+class _BandButton extends StatefulWidget {
   const new({
     required this.semanticLabel,
     required this.onTap,
     required this.child,
-    this.bordered = false,
+    this.inverted = false,
     super.key,
   });
 
   final String semanticLabel;
   final VoidCallback onTap;
   final Widget child;
-  final bool bordered;
+  final bool inverted;
 
-  static const double size = 60;
+  static const double size = 64;
+
+  /// How long the button takes to turn white and back: the menu's 160 ms.
+  static const Duration morph = Duration(milliseconds: 160);
+
+  @override
+  State<_BandButton> createState() => _BandButtonState();
+}
+
+class _BandButtonState extends State<_BandButton> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (mounted && pressed != _pressed) setState(() => _pressed = pressed);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
-    return FocusableTapTarget(
-      semanticLabel: semanticLabel,
-      borderRadius: 10,
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: bordered ? Border.all(color: surface.line) : null,
+    final fill = widget.inverted
+        ? context.stagePalette.ink
+        : _pressed
+        ? context.stagePalette.buttonPressed
+        : context.stagePalette.button;
+    final edge = widget.inverted
+        ? context.stagePalette.ink
+        : _pressed
+        ? context.stagePalette.edgePressed
+        : context.stagePalette.edge;
+    return Listener(
+      onPointerDown: (_) => _press(true),
+      onPointerUp: (_) => _press(false),
+      onPointerCancel: (_) => _press(false),
+      child: FocusableTapTarget(
+        semanticLabel: widget.semanticLabel,
+        borderRadius: 14,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          // A press shows at once; turning white eases.
+          duration: _pressed ? Duration.zero : _BandButton.morph,
+          curve: Curves.easeOut,
+          height: _BandButton.size,
+          width: _BandButton.size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: edge, width: 2),
+          ),
+          child: widget.child,
         ),
-        child: child,
       ),
     );
   }
 }
 
-/// The open session's name, centred — a readout; Library is the way to the
-/// sessions. `Unsaved`, in italic, while no session is open.
+/// The band's row: the session name at the leading edge, the readouts
+/// and buttons at the trailing edge, and a message centred on the band
+/// (SEG-232). The message is out of the row's flow, so nothing else moves
+/// when it comes or goes, and it stays on the centre whatever is beside
+/// it: with too little room its words are cut short, it never slides.
+/// The message is part 3's `StageNoticeMessage` (SEG-230).
+///
+/// The backing pill makes way for a message as one change of 160 ms: the
+/// pill shortens over the first half and the message comes up in the second.
+/// The message gone, the pill takes its width back over 160 ms.
+class _BandRow extends StatefulWidget {
+  const new({
+    required this.locked,
+    required this.message,
+    required this.backing,
+  });
+
+  final bool locked;
+
+  /// Whether a message shows.
+  final bool message;
+
+  /// The room the backing pill takes; null with none.
+  final StageBackingRoom? backing;
+
+  @override
+  State<_BandRow> createState() => _BandRowState();
+}
+
+class _BandRowState extends State<_BandRow>
+    with SingleTickerProviderStateMixin {
+  /// 0 with no message, 1 with one.
+  late final AnimationController _message = AnimationController(
+    vsync: this,
+    duration: StageMorph.duration,
+    reverseDuration: stageNoticeOut + StageMorph.duration,
+    value: widget.message ? 1 : 0,
+  );
+
+  /// The part of the way back in which the pill grows, after the message
+  /// has faded out.
+  static final double _back =
+      StageMorph.duration.inMicroseconds /
+      (stageNoticeOut + StageMorph.duration).inMicroseconds;
+
+  late final CurvedAnimation _pillShort = CurvedAnimation(
+    parent: _message,
+    curve: const Interval(0, 0.5, curve: Curves.easeOut),
+    reverseCurve: Interval(0, _back, curve: Curves.easeOut.flipped),
+  );
+
+  late final CurvedAnimation _messageIn = CurvedAnimation(
+    parent: _message,
+    curve: const Interval(0.5, 1, curve: Curves.easeOut),
+    reverseCurve: Interval(0, _back),
+  );
+
+  @override
+  void didUpdateWidget(_BandRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message == oldWidget.message) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _message.value = widget.message ? 1 : 0;
+    } else {
+      unawaited(widget.message ? _message.forward() : _message.reverse());
+    }
+  }
+
+  @override
+  void dispose() {
+    _pillShort.dispose();
+    _messageIn.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomMultiChildLayout(
+    delegate: _BandLayout(backing: widget.backing, pillShort: _pillShort),
+    children: [
+      LayoutId(
+        id: _Band.name,
+        child: AbsorbPointer(
+          absorbing: widget.locked,
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [_SessionName(), _FootModeChip()],
+          ),
+        ),
+      ),
+      // The readouts on the right, in three parts so the backing pill can
+      // be given what is left: the Loop speed, a count-in and the REC timer;
+      // the backing pill; the tempo, the mode and the buttons.
+      LayoutId(
+        id: _Band.lead,
+        child: AbsorbPointer(
+          absorbing: widget.locked,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
+          ),
+        ),
+      ),
+      LayoutId(
+        id: _Band.backing,
+        child: AbsorbPointer(
+          absorbing: widget.locked,
+          child: const StageBackingPill(),
+        ),
+      ),
+      LayoutId(
+        id: _Band.tail,
+        child: _BandTail(locked: widget.locked),
+      ),
+      // Last, so it is drawn over the readouts when they crowd the centre
+      // (a count-in, the REC timer and a backing pill all up).
+      LayoutId(
+        id: _Band.message,
+        // While a status on the right still shrinks away the room can be a
+        // few pixels: the message lays out at no less than its least, on
+        // the centre, and shows what the room holds.
+        child: ClipRect(
+          child: LayoutBuilder(
+            builder: (context, box) => OverflowBox(
+              maxWidth: math.max(box.maxWidth, _BandLayout.least),
+              child: FadeTransition(
+                opacity: widget.backing == null
+                    ? kAlwaysCompleteAnimation
+                    : _messageIn,
+                child: AbsorbPointer(
+                  absorbing: widget.locked,
+                  child: const StageNoticeMessage(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Which of [_BandLayout]'s children.
+enum _Band { name, message, lead, backing, tail }
+
+/// The trailing group at the end and the name at the start, each centred
+/// on the line; the message on the row's centre, which is the band's,
+/// as wide as it can be while it stays 24 clear of both.
+class _BandLayout extends MultiChildLayoutDelegate {
+  new({required this.backing, required this.pillShort})
+    : super(relayout: pillShort);
+
+  /// The room the backing pill takes in each of its forms; null with none.
+  final StageBackingRoom? backing;
+
+  /// How far the pill has made way for a message.
+  final Animation<double> pillShort;
+
+  static const double _clear = 24;
+
+  /// The narrowest a message lays out: its mark and the start of its words.
+  static const double least = 64;
+
+  /// The least room a message keeps.
+  static const double room = StageTopBar.messageRoom;
+
+  /// The room a message keeps before the backing pill's time gives way.
+  static const double tight = 240;
+
+  /// The room a message keeps over readouts that reach past the centre:
+  /// its mark and a word or two on two lines.
+  static const double crowded = 180;
+
+  /// How much of [room] the pill takes: its name is cut to fit, then left
+  /// out. The time stays whole while [timeRoom] holds it; without that the
+  /// pill is its play mark.
+  static double _pillRoom(
+    StageBackingRoom pill,
+    double room, {
+    double timeRoom = 0,
+  }) => room >= pill.named
+      ? math.min(room, pill.full)
+      : math.max(room, timeRoom) >= pill.timed
+      ? pill.timed
+      : pill.mark;
+
+  @override
+  void performLayout(Size size) {
+    double middle(Size child) => (size.height - child.height) / 2;
+    // The tempo, the mode and the buttons at the end; they never move for
+    // what comes and goes before them.
+    final tail = layoutChild(_Band.tail, BoxConstraints.loose(size));
+    final tailLeft = size.width - tail.width;
+    positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
+    final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
+    final centre = size.width / 2;
+    // A long session name gives way, so a message always keeps [room] on
+    // the name's side of the centre.
+    final name = layoutChild(
+      _Band.name,
+      BoxConstraints.loose(
+        Size(
+          math.max(
+            0,
+            math.min(
+              tailLeft - lead.width - (backing?.timed ?? 0) - StageTopBar._gap,
+              centre - _clear - room / 2,
+            ),
+          ),
+          size.height,
+        ),
+      ),
+    );
+    positionChild(_Band.name, Offset(0, middle(name)));
+    // The backing pill takes what is left beside the session name. A
+    // message coming takes room back from it, down to what the message needs
+    // on this side of the centre.
+    var pillRoom = size.width;
+    if (backing case final backing?) {
+      final free = tailLeft - lead.width;
+      final alone = _pillRoom(backing, free - name.width - StageTopBar._gap);
+      final beside = _pillRoom(
+        backing,
+        free - centre - _clear - room / 2,
+        timeRoom: free - centre - _clear - tight / 2,
+      );
+      pillRoom = alone + (math.min(alone, beside) - alone) * pillShort.value;
+    }
+    final pill = layoutChild(
+      _Band.backing,
+      BoxConstraints.loose(Size(pillRoom, size.height)),
+    );
+    final backingLeft = tailLeft - pill.width;
+    positionChild(_Band.backing, Offset(backingLeft, middle(pill)));
+    final trailingLeft = backingLeft - lead.width;
+    positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
+    // Centred on the band exactly, never moved: the room is twice the
+    // distance from the centre to the nearer neighbour.
+    final half = math.max(
+      0,
+      math.min(centre - name.width - _clear, trailingLeft - _clear - centre),
+    );
+    // Never nothing: a count-in, the REC timer and a backing pill all up
+    // can reach past the centre. The message then keeps [crowded] there,
+    // drawn over them.
+    final message = layoutChild(
+      _Band.message,
+      BoxConstraints(
+        maxWidth: math.max(2 * half.toDouble(), crowded),
+        minHeight: size.height,
+        maxHeight: size.height,
+      ),
+    );
+    positionChild(_Band.message, Offset(centre - message.width / 2, 0));
+  }
+
+  @override
+  bool shouldRelayout(_BandLayout oldDelegate) =>
+      backing != oldDelegate.backing;
+}
+
+/// The open session's name at the band's leading edge — a readout; the
+/// menu's Sessions is the way to the sessions. `Unsaved` while no session
+/// is open.
 class _SessionName extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final l10n = context.l10n;
     final name = context.select<SessionCubit, String?>(
       (cubit) => cubit.state.currentSessionName,
@@ -253,438 +770,312 @@ class _SessionName extends StatelessWidget {
     return AppText(
       name ?? l10n.sessionUnsaved,
       key: const Key('stage_session_name'),
-      textAlign: TextAlign.center,
+      textAlign: TextAlign.start,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: context.noticeTheme.barTitle.copyWith(
-        color: surface.textPrimary,
-        fontWeight: FontWeight.w400,
-        fontStyle: name == null ? FontStyle.italic : FontStyle.normal,
+        color: context.stagePalette.ink,
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
 }
 
-/// The pen's `stage-aux` button (25 `bZDIR`): opens the Backing & click
-/// volume and pan dialog. Mixer view only, beside Reset mixer.
-class _BackingClickButton extends StatelessWidget {
+/// The tempo slice the band renders. A record, so `context.select` compares
+/// it structurally and a per-poll engine tick rebuilds nothing until a drawn
+/// fact changes.
+typedef _TempoFacts = ({double bpm, bool hasTempo, int tsNum, int tsDen});
+
+/// The band's tempo: `84` large and `BPM · 4/4` under it. The figure reads
+/// `—` on the tempo-free path (`TempoSource.none`): drawing `0` over a grid
+/// that does not exist would state a wrong fact. A whole tempo has no
+/// decimal; a tapped `84.5` keeps it. A tap opens the tempo panel under the
+/// band (SEG-194), which sets the tempo, the count-in and the click.
+class _TempoBlock extends StatefulWidget {
   const new();
+
+  /// The figure's box, sized for `999.9` at 44, so no tempo moves the band.
+  static const double bpmWidth = 132;
+
+  @override
+  State<_TempoBlock> createState() => _TempoBlockState();
+}
+
+class _TempoBlockState extends State<_TempoBlock> {
+  final OverlayPortalController _panel = OverlayPortalController();
+
+  void _openAllSettings() {
+    _panel.hide();
+    unawaited(openLoopSettings(initial: LoopSettingsTab.tempo));
+  }
+
+  static String _figure(double bpm) => bpm == bpm.roundToDouble()
+      ? bpm.toStringAsFixed(0)
+      : bpm.toStringAsFixed(1);
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final showing = context.select<TracksCubit, bool>(
-      (cubit) => cubit.state.stageView == StageView.mixer,
-    );
-    // A must-act message takes the whole bar (#1562): the Mixer's own
-    // buttons step aside for it, so the sentence and its fix have the
-    // Track view's room; the bar's standing controls do not move.
-    final mustAct = context.selectNotices((state) => state.banner != null);
-    if (!showing || mustAct) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(right: StageTopBar._gap),
-      child: LoopOutlinedButton(
-        key: const Key('stage_backing_click'),
-        width: 173,
-        height: 54,
-        fontSize: 20,
-        radius: 8,
-        tone: LoopButtonTone.raised,
-        label: l10n.mixerBackingClick,
-        semanticLabel: l10n.a11yMixerBackingClick,
-        onTap: () => unawaited(showBackingClickDialog(context)),
+    final tempo = context.select<LooperBloc, _TempoFacts>((bloc) {
+      final transport = bloc.state.transport;
+      return (
+        bpm: transport.tempoBpm,
+        hasTempo: transport.tempoSource != TempoSource.none,
+        tsNum: transport.tsNum,
+        tsDen: transport.tsDen,
+      );
+    });
+    final bpm = tempo.hasTempo ? _figure(tempo.bpm) : '—';
+    final signature = '${tempo.tsNum}/${tempo.tsDen}';
+    return OverlayPortal(
+      controller: _panel,
+      overlayChildBuilder: (_) => StageTempoPanelLayer(
+        onClose: _panel.hide,
+        onAllSettings: _openAllSettings,
       ),
-    );
-  }
-}
-
-/// Reset mixer, drawn only while the Mixer is showing.
-///
-/// Every track's level back to unity and every pan to centre. Mute, Solo,
-/// effects and the audio itself are untouched — the accepted design is
-/// explicit that this is a mix reset, not a session one.
-///
-/// Only in the Mixer view, because that is where the pen puts it and because
-/// an action that changes eight values at once wants to be beside them.
-class _ResetMixerButton extends StatelessWidget {
-  const new();
-
-  Future<void> _confirmReset(BuildContext context) async {
-    final l10n = context.l10n;
-    final bloc = context.read<LooperBloc>()..add(const LooperMixerResetAsked());
-    final confirmed = await showConsoleConfirmDialog(
-      context,
-      title: l10n.mixerReset,
-      body: l10n.mixerResetConfirmBody,
-      confirmLabel: l10n.mixerReset,
-    );
-    bloc.add(LooperMixerResetAnswered(confirmed: confirmed && context.mounted));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final showing = context.select<TracksCubit, bool>(
-      (cubit) => cubit.state.stageView == StageView.mixer,
-    );
-    // A must-act message takes the whole bar (#1562): the Mixer's own
-    // buttons step aside for it, so the sentence and its fix have the
-    // Track view's room; the bar's standing controls do not move.
-    final mustAct = context.selectNotices((state) => state.banner != null);
-    if (!showing || mustAct) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(right: StageTopBar._gap),
-      // Boxed like A, the view menu, the tuner and settings beside it
-      // (#1590 STG-4).
-      child: _StageIconButton(
-        key: const Key('stage_reset_mixer'),
-        semanticLabel: l10n.a11yMixerReset,
-        bordered: true,
-        onTap: () => unawaited(_confirmReset(context)),
-        child: Icon(
-          LucideIcons.rotateCcw,
-          size: 28,
-          color: surface.textPrimary,
-        ),
-      ),
-    );
-  }
-}
-
-/// The bank button: the visible bank's letter; a tap reveals the other bank's
-/// four tracks without moving the selection or touching playback.
-class _BankButton extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final active = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.activeBank,
-    );
-    final letter = String.fromCharCode(0x41 + active);
-    final first = active * ControlState.tracksPerBank + 1;
-    return _StageIconButton(
-      key: const Key('stage_bank_button'),
-      semanticLabel: l10n.a11yStageBankButton(
-        letter,
-        first,
-        first + ControlState.tracksPerBank - 1,
-      ),
-      bordered: true,
-      onTap: () => context.read<ControlCubit>().browseBank(
-        (active + 1) % ControlState.bankCount,
-      ),
-      child: AppText(
-        letter,
-        key: const Key('stage_bank_letter'),
-        style: TextStyle(
-          fontFamily: SurfaceTheme.displayFont,
-          color: surface.textPrimary,
-          fontSize: 30,
-          height: 1,
-        ),
-      ),
-    );
-  }
-}
-
-/// The view button: opens the Track / Wave / Mixer menu below itself. A radio
-/// menu (`menuitemradio` in the prototype): the current view is checked.
-class _ViewButton extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final current = context.select<TracksCubit, StageView>(
-      (cubit) => cubit.state.stageView,
-    );
-    return LoopMenu<StageView>(
-      value: current,
-      onSelected: context.read<TracksCubit>().showView,
-      items: [
-        for (final view in StageView.values)
-          LoopSelectItem(
-            key: Key('stage_view_${view.name}'),
-            value: view,
-            label: switch (view) {
-              StageView.track => l10n.stageViewTrack,
-              StageView.wave => l10n.stageViewWave,
-              StageView.mixer => l10n.stageViewMixer,
-            },
-          ),
-      ],
-      builder: (context, controller) => _StageIconButton(
-        key: const Key('stage_view_menu'),
-        semanticLabel: l10n.stageViewMenu,
-        bordered: true,
-        onTap: () => controller.isOpen ? controller.close() : controller.open(),
-        child: PenIconView(
-          icon: PenIcon.views,
-          size: 28,
-          color: surface.textPrimary,
-        ),
-      ),
-    );
-  }
-}
-
-/// The performance-record light: a circle holding a red dot at rest, and —
-/// per `c/stage-armed` — a red stop square with the elapsed readout beside it
-/// while a capture runs. A state light, not a button: the MODE footswitch
-/// long-press owns arm/disarm on the console, and the recording indicator
-/// persists on the stage while a capture runs.
-///
-/// A fixed slot (#1308): the elapsed readout appears inside room the light
-/// always holds, so arming moves nothing beside it.
-class _RecordLight extends StatelessWidget {
-  const new();
-
-  /// The light's 36, the 12 before the readout, and the readout's 60 — six
-  /// JetBrains Mono figures at 16, enough for `100:00`.
-  static const double slotWidth = 36 + 12 + 60;
-
-  static String _format(Duration elapsed) {
-    final minutes = elapsed.inMinutes.toString().padLeft(2, '0');
-    final seconds = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final state = context.watch<PerformanceRecorderCubit>().state;
-    final armed = state is PerformanceRecorderArmed ? state : null;
-    final elapsed = armed == null ? null : _format(armed.elapsed);
-    return Semantics(
-      label: elapsed == null
-          ? l10n.a11yStageRecordIdle
-          : l10n.perfArmedElapsed(elapsed),
-      child: ExcludeSemantics(
-        child: SizedBox(
-          key: const Key('stage_record_slot'),
-          width: slotWidth,
-          child: Row(
-            children: [
-              Container(
-                key: const Key('stage_record_light'),
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: armed != null ? surface.recSurface : null,
-                  border: Border.all(
-                    color: armed != null ? surface.rec : surface.borderStrong,
-                  ),
-                ),
-                child: armed != null
-                    ? Container(width: 12, height: 12, color: surface.rec)
-                    : DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: surface.rec,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const SizedBox.square(dimension: 14),
-                      ),
-              ),
-              if (elapsed != null) ...[
-                const SizedBox(width: 12),
-                Flexible(
-                  child: AppText(
-                    elapsed,
-                    key: const Key('stage_record_elapsed'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: surface.rec,
-                      fontFamily: SurfaceTheme.monoFont,
-                      fontSize: 16,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      height: 1.15,
-                      leadingDistribution: TextLeadingDistribution.even,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The load from which the CPU bar turns amber (#1774), as a share of the
-/// whole machine.
-///
-/// Looping with effects is light on the machine: playback measured about 10%
-/// and the effects-heavy stress run about 26%. Half the machine is twice the
-/// heaviest load the console was measured under, so a reading there is
-/// unusual and worth a look, though nothing is failing yet.
-const int kCpuLoadWarning = 50;
-
-/// The load from which the CPU bar turns red (#1774): three of the four
-/// cores busy, so the audio, effects and screen threads are left competing
-/// for the last one and dropouts or a slow screen become likely.
-const int kCpuLoadDanger = 75;
-
-/// The console's CPU load, right of the record light (#1307): `CPU 23%`, the
-/// share of the whole machine with every core counted as 100%, and under it
-/// a bar filled to the same share (#1774).
-///
-/// Absent on a build that cannot measure it (no `/proc`, the macOS
-/// desktop). Owns its [CpuLoadCubit], so the load is sampled only while the
-/// bar is on screen, and only a change in the shown figure rebuilds the
-/// figure. A fixed slot sized for `CPU 100%`, so no reading moves anything.
-class _CpuLoad extends StatelessWidget {
-  const new();
-
-  /// Eight JetBrains Mono characters at 16: `CPU 100%`.
-  static const double slotWidth = 80;
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          CpuLoadCubit(repository: context.read<CpuLoadRepository>()),
-      child: const _CpuLoadBody(),
-    );
-  }
-}
-
-/// Hides the CPU figure on a build that cannot measure the load.
-class _CpuLoadBody extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final supported = context.select<CpuLoadCubit, bool>(
-      (cubit) => cubit.supported,
-    );
-    if (!supported) return const SizedBox.shrink();
-    return const Padding(
-      padding: EdgeInsets.only(left: StageTopBar._gap),
-      child: _CpuLoadFigure(),
-    );
-  }
-}
-
-/// The CPU load as a bar (#1774): the level meters' recessed groove with a
-/// visible edge, filled from the left to the load's share in the meters'
-/// accent, amber from [kCpuLoadWarning] and red from [kCpuLoadDanger].
-/// Nothing until the first reading.
-class _CpuLoadBar extends StatelessWidget {
-  const new({required this.load});
-
-  /// The load in percent of the whole machine, or `null` before the first
-  /// reading.
-  final int? load;
-
-  /// The bar's size: as wide as the figure's slot, and twice as tall as the
-  /// stage meters' clip cap, to read at a glance.
-  static const Size size = Size(
-    _CpuLoad.slotWidth,
-    PeakMeterBar.clipCapHeight * 2,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final load = this.load;
-    // Nothing before the first reading, under `CPU —`: an empty groove would
-    // read as a measured 0%.
-    if (load == null) {
-      return SizedBox.fromSize(key: const Key('stage_cpu_bar'), size: size);
-    }
-    final surface = context.surface;
-    final share = load.clamp(0, 100);
-    final edge = Border.all(color: surface.textMuted);
-    return SizedBox.fromSize(
-      key: const Key('stage_cpu_bar'),
-      size: size,
-      // The groove's edge in the muted text colour, the colour the console's
-      // meters give a still meter's leading edge: about 3.7:1 on the dark
-      // page (#6B6B73 on #0B0B0C), where the borders the cards use
-      // (#3A3A40) reach only 1.8:1 and the empty part of the bar would not
-      // show.
-      child: DecoratedBox(
-        key: const Key('stage_cpu_bar_groove'),
-        decoration: BoxDecoration(color: surface.meterTrack, border: edge),
-        child: Padding(
-          padding: edge.dimensions,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              key: const Key('stage_cpu_bar_fill'),
-              widthFactor: share / 100,
-              heightFactor: 1,
-              child: ColoredBox(
-                color: switch (share) {
-                  >= kCpuLoadDanger => surface.rec,
-                  >= kCpuLoadWarning => surface.warning,
-                  _ => surface.accent,
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CpuLoadFigure extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final load = context.watch<CpuLoadCubit>().state;
-    return Semantics(
-      label: load == null
-          ? l10n.a11yStageCpuLoadPending
-          : l10n.a11yStageCpuLoad(load),
-      child: ExcludeSemantics(
-        // The bar under the figure, and the same space above it, so the
-        // figure stays level with the record light and the readout grows
-        // no wider: on the 7 inch screen the leading row has no width to
-        // spare before the centred session name.
+      child: _BandReadout(
+        semanticLabel: l10n.a11yStageTempo(bpm, signature),
+        // A toggle: a tap while its panel is open closes it.
+        onTap: () {
+          if (_panel.isShowing) {
+            StageLayers.closeOpen();
+            return;
+          }
+          StageLayers.dismissOpen();
+          _panel.show();
+        },
         child: Column(
+          key: const Key('stage_band_tempo'),
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            SizedBox(height: _CpuLoadBar.size.height + context.spacing.xs),
             SizedBox(
-              key: const Key('stage_cpu_load_slot'),
-              width: _CpuLoad.slotWidth,
+              width: _TempoBlock.bpmWidth,
               child: AppText(
-                load == null
-                    ? l10n.stageCpuLoadPending
-                    : l10n.stageCpuLoad(load),
-                key: const Key('stage_cpu_load'),
+                bpm,
+                key: const Key('stage_band_bpm'),
+                textAlign: TextAlign.end,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: surface.textSecondary,
-                  fontFamily: SurfaceTheme.monoFont,
-                  fontSize: 16,
+                  color: context.stagePalette.ink,
+                  fontSize: 44,
+                  fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
-                  height: 1.15,
-                  leadingDistribution: TextLeadingDistribution.even,
+                  height: 1,
                 ),
               ),
             ),
-            SizedBox(height: context.spacing.xs),
-            _CpuLoadBar(load: load),
+            AppText(
+              '${l10n.stageBpmUnit} · $signature',
+              key: const Key('stage_band_signature'),
+              maxLines: 1,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+/// `2×` over `Loop speed` while the loop plays at another Speed (SEG-56),
+/// before the tempo; nothing at 1×. The boards draw no speed, so it takes the
+/// loop mode block's two lines (owner to review, redesign decisions note).
+/// Every factor takes the width of the widest, so a change of factor moves
+/// nothing, and the marker fades in and out over 160 ms.
+class _LoopSpeed extends StatelessWidget {
+  const new();
+
+  /// The widest factor, so every factor takes the same width.
+  static const String _widest = '8×';
+
+  static TextStyle _figure(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
+    fontSize: 30,
+    fontWeight: FontWeight.w800,
+    height: 1,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final speed = context.select<LooperBloc, SpeedFactor>(
+      (bloc) => bloc.state.speed,
+    );
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reduce ? Duration.zero : const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      child: speed == SpeedFactor.normal
+          ? const SizedBox.shrink(key: ValueKey(SpeedFactor.normal))
+          : Padding(
+              key: const Key('stage_band_speed'),
+              padding: const EdgeInsets.symmetric(horizontal: StageTopBar._gap),
+              child: Semantics(
+                label: '${l10n.stageLoopSpeed} ${speedFactorLabel(speed)}',
+                excludeSemantics: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Stack(
+                      children: [
+                        Opacity(
+                          opacity: 0,
+                          child: AppText(_widest, style: _figure(context)),
+                        ),
+                        AppText(
+                          speedFactorLabel(speed),
+                          style: _figure(context),
+                        ),
+                      ],
+                    ),
+                    AppText(
+                      l10n.stageLoopSpeed,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// The loop mode in capitals, `MULTI`, with the rule a new take starts on
+/// under it, `Starts on the bar`, both against the box's right edge, beside
+/// Menu. A tap opens Loop settings on its Loop mode
+/// tab (#1653, #1659).
+class _LoopModeBlock extends StatelessWidget {
+  const new();
+
+  static String startRule(AppLocalizations l10n, RecordTiming timing) =>
+      switch (timing) {
+        RecordTiming.immediately => l10n.stageStartsImmediately,
+        RecordTiming.loopStart => l10n.stageStartsLoopStart,
+        RecordTiming.bar => l10n.stageStartsBar,
+        RecordTiming.half ||
+        RecordTiming.quarter ||
+        RecordTiming.eighth ||
+        RecordTiming.sixteenth => l10n.stageStartsNote(
+          recordTimingLabels(l10n)[timing]!,
+        ),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final mode = context.select<LooperBloc, LooperMode>(
+      (bloc) => bloc.state.transport.looperMode,
+    );
+    final timing = context.select<RecordTimingCubit, RecordTiming>(
+      (cubit) => cubit.state.defaultTiming,
+    );
+    final label = switch (mode) {
+      LooperMode.multi => l10n.looperModeMultiLabel,
+      LooperMode.sync => l10n.looperModeSyncLabel,
+      LooperMode.song => l10n.looperModeSongLabel,
+      LooperMode.band => l10n.looperModeBandLabel,
+      LooperMode.free => l10n.looperModeFreeLabel,
+    };
+    final rule = startRule(l10n, timing);
+    return _BandReadout(
+      semanticLabel: '${l10n.a11yStageLoopMode(label)}, $rule',
+      onTap: () => unawaited(openLoopSettings(initial: LoopSettingsTab.mode)),
+      // As wide as its words, so the tempo sits the board's 20 from them
+      // (owner, 2026-12-21). A mode or rule change moves the tempo; the
+      // buttons on the right never move.
+      child: KeyedSubtree(
+        key: const Key('stage_band_mode'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 4,
+          children: [
+            AppText(
+              label.toUpperCase(),
+              key: const Key('stage_band_mode_name'),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.stagePalette.ink,
+                fontSize: 30,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+                height: 1,
+              ),
+            ),
+            AppText(
+              rule,
+              key: const Key('stage_band_start_rule'),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A band readout as a button (#1653): one encoder stop, as tall as the
+/// band's buttons. A press fills it with the band buttons' pressed colour at
+/// once and lets go in 160 ms, with no ink ripple.
+class _BandReadout extends StatefulWidget {
+  const new({
+    required this.semanticLabel,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String semanticLabel;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_BandReadout> createState() => _BandReadoutState();
+}
+
+class _BandReadoutState extends State<_BandReadout> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (mounted && pressed != _pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _press(true),
+    onPointerUp: (_) => _press(false),
+    onPointerCancel: (_) => _press(false),
+    child: FocusableTapTarget(
+      semanticLabel: widget.semanticLabel,
+      borderRadius: 8,
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        // A press shows at once; letting go eases.
+        duration: _pressed ? Duration.zero : _BandButton.morph,
+        curve: Curves.easeOut,
+        constraints: const BoxConstraints(minHeight: _BandButton.size),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          color: _pressed
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Align(widthFactor: 1, child: widget.child),
+      ),
+    ),
+  );
 }

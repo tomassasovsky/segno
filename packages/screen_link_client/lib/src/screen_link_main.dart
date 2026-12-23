@@ -63,9 +63,15 @@ class ScreenLinkMain implements MainScreenLink {
   final _calibrationTaps = StreamController<({double x, double y})>.broadcast(
     sync: true,
   );
-  final _readoutCommands = StreamController<Map<Object?, Object?>>.broadcast(
-    sync: true,
-  );
+
+  final _calibrationAreas = StreamController<PanelInsets>.broadcast(sync: true);
+  final _calibrationAnswers = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => _calibrationAreas.stream;
+
+  @override
+  Stream<bool> get calibrationAnswers => _calibrationAnswers.stream;
 
   @override
   Stream<void> get windowReady => _windowReady.stream;
@@ -76,8 +82,9 @@ class ScreenLinkMain implements MainScreenLink {
   @override
   Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
 
-  @override
-  Stream<Map<Object?, Object?>> get readoutCommands => _readoutCommands.stream;
+  /// Whether the readout is drawn in the high-contrast colours, sent again to
+  /// each readout that announces itself.
+  bool _highContrast = false;
 
   /// Whether the readout is currently shown.
   @visibleForTesting
@@ -108,6 +115,7 @@ class ScreenLinkMain implements MainScreenLink {
         // anything still awaiting an ack from an earlier announcement will
         // never get one.
         _forgetScreenState();
+        _sendHighContrast();
         // The link is open BEFORE anyone hears of the announcement: the caller
         // re-seeds the readout from [windowReady], and a push made while
         // still closed would be dropped without the error that makes the
@@ -134,9 +142,12 @@ class ScreenLinkMain implements MainScreenLink {
         if (seq is int) _acks.remove(seq)?.complete();
       case ScreenLinkOp.activity:
         _windowActivity.add(null);
-      case ScreenLinkOp.command:
-        final command = message['command'];
-        if (command is Map<Object?, Object?>) _readoutCommands.add(command);
+      case ScreenLinkOp.calibrationArea:
+        final area = unpackInsets(message['area']);
+        if (area != null) _calibrationAreas.add(area);
+      case ScreenLinkOp.calibrationAnswer:
+        final next = message['next'];
+        if (next is bool) _calibrationAnswers.add(next);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
@@ -179,6 +190,15 @@ class ScreenLinkMain implements MainScreenLink {
     return arrived;
   }
 
+  @override
+  void setHighContrast({required bool on}) {
+    _highContrast = on;
+    _sendHighContrast();
+  }
+
+  void _sendHighContrast() =>
+      _screen?.send({'op': ScreenLinkOp.highContrast, 'on': _highContrast});
+
   /// Calibration does not depend on the readout preference: the 7" is
   /// calibrated whether or not it is showing the readout, and the readout
   /// goes back to what it was showing when calibration ends.
@@ -194,6 +214,18 @@ class ScreenLinkMain implements MainScreenLink {
       'op': ScreenLinkOp.calibrate,
       'target': target == null ? null : [target.x, target.y],
       'label': label,
+    });
+    return true;
+  }
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async {
+    _listen();
+    final screen = _screen;
+    if (screen == null) return false;
+    screen.send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [area.left, area.top, area.right, area.bottom],
     });
     return true;
   }
@@ -246,12 +278,6 @@ class ScreenLinkMain implements MainScreenLink {
       'readout': sendableCopy(readout),
     });
     if (revision == _readoutRevision) _lastReadout = readout;
-  }
-
-  @override
-  void showRefusal(String refusal) {
-    if (!_open) return;
-    _screen?.send({'op': ScreenLinkOp.refused, 'refusal': refusal});
   }
 
   /// Asks the readout whether it draws: `true` when it answered within

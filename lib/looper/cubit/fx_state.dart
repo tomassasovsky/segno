@@ -11,6 +11,9 @@ class FxState extends Equatable {
     this.output = 0,
     this.part = FxTrackPart.whole,
     this.fitsRoom = const {},
+    this.fitsAt = const {},
+    this.trying,
+    this.trialSlots = const {},
   });
 
   /// An [FxState] pointed at [destination], with the other strips at their
@@ -50,6 +53,19 @@ class FxState extends Equatable {
   /// ([FxCubit.weighAdditions]).
   final Map<String, bool> fitsRoom;
 
+  /// Whether the sound last weighed at several places fits the processing
+  /// left at each ([FxCubit.weighPlaces]).
+  final Map<FxAddress, bool> fitsAt;
+
+  /// The library choice playing as a trial, or null when none is
+  /// ([FxCubit.tryChoice]).
+  final FxLibraryChoice? trying;
+
+  /// The slot identities a trial has put on a chain, from just before they
+  /// are on it until they are off again: what a surface leaves out to say
+  /// what the chain itself holds.
+  final Set<String> trialSlots;
+
   /// The selected source within the current kind.
   int get index => switch (kind) {
     FxDestinationKind.liveInput => input,
@@ -68,6 +84,8 @@ class FxState extends Equatable {
     int? index,
     FxTrackPart? part,
     Map<String, bool>? fitsRoom,
+    Map<FxAddress, bool>? fitsAt,
+    Set<String>? trialSlots,
   }) {
     final nextKind = kind ?? this.kind;
     return FxState(
@@ -83,9 +101,39 @@ class FxState extends Equatable {
           : output,
       part: part ?? this.part,
       fitsRoom: fitsRoom ?? this.fitsRoom,
+      fitsAt: fitsAt ?? this.fitsAt,
+      trying: trying,
+      trialSlots: trialSlots ?? this.trialSlots,
     );
   }
 
+  /// A copy whose trial is [choice] in the slots [trialSlots], or that has
+  /// none.
+  FxState withTrying(
+    FxLibraryChoice? choice, {
+    Set<String> trialSlots = const {},
+  }) => FxState(
+    kind: kind,
+    input: input,
+    track: track,
+    output: output,
+    part: part,
+    fitsRoom: fitsRoom,
+    fitsAt: fitsAt,
+    trying: choice,
+    trialSlots: trialSlots,
+  );
+
   @override
-  List<Object?> get props => [kind, input, track, output, part, fitsRoom];
+  List<Object?> get props => [
+    kind,
+    input,
+    track,
+    output,
+    part,
+    fitsRoom,
+    fitsAt,
+    trying,
+    trialSlots,
+  ];
 }

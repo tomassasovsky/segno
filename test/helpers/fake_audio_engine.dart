@@ -793,6 +793,15 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// The last value passed to [setTakeSnap].
+  bool? lastTakeSnap;
+
+  @override
+  EngineResult setTakeSnap({required bool enabled}) {
+    lastTakeSnap = enabled;
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setMasterGain(double gain) {
     lastMasterGain = gain;
@@ -1870,6 +1879,24 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
 
   // --- Plugin hosting (scan: part 2; slots: part 3) ---
 

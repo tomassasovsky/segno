@@ -3,14 +3,16 @@ import 'package:instrument_repository/instrument_repository.dart';
 
 /// Which of an instrument's `Played by` editors a sheet holds.
 enum ControllerKind {
-  /// The MIDI input sheet (pen `kole9`), with its note and pad remaps.
+  /// The MIDI input sheet (board `InstrMidiInput`), with its note and pad
+  /// remaps.
   midi,
 
-  /// The computer key mappings (pen `Uv25f`), on desktop builds only (D9).
+  /// The computer key mappings (board `InstrKeys`), on desktop builds only
+  /// (D9).
   keys,
 
-  /// The notes pedals and MIDI buttons play (pen `J2uTq`): the mapping
-  /// editor alone, with no control to learn.
+  /// The notes pedals and MIDI buttons play (board `InstrPedalNotes`): the
+  /// mapping editor alone, with no control to learn.
   buttons,
 }
 
@@ -65,8 +67,8 @@ MidiSource sourceOfRemap(NoteRemap remap) => MidiSource(
   channel: remap.channel,
 );
 
-/// One mapping being added or edited (pen `t00H3H`): its source, the notes
-/// it plays, the touch keyboard's view and the number being entered.
+/// One mapping being added or edited (board `InstrKeyEdit`): its source, the
+/// notes it plays and the touch keyboard's view.
 class MappingDraft extends Equatable {
   /// Creates a [MappingDraft].
   const new({
@@ -74,7 +76,6 @@ class MappingDraft extends Equatable {
     this.source,
     this.notes = const [],
     this.viewBase = 60,
-    this.entry = 60,
     this.learning,
     this.keyRefused = false,
     this.device,
@@ -92,9 +93,6 @@ class MappingDraft extends Equatable {
   /// The touch keyboard's lowest note: a C, C3 (60) at first (D11).
   final int viewBase;
 
-  /// The note number entry's value.
-  final int entry;
-
   /// What Learn waits for, or null.
   final MappingLearn? learning;
 
@@ -102,7 +100,7 @@ class MappingDraft extends Equatable {
   final bool keyRefused;
 
   /// The device Learn heard the source from, when the MIDI input had none:
-  /// Use mapping makes it the input's device, Cancel forgets it.
+  /// Use these notes makes it the input's device, Cancel forgets it.
   final String? device;
 
   /// A copy with the given fields replaced.
@@ -110,7 +108,6 @@ class MappingDraft extends Equatable {
     MappingSource? source,
     List<int>? notes,
     int? viewBase,
-    int? entry,
     MappingLearn? Function()? learning,
     bool? keyRefused,
     String? device,
@@ -119,7 +116,6 @@ class MappingDraft extends Equatable {
     source: source ?? this.source,
     notes: notes ?? this.notes,
     viewBase: viewBase ?? this.viewBase,
-    entry: entry ?? this.entry,
     learning: learning != null ? learning() : this.learning,
     keyRefused: keyRefused ?? this.keyRefused,
     device: device ?? this.device,
@@ -131,7 +127,6 @@ class MappingDraft extends Equatable {
     source,
     notes,
     viewBase,
-    entry,
     learning,
     keyRefused,
     device,
@@ -265,7 +260,7 @@ class ControllerEditorState extends Equatable {
     return false;
   }
 
-  /// Whether Use mapping can keep the editor's mapping.
+  /// Whether Use these notes can keep the editor's mapping.
   bool get canKeep {
     final draft = editor;
     return draft != null &&
@@ -273,6 +268,9 @@ class ControllerEditorState extends Equatable {
         draft.notes.isNotEmpty &&
         !conflict;
   }
+
+  /// Whether the editor's mapping holds as many notes as one may.
+  bool get notesFull => (editor?.notes.length ?? 0) >= maxMappingNotes;
 
   /// Whether another row can be added.
   bool get canAdd =>

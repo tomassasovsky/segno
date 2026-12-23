@@ -423,14 +423,15 @@ class FxAddableEffect {
 /// Where a pedal has one variant, the row takes it; a pedal several racks
 /// carry with the same parameters names one of them. Where it has several,
 /// the accepted plan (#887) names the default for the EQs, the delay and the
-/// reverb: the four-band EQ is Ed's, the parametric EQ the Dub Rack's (the
-/// Lo-Fi Rack's is the same; the Rhythmic Rack's has no Q), the delay the
-/// mode delay (Ed's Rack carries it, as six other racks do) and the reverb
-/// the mode reverb with brightness (Ed's, as the Vocal and Vocal Tuner racks
-/// do). The owner chose the rest on #1382: the variant exposing the most
-/// controls, which is the compressor from Ed's Rack, the distortion from the
-/// Lo-Fi Rack, the doubler from the Dub Rack, the low-pass filter from the
-/// Rhythmic Rack and the modulation from the Guitar Rack.
+/// reverb: the four-band EQ is Ed's, the parametric EQ the Lo-Fi Rack's (the
+/// Dub Rack's Mid Freq does not move its bell; the Rhythmic Rack's has no Q),
+/// the delay the mode delay (Ed's Rack carries it, as six other racks do) and
+/// the reverb the mode reverb with brightness (the Vocal Rack's, as the Vocal
+/// Tuner Rack's; the mode of Ed's is not heard). The owner chose the rest on
+/// #1382: the variant exposing the most controls, which is the compressor from
+/// Ed's Rack, the distortion from the Lo-Fi Rack, the doubler from the Dub
+/// Rack, the low-pass filter from the Rhythmic Rack and the modulation from the
+/// Guitar Rack.
 const List<FxAddableEffect> kFxAddableEffects = [
   FxAddableEffect(module: 'Amp', family: "Ed's Rack"),
   FxAddableEffect(module: 'Chorus', family: "Ed's Rack"),
@@ -447,10 +448,10 @@ const List<FxAddableEffect> kFxAddableEffects = [
   FxAddableEffect(module: 'Modulation', family: 'Guitar Rack'),
   FxAddableEffect(module: 'Octaver', family: "Ed's Rack"),
   FxAddableEffect(module: 'Overdrive', family: "Ed's Rack"),
-  FxAddableEffect(module: 'Parametric EQ', family: 'Dub Rack'),
+  FxAddableEffect(module: 'Parametric EQ', family: 'Lo-Fi Rack'),
   FxAddableEffect(module: 'Pitch shift', family: 'Studio Rack'),
   FxAddableEffect(module: 'Pumper', family: 'Rhythmic Rack'),
-  FxAddableEffect(module: 'Reverb', family: "Ed's Rack"),
+  FxAddableEffect(module: 'Reverb', family: 'Vocal Rack'),
   FxAddableEffect(module: 'Slicer', family: 'Rhythmic Rack'),
   FxAddableEffect(module: 'Smart tune', family: 'Vocal Tuner Rack'),
   FxAddableEffect(module: 'Spring reverb', family: 'Guitar Rack'),

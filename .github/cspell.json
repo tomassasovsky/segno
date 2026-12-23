@@ -55,6 +55,7 @@
     "midlap",
     "sdfs",
     "Autogain",
+    "Aeros",
     "Behringer",
     "pthread",
     "relock",
@@ -68,6 +69,8 @@
     "oversampled",
     "waveshaper",
     "waveshapers",
+    "wavetable",
+    "wavetables",
     "bassstim",
     "Linkwitz",
     "smoothstep",
@@ -1224,6 +1227,7 @@
     "uapi",
     "UART",
     "udevadm",
+    "veml",
     "udevd",
     "ulps",
     "unacked",
@@ -1530,7 +1534,10 @@
     "cstopb",
     "crtscts",
     "clocal",
-    "seekable"
+    "seekable",
+    "aubio",
+    "Sooper",
+    "beatbox"
   ],
   "overrides": [
     {

@@ -30,6 +30,8 @@ final class AbletonSound extends Sound {
     required this.device,
     required this.presetName,
     required this.values,
+    this.wavetables = const [],
+    this.zones = const [],
   });
 
   /// Decodes [json]; throws [FormatException] when it is malformed.
@@ -47,10 +49,23 @@ final class AbletonSound extends Sound {
       }
       values[key] = value.toDouble();
     }
+    final tables = json['wavetables'] ?? const <Object?>[];
+    if (tables is! List || tables.any((name) => name is! String)) {
+      throw FormatException('Malformed Ableton sound wavetables', json);
+    }
+    final zones = json['zones'] ?? const <Object?>[];
+    if (zones is! List || zones.any((zone) => zone is! Map<String, dynamic>)) {
+      throw FormatException('Malformed Ableton sound zones', json);
+    }
     return AbletonSound(
       device: device,
       presetName: preset,
       values: Map.unmodifiable(values),
+      wavetables: List.unmodifiable(tables.cast<String>()),
+      zones: List.unmodifiable([
+        for (final zone in zones.cast<Map<String, dynamic>>())
+          SampleZone.fromJson(zone),
+      ]),
     );
   }
 
@@ -69,11 +84,26 @@ final class AbletonSound extends Sound {
   /// zero.
   final Map<String, double> values;
 
+  /// The wavetables Wavetable's two oscillators play, by the names Live
+  /// gives its own (`Basic Shapes`), in the order of the oscillators; empty
+  /// for another device. An empty name plays the built-in table.
+  final List<String> wavetables;
+
+  /// The sample zones a sample player (Simpler, Sampler) plays, in the
+  /// preset's order; empty for another device.
+  final List<SampleZone> zones;
+
   /// This sound with parameter [name] at [value].
-  AbletonSound withValue(String name, double value) => AbletonSound(
+  AbletonSound withValue(String name, double value) =>
+      withValues({name: value});
+
+  /// This sound with the parameters [changed] names at its values.
+  AbletonSound withValues(Map<String, double> changed) => AbletonSound(
     device: device,
     presetName: presetName,
-    values: Map.unmodifiable({...values, name: value}),
+    values: Map.unmodifiable({...values, ...changed}),
+    wavetables: wavetables,
+    zones: zones,
   );
 
   /// The JSON form.
@@ -81,8 +111,48 @@ final class AbletonSound extends Sound {
     'device': device,
     'preset': presetName,
     'values': values,
+    if (wavetables.isNotEmpty) 'wavetables': wavetables,
+    if (zones.isNotEmpty) 'zones': [for (final zone in zones) zone.toJson()],
   };
 
   @override
-  List<Object?> get props => [device, presetName, values];
+  List<Object?> get props => [device, presetName, values, wavetables, zones];
+}
+
+/// One sample zone of a sample player's sound: the sample it plays, by its
+/// place in Live's Core Library, and its settings.
+final class SampleZone extends Equatable {
+  /// A zone playing the sample at [place] with [values].
+  const new({required this.place, required this.values});
+
+  /// Decodes [json]; throws [FormatException] when it is malformed.
+  factory fromJson(Map<String, dynamic> json) {
+    final place = json['place'];
+    final stored = json['values'];
+    if (place is! String || stored is! Map) {
+      throw FormatException('Malformed sample zone', json);
+    }
+    final values = <String, double>{};
+    for (final MapEntry(:key, :value) in stored.entries) {
+      if (key is! String || value is! num || !value.isFinite) {
+        throw FormatException('Malformed sample zone value', json);
+      }
+      values[key] = value.toDouble();
+    }
+    return SampleZone(place: place, values: Map.unmodifiable(values));
+  }
+
+  /// The sample's place in Live's Core Library
+  /// (`Samples/One Shots/Drums/Kick 1.aif`).
+  final String place;
+
+  /// Each setting by its name in the zone (`KeyRange/Min`, `RootKey`), in
+  /// the units the preset stores them in.
+  final Map<String, double> values;
+
+  /// The JSON form.
+  Map<String, dynamic> toJson() => {'place': place, 'values': values};
+
+  @override
+  List<Object?> get props => [place, values];
 }

@@ -38,15 +38,17 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
-| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
-| SEG-85 | The Vocal Tuner Rack's Harmonizer: its rack controls (part 2) and the chords Auto sings on, from an input or MIDI (part 3, closes the issue), in review | in-review | needs-merge | `feat/fx-harmonizer-looperx-match-p3` |
-| SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
-| SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
-| SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
+| SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
+| SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
+| SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |
+| SEG-266 | The FX foot mode shows one chain on each track, the one its pedal turns on and off, and one card that says On or Off. Drawing approved 2026-12-23 | in-review | agent-merges | `feat/foot-fx-one-chain` |
+| SEG-251 | Smooth animations on the console: still artwork drawn once, the driver and the display program no longer wait on writes nobody reads, the saved refresh rate applied from startup, the Sound page's pictures made ahead and kept, and the instrument presets read once instead of at every start. p2: a page opens and closes as one picture, and the kernel's display driver no longer holds the main screen's pictures for the readout's refresh. p3: Sound's opening frame draws less, and its pedals stand in the picture its page comes in as. p4: a pedal opening close up leaves the bottom row alone, and its sharp picture is taken a strip a frame. p5: Dart clears its memory after a movement and not during it, and a pedal's close-up is prepared unseen while the board is at rest. p6: the GPU driver no longer waits or has memory zeroed in the first pictures of a movement | in-review | agent-merges | `perf/console-smooth-animations-p6` |
+| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
+| SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Left, on the console: check the reading and set the curve's dark and bright ends | in-review | needs-hardware | `feat/veml7700-light-sensor` |
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
-| SEG-136 | The console takes the charger's full 20 V current without a power cycle: the PD trigger renegotiates by soft reset at boot (console firmware 2.10) | in-review | needs-hardware | `feat/pd-trigger-renegotiate` |
+| SEG-136 | The console takes the charger's full 20 V current without a power cycle: the PD trigger renegotiates by soft reset at boot (console firmware 2.11) | in-review | needs-hardware | `feat/pd-trigger-renegotiate` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
 | SEG-81 | Retry Wi-Fi after a runtime drop, holding off while performing | in-review | needs-hardware | `claude/wifi-runtime-retry-1337` |
@@ -54,12 +56,12 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-80 | Song and Band: one section at a time | in-review | needs-merge | `claude/song-one-section-1323` |
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
-| SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
+| SEG-56 | Pitch and time DSP core: Part 6a foot Speed face in review; next 6b Transpose face, Part 5 session save | build | needs-merge | `feat/foot-speed-face-p6a` |
 | SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
-| SEG-66 | MIDI clock | plan | needs-merge | `claude/midi-clock-1228-*` |
+| SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
 | SEG-30, SEG-43 | Screen audits: every fix is on master; the Penpot writeback listed under each PR's Design writeback is owed (no Penpot tab with the MCP plugin on 2026-11-19) | build | agent-merges | none |
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
@@ -67,10 +69,124 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
 | SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
-| SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
+| SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
+| SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). `feat/device-editors-main-settings`: the main settings of Tension, Collision, Analog, Operator and Meld. Next: a More settings button that shows the rest of a tab, then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Next, racks and the effects | build | needs-merge | none |
+
+---
+
+## December 2026 Test an effect before adding it (SEG-217)
+
+- The effect library has a **Test** button beside each factory preset, single
+  effect and saved sound, when it adds to a live input or to a track, part or
+  All tracks that holds audio, and when it adds inside a rack on one of those.
+  Outputs and empty tracks have none.
+- A test plays where Add would put the effect and the library stays open.
+  Testing another takes its place. Stop, Back, Stage and leaving Effects put
+  the chain back. Choosing the tested row keeps the effect that is playing,
+  with no new write to the engine.
+- A test is a real chain edit marked by its slot ids (`FxTrial`, held by
+  `FxChainPersistence`). `project`, which settings and session saves go
+  through, leaves it out, so a save or a power cut during a test keeps the
+  chain from before it. A take recorded during a test keeps what was heard.
+- The status line says why a test is silent: effects off, Hear live off or on
+  Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 Speed from the footswitches (SEG-56, Part 6a)
+
+The pitch and time core could change a loop's speed, but only the app's
+settings reached it. Part 6a gives it a foot face, following the design's
+"15 Performance · Speed" screens.
+
+- **The Speed face.** A new `InteractionMode.speed`, opened from a Custom
+  pedal, CTRL or MIDI (`mode:speed`). Track pedals 1 to 4 set ½×, 2×, 4× and
+  8×; Undo sets 1×; Mode exits and keeps the speed; Rec/Play and Stop keep
+  their jobs; Clear and Bank do nothing. The overview names the factor, its
+  pitch in semitones and the loop's duration, over a five-step scale.
+- **On an empty rig** the factor pedals are disabled and the overview says
+  there is no recorded audio. A speed change the engine refuses is reported
+  once as a notice.
+- **Assignable actions.** `speed:half`, `speed:normal`, `speed:double`,
+  `speed:fourfold` and `speed:eightfold` work from any Custom pedal, CTRL
+  input or MIDI message, in the All tracks group.
+- **The LEDs** light the pedal of the current factor. The face maps to the
+  wire's custom mode, so the firmware is unchanged.
+- **The stage footer** shows "Loop speed 2×" before the loop mode while the
+  loop plays at another speed.
+- **Recording at another speed is still refused** by the engine. The refusal
+  now shows a notice saying why. The owner's decision to allow tape-style
+  recording at any speed (#1179, 2026-11-03, Q2a) needs a native change and is
+  still to be built.
+
+---
+
+## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
+
+With Follow tempo on, two one-bar takes at 120 BPM, the tempo set to 60 and one
+take cleared: Undo brought it back playing twice per loop, out of time with the
+other. A take from neither the first nor the current tempo was refused. The
+history kept no record of the loop length a take was recorded on, so the engine
+guessed it from lengths.
+
+- **The history stores it.** A clear, and an Undo that empties a track, file the
+  loop length the take counted its laps against (`le_hist_entry.span`). The
+  restore command carries it, and it decides the loop an empty rig gets back.
+  The guess (`le_restored_lap`) is gone.
+- **The callback keeps it current.** Multiply, Divide, a Bounce or a mode
+  switch can change the loop's length at the same tempo while the take is away.
+  `le_track.a_back_lap` moves with them, so the take still returns at its
+  share of the loop. A tempo change leaves it alone, which is what gives the
+  take its ratio. A new loop replaces it: the take's frames then count against
+  that one.
+- **Redo and grouped Undo** follow the same rule, and the mode check measures
+  every returning take by it.
+- **A Bounce onto an empty track** keeps its result's loop length the same way
+  for its Redo (`a_bounce_lap`), apart from the take cleared before it. Into an
+  empty rig that Redo brings the loop back at the tempo in force, as Undo of a
+  clear does.
+
+---
+
+## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
+
+A Bounce over a track whose effects still sound waits up to 8 s before it goes
+in. The control side took "the command was read" as "the Bounce is in", and
+released its state too early. No app screen calls Bounce yet.
+
+- **Effect chains and plugins.** The next drain freed the prepared chains and
+  destroyed the plugins the Bounce brought, and the callback then used them. It
+  crashed the engine. They are now kept until the Bounce goes in or is refused.
+- **Result.** The request read as finished and refused while the Bounce still
+  waited, and its place could go to another request, which then received the
+  Bounce's result. It now reads as not ready until the Bounce goes in.
+- **Lane count.** The track's lane count is refused while the Bounce waits, as
+  it already was while a lane change was on its way.
+
+---
+
+## December 2026 Bounce and file renders follow a tempo change (SEG-212)
+
+With Follow tempo on, a render of one bar recorded at 120 BPM and one recorded
+at 90 was refused: the recipe used each take's recorded frames. A lone take
+from another tempo would have rendered at its recorded speed. No app screen
+calls Bounce or Save selected yet.
+
+- **The render is what plays.** Each take is laid out over the span it plays
+  over now before its effects run: stretched at its own pitch with Pitch
+  Unchanged (the same stretch render the live rig plays), else read faster or
+  slower. A render starts each take on a whole frame, as before.
+- **Bounce compares laps**, as a mode switch does, not frames.
+  A result rendered before a tempo change goes in at its ratio to the song.
+- **Undo and Redo of a Bounce** bring each side back at its ratio, also after
+  the tempo or the loop mode changed in between. The history entry stores the
+  lap it counts against and the lap of the take that replaced it.
+- **A Bounce that re-clocks a lone take** makes its length the recorded one. It
+  kept the old take's, so after a tempo change and back the result played at
+  the wrong speed. Its Undo restores the loop and the recorded tempo.
 
 ---
 
@@ -234,6 +350,63 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 The delays can be set by time (SEG-218, Part 1)
+
+- The Looper X delay and the Harmonizer's two voice delays have two buttons,
+  Note and Time. Note is the list they had and the default. Time is a slider,
+  1 to 1000 ms for the delay and 0 to 2000 ms for a voice, that no tempo
+  change moves. The Looper X has only the notes.
+- Pressing Time copies the length the note has at the live tempo, so the
+  change is not heard (`FxNoteTime`, `_NoteTimeControl`). A pedal or MIDI
+  control can hold the choice and the time too; switched that way nothing is
+  copied.
+- Each is two parameters at the end of its kind's table, so a saved chain is
+  shorter and reads as Note. The Harmonizer holds 31 of the 32 a kind can have.
+- Engine: the delay runs a quarter note whose beat is the time
+  (`test_engine_mode_delay.h`, `test_engine_harmonizer.h`).
+
+## December 2026 The filter, the Pumper and the Slicer can be set by time (SEG-218, Part 2)
+
+- The same two buttons: the LPF's sweep and the Pumper's ducks in Hz (0.05 to
+  30), the Slicer's step in ms (10 to 990). The Lo-Fi Rack's filter shows no
+  rate, so it has no time.
+- By time each runs on a cycle of its own on the engine clock, as the Tremolo
+  does, so neither the tempo nor a loop top moves it (`le_clock_cycles`,
+  `le_fx_own_beat`). A moved speed goes on from where the cycle is and is back
+  on the clock within a few seconds, longer for slow cycles. The Slicer gets
+  there only by running faster and the Pumper only slower.
+- The Pumper's dip keeps the shape it has at 120 BPM. The Slicer's long steps
+  can pass the input in the patterns that reach back more than a second.
+- Tests: `test_engine_rhythmic.h`, "Set by time".
+
+## December 2026 The racks show every Looper X control that is heard (SEG-214)
+
+- Smart Tune has Tracking and Audio Type; the Slicer its last three patterns
+  (AABB Fd1 to Fd3); the Drum Rack's reverb its last three rooms (OPERA HOUSE,
+  VINTAGE 1 and 2). Each equals the reference model's output
+  (`test_engine_pitch.h`, `test_engine_rhythmic.h`, `test_engine_room_verb.h`).
+- Ed's Rev Mode and the Harmonizer's Tightness stay off the racks, the two
+  controls the Looper X shows that we do not: neither changes its sound
+  (`FxModuleBuild.unheard`, owner decision).
+- The Dub Rack's EQ holds its bell at 2 kHz, and Mid Freq sets its gain, as on
+  the Looper X (owner decision). Moving Mid Freq moves Mid Gain too
+  (`FxModuleBuild.sets`, `fxEntryWrites`), on screen and from a pedal or MIDI.
+- A setting is stored as a place in its list, so the two longer lists write
+  their length with the effect (`choices`), and an entry saved without it is
+  read on the shorter list. A performance captured before this keeps the old
+  places: its Slicer pattern or Drum room can change when it is rendered again.
+- A pedal or MIDI control that holds Mid Freq holds Mid Gain with it, and
+  letting go gives each back to what else set it (`fxTiedTarget`).
+- Nothing else saved is converted. A pedal or MIDI range set on a Slicer
+  pattern or a Drum room keeps its two ends, so it covers the longer list. A
+  saved Dub EQ's bell moves to 2 kHz and keeps its gain, and a control mapped
+  to its old Mid Freq moves nothing until it is mapped again. In older
+  chains the Dub EQ's Mid Freq shows its default, which changes no sound.
+- Audio Type sets how much Smart Tune delays, about twice as much at Very Low
+  as at Mid, so the latency and the warm-up follow the entry's settings.
+- `fxEntryBuild` has no "partial" state any more: every module carries every
+  control that is heard.
+
 ## December 2026 The Vocal Tuner Rack's Harmonizer (SEG-85)
 
 - `LE_FX_HARMONIZER` (35, `core/engine_fx_lx_harmonizer.c`) sings one or two
@@ -262,8 +435,8 @@ rules follow the Looper X.
   bounce sings on the chord of the moment it starts.
 - The exported Segno Harmonizer plugin hears no chords: its Auto stays on
   A major.
-- `Tightness` changes nothing in the reference model's sound, so it is kept
-  with the entry, unmapped.
+- `Tightness` changes nothing in the reference model's sound, in Scale or in
+  Auto, so no control shows it. A preset's value is kept with the entry.
 - A voice's stored pitch is a position in the list of the mode it was saved
   in (14 in Scale, 7 in Auto), so it feeds two parameters and the mode picks
   one. `LE_FX_CURVE_CUBE_DB` is the Lead and Harm Vol's law, 2 v^3 in dB.
@@ -323,6 +496,41 @@ rules follow the Looper X.
   stay for the plain Octaver.
 - The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
   new one costs under half of them, and the console has not measured it.
+
+## December 2026 The Vinyl matches the Looper X, without its DC offset (SEG-206)
+
+- `LE_FX_VINYL` (`core/engine_fx_lx_vinyl.c`) is the Looper X's vinyl: bit for
+  bit the reference model's output at 44.1, 48 and 96 kHz. It runs at the
+  engine's rate, with no oversampling, and adds no latency. Segno departs
+  from it in two places, both on purpose and both in `engine_fx.c`.
+- First departure: a first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`).
+  The Looper X's vinyl puts out a DC offset, up to about -10 dBFS, that follows its input, so edits to its chain
+  stepped the offset and thumped. Against the twelve captures the vinyl alone
+  scores -133.5 dB from 20 Hz to 20 kHz, and with the high-pass -38.2 dB.
+  Nearly all of that is phase (14 degrees at 20 Hz, 7 at 41 Hz). With the
+  captures through the same high-pass it scores -133.0 dB.
+- A Drive, Amp, Distortion or Compressor right after a Vinyl no longer gets
+  the offset, so that pair sounds different from the Looper X's.
+- After a reset the high-pass averages the output for 32 ms to learn the
+  offset, and a Vinyl switched on runs 50 ms unheard (`LE_VIN_WARM_MS`)
+  before it fades in. The dry signal passes meanwhile.
+- An entry that runs unheard before it fades in now hears its own input choice
+  (Left, Right or Mono) from its first frame. Before, it warmed up on the pair
+  as it arrived. This also corrects the Octaver, Distortion, Whammy, Dual
+  Octaver, Smart Tune, Studio and Vocal Pitch Shifts and Harmonizer.
+- Second departure: Drive and Freq glide, the full range in 250 ms at every
+  rate (`LE_VIN_GLIDE_MS`). The Looper X's take a setting in one step at the
+  next 64-frame block, which thumps. With the knobs still the output does not
+  change by a bit, and a Vinyl that is new, reset, loaded from a preset,
+  printed, bounced or exported starts at its settings. Noise and Tone still
+  step.
+- With its noise at 0 % a Vinyl prints, as before.
+- `test_engine_dc_edits.h` runs every edit at every place and reads the 20 to
+  150 Hz peak after it. The edits that are still over its bars are listed
+  there with their readings (`dce_over`); nearly all read the same or less
+  than before this change.
+- The CPU budget charges the Vinyl 130 ns a frame, scaled from the replaced
+  kernel's figure, until the console measures it.
 
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
 
@@ -390,11 +598,116 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Impulse presets play (SEG-109)
+
+- Impulse has eight slots on fixed keys, C3 to C4. A preset names a sample
+  for each slot, and a drive scan copies them like Simpler's.
+- A drum sampler in the engine plays them: start, transpose, stretch
+  (Mode A and Mode B), the saturator, the filter, decay, pan and volume,
+  with Impulse's velocity and random amounts, and the link between slots
+  7 and 8. A new note on a held key is ignored, and so is the sustain
+  pedal. Global Volume follows voices already playing; the other settings
+  apply when a note starts.
+- The editor has a Slots tab, with the eight slots as chips over the
+  chosen slot's settings, and a Global tab.
+- Checked against Live's renders of 29 cases: the 18 without randomness
+  match to -79 dB or better, and the 11 random ones (Mode B and the
+  random amounts) match by shape.
+
+## December 2026 Simpler and Sampler presets play (SEG-109)
+
+- A preset names its samples by path. A drive scan copies the samples its
+  Simpler and Sampler presets name into `Samples/` under the internal
+  presets folder, so a preset keeps playing after the drive is removed.
+- One sample player in the engine plays both devices
+  (`LE_INST_DEVICE_SAMPLER`): Classic and One-Shot, reverse, the region,
+  loops (forward or back and forth, with a linear or sine crossfade),
+  the filter, the three envelopes, the LFOs, glide, spread and voice
+  stealing. Simpler plays its own loop over the whole sample.
+- Sampler picks its zones by key, velocity and the sample selector, with
+  Zone Shift and crossfades. Each zone plays its own region and loops,
+  snapped to the sample's markers. Its oscillator, shaper, auxiliary
+  envelope, LFO 2 and LFO 3 play, and its modulation connections move
+  their targets, the Time target included.
+- The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
+  Sampler adds the Selector and a Modulation tab listed by source.
+- A preset that slices or warps its sample, or has more than 128 zones,
+  does not play yet. A zone whose sample Internal does not hold is left
+  out, and sent again once a scan copies that sample in.
+- Checked against Live's renders of 42 cases: most match to -60 dB or
+  better. Those left are presets whose free-running LFO starts at a
+  random phase, or that pan at random.
+
+## December 2026 Wavetable presets play (SEG-109)
+
+- Wavetable has two oscillators that read wavetables, a sub oscillator, two
+  filters, the Amp envelope and two more, two LFOs, and a matrix of 13
+  sources by 52 targets (`LE_WT_MOD`).
+- A preset names its wavetables by name. A drive scan copies the wavetable
+  files it finds into `Wavetables/` under the internal presets folder, so a
+  preset keeps playing after the drive is removed. A file is read as 16-bit
+  or 32-bit float WAV, channels averaged, in whole frames of 1024 samples,
+  at most 256 frames (`LiveWavetables`).
+- The repository sends an instrument its tables when its sound changes, and
+  keeps the last 16 it read. A missing table leaves that oscillator on the
+  built-in table (sine, triangle, saw and square) until the preset changes.
+- The editor has six tabs like the other devices. Modulation is one panel
+  for every device with a matrix (`EditorTab.modulation`, `EditorMatrix`):
+  In use lists the sources that move something, By source shows all of one
+  source's targets, and page buttons appear only when a device has more
+  than one page (Meld's two engines).
+- Not yet checked against Live's renders: unison detune and spread, the FM
+  and Modern oscillator effects, how modulation moves the filter
+  frequency, the envelope slopes, and glide.
+
+## December 2026 Operator's drawn waves and Meld's modulation (SEG-109)
+
+- Operator's Drawn wave tab shows the harmonics of one oscillator's wave as
+  bars. A finger sets every bar it crosses, and Level sets the one touched
+  last. With the encoder, a press on the bars lets a turn choose one.
+- Undo puts back what each change replaced, up to 50 changes an oscillator,
+  until the tab is left. An oscillator that plays another wave says so, with
+  a button that makes it play the drawn one.
+- Meld's Modulation tab opens on the amounts in use in one engine, by source.
+  A source's name opens all 25 of its targets. Sliders fill from the middle.
+  Note bend and slide, which move only for MPE controllers, are listed only
+  where a preset uses them.
+- A sound's values leave out amounts that are zero: read one with
+  `DeviceEditorState.valueOf`.
+- Parameters changed together go to the engine in one call
+  (`setInstrumentDeviceParams`), so a wave is rebuilt once a stroke event.
+- More settings shows everything else in both. The settings without effect
+  (Operator's attack scaling, Meld's scale switches) are not shown.
+
+## December 2026 Every slider resets on a double tap (SEG-162)
+
+- A double tap puts any slider back to its default, through the same callback
+  a drag commits with. `LoopSlider.onDoubleTap` is the one mechanism; the
+  first tap writes nothing, so a single tap on a slider that resets lands
+  once the double-tap time has passed. A reset drops an open keyboard draft.
+- An effect parameter resets to the default its rack shows (`fxEntryParam`),
+  not to the loaded preset's value. A device editor's slider resets to the
+  engine's default for the parameter (`le_inst_device_defaults`).
+- An expression endpoint and a button's two values reset to what a newly
+  added control starts with; a pedal colour's parts reset to the fresh
+  pedal's colour for that state.
+
+## December 2026 More settings in the device editors (SEG-109)
+
+- More settings, at the right of the tabs, adds the rest of a tab: controls in
+  the free columns of its rows, and rows of their own. It stays on from tab to
+  tab, and a tab with nothing more has no button.
+- `EditorRow.more` holds what it adds. The panel shows five rows, three with
+  the keyboard, and scrolls with a scrollbar beyond that.
+- On every page, the encoder's focus now scrolls to the control it lands on
+  when it goes round from the last control to the first, or back.
+- Tension, Collision and Analog have it: every setting they play can be edited.
+  The MPE settings, which change nothing they play, are not shown.
+
 ## December 2026 Every Live device has an editor (SEG-109)
 
 - Edit sound opens an editor for Tension, Collision, Analog, Operator and
-  Meld too, each with its main settings in five tabs. The settings not shown
-  keep the preset's values. A More settings button will show them.
+  Meld too, each with its main settings in five tabs.
 - A knob stored 0..1 whose curve is known reads what it sets (`EditorKnob`):
   filter frequencies and LFO rates in hertz, envelope times in seconds.
 - Operator's algorithms are named by their routing: in `D > C > B > A`, D
@@ -1302,6 +1615,28 @@ rules follow the Looper X.
   opened through `SessionRepository.open` in a local check. On the console
   (build 296), both sessions opened and audio stayed up.
 
+## November 2026 A Save that drops the session's audio can be undone (SEG-110)
+
+- On the console (build 296), a pedal Save two minutes after a Clear all
+  wrote the empty rig over "New session 7", and the bundle writer deleted
+  its WAVs and mixdown. The open session stays open through a Clear all, and
+  Save writes the live rig back with no check.
+- A Save of an empty rig stays allowed: it keeps a session's settings to
+  loop live on (owner, 2026-11-26). When it writes a rig with no audio over
+  a session whose manifest named some, the stage's notice says "Session
+  saved without its audio" (`SessionState.droppedAudio`).
+- While Clear all can still be undone, the notice offers Undo
+  (`SessionCubit.undoDroppedAudio`): the takes come back through the same
+  whole-rig undo as `⌘⇧C` and the pedal, and the session is saved again
+  with them. Each track keeps the clear as a Redo, as that undo leaves it.
+  The save waits until every cleared track is back. When the engine refuses
+  the undo or the takes have not landed in 2 s, nothing is saved and the
+  stage says so (`SessionError.audioNotRestored`).
+- After a restart, a new take, a track cleared on its own or another
+  session opened, nothing can come back, and the notice has no Undo. The
+  notice ends when the Clear all can no longer be undone. No copy is kept
+  on disk.
+
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 
 - On the console (build 293), Save As from Power options failed with `Out of
@@ -1454,6 +1789,10 @@ rules follow the Looper X.
 - A recording take draws its waveform as it records (`le_capture_viz_tap`:
   per block, toward the target or compressing as a free take grows) and is
   mapped onto the loop when it closes, so the first lap has its shape.
+- A take over a running loop draws its waveform, and moves its progress bar,
+  at its place in the loop from the press, and wraps at the loop top
+  (SEG-202). With no target (Sync, Band) both span 1, 2, 4 or 8 loops as the
+  take grows.
 - A free first take's bar count comes from its beat: aubio 0.4.9 (vendored,
   `third_party/aubio`) computes spectral flux on an analysis worker
   (`engine_analysis.c`); at the take's end the power-of-two bar count (1 to
@@ -2823,7 +3162,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
   slots (`LooperRepository.setRackEnabled`), so the callback, wet cache,
   fingerprints and performance log see it without knowing racks, and nothing
   native changed.
-- Offered in External pedals Controls, MIDI controls and FX pedal
+- Offered in a CTRL jack's Controls, MIDI controls and FX pedal
   assignments, each rack after its chain and before its own effects. A chain
   that is one rack end to end (`fxSoleRack`) offers that rack in place of
   its "Every effect" row, so the pedal switches what the rack's card
@@ -3014,7 +3353,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 The interface's input switches (#1646)
 
-- Settings → Audio routing → Input setup has an **Interface** row for the
+- Sound → Input setup has an **Interface** row for the
   selected input: Inst or Line, Pad, Air (a switch, or Off / Presence /
   Presence + Drive) and 48 V with the inputs its switch powers. Segno stores
   nothing: `InterfaceInputsCubit` reads the interface at each device open,
@@ -3282,26 +3621,26 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 Automatic LED brightness from a light sensor (#1564)
 
-- An optional Vishay TEPT5600 on J22 (GP28), with 100 Ω in its collector
-  lead, its load resistor (2.2 kΩ) and 100 nF in the lead's J22 end; wiring, resistor choice and saturation in
-  segno-hardware's `hardware/segno_wiring.md`. The enclosure part (hole,
-  holder, lead route) is a separate thread.
-- Console firmware 2.7 smooths the reading (readings at random 7-13 ms so
-  mains flicker averages out, one-second means, a five-second median, a 3 s
-  average, a quarter-doubling hysteresis), tells a fitted sensor
-  from an open pin with the pad's pulls every 2 s, and reports it after every
-  hello as `AMBIENT` (`0x07`): the raw ADC reading on a log scale, not lux.
-  The app answers with `LED_LEVEL` (`0x14`), which scales the pills and, via
-  the ring link's new `LEVEL`, the ring (ring firmware 1.2), with a fade.
-  Both optional, so still protocol 12; with no `LED_LEVEL` the board shows
-  what 2.6 did.
-- The app: Settings > Displays > Console LEDs (`ConsoleLedsCubit`,
-  `ConsoleLedSettings` in settings_repository). Manual brightness (default
-  100 %, today's) or Automatic, which maps the reading between two points the
-  owner captures (Dark room, Bright room) on a log-linear curve from about a
-  third to full, plus a brighter/darker offset; the board's level is that
-  brightness to the power 2.2. Automatic is unavailable without a reported
-  sensor and says why. `AmbientBrightnessCurve` is the seam for the screens.
+- An optional Vishay VEML7700 (Adafruit 4162) on J22, over I2C: GP28 is SDA
+  and GP15 SCL. It replaced the TEPT5600 phototransistor, which needed a load
+  resistor and a dark and a bright reading per console (SEG-134). Wiring in
+  segno-hardware's `hardware/segno_wiring.md`.
+- Console firmware 2.10 reads it over a software I2C (`veml7700.c`: the two
+  pins belong to different controllers) at gain 1 and 100 ms, smooths the
+  light (one-second means, a five-second median, a 3 s average, a
+  quarter-doubling hysteresis) and reports it after every hello as `AMBIENT`
+  (`0x07`), lux on a log scale. The app answers with `LED_LEVEL` (`0x14`),
+  which scales the pills and, via the ring link's `LEVEL`, the ring (ring
+  firmware 1.2), with a fade. Both are optional, so still protocol 12.
+- The app: Setup > Displays > Console lights (`ConsoleLedsCubit`,
+  `ConsoleLedSettings` in settings_repository). Fixed brightness (default
+  100 %) or Follow room light, which maps the light to a brightness on a
+  log-linear curve from about a third to full, plus a brighter/darker offset;
+  the board's level is that brightness to the power 2.2. Following is
+  unavailable without a reported sensor and says why. The Light sensor page
+  shows the lux. `AmbientBrightnessCurve` is the seam for the screens.
+- The curve's two ends (half a lux and 64 lux behind the plate's diffuser) are
+  estimates until the light is read on a console, dark and bright.
 - Not done: the screens' own automatic brightness; a bench of the console's
   reflected light against the hysteresis once a sensor is fitted.
 
@@ -3453,8 +3792,9 @@ a take's chains, where it used to hold each effect as it stood at arm.
   timed on the loopback channels. A failure (timeout, no return, refused,
   guard busy) leaves 0, saves nothing, is logged, and the latency row says
   "Loopback measurement failed. Measure with a cable." The next owed offset
-  of that profile tries again. A saved offset is never measured over, so a
-  cable result always wins. `AudioWarmUpCubit` no longer touches offsets.
+  of that profile tries again. A saved offset is never measured over on its
+  own; since SEG-239 a press of Measure goes through the loopback and
+  replaces it, a cable result included. `AudioWarmUpCubit` no longer touches offsets.
 - Engine: Linux reads the loopback channels from the `scarlett2` routing
   (`PCM NN Capture Enum` = `PCM <n>`, through a `dlopen`'d libasound control
   handle), so the console's capture 5 (`PCM 1`) is a loopback channel and is
@@ -4617,11 +4957,10 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   in the font manifest (`loadScreenshotFonts`, one call per suite), so they
   render on Linux CI as well as on a Mac. CI's
   `design` job uploads them as the `screenshots` artifact (a suite that fails
-  to render fails the job) and runs `test/control/external_pedal_art_test.dart`
-  against a segno-design clone next to the main checkout; without that clone
-  the study checks skip. CI clones only segno-design's `docs/design/` (sparse,
-  blobless), at the commit in `.github/segno-design.sha`. Compare the PNGs
-  against the Penpot file.
+  to render fails the job). The job also clones segno-design's `docs/design/`
+  (sparse, blobless) next to the checkout, at the commit in
+  `.github/segno-design.sha`; no check reads it at the moment. Compare the
+  PNGs against the Penpot file.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

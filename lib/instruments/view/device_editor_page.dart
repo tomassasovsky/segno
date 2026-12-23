@@ -1,36 +1,44 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
+import 'package:segno/common/board_page_route.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/device_editor_cubit.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
+import 'package:segno/instruments/view/board_keys.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
-import 'package:segno/instruments/view/instrument_keyboard.dart';
-import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/instruments/view/editor_controls.dart';
+import 'package:segno/instruments/view/editor_pictures.dart';
+import 'package:segno/instruments/view/editor_sections.dart';
+import 'package:segno/instruments/view/modulate_sheet.dart';
+import 'package:segno/instruments/view/modulation_panel.dart';
+import 'package:segno/instruments/view/operator_wave_panel.dart';
+import 'package:segno/instruments/view/oscillator_cards.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
+import 'package:segno/instruments/view/slots_panel.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The device editor (SEG-109 P6, pen 54 `Drift editor`): a full screen
-/// reached from Edit sound, with the device's controls in tabs, the feedback
-/// line, and the touch keyboard on demand. Back returns to the
-/// Instruments page.
+/// The instrument editor (InstrMain and its tabs): reached from Edit sound,
+/// the device's controls in tabs after Main, the encoder strip, and the
+/// keys at the bottom the whole time so every change is heard. Changes are
+/// kept as they are made; Revert puts the sound back as it opened, Done
+/// returns to the Instruments page.
 class DeviceEditorPage extends StatefulWidget {
   /// Creates a [DeviceEditorPage].
   const new({super.key});
 
   /// The editor for instrument [instrumentId], over the Instruments page
-  /// whose cubit [context] reads: its keyboard plays through it.
+  /// whose cubit [context] reads: its keys play through it.
   static Route<void> route(BuildContext context, String instrumentId) {
     final instruments = context.read<InstrumentsCubit>();
-    return MaterialPageRoute<void>(
+    return BoardPageRoute<void>(
       builder: (_) => MultiBlocProvider(
         providers: [
           BlocProvider.value(value: instruments),
@@ -46,27 +54,33 @@ class DeviceEditorPage extends StatefulWidget {
     );
   }
 
-  /// The panel's left edge in the frame's content box.
-  static const double panelLeft = 0;
-
-  /// The panel's top in the content box.
-  static const double panelTop = 236;
-
-  /// The panel's width.
-  static const double panelWidth = 1848;
-
-  /// One row's height, its label row included.
-  static const double rowPitch = 124;
-
-  /// The panel's height for [rows] rows.
-  static double panelHeight(int rows) => 36 + rows * rowPitch;
-
   @override
   State<DeviceEditorPage> createState() => _DeviceEditorPageState();
 }
 
+/// A tab of the editor: Main, or one of the device's.
+typedef _Tab = ({String name, EditorTab? tab});
+
 class _DeviceEditorPageState extends State<DeviceEditorPage> {
+  final _encoder = EditorEncoder();
   int _tab = 0;
+
+  /// Whether More settings is on; it stays so from tab to tab.
+  bool _more = false;
+
+  @override
+  void dispose() {
+    _encoder.dispose();
+    super.dispose();
+  }
+
+  void _select(int tab) {
+    // A control dragged on the tab being left would never be let go.
+    // The encoder's unsaved turns are saved before the drag is dropped.
+    _encoder.flush();
+    context.read<DeviceEditorCubit>().dropMove();
+    setState(() => _tab = tab);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,18 +90,28 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
     final sound = state.sound;
     final cubit = context.read<DeviceEditorCubit>();
     final layout = sound == null ? null : deviceEditorLayoutOf(sound.device);
-    final rows = layout?.tabs[_tab].rows ?? const <EditorRow>[];
-    // With the keyboard shown a tab has room for three rows; a longer one
-    // scrolls in its panel.
-    final shownRows = state.keyboard && rows.length > 3 ? 3 : rows.length;
-    final panelHeight = DeviceEditorPage.panelHeight(shownRows);
-    final panelBottom = DeviceEditorPage.panelTop + panelHeight;
+    final main = layout == null
+        ? const <EditorMainControl>[]
+        : editorMainControls(layout);
+    final tabs = <_Tab>[
+      if (main.isNotEmpty) (name: 'main', tab: null),
+      for (final tab in layout?.tabs ?? const <EditorTab>[])
+        (name: tab.name, tab: tab),
+    ];
+    final selected = tabs.isEmpty
+        ? null
+        : tabs[math.min(_tab, tabs.length - 1)];
+    final hasMore = selected?.tab?.hasMore ?? false;
+    final held = context
+        .select<InstrumentsCubit, Map<int, int>>((cubit) => cubit.state.held)
+        .values
+        .toSet();
+    final instruments = context.read<InstrumentsCubit>();
     return BlocListener<DeviceEditorCubit, DeviceEditorState>(
       listenWhen: (a, b) => a.instrument != null && b.instrument == null,
       // The instrument was removed or given another sound: nothing is
-      // left to edit.
-      // The editor's own route goes, with anything open over it (an option
-      // list).
+      // left to edit. The editor's own route goes, with anything open over
+      // it (an option list).
       listener: (context, _) {
         final route = ModalRoute.of(context);
         if (route == null || !route.isActive) return;
@@ -96,94 +120,293 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
           ..pop();
       },
       child: Scaffold(
-        body: LoopSettingsFrame(
-          crumb: l10n.settingsCrumb(l10n.instrumentsTitle),
-          title: sound?.presetName ?? '',
-          titleRight: 240,
-          onBack: () => Navigator.of(context).maybePop(),
-          onStage: () =>
-              Navigator.of(context).popUntil((route) => route.isFirst),
-          children: [
-            if (instrument != null && sound != null && layout != null) ...[
-              Positioned(
-                left: DeviceEditorPage.panelLeft,
-                top: 106,
-                child: PanelText(
-                  l10n.deviceEditorSubtitle(
-                    abletonDeviceName(sound.device),
-                    instrument.name,
-                  ),
-                  key: const Key('editor_subtitle'),
-                  size: 20,
-                  color: context.surface.frameCrumb,
+        backgroundColor: context.stagePalette.editor,
+        body: EditorEncoderScope(
+          encoder: _encoder,
+          child: Actions(
+            actions: {
+              EncoderTurnIntent: EncoderDraftAction(
+                isDrafting: () => _encoder.value != null,
+                onTurn: _encoder.turn,
+              ),
+              // The push puts back what the strip shows, when the control
+              // that took the encoder has no focus of its own (the
+              // picture, the harmonic bars).
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  _encoder.push();
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              focusNode: _encoder.focus,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (instrument != null &&
+                        sound != null &&
+                        layout != null) ...[
+                      _Header(
+                        title: sound.presetName,
+                        subtitle: state.saveFailed
+                            ? l10n.deviceEditorNotSaved
+                            : state.edited
+                            ? l10n.deviceEditorEdited(
+                                abletonDeviceName(sound.device),
+                              )
+                            : l10n.deviceEditorSubtitle(
+                                abletonDeviceName(sound.device),
+                                instrument.name,
+                              ),
+                        warning: state.saveFailed,
+                        tabs: [for (final tab in tabs) tab.name],
+                        selected: math.min(_tab, tabs.length - 1),
+                        onTab: _select,
+                        more: hasMore ? _more : null,
+                        onMore: () {
+                          // A control it hides while dragged would never be
+                          // let go. The encoder's turns are saved first.
+                          _encoder.flush();
+                          cubit.dropMove();
+                          setState(() => _more = !_more);
+                        },
+                        onRevert: state.edited
+                            ? () {
+                                _encoder.flush();
+                                unawaited(cubit.revert());
+                              }
+                            : null,
+                        savedAs: state.savedAs,
+                        onSaveAs: () {
+                          // The turns still settling are part of the copy.
+                          _encoder.flush();
+                          unawaited(cubit.saveAsSound());
+                        },
+                      ),
+                      // Seven tabs do not fit beside the header's buttons at
+                      // the board's type: they take a row of their own, out
+                      // of the controls' room (the keys keep theirs).
+                      if (tabs.length > _Header.maxTabs) ...[
+                        const SizedBox(height: 18),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _Tabs(
+                            tabs: [for (final tab in tabs) tab.name],
+                            selected: math.min(_tab, tabs.length - 1),
+                            onSelected: _select,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      Expanded(
+                        child: _Body(
+                          key: ValueKey(selected!.name),
+                          layout: layout,
+                          tab: selected.tab,
+                          main: main,
+                          more: _more,
+                          state: state,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      _EncoderStrip(
+                        instrument: instrument,
+                        state: state,
+                        layout: layout,
+                      ),
+                    ] else
+                      const Spacer(),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      height: 244,
+                      child: BoardKeys(
+                        base: 60,
+                        look: BoardKeysLook.page,
+                        held: held,
+                        onDown: instruments.press,
+                        onUp: instruments.release,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Positioned(
-                right: 0,
-                top: 44,
-                child: PanelButton(
-                  key: const Key('editor_keyboard'),
-                  width: 200,
-                  tone: state.keyboard
-                      ? PanelButtonTone.selected
-                      : PanelButtonTone.quiet,
-                  selected: state.keyboard,
-                  label: l10n.deviceEditorKeyboard,
-                  onTap: cubit.toggleKeyboard,
-                ),
-              ),
-              Positioned(
-                left: DeviceEditorPage.panelLeft,
-                top: 148,
-                child: _Tabs(
-                  tabs: layout.tabs,
-                  selected: _tab,
-                  onSelected: (tab) {
-                    // A slider dragged on the tab being left would never be
-                    // let go.
-                    cubit.dropMove();
-                    setState(() => _tab = tab);
-                  },
-                ),
-              ),
-              Positioned(
-                left: DeviceEditorPage.panelLeft,
-                top: DeviceEditorPage.panelTop,
-                child: PanelBox(
-                  key: ValueKey(_tab),
-                  width: DeviceEditorPage.panelWidth,
-                  height: panelHeight,
-                  child: SingleChildScrollView(
-                    child: _TabPanel(layout: layout, rows: rows, state: state),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: DeviceEditorPage.panelLeft + 33,
-                right: 33 - DeviceEditorPage.panelLeft,
-                top: panelBottom + (state.keyboard ? 14 : 26),
-                height: 40,
-                child: _EditorFeedback(
-                  instrument: instrument,
-                  state: state,
-                  layout: layout,
-                ),
-              ),
-              if (state.keyboard)
-                Positioned(
-                  left: 319,
-                  top: panelBottom + 52,
-                  child: const InstrumentKeyboard(drums: false),
-                ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// The device's tabs, the selected one filled and focused.
+/// The editor's head (InstrMain): Back, the sound's name over the device
+/// and whether it is edited, the tabs, More settings, Revert and Done.
+class _Header extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.subtitle,
+    required this.warning,
+    required this.tabs,
+    required this.selected,
+    required this.onTab,
+    required this.more,
+    required this.onMore,
+    required this.onRevert,
+    required this.savedAs,
+    required this.onSaveAs,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool warning;
+  final List<String> tabs;
+  final int selected;
+  final ValueChanged<int> onTab;
+
+  /// The most tabs the header holds beside its buttons (the board's
+  /// strip); more go on their own row under it.
+  static const int maxTabs = 6;
+
+  /// Whether More settings is on, or null when the tab has nothing more.
+  final bool? more;
+  final VoidCallback onMore;
+  final VoidCallback? onRevert;
+
+  /// How the last Save as sound went, shown on its button for a moment.
+  final SavedAsSound? savedAs;
+  final VoidCallback onSaveAs;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final more = this.more;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 64),
+      child: Row(
+        children: [
+          BoardTappable(
+            key: const Key('editor_back'),
+            semanticLabel: l10n.instrumentsBack,
+            radius: 14,
+            onTap: () => Navigator.of(context).maybePop(),
+            builder: (context, pressed) => AnimatedContainer(
+              duration: boardPressEase(pressed),
+              curve: Curves.easeOut,
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: pressed ? context.stagePalette.buttonPressed : null,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: context.stagePalette.edge, width: 2),
+              ),
+              child: Center(
+                child: BoardGlyphView(
+                  glyph: BoardGlyph.back,
+                  color: context.stagePalette.ink,
+                  size: 28,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BoardText(
+                  title,
+                  key: const Key('editor_title'),
+                  size: 34,
+                  weight: FontWeight.w700,
+                ),
+                BoardText(
+                  subtitle,
+                  key: const Key('editor_subtitle'),
+                  size: 20,
+                  color: warning
+                      ? context.stagePalette.record
+                      : context.stagePalette.muted,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 36),
+          Expanded(
+            child: Row(
+              children: [
+                if (tabs.length > maxTabs)
+                  const Spacer()
+                else
+                  Flexible(
+                    child: _Tabs(
+                      tabs: tabs,
+                      selected: selected,
+                      onSelected: onTab,
+                    ),
+                  ),
+                if (more != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 18),
+                    child: BoardTappable(
+                      key: const Key('editor_more'),
+                      semanticLabel: more
+                          ? l10n.deviceEditorFewerSettings
+                          : l10n.deviceEditorMoreSettings,
+                      selected: more,
+                      onTap: onMore,
+                      builder: (context, pressed) => BoardMorphLabel(
+                        label: more
+                            ? l10n.deviceEditorFewerSettings
+                            : l10n.deviceEditorMoreSettings,
+                        size: 22,
+                        weight: FontWeight.w700,
+                        color: more
+                            ? context.stagePalette.ink
+                            : context.stagePalette.buttonInk,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 18),
+          BoardButton(
+            key: const Key('editor_revert'),
+            label: l10n.deviceEditorRevert,
+            onTap: onRevert,
+          ),
+          const SizedBox(width: 16),
+          // One button: its label turns to Saved (or Not saved) for a
+          // moment, and back.
+          BoardButton(
+            key: const Key('editor_save_as'),
+            label: switch (savedAs) {
+              SavedAsSound.saved => l10n.deviceEditorSavedAsSound,
+              SavedAsSound.failed => l10n.deviceEditorSaveAsFailed,
+              null => l10n.deviceEditorSaveAsSound,
+            },
+            anchor: AlignmentDirectional.centerEnd,
+            onTap: savedAs == null ? onSaveAs : null,
+          ),
+          const SizedBox(width: 16),
+          BoardButton(
+            key: const Key('editor_done'),
+            label: l10n.deviceEditorDone,
+            primary: true,
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The tabs in their dark well, the selected one white (InstrMain). They
+/// scroll when a device has more than the row holds.
 class _Tabs extends StatefulWidget {
   const new({
     required this.tabs,
@@ -191,9 +414,7 @@ class _Tabs extends StatefulWidget {
     required this.onSelected,
   });
 
-  final List<EditorTab> tabs;
-
-  /// The selected tab's place in [tabs].
+  final List<String> tabs;
   final int selected;
   final ValueChanged<int> onSelected;
 
@@ -202,496 +423,327 @@ class _Tabs extends StatefulWidget {
 }
 
 class _TabsState extends State<_Tabs> {
-  final _focus = FocusNode(debugLabel: 'editor_tab');
-
-  @override
-  void initState() {
-    super.initState();
-    _focusSoon();
-  }
-
-  @override
-  void didUpdateWidget(_Tabs oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected != widget.selected) _focusSoon();
-  }
-
-  void _focusSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) _focus.requestFocus();
-  });
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
-    _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final selected = widget.selected;
-    return Row(
-      children: [
-        for (final (i, tab) in widget.tabs.indexed)
-          Padding(
-            padding: EdgeInsets.only(left: i == 0 ? 0 : 12),
-            child: PanelButton(
-              key: Key('editor_tab_${tab.name}'),
-              padding: 30,
-              focusNode: i == selected ? _focus : null,
-              selected: i == selected,
-              tone: i == selected
-                  ? PanelButtonTone.selected
-                  : PanelButtonTone.plain,
-              label: l10n.deviceEditorTab(tab.name),
-              onTap: () => widget.onSelected(i),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// One tab's rows: each named on the left, its controls in five columns.
-class _TabPanel extends StatelessWidget {
-  const new({required this.layout, required this.rows, required this.state});
-
-  final DeviceEditorLayout layout;
-  final List<EditorRow> rows;
-  final DeviceEditorState state;
-
-  /// The first column's left edge in the panel.
-  static const double columnsLeft = 257;
-
-  /// One column's width.
-  static const double columnWidth = 292;
-
-  /// The gap between columns.
-  static const double gap = 24;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    return SizedBox(
-      width: DeviceEditorPage.panelWidth - 2,
-      height: DeviceEditorPage.panelHeight(rows.length) - 2,
-      child: Stack(
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            Positioned(
-              left: 32,
-              top: 72 + i * DeviceEditorPage.rowPitch,
-              height: LoopSlider.height,
-              width: columnsLeft - 40,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: PanelText(
-                  l10n.deviceEditorRow(row.label),
-                  size: 24,
-                  color: surface.panelQuiet,
-                ),
-              ),
-            ),
-            for (final control in row.controls)
-              if (state.parameter(control.parameter) case final parameter?
-                  when editorShows(control, state.values))
-                Positioned(
-                  left: columnsLeft - 1 + control.column * (columnWidth + gap),
-                  top: 37 + i * DeviceEditorPage.rowPitch,
-                  child: _ControlView(
-                    key: Key('editor_control_${control.parameter}'),
-                    layout: layout,
-                    control: control,
-                    parameter: parameter,
-                    value: state.values[control.parameter] ?? parameter.min,
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: context.stagePalette.block,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: SingleChildScrollView(
+        controller: _scroll,
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          spacing: 6,
+          children: [
+            for (final (i, name) in widget.tabs.indexed)
+              BoardTappable(
+                key: Key('editor_tab_$name'),
+                semanticLabel: l10n.deviceEditorTab(name),
+                selected: i == widget.selected,
+                radius: 11,
+                onTap: () => widget.onSelected(i),
+                builder: (context, pressed) => AnimatedContainer(
+                  duration: pressed
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: i == widget.selected
+                        ? context.stagePalette.ink
+                        : pressed
+                        ? context.stagePalette.buttonPressed
+                        : null,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: BoardText(
+                    l10n.deviceEditorTab(name),
+                    size: 24,
+                    weight: FontWeight.w800,
+                    color: i == widget.selected
+                        ? context.stagePalette.band
+                        : context.stagePalette.muted,
                   ),
                 ),
+              ),
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-/// One control: its label (and a slider's readout) over the control.
-class _ControlView extends StatelessWidget {
+/// One tab's body: Main's drawing and eight tiles, a tab's drawing and
+/// sections, or the device's own panel (modulation, drawn wave, slots).
+class _Body extends StatelessWidget {
   const new({
     required this.layout,
-    required this.control,
-    required this.parameter,
-    required this.value,
+    required this.tab,
+    required this.main,
+    required this.more,
+    required this.state,
     super.key,
   });
 
   final DeviceEditorLayout layout;
-  final EditorControl control;
-  final AbletonParameter parameter;
-  final double value;
+
+  /// The device's tab, or null for Main.
+  final EditorTab? tab;
+  final List<EditorMainControl> main;
+  final bool more;
+  final DeviceEditorState state;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final width =
-        control.span * _TabPanel.columnWidth +
-        (control.span - 1) * _TabPanel.gap;
-    final label = l10n.deviceEditorControl(control.label);
-    return SizedBox(
-      width: width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 26,
-            child: Row(
-              children: [
-                Expanded(child: PanelText(label, size: 21)),
-                if (control.kind == EditorControlKind.slider)
-                  PanelText(
-                    control.readout(value),
-                    size: 20,
-                    mono: true,
-                    color: surface.panelValue,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 9),
-          SizedBox(
-            height: LoopSlider.height,
-            child: switch (control.kind) {
-              EditorControlKind.slider => _Slider(
-                control: control,
-                parameter: parameter,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.picker => _Picker(
-                control: control,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.selector => _Selector(
-                layout: layout,
-                control: control,
-                value: value,
-                width: width,
-              ),
-              EditorControlKind.check => _Check(
-                control: control,
-                value: value,
-                label: label,
-              ),
-              EditorControlKind.stepper => _Stepper(
-                control: control,
-                parameter: parameter,
-                value: value,
-                label: label,
-              ),
+    final focused = EditorEncoderScope.of(context).value?.id;
+    final tab = this.tab;
+    switch (tab?.panel) {
+      case EditorTabPanel.modulation:
+        return ModulationPanel(
+          layout: layout,
+          matrix: tab!.matrix!,
+          state: state,
+        );
+      case EditorTabPanel.drawnWave:
+        return OperatorWavePanel(layout: layout, state: state);
+      case EditorTabPanel.slots:
+        return SlotsPanel(layout: layout, slots: tab!.slots!, state: state);
+      case EditorTabPanel.rows || null:
+        break;
+    }
+    final List<EditorSection> sections;
+    final EditorSection? drawn;
+    final Map<String, String> sectionOf;
+    if (tab == null) {
+      sections = [
+        EditorSection('', [for (final m in main) m.control]),
+      ];
+      sectionOf = {for (final m in main) m.control.parameter: m.section};
+      final cutoff = main
+          .where((m) => editorRoleOf(m.control) == EditorRole.cutoff)
+          .firstOrNull;
+      drawn = cutoff == null
+          ? null
+          : EditorSection(cutoff.section, [
+              for (final m in main)
+                if (m.section == cutoff.section) m.control,
+            ]);
+    } else {
+      sections = editorSections(tab.rows, more: more, values: state.values);
+      sectionOf = const {};
+      // The oscillators as cards (InstrOsc).
+      if (tab.name == 'oscillators') {
+        return EditorOscillatorCards(
+          layout: layout,
+          sections: sections,
+          state: state,
+        );
+      }
+      final drawable = [
+        for (final section in sections)
+          if (editorPictureOf(editorRoles(section.controls)) != null) section,
+      ];
+      drawn =
+          drawable
+              .where((s) => s.controls.any((c) => c.parameter == focused))
+              .firstOrNull ??
+          drawable.firstOrNull;
+    }
+    final roles = drawn == null ? null : editorRoles(drawn.controls);
+    final picture = roles == null ? null : editorPictureOf(roles);
+    final name = drawn == null || drawn.label.isEmpty
+        ? l10n.deviceEditorTab(tab?.name ?? 'filter')
+        : l10n.deviceEditorRow(drawn.label);
+    final columns = picture == null ? 5 : 4;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        if (picture != null && roles != null && drawn != null)
+          EditorPictureView(
+            key: ValueKey(('editor_picture', drawn.label)),
+            picture: picture,
+            roles: {
+              for (final MapEntry(key: role, value: control) in roles.entries)
+                if (picture == EditorPicture.envelope ||
+                    role == EditorRole.cutoff ||
+                    role == EditorRole.resonance)
+                  role: control,
             },
+            section: drawn.label,
+            caption: tab == null
+                ? name
+                : picture == EditorPicture.envelope
+                ? l10n.deviceEditorDragCaption(name)
+                : l10n.deviceEditorDragPointCaption(name),
+            state: state,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A number: the panel slider over the parameter's range, on its scale.
-/// Moving drafts it, letting go writes it, Back mid-edit drops it.
-class _Slider extends StatelessWidget {
-  const new({
-    required this.control,
-    required this.parameter,
-    required this.value,
-    required this.width,
-    required this.label,
-  });
-
-  final EditorControl control;
-  final AbletonParameter parameter;
-  final double value;
-  final double width;
-  final String label;
-
-  double _valueAt(double position) =>
-      editorValueAt(control, position, min: parameter.min, max: parameter.max);
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<DeviceEditorCubit>();
-    return LoopSlider(
-      tone: LoopSliderTone.panel,
-      width: width,
-      value: editorPosition(
-        control,
-        value,
-        min: parameter.min,
-        max: parameter.max,
-      ),
-      semanticLabel: label,
-      semanticValueBuilder: (p) => control.readout(_valueAt(p)),
-      onChanged: (p) => cubit.move(control.parameter, _valueAt(p)),
-      onChangeEnd: (p) =>
-          unawaited(cubit.commit(control.parameter, _valueAt(p))),
-      onEditCancel: (_) => cubit.cancel(),
-    );
-  }
-}
-
-/// A choice of more than four: the option's name, opening the list.
-class _Picker extends StatelessWidget {
-  const new({
-    required this.control,
-    required this.value,
-    required this.width,
-    required this.label,
-  });
-
-  final EditorControl control;
-  final double value;
-  final double width;
-  final String label;
-
-  Future<void> _choose(BuildContext context) async {
-    final l10n = context.l10n;
-    final cubit = context.read<DeviceEditorCubit>();
-    final names = control.options(l10n);
-    final chosen = await showPedalChoicePicker<int>(
-      context,
-      title: label,
-      current: value.round(),
-      groups: [
-        PedalChoiceGroup(
-          label: label,
-          id: control.parameter,
-          choices: [
-            for (var i = 0; i < names.length; i++)
-              PedalChoice(value: i, label: names[i], id: '$i'),
-          ],
-        ),
-      ],
-    );
-    if (chosen != null) await cubit.commit(control.parameter, chosen.value * 1);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final names = control.options(context.l10n);
-    final name = names[value.round().clamp(0, names.length - 1)];
-    return PanelButton(
-      width: width,
-      height: LoopSlider.height,
-      padding: 20,
-      alignStart: true,
-      semanticLabel: '$label, $name',
-      onTap: () => unawaited(_choose(context)),
-      child: Row(
-        children: [
-          Expanded(child: PanelText(name, size: 22)),
-          Icon(LucideIcons.chevronRight, size: 22, color: surface.frameText),
-        ],
-      ),
-    );
-  }
-}
-
-/// A choice of four or fewer: the segmented selector.
-class _Selector extends StatelessWidget {
-  const new({
-    required this.layout,
-    required this.control,
-    required this.value,
-    required this.width,
-  });
-
-  final DeviceEditorLayout layout;
-  final EditorControl control;
-  final double value;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<DeviceEditorCubit>();
-    final names = control.options(context.l10n);
-    final count = names.length;
-    return PanelSegment<int>(
-      height: LoopSlider.height,
-      values: [for (var i = 0; i < count; i++) i],
-      widths: [for (var i = 0; i < count; i++) (width - 10) / count],
-      labelOf: (i) => names[i],
-      keyOf: (i) => Key('editor_option_${control.parameter}_$i'),
-      selected: value.round(),
-      onSelected: (i) {
-        // A mode hides the other modes' controls: one of them being
-        // dragged would never be let go.
-        if (cubit.state.moving case final moving?
-            when layout.hides(control, i, moving)) {
-          cubit.dropMove();
-        }
-        unawaited(cubit.commit(control.parameter, i * 1));
-      },
-    );
-  }
-}
-
-/// A switch: the check square with On or Off.
-class _Check extends StatelessWidget {
-  const new({required this.control, required this.value, required this.label});
-
-  final EditorControl control;
-  final double value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    final cubit = context.read<DeviceEditorCubit>();
-    final on = value >= 0.5;
-    return Row(
-      children: [
-        PanelButton(
-          width: LoopSlider.height,
-          height: LoopSlider.height,
-          tone: on ? PanelButtonTone.selected : PanelButtonTone.quiet,
-          selected: on,
-          icon: on ? LucideIcons.check : null,
-          semanticLabel: label,
-          onTap: () =>
-              unawaited(cubit.commit(control.parameter, on ? 0.0 : 1.0)),
-        ),
-        const SizedBox(width: 16),
-        PanelText(
-          on ? l10n.toggleOn : l10n.toggleOff,
-          size: 21,
-          color: on ? surface.frameText : surface.panelQuiet,
-        ),
-      ],
-    );
-  }
-}
-
-/// A whole number: minus and plus with the value between them.
-class _Stepper extends StatelessWidget {
-  const new({
-    required this.control,
-    required this.parameter,
-    required this.value,
-    required this.label,
-  });
-
-  final EditorControl control;
-  final AbletonParameter parameter;
-  final double value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    final cubit = context.read<DeviceEditorCubit>();
-    final step = value.roundToDouble();
-    return Row(
-      children: [
-        PanelButton(
-          key: const Key('editor_step_down'),
-          width: 48,
-          height: 48,
-          tone: PanelButtonTone.quiet,
-          icon: LucideIcons.minus,
-          semanticLabel: '$label, ${l10n.deviceEditorStepDown}',
-          onTap: step > parameter.min
-              ? () => unawaited(cubit.commit(control.parameter, step - 1))
-              : null,
-        ),
         Expanded(
-          child: PanelText(
-            control.readout(value),
-            size: 20,
-            mono: true,
-            color: surface.panelValue,
-            align: TextAlign.center,
+          child: EditorSections(
+            layout: layout,
+            sections: sections,
+            state: state,
+            columns: columns,
+            fill: EditorSections.fits(sections, columns),
+            named: tab == null,
+            sectionOf: sectionOf,
           ),
-        ),
-        PanelButton(
-          key: const Key('editor_step_up'),
-          width: 48,
-          height: 48,
-          tone: PanelButtonTone.quiet,
-          icon: LucideIcons.plus,
-          semanticLabel: '$label, ${l10n.deviceEditorStepUp}',
-          onTap: step < parameter.max
-              ? () => unawaited(cubit.commit(control.parameter, step + 1))
-              : null,
         ),
       ],
     );
   }
 }
 
-/// The feedback line: the control being moved, or Saved, on the left; why
-/// the instrument may be silent, else the hint, on the right.
-class _EditorFeedback extends StatelessWidget {
+/// The encoder strip (InstrMain): the ring at where the control stands,
+/// its name, and how to turn it; before a control is touched, why the
+/// instrument may be silent.
+class _EncoderStrip extends StatelessWidget {
   const new({
     required this.instrument,
     required this.state,
     required this.layout,
   });
 
-  final DeviceEditorLayout layout;
   final Instrument instrument;
   final DeviceEditorState state;
+  final DeviceEditorLayout layout;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
+    final target = EditorEncoderScope.of(context).value;
     final reasons = watchSilentReasons(context, instrument);
-    final moving = state.moving;
-    final control = moving == null ? null : layout.controls[moving]?.label;
-    final status = control != null
-        ? l10n.deviceEditorChanging(l10n.deviceEditorControl(control))
-        : state.saveFailed
-        ? l10n.deviceEditorNotSaved
-        : l10n.deviceEditorSaved;
-    return Row(
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: moving != null
-                ? surface.panelSelectedLine
-                : state.saveFailed
-                ? surface.warning
-                : surface.frameControlLine,
+    final hint =
+        target?.hint ??
+        (reasons.isEmpty
+            ? ''
+            : silentReasonsLine(context, instrument, reasons));
+    final action = target?.action;
+    // The sources that can move the control: Segno's own, and any other a
+    // preset already set. Those that move it come first, as the board
+    // lists them.
+    bool moves(EditorModulation source) =>
+        (state.values[source.amount.parameter] ?? 0) != 0;
+    final candidates = [
+      for (final source
+          in layout.modulation[target?.id] ?? const <EditorModulation>[])
+        if (source.offered || moves(source)) source,
+    ];
+    final sources = [
+      ...candidates.where(moves),
+      ...candidates.where((source) => !moves(source)),
+    ];
+    return Container(
+      key: const Key('editor_encoder'),
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      decoration: BoxDecoration(
+        color: context.stagePalette.focusFill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.stagePalette.accent, width: 2),
+      ),
+      child: Row(
+        spacing: 18,
+        children: [
+          SizedBox.square(
+            dimension: 44,
+            child: CustomPaint(
+              painter: _RingPainter(
+                target == null ? 0 : target.positionOf(state),
+                stagePalette: context.stagePalette,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        PanelText(
-          status,
-          key: const Key('editor_feedback'),
-          size: 21,
-          color: state.saveFailed && moving == null ? surface.warning : null,
-        ),
-        const SizedBox(width: 32),
-        Expanded(
-          child: PanelText(
-            reasons.isEmpty
-                ? l10n.deviceEditorHint
-                : silentReasonsLine(context, instrument, reasons),
-            key: const Key('editor_reasons'),
-            size: 19,
-            color: surface.frameCrumb,
-            align: TextAlign.right,
+          BoardText(
+            l10n.deviceEditorEncoder,
+            size: 24,
+            color: context.stagePalette.muted,
           ),
-        ),
-      ],
+          Flexible(
+            child: BoardText(
+              target?.label ?? l10n.deviceEditorNoTarget,
+              key: const Key('editor_feedback'),
+              size: 28,
+              weight: FontWeight.w700,
+              color: target == null
+                  ? context.stagePalette.muted
+                  : context.stagePalette.ink,
+            ),
+          ),
+          Expanded(
+            child: BoardText(
+              hint,
+              key: const Key('editor_reasons'),
+              size: 22,
+              color: context.stagePalette.muted,
+              align: TextAlign.end,
+            ),
+          ),
+          ?action,
+          if (target != null && sources.isNotEmpty)
+            BoardButton(
+              key: const Key('editor_modulate'),
+              label: l10n.deviceEditorModulate,
+              height: 52,
+              onTap: () => unawaited(
+                showModulateSheet(context, control: target, sources: sources),
+              ),
+            ),
+        ],
+      ),
     );
   }
+}
+
+/// The encoder's ring: a 6 px track with the arc to [position].
+class _RingPainter extends CustomPainter {
+  const new(this.position, {required this.stagePalette});
+
+  final StagePalette stagePalette;
+
+  final double position;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: 17);
+    canvas.drawCircle(
+      rect.center,
+      17,
+      Paint()
+        ..color = stagePalette.focusTrack
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6,
+    );
+    if (position <= 0) return;
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      2 * math.pi * position.clamp(0.0, 1.0),
+      false,
+      Paint()
+        ..color = stagePalette.accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.position != position || old.stagePalette != stagePalette;
 }

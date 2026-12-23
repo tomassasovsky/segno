@@ -110,18 +110,86 @@ class InstrumentSettings {
   /// The instruments transaction.
   final SettingsOwner<InstrumentsWorkingCopy, String?> owner;
 
-  /// Whether the device editor shows its touch keyboard: remembered while
-  /// the console is on, never saved (hidden at start).
-  bool editorKeyboard = false;
-
   /// The owners in the registry's fixed order.
   List<SettingsOwner<Object, Object?>> get owners => [owner];
 
   /// The stored definitions.
   InstrumentsWorkingCopy get confirmed => owner.durable;
 
-  /// Restores the stored definitions into the engine.
-  Future<void> load() => owner.load();
+  /// Restores the stored definitions into the engine, and reads the saved
+  /// sounds.
+  Future<void> load() async {
+    await owner.load();
+    await _loadSavedSounds();
+  }
+
+  final _savedSounds = StreamController<List<SavedSound>>.broadcast();
+  List<SavedSound> _saved = const [];
+
+  /// The sounds saved from the editor (Save as sound), oldest first.
+  List<SavedSound> get savedSounds => _saved;
+
+  /// [savedSounds] each time a sound is saved.
+  Stream<List<SavedSound>> get savedSoundsChanges => _savedSounds.stream;
+
+  Future<void> _loadSavedSounds() async {
+    try {
+      _saved = decodeSavedSounds(await _settings.loadSavedSounds());
+    } on FormatException {
+      // A record this build cannot read lists nothing; the next save
+      // replaces it.
+      _saved = const [];
+    }
+    _savedSounds.add(_saved);
+  }
+
+  /// The last [saveSound] still writing; the next one waits for it.
+  Future<void> _saving = Future.value();
+
+  /// Adds a copy of [sound] to the saved sounds as [name] (numbered when a
+  /// saved sound has it), and stores the list. False when the write failed;
+  /// the list is then as it was. Saves run one at a time, each from the
+  /// list the one before left, so two quick saves keep both copies.
+  Future<bool> saveSound({required String name, required AbletonSound sound}) {
+    final saved = _saving.then((_) => _saveSound(name: name, sound: sound));
+    // A save that throws does not stop the ones after it.
+    _saving = saved.then<void>((_) {}, onError: (Object _) {});
+    return saved;
+  }
+
+  Future<bool> _saveSound({
+    required String name,
+    required AbletonSound sound,
+  }) async {
+    final taken = {for (final s in _saved) s.name};
+    var unique = name;
+    for (var n = 2; taken.contains(unique); n++) {
+      unique = '$name $n';
+    }
+    final next = List<SavedSound>.unmodifiable([
+      ..._saved,
+      SavedSound(
+        id: _mintId(),
+        name: unique,
+        // The copy plays under its own name.
+        sound: AbletonSound(
+          device: sound.device,
+          presetName: unique,
+          values: sound.values,
+          wavetables: sound.wavetables,
+          zones: sound.zones,
+        ),
+      ),
+    ]);
+    try {
+      await _settings.saveSavedSounds(encodeSavedSounds(next));
+    } on Object {
+      return false;
+    }
+    _saved = next;
+    _savedSounds.add(next);
+    return true;
+  }
 
   /// Adds an instrument named [name] playing [soundId] with its defaults in
   /// the first free slot, or says why it cannot; [_addSound] says how.
@@ -130,7 +198,7 @@ class InstrumentSettings {
   >
   add({required String soundId, required String name}) {
     final defaults = repository.soundDefaults(soundId);
-    if (defaults == null) return Future.value(_addRejected);
+    if (defaults == null) return Future.syncValue(_addRejected);
     return _addSound(PatchSound(id: soundId, params: defaults), name);
   }
 
@@ -142,7 +210,7 @@ class InstrumentSettings {
     ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
   >
   addAbletonPreset({required AbletonSound sound, required String name}) {
-    if (!repository.plays(sound)) return Future.value(_addRejected);
+    if (!repository.plays(sound)) return Future.syncValue(_addRejected);
     return _addSound(sound, name);
   }
 
@@ -210,6 +278,7 @@ class InstrumentSettings {
   bool get auditioningNew => _audition != null;
 
   /// Auditions [sound] as a new instrument, saving nothing, holding [note]
+  /// (when given)
   /// until [discardNewAudition]: the repository loads it in the first free
   /// slot ([InstrumentRepository.auditionNew]) and the looper opens that
   /// source's live monitor to outputs 1-2 in the engine alone
@@ -217,7 +286,7 @@ class InstrumentSettings {
   /// saves it. The level stays the source's own (unity on a free slot), as
   /// it is the mix's and the mix saves what it is given. A refusal leaves
   /// nothing playing.
-  NewAudition auditionNew(Sound sound, {required int note}) {
+  NewAudition auditionNew(Sound sound, {int? note}) {
     discardNewAudition();
     final slot = repository.auditionNew(sound);
     if (slot == null) {
@@ -235,7 +304,9 @@ class InstrumentSettings {
     }
     _audition = (
       source: source,
-      token: repository.notes.press(InstrumentRepository.newAuditionId, [note]),
+      token: note == null
+          ? null
+          : repository.notes.press(InstrumentRepository.newAuditionId, [note]),
     );
     return NewAudition.playing;
   }
@@ -368,7 +439,7 @@ class InstrumentSettings {
   Future<SettingOutcome> chooseSound(String id, String soundId) {
     final defaults = repository.soundDefaults(soundId);
     if (defaults == null) {
-      return Future.value(const SettingOutcome(SettingStatus.rejected));
+      return Future.syncValue(const SettingOutcome(SettingStatus.rejected));
     }
     return _edit(
       id,
@@ -382,7 +453,7 @@ class InstrumentSettings {
   /// is applied. Rejected when this build cannot play it.
   Future<SettingOutcome> chooseAbletonPreset(String id, AbletonSound sound) {
     if (!repository.plays(sound)) {
-      return Future.value(const SettingOutcome(SettingStatus.rejected));
+      return Future.syncValue(const SettingOutcome(SettingStatus.rejected));
     }
     return _edit(id, (i) => i.copyWith(sound: sound));
   }
@@ -395,7 +466,7 @@ class InstrumentSettings {
     final patch = repository.state.drafts[id];
     final values = repository.state.deviceDrafts[id];
     if (patch == null && values == null) {
-      return Future.value(const SettingOutcome(SettingStatus.applied));
+      return Future.syncValue(const SettingOutcome(SettingStatus.applied));
     }
     final drafted = repository.workingCopy.byId(id)?.sound;
     return _edit(
@@ -429,6 +500,11 @@ class InstrumentSettings {
   /// has that parameter ([InstrumentRepository.setDeviceParamDraft]).
   EngineResult setDeviceParam(String id, String name, double value) =>
       repository.setDeviceParamDraft(id, name, value);
+
+  /// Drafts several device parameters of [id] together, as [setDeviceParam]
+  /// does one ([InstrumentRepository.setDeviceParamDrafts]).
+  EngineResult setDeviceParams(String id, Map<String, double> values) =>
+      repository.setDeviceParamDrafts(id, values);
 
   /// The setting (0..100) of [at] as it plays, without drafts and auditions;
   /// null when its instrument is gone, plays a sound without that parameter,
@@ -541,7 +617,10 @@ class InstrumentSettings {
   }
 
   /// Ends the owner.
-  Future<void> close() => owner.close();
+  Future<void> close() async {
+    await _savedSounds.close();
+    await owner.close();
+  }
 
   Future<SettingOutcome> _edit(
     String id,

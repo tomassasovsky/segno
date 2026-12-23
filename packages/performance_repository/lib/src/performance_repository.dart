@@ -67,9 +67,7 @@ class PerformanceRepository {
   /// trusts a take's files. The composition root supplies it. An empty id
   /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853). [_revealFolder] opens a
-  /// take's folder in the host's file manager; the composition root passes
-  /// the platform's, and without one [revealTake] does nothing.
+  /// each arm snapshot a start puts back (#1853).
   new({
     required this._engine,
     required this._exportsRoot,
@@ -82,7 +80,6 @@ class PerformanceRepository {
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
-    this._revealFolder,
   });
 
   final AudioEngine _engine;
@@ -95,13 +92,6 @@ class PerformanceRepository {
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
-  final Future<void> Function(String path)? _revealFolder;
-
-  /// Opens the take folder at [path] in the host's file manager: Finder on
-  /// macOS, the desktop's file manager elsewhere.
-  Future<void> revealTake(String path) async {
-    await _revealFolder?.call(path);
-  }
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on
@@ -1980,7 +1970,9 @@ class PerformanceRepository {
   /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
   /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
   /// `deferred: true` lane entries instead of exporting (D-SNAP) — its buffer
-  /// is being written by the audio thread and exporting it would tear.
+  /// is being written by the audio thread and exporting it would tear. The
+  /// disarm pass also defers a track whose last overdub is still being
+  /// finished.
   /// [stampTakeId] writes each track's settled take id onto its lane-0 entry
   /// as `takeId` (#819). Only the DISARM pass sets it: the offline renderer
   /// consumes `takeId` solely from `disarmSnapshot.tracks`, so an arm-time
@@ -1999,7 +1991,10 @@ class PerformanceRepository {
       final track = snapshot.tracks[channel];
       final capturing =
           track.state == engine.TrackState.recording ||
-          track.state == engine.TrackState.overdubbing;
+          track.state == engine.TrackState.overdubbing ||
+          // At disarm this is the image the stem ends on, so a pass still
+          // fading out after its punch-out must not be exported (SEG-50).
+          (stampTakeId && track.layerInFlight);
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];

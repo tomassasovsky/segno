@@ -64,6 +64,15 @@ extension FxLabels on AppLocalizations {
     // Smart Tune's reference reads to a tenth, as the Looper X shows it:
     // its whole range is 40 Hz, and A = 441 or 442 is what it is for.
     if (p.key == 'reference') return fxValueHzFine(tenths);
+    // The Harmonizer's voices are late by whole milliseconds.
+    if (p.key case 'voice_1_delay_ms' || 'voice_2_delay_ms') {
+      return fxValueMs(value.round());
+    }
+    // A rate set by time goes down to a twentieth of a hertz.
+    if (p.key case 'lfo_hz' || 'pumper_hz') {
+      final hundredths = (value * 100).round() / 100;
+      if (hundredths < 10) return fxValueHzFiner(hundredths);
+    }
     return switch (p.unit) {
       FxParamUnit.percent => fxValuePercent(value.round()),
       FxParamUnit.ms =>
@@ -128,6 +137,16 @@ extension FxLabels on AppLocalizations {
     ('slicer_step', final i) => _slicerSteps[i],
     ('lfo_rate', final i) => _lfoRates[i],
     ('delay_time', final i) => _delayTimes[i],
+    (
+      'delay_time_mode' ||
+          'voice_1_delay_mode' ||
+          'voice_2_delay_mode' ||
+          'lfo_time_mode' ||
+          'pumper_time_mode' ||
+          'slicer_time_mode',
+      final i,
+    ) =>
+      i == 0 ? fxTimeByNote : fxTimeByTime,
     ('delay_mode', final i) => _delayModes[i],
     ('cabinet', final i) => _cabinets[i],
     // The Looper X's rack modules, named as it names them, as the
@@ -139,6 +158,8 @@ extension FxLabels on AppLocalizations {
     ('er_room', final i) => _rooms[4 + i],
     ('scale_root', final i) => _notes[i],
     ('scale_type', final i) => _scaleTypes[i],
+    ('tracking', final i) => _trackings[i],
+    ('audio_type', final i) => _audioTypes[i],
     // The Harmonizer's choices, as the Looper X names them.
     ('harm_mode', 0) => 'Auto',
     ('harm_mode', _) => 'Scale',
@@ -199,6 +220,9 @@ extension FxLabels on AppLocalizations {
     'A_B_C<',
     'AB<<',
     '<<<<',
+    'AABB Fd1',
+    'AABB Fd2',
+    'AABB Fd3',
   ];
 
   /// The Slicer's step note values, in its step's order.
@@ -363,6 +387,27 @@ extension FxLabels on AppLocalizations {
     'PHILHARMONIC',
     'CONCERT HALL',
     'CHURCH',
+    'OPERA HOUSE',
+    'VINTAGE 1',
+    'VINTAGE 2',
+  ];
+
+  /// How sure the Smart Tune has to be of a note, as the Looper X names it.
+  static const List<String> _trackings = [
+    'Unworried',
+    'Default',
+    'Selective',
+    'Picky',
+    'Blind',
+  ];
+
+  /// The range of notes the Smart Tune looks in, as the Looper X names it.
+  static const List<String> _audioTypes = [
+    'Very Low',
+    'Low',
+    'Mid',
+    'High',
+    'Very High',
   ];
 
   /// The Mod's modes, as the Looper X names them: the Guitar Rack's three,

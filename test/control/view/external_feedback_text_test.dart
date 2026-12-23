@@ -13,9 +13,9 @@ void main() {
   const names = ['Drums', 'Bass'];
   const chain = FxChainTarget(FxAddress(stage: FxStage.track));
 
-  ({String title, String? body, List<({String label, String value})> rows})
-  text(ExternalFeedback feedback) =>
-      externalFeedbackText(l10n, names, rig, feedback);
+  ({String title, String? body, List<ExternalFeedbackRow> rows}) text(
+    ExternalFeedback feedback,
+  ) => externalFeedbackText(l10n, names, rig, feedback);
 
   group('externalFeedbackText (SEG-116)', () {
     test('an action reads as its assignment does', () {
@@ -27,11 +27,7 @@ void main() {
             ],
           ),
         ),
-        (
-          title: 'New session',
-          body: null,
-          rows: const <({String label, String value})>[],
-        ),
+        (title: 'New session', body: null, rows: const <ExternalFeedbackRow>[]),
       );
     });
 
@@ -50,11 +46,7 @@ void main() {
             ],
           ),
         ),
-        (
-          title: 'Bass · Mute',
-          body: null,
-          rows: const <({String label, String value})>[],
-        ),
+        (title: 'Bass · Mute', body: null, rows: const <ExternalFeedbackRow>[]),
       );
       expect(
         text(
@@ -64,28 +56,33 @@ void main() {
             ],
           ),
         ),
-        (
-          title: 'Bass · Undo',
-          body: null,
-          rows: const <({String label, String value})>[],
-        ),
+        (title: 'Bass · Undo', body: null, rows: const <ExternalFeedbackRow>[]),
       );
     });
 
     test('an effect turned on names where it sits, then On', () {
-      expect(text(ExternalFeedback(powers: {chain: true})), (
-        title: 'Drums · Every effect',
-        body: 'On',
-        rows: const <({String label, String value})>[],
-      ));
+      final result = text(ExternalFeedback(powers: {chain: true}));
+      expect(result.title, 'Drums · Every effect');
+      expect(result.body, 'On');
+      expect(result.rows, [
+        (
+          label: 'Drums · Every effect',
+          value: 'On',
+          channel: 0,
+          short: 'Every effect',
+        ),
+      ]);
     });
 
     test('a value names its place and control, then the value', () {
-      expect(text(ExternalFeedback(values: {const TrackVolumeTarget(1): 0})), (
-        title: 'Bass · Volume',
-        body: '−∞',
-        rows: const <({String label, String value})>[],
-      ));
+      final result = text(
+        ExternalFeedback(values: {const TrackVolumeTarget(1): 0}),
+      );
+      expect(result.title, 'Bass · Volume');
+      expect(result.body, '−∞');
+      expect(result.rows, [
+        (label: 'Bass · Volume', value: '−∞', channel: 1, short: 'Volume'),
+      ]);
     });
 
     test('several targets have a heading and explicit rows', () {
@@ -101,9 +98,14 @@ void main() {
       expect(result.title, '3 targets changed');
       expect(result.body, isNull);
       expect(result.rows, [
-        (label: 'Drums · Every effect', value: 'Off'),
-        (label: 'Drums · Volume', value: '−∞'),
-        (label: 'Bass · Volume', value: '−∞'),
+        (
+          label: 'Drums · Every effect',
+          value: 'Off',
+          channel: 0,
+          short: 'Every effect',
+        ),
+        (label: 'Drums · Volume', value: '−∞', channel: 0, short: 'Volume'),
+        (label: 'Bass · Volume', value: '−∞', channel: 1, short: 'Volume'),
       ]);
     });
 
@@ -120,8 +122,18 @@ void main() {
       expect(result.title, 'New session · 2 targets changed');
       expect(result.body, isNull);
       expect(result.rows, [
-        (label: 'Drums · Every effect', value: 'On'),
-        (label: 'Bass · Volume', value: '−27.0 dB'),
+        (
+          label: 'Drums · Every effect',
+          value: 'On',
+          channel: 0,
+          short: 'Every effect',
+        ),
+        (
+          label: 'Bass · Volume',
+          value: '−27.0 dB',
+          channel: 1,
+          short: 'Volume',
+        ),
       ]);
     });
   });

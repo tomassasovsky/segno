@@ -47,6 +47,8 @@
  *   ./bench_fx_cpu.sh --racks              # each rack as built today on one
  *                                          # input, against its budget
  *   ./bench_fx_cpu.sh --table              # each kind's admission charge
+ *   ./bench_fx_cpu.sh --outputs            # the output buses' non-finite
+ *                                          # guard (SEG-73)
  *   ./bench_fx_cpu.sh --table --only octaver,psola  # some kinds' alone
  *   ./bench_fx_cpu.sh --kind comp          # or transient, hpgate, doubler,
  *                                          # chorus, wah, overdrive,
@@ -176,7 +178,7 @@ static void dynamics_entry(le_fx_recipe* r, int s, int32_t kind) {
     /* BOX, the room with the most early taps (63 and 64 a side). The Drum
      * rooms run fewer (49 and 50) plus their ER taps and the low cut, and
      * cost no more than BOX on the M4 bench (#1479). */
-    r->params[s][2] = 3.0f / 15.0f;
+    r->params[s][2] = 3.0f / 18.0f;
   } else if (kind == LE_FX_SLICER) {
     r->params[s][0] = 15.0f / 19.0f; /* AB<<: replays and reversals */
     r->params[s][1] = 1.0f / 8.0f;   /* 1/4T: reads far back in the ring */
@@ -535,11 +537,11 @@ static int run_racks(const bench_opts* o, float* src, int32_t frames,
  * racks' p99.9: a share of eight is steadier there). Prints a row per kind,
  * then the charges (looper_repository, fx_cost.dart, #1508, #1724), each
  * per frame at this run's rate and period. The kinds whose work depends on
- * the setting (the phase vocoder's, the oversampled Overdrive, Distortion,
- * Vinyl and Amp+Cab, #1547) go to kFxSettingCostNs at this setting's
- * column, PSOLA and the Smart Tune to kFxPsolaCostNs; every other kind
- * charges kFxKindCostNs, the largest of its runs at the settings the Device
- * page offers. Run it paced on the console; elsewhere the numbers are only
+ * the setting (the phase vocoder's, the oversampled Overdrive, Distortion
+ * and Amp+Cab, #1547) go to kFxSettingCostNs at this setting's column, PSOLA
+ * and the Smart Tune to kFxPsolaCostNs; every other kind charges
+ * kFxKindCostNs, the largest of its runs at the settings the Device page
+ * offers. Run it paced on the console; elsewhere the numbers are only
  * a proxy. */
 typedef struct {
   const char* name;
@@ -671,7 +673,7 @@ static int run_table(const bench_opts* o, float* src, int32_t frames,
   for (size_t k = 0; k < sizeof(k_table) / sizeof(k_table[0]); ++k) {
     if (ns[k] >= 0.0) printf(" %s=%.0f", k_table[k].name, ns[k]);
   }
-  printf("\n(octaver, whammy, dualoct, overdrive, distortion, vinyl and "
+  printf("\n(octaver, whammy, dualoct, overdrive, distortion and "
          "ampcab: kFxSettingCostNs at %d Hz / %d; psola and smarttune: "
          "kFxPsolaCostNs)\n",
          o->rate, (int)o->period);
@@ -679,7 +681,64 @@ static int run_table(const bench_opts* o, float* src, int32_t frames,
   return 0;
 }
 
+/* --outputs: the output buses' non-finite guard (SEG-73). The first rows are
+ * the per-frame check with nothing on the outputs, on one pair and on all of
+ * them; compare them with a build whose obus_finite returns x at once. The
+ * last two are a full chain of delays on pair 0, fed the source and then fed a
+ * NaN in every block, which must cost the same. */
+static int run_outputs(const bench_opts* o, const float* src, int blocks,
+                       int warm) {
+  static const struct {
+    const char* name;
+    int buses, slots, bad;
+  } rows[] = {{"1 pair", 1, 0, 0},
+              {"all pairs", LE_MAX_OUTPUT_BUSES, 0, 0},
+              {"delays", 1, LE_FX_MAX, 0},
+              {"delays, NaN fed", 1, LE_FX_MAX, 1}};
+  printf("bench_fx_cpu: output guard, %s, %d Hz, %d-frame periods (deadline "
+         "%.1f us), %d timed blocks%s\n",
+         g_cpu_name, o->rate, o->period, g_budget_us, blocks,
+         g_paced ? ", paced" : "");
+  printf("| outputs         | mean us |  p50 us | p99.9 us |  max us | faults |\n");
+  printf("|-----------------|---------|---------|----------|---------|--------|\n");
+  for (size_t k = 0; k < sizeof(rows) / sizeof(rows[0]); ++k) {
+    rig r;
+    memset(&r, 0, sizeof(r));
+    r.period = o->period;
+    r.e = le_engine_create();
+    const int out_ch = 2 * rows[k].buses;
+    r.in = (float*)calloc((size_t)o->period * 2, sizeof(float));
+    r.out = (float*)calloc((size_t)o->period * (size_t)out_ch, sizeof(float));
+    int ok = r.e != NULL && r.in != NULL && r.out != NULL &&
+             le_engine_configure(r.e, o->rate, 2, out_ch, o->rate) == LE_OK &&
+             le_engine_set_monitor_input(r.e, 0, 1) == LE_OK &&
+             le_engine_set_monitor_input_output(r.e, 0, 0x3) == LE_OK;
+    for (int s = 0; ok && s < rows[k].slots; ++s) {
+      ok = le_engine_set_output_fx(r.e, 0, s, LE_FX_DELAY) == LE_OK;
+    }
+    ok = ok && le_engine_set_output_fx_count(r.e, 0, rows[k].slots) == LE_OK;
+    if (!ok) {
+      fprintf(stderr, "outputs: %s refused\n", rows[k].name);
+      rig_destroy(&r);
+      return 1;
+    }
+    for (int32_t f = 0; f < o->period; ++f) r.in[2 * f] = src[f];
+    if (rows[k].bad) r.in[0] = NAN;
+    double ph[PHASES];
+    const stats t = time_blocks(&r, blocks, warm, ph);
+    le_snapshot snap;
+    le_engine_get_snapshot(r.e, &snap);
+    printf("| %-15s | %7.3f | %7.3f | %8.3f | %7.3f | %6u |\n", rows[k].name,
+           t.mean, t.p50, t.p999, t.max, snap.output_fault_count[0]);
+    fflush(stdout);
+    rig_destroy(&r);
+  }
+  printf("timed loops ran at: %s\n", g_timed_sched);
+  return 0;
+}
+
 int main(int argc, char** argv) {
+  int outputs = 0;
   bench_opts o;
   int table = 0;
   memset(&o, 0, sizeof(o));
@@ -695,6 +754,8 @@ int main(int argc, char** argv) {
       g_paced = 1;
     } else if (!strcmp(argv[i], "--racks")) {
       g_racks = 1;
+    } else if (!strcmp(argv[i], "--outputs")) {
+      outputs = 1;
     } else if (!strcmp(argv[i], "--table")) {
       table = 1;
     } else if (!strcmp(argv[i], "--only") && i + 1 < argc) {
@@ -822,7 +883,7 @@ int main(int argc, char** argv) {
               "delay|tremolo|echo|reverb|dubverb|ambverb|whammy|"
               "pumper|slicer|modedelay|drumdelay|dubdelay|dualoct|roomverb|"
               "smarttune|studiopitch|vocalpitch] "
-              "[--table [--only KIND,KIND...]]\n",
+              "[--table [--only KIND,KIND...]] [--outputs]\n",
               argv[0]);
       return 2;
     }
@@ -836,9 +897,10 @@ int main(int argc, char** argv) {
   if (src == NULL || g_bass == NULL) return 1;
 
   const int warm = 600;
-  if (g_racks || table) {
-    const int rc = table ? run_table(&o, src, frames, blocks, warm)
-                         : run_racks(&o, src, frames, blocks, warm);
+  if (g_racks || table || outputs) {
+    const int rc = outputs ? run_outputs(&o, src, blocks, warm)
+                   : table ? run_table(&o, src, frames, blocks, warm)
+                           : run_racks(&o, src, frames, blocks, warm);
     free(src);
     free(g_bass);
     return rc;

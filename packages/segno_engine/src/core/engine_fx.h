@@ -476,6 +476,19 @@ int le_fx_entry_lfo_drifts(int32_t type, const float* p, int32_t len, int sr);
  * that runs the chain). */
 int le_fx_lfo_relocking(const le_fx_state* fx, int slot, int32_t type);
 
+/* The cycles slot [slot]'s LFO has run at [rate] Hz by the frame [fx] is
+ * processing, counted from clock 0: the clock's plus the slot's relock
+ * offset, which this advances (once per frame: call it once per slot per
+ * sample). [*speed] is the cycles it runs a frame, the relock's slide
+ * included. A rate move keeps the phase; the whole cycles are the new
+ * rate's. [slide] is the way it may slide back: LE_SLIDE_SHORT, or only
+ * faster or only slower than its rate, which can take twice as long. */
+#define LE_SLIDE_SHORT 0
+#define LE_SLIDE_FASTER 1
+#define LE_SLIDE_SLOWER 2
+double le_clock_cycles(le_fx_state* fx, int slot, double rate, int sr,
+                       int slide, double* speed);
+
 /* Seeds chain slot [slot]'s enable-crossfade runtime SETTLED at enabled so a
  * freshly created (zeroed) le_fx_state does not fade in on first use. Call
  * once after creating/zeroing a standalone le_fx_state (lane/monitor reset,
@@ -609,11 +622,13 @@ void le_fx_state_free_buffers(le_fx_state* fx);
 /* Added latency (frames) of chain slot [slot]'s effect of [type] on `fx` at
  * [sr], looked up through the effect vtable — 0 for types that add none. The
  * octaver's is the same at every rate; an oversampling waveshaper's depends
- * on the rate (its factor and filters do). Generic so a future
+ * on the rate (its factor and filters do). [p] is the entry's parameters,
+ * which Smart Tune's depends on (its Audio Type). Generic so a future
  * latency-bearing effect (or hosted plugin) reports through the same seam. Folded
  * into the published snapshot so the UI can warn about monitoring lag. Control
  * thread (le_max_fx_latency). */
-int le_fx_added_latency(const le_fx_state* fx, int slot, int32_t type, int sr);
+int le_fx_added_latency(const le_fx_state* fx, int slot, int32_t type, int sr,
+                        const float* p);
 
 /* Lazily allocates chain slot [slot]'s heap buffers for effect [type] (delay
  * rings, octaver phase-vocoder buffers, …) on the control thread, sized from

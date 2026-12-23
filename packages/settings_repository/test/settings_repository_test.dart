@@ -617,6 +617,28 @@ void main() {
     });
   });
 
+  group('readout views', () {
+    test('default to the selected track alone', () async {
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+
+    test('round-trip a saved setup', () async {
+      final setup = ReadoutViewSetup.defaults
+          .withView(ReadoutViewChoice.time, on: true)
+          .moved(2, 0)
+          .startingOn(ReadoutViewChoice.time);
+      await repository.saveReadoutViews(setup);
+      expect(await repository.loadReadoutViews(), setup);
+    });
+
+    test('a garbled record reads as the defaults', () async {
+      store.values['ui.readout_views'] = '{not json';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+      store.values['ui.readout_views'] = '[1, 2]';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+  });
+
   group('input names', () {
     test('round-trips a saved name', () async {
       await repository.saveInputName(device: 'Scarlett', input: 1, name: 'mic');
@@ -1504,6 +1526,59 @@ void main() {
     });
   });
 
+  group('appearance (SEG-229)', () {
+    test('reads the board defaults when nothing was saved', () async {
+      expect(await repository.loadAppearance(), const AppearanceSettings());
+    });
+
+    test('round-trips every choice', () async {
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      await repository.saveAppearance(chosen);
+      expect(await repository.loadAppearance(), chosen);
+    });
+
+    test('copyWith changes only the choices it names', () {
+      const defaults = AppearanceSettings();
+      expect(defaults.copyWith(), defaults);
+      expect(defaults.copyWith().hashCode, defaults.hashCode);
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      expect(
+        defaults.copyWith(
+          trackView: TrackView.rings,
+          overdubColour: OverdubColour.red,
+          textSize: StageTextSize.large,
+          mixerMode: MixerModeShows.level,
+          motion: StageMotion.reduced,
+          setupOpensAs: SetupOpensAs.sheet,
+          footModeColours: FootModeColours.loopColours,
+        ),
+        chosen,
+      );
+      expect(defaults.copyWith(motion: StageMotion.reduced), isNot(defaults));
+    });
+
+    test('an unknown stored name reads as the default', () async {
+      await store.setString('ui.appearance.trackView', 'mixer');
+      expect((await repository.loadAppearance()).trackView, TrackView.meters);
+    });
+  });
+
   group('high contrast', () {
     test('defaults to off when unset', () async {
       expect(await repository.loadHighContrast(), isFalse);
@@ -1513,6 +1588,39 @@ void main() {
       await repository.saveHighContrast(value: true);
       expect(await repository.loadHighContrast(), isTrue);
     });
+  });
+
+  group('visible area', () {
+    const area = (left: 14, top: 10, right: 18, bottom: 12);
+
+    test('is the whole panel until one is saved, each panel its own', () async {
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      await repository.saveVisibleArea(DisplayRole.main, area);
+      expect(await repository.loadVisibleArea(DisplayRole.main), area);
+      expect(await repository.loadVisibleArea(DisplayRole.track), kWholePanel);
+    });
+
+    test('is saved in range', () async {
+      await repository.saveVisibleArea(DisplayRole.main, (
+        left: -5,
+        top: 5000,
+        right: 0,
+        bottom: 1,
+      ));
+      expect(await repository.loadVisibleArea(DisplayRole.main), (
+        left: 0,
+        top: kMaxVisibleAreaInset,
+        right: 0,
+        bottom: 1,
+      ));
+    });
+
+    for (final stored in ['', '1,2,3', '1,2,3,x', '-1,0,0,0', '0,900,0,0']) {
+      test('"$stored" reads as the whole panel', () async {
+        await store.setString('ui.visible_area.main', stored);
+        expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      });
+    }
   });
 
   group('display brightness', () {
@@ -1574,7 +1682,7 @@ void main() {
   });
 
   group('console LEDs', () {
-    test('default to full brightness, manual, uncalibrated', () async {
+    test('default to full brightness, manual', () async {
       expect(await repository.loadConsoleLeds(), const ConsoleLedSettings());
       expect(const ConsoleLedSettings().brightness, 1);
       expect(const ConsoleLedSettings().automatic, isFalse);
@@ -1585,8 +1693,6 @@ void main() {
         brightness: 0.6,
         automatic: true,
         offset: -0.25,
-        darkReading: 30,
-        brightReading: 120,
       );
       await repository.saveConsoleLeds(settings);
       expect(await repository.loadConsoleLeds(), settings);
@@ -1607,17 +1713,6 @@ void main() {
       await store.setInt('console_leds.last_reading', 999);
       expect(await repository.loadConsoleLedReading(), isNull);
     });
-
-    test(
-      'a calibration with its points too close reads as the default',
-      () async {
-        await store.setInt('console_leds.dark_reading', 100);
-        await store.setInt('console_leds.bright_reading', 110);
-        final settings = await repository.loadConsoleLeds();
-        expect(settings.darkReading, ConsoleLedSettings.defaultDarkReading);
-        expect(settings.brightReading, ConsoleLedSettings.defaultBrightReading);
-      },
-    );
   });
 
   group('saved FX presets', () {

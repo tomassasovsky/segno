@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 import 'helpers/presets.dart';
@@ -100,6 +104,33 @@ void main() {
     },
   );
 
+  test('several parameters drafted together are sent together', () async {
+    final sound = driftSound();
+    repository.apply(copyOf(sound));
+    await pump();
+    deviceCalls();
+    expect(
+      repository.setDeviceParamDrafts('a', {
+        'Filter_Frequency': 880,
+        'Lfo_Rate': 9,
+      }),
+      EngineResult.ok,
+    );
+    expect(deviceCalls(), ['setInstrumentDeviceParams']);
+    final drafted = sound.withValues({'Filter_Frequency': 880, 'Lfo_Rate': 9});
+    expect(engine.simulatedDeviceValues(2), engineOrder(drafted));
+
+    // One bad value refuses them all.
+    for (final bad in [
+      {'Lfo_Rate': 5.0, 'Unknown': 1.0},
+      {'Lfo_Rate': 5.0, 'Filter_Frequency': double.nan},
+    ]) {
+      expect(repository.setDeviceParamDrafts('a', bad), EngineResult.invalid);
+    }
+    expect(repository.state.deviceDrafts['a'], drafted);
+    expect(deviceCalls(), isEmpty);
+  });
+
   test('discarding a draft sends the saved value back', () async {
     final sound = driftSound();
     repository.apply(copyOf(sound));
@@ -190,7 +221,7 @@ void main() {
   test('Listen refuses a device sound this build cannot play', () async {
     repository.apply(copyOf(const PatchSound(id: 'pad', params: [1, 2, 3])));
     const unknown = AbletonSound(
-      device: 'InstrumentVector',
+      device: 'InstrumentUnknown',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -242,7 +273,7 @@ void main() {
   test('a device this build lacks, or values it cannot take, leave the '
       'instrument unavailable and its slot silent', () async {
     const unknown = AbletonSound(
-      device: 'InstrumentVector',
+      device: 'InstrumentUnknown',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -259,7 +290,453 @@ void main() {
       expect(engine.simulatedDevice(2), isNull);
       expect(repository.workingCopy.byId('a')!.sound, sound);
     }
-    expect(repository.parametersOfDevice('InstrumentVector'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentUnknown'), isEmpty);
+  });
+
+  test("a Wavetable preset hands its oscillators' tables to the engine; "
+      'one this console lacks plays the built-in table', () async {
+    final asked = <String>[];
+    final ticks = StreamController<EngineSnapshot>();
+    final tables = InstrumentRepository(
+      engine: engine,
+      snapshots: ticks.stream,
+      midiCaptures: OpenMidiCaptures(),
+      wavetables: (name) async {
+        asked.add(name);
+        return name == 'Glass' ? Float32List(kWavetableFrame * 3) : null;
+      },
+    );
+    addTearDown(() async {
+      await tables.dispose();
+      await ticks.close();
+    });
+    final sound = abletonDevices['InstrumentVector']!.soundOf(
+      AbletonPresetReader.decode(
+        devicePreset('InstrumentVector', {
+          ...deviceStored('InstrumentVector'),
+          'SpriteName1': 'Glass',
+          'SpriteName2': 'Lost',
+        }),
+        name: 'Pad',
+      ),
+    )!;
+    expect(sound.wavetables, ['Glass', 'Lost']);
+    expect(tables.apply(copyOf(sound)), EngineResult.ok);
+    ticks.add(engine.snapshot());
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.simulatedDevice(2), InstrumentDevice.wavetable);
+    expect(engine.simulatedWavetableFrames(2, 0), 3);
+    expect(engine.simulatedWavetableFrames(2, 1), 0);
+    // The same tables again are not read or sent again.
+    asked.clear();
+    tables.apply(copyOf(sound.withValues({...sound.values})));
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, isEmpty);
+  });
+
+  test(
+    'wavetables read once are kept, the oldest let go past 16; one that '
+    'fails to read or is not whole frames plays the built-in table',
+    () async {
+      final asked = <String>[];
+      final ticks = StreamController<EngineSnapshot>();
+      final tables = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        wavetables: (name) async {
+          asked.add(name);
+          if (name == 'Broken') throw const FileSystemException('unreadable');
+          if (name == 'Odd') return Float32List(kWavetableFrame + 1);
+          return Float32List(kWavetableFrame);
+        },
+      );
+      addTearDown(() async {
+        await tables.dispose();
+        await ticks.close();
+      });
+      Future<void> play(String one, String two) async {
+        final sound = abletonDevices['InstrumentVector']!.soundOf(
+          AbletonPresetReader.decode(
+            devicePreset('InstrumentVector', {
+              ...deviceStored('InstrumentVector'),
+              'SpriteName1': one,
+              'SpriteName2': two,
+            }),
+            name: 'Pad',
+          ),
+        )!;
+        tables.apply(copyOf(sound));
+        ticks.add(engine.snapshot());
+        for (var i = 0; i < 4; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      await play('Broken', 'Odd');
+      expect(engine.simulatedWavetableFrames(2, 0), 0);
+      expect(engine.simulatedWavetableFrames(2, 1), 0);
+      for (var i = 0; i < 9; i++) {
+        await play('T${2 * i}', 'T${2 * i + 1}');
+      }
+      expect(engine.simulatedWavetableFrames(2, 0), 1);
+      asked.clear();
+      // T17 is kept; T0 was let go when the 17th table was read.
+      await play('T17', 'T0');
+      expect(asked, ['T0']);
+    },
+  );
+
+  test('with no wavetables given, a Wavetable preset plays the built-in '
+      'tables', () async {
+    final sound = abletonDevices['InstrumentVector']!.soundOf(
+      AbletonPresetReader.decode(
+        devicePreset('InstrumentVector', {
+          ...deviceStored('InstrumentVector'),
+          'SpriteName1': 'Glass',
+        }),
+        name: 'Pad',
+      ),
+    )!;
+    expect(repository.apply(copyOf(sound)), EngineResult.ok);
+    await pump();
+    expect(engine.simulatedDevice(2), InstrumentDevice.wavetable);
+    expect(engine.simulatedWavetableFrames(2, 0), 0);
+  });
+
+  group('a sample player', () {
+    final simpler = abletonDevices['OriginalSimpler']!;
+    final values = {
+      for (final range in simpler.parameters) range.name: range.min,
+    };
+
+    SampleZone zone(String place, {double root = 60}) => SampleZone(
+      place: place,
+      values: {
+        for (final range in simpler.zoneParameters) range.name: range.min,
+        'RootKey': root,
+        'SustainLoop/Mode': 2,
+      },
+    );
+
+    AbletonSound sound(
+      List<SampleZone> zones, {
+      String device = 'OriginalSimpler',
+    }) => AbletonSound(
+      device: device,
+      presetName: 'Keys',
+      values: values,
+      zones: zones,
+    );
+
+    Future<(InstrumentRepository, StreamController<EngineSnapshot>)> start(
+      SampleReader samples,
+    ) async {
+      final ticks = StreamController<EngineSnapshot>();
+      final player = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        samples: samples,
+      );
+      addTearDown(() async {
+        await player.dispose();
+        await ticks.close();
+      });
+      return (player, ticks);
+    }
+
+    Future<void> settle(StreamController<EngineSnapshot> ticks) async {
+      ticks.add(engine.snapshot());
+      for (var i = 0; i < 6; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    final zoneNames = [for (final r in simpler.zoneParameters) r.name];
+
+    test('hands the engine each zone this console holds, read once, with '
+        "Simpler's loop played by its own settings", () async {
+      final asked = <String>[];
+      final (player, ticks) = await start((place) async {
+        asked.add(place);
+        if (place == 'Samples/Broken.wav') {
+          throw const FileSystemException('unreadable');
+        }
+        if (place == 'Samples/Float.aif') {
+          return LiveSample(
+            channels: 2,
+            sampleRate: 48000,
+            float32: Float32List(8),
+          );
+        }
+        return place == 'Samples/A.wav'
+            ? LiveSample(
+                channels: 1,
+                sampleRate: 44100,
+                int16: Int16List(6),
+                markers: const [0, 3, 6],
+              )
+            : null;
+      });
+      final keys = sound([
+        zone('Samples/A.wav'),
+        zone('Samples/Lost.wav'),
+        zone('Samples/Broken.wav'),
+        zone('Samples/Float.aif', root: 72),
+        const SampleZone(place: 'Samples/Bad.wav', values: {'RootKey': 1}),
+      ]);
+      expect(player.apply(copyOf(keys)), EngineResult.ok);
+      await settle(ticks);
+      expect(engine.simulatedDevice(2), InstrumentDevice.sampler);
+      final sent = engine.simulatedSampleZones(2);
+      expect(sent, hasLength(2));
+      expect(sent.first.int16, hasLength(6));
+      expect(sent.first.markers, [0, 3, 6]);
+      expect(sent.first.sampleRate, 44100);
+      expect(sent.last.float32, hasLength(8));
+      expect(sent.last.channels, 2);
+      expect(sent.last.settings[zoneNames.indexOf('RootKey')], 72);
+      expect(sent.first.settings[zoneNames.indexOf('SustainLoop/Mode')], 0);
+      expect(sent.first.settings[zoneNames.indexOf('ReleaseLoop/Mode')], 3);
+      // The same zones again are not read or sent again.
+      asked.clear();
+      player.apply(copyOf(keys.withValues({...keys.values})));
+      await settle(ticks);
+      expect(asked, isEmpty);
+      // A sample read once is not read again for other zones.
+      player.apply(copyOf(sound([zone('Samples/A.wav', root: 61)])));
+      await settle(ticks);
+      expect(asked, isEmpty);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      // A slot that plays another device lets its samples go.
+      player.apply(copyOf(driftSound()));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), isEmpty);
+    });
+
+    test("Sampler plays each zone's own loop, over the whole sample", () async {
+      final (player, ticks) = await start(
+        (place) async =>
+            LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4)),
+      );
+      final sampler = abletonDevices['MultiSampler']!;
+      final keys = sound([zone('Samples/A.wav')], device: 'MultiSampler');
+      player.apply(copyOf(keys));
+      await settle(ticks);
+      final sent = engine.simulatedSampleZones(2).single;
+      expect(sent.settings[zoneNames.indexOf('SustainLoop/Mode')], 2);
+      final names = [for (final r in sampler.parameters) r.name];
+      final played = sampler.engineValues(keys)!;
+      expect(played[names.indexOf('Player/LoopModulators/SampleLength')], 1);
+      expect(played[names.indexOf('Player/LoopModulators/LoopOn')], 0);
+    });
+
+    test('samples past 64 MiB let the oldest go; a set the engine refuses '
+        'is sent again', () async {
+      final asked = <String>[];
+      final (player, ticks) = await start((place) async {
+        asked.add(place);
+        return LiveSample(
+          channels: 1,
+          sampleRate: 44100,
+          float32: Float32List(9 << 20),
+        );
+      });
+      player.apply(copyOf(sound([zone('Samples/A.wav')])));
+      await settle(ticks);
+      player.apply(copyOf(sound([zone('Samples/B.wav')])));
+      await settle(ticks);
+      asked.clear();
+      // A was let go when B was read; B is kept.
+      player.apply(
+        copyOf(sound([zone('Samples/B.wav'), zone('Samples/A.wav')])),
+      );
+      await settle(ticks);
+      expect(asked, ['Samples/A.wav']);
+      // More zones than the engine takes are refused, and asked for again
+      // at the next look.
+      final many = sound([
+        for (var i = 0; i <= kSamplerZonesMax; i++)
+          zone('Samples/B.wav', root: i % 128),
+      ]);
+      player.apply(copyOf(many));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(2));
+      asked.clear();
+      player.apply(copyOf(many.withValues({...many.values})));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(2));
+    });
+
+    test('a sample copied in after its zone was sent is sent once asked '
+        'again; a slot whose samples are still missing is not', () async {
+      final held = <String>{'Samples/A.wav'};
+      final gate = <String, Completer<void>>{};
+      final (player, ticks) = await start((place) async {
+        await gate[place]?.future;
+        return held.contains(place)
+            ? LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(2))
+            : null;
+      });
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/B.wav')])),
+      );
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      // B is still missing: nothing is sent, so no note is cut.
+      engine.instrumentCalls.clear();
+      await player.retryMissingSamples();
+      await settle(ticks);
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentSamples')));
+      // B arrives while other zones are asked for: those stand.
+      held.add('Samples/B.wav');
+      gate['Samples/B.wav'] = Completer<void>();
+      final retry = player.retryMissingSamples();
+      player.apply(copyOf(sound([zone('Samples/A.wav', root: 50)])));
+      await settle(ticks);
+      gate.remove('Samples/B.wav')!.complete();
+      await retry;
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      // Back to A and B, with B held now: both are sent at once.
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/C.wav')])),
+      );
+      await settle(ticks);
+      held.add('Samples/C.wav');
+      await player.retryMissingSamples();
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(2));
+      // A repository let go of sends nothing more.
+      held.add('Samples/D.wav');
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/E.wav')])),
+      );
+      await settle(ticks);
+      held.add('Samples/E.wav');
+      await player.dispose();
+      await player.retryMissingSamples();
+    });
+
+    test('with no samples given, a sample player plays silence', () async {
+      expect(
+        repository.apply(copyOf(sound([zone('Samples/A.wav')]))),
+        EngineResult.ok,
+      );
+      await pump();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.simulatedDevice(2), InstrumentDevice.sampler);
+      expect(engine.simulatedSampleZones(2), isEmpty);
+    });
+
+    test('zones still being read when other ones are asked for are dropped, '
+        'and an engine that starts over is handed them again', () async {
+      final gate = Completer<void>();
+      final (player, ticks) = await start((place) async {
+        if (place == 'Samples/Slow.wav') await gate.future;
+        return LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(2));
+      });
+      player.apply(copyOf(sound([zone('Samples/Slow.wav')])));
+      await settle(ticks);
+      player.apply(copyOf(sound([zone('Samples/A.wav')])));
+      await settle(ticks);
+      gate.complete();
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2).single.int16, hasLength(2));
+      engine.instrumentCalls.clear();
+      engine.resetSimulatedInstruments();
+      await settle(ticks);
+      expect(engine.instrumentCalls, contains('setInstrumentSamples'));
+    });
+  });
+
+  group('a drum sampler', () {
+    final impulse = abletonDevices['InstrumentImpulse']!;
+    final values = {
+      for (final range in impulse.parameters) range.name: range.min,
+    };
+
+    SampleZone pad(String place, int slot) => SampleZone(
+      place: place,
+      values: {'Slot': slot.toDouble(), 'Start': 5, 'End': 900.5},
+    );
+
+    AbletonSound kit(List<SampleZone> zones) => AbletonSound(
+      device: 'InstrumentImpulse',
+      presetName: 'Kit',
+      values: values,
+      zones: zones,
+    );
+
+    test("hands the engine each slot's sample this console holds, apart "
+        "from the sample player's zones", () async {
+      final held = {'Samples/Kick.wav'};
+      final ticks = StreamController<EngineSnapshot>();
+      final player = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        samples: (place) async => held.contains(place)
+            ? LiveSample(
+                channels: 2,
+                sampleRate: 44100,
+                int16: Int16List(8),
+                markers: const [0, 2, 4],
+              )
+            : null,
+      );
+      addTearDown(() async {
+        await player.dispose();
+        await ticks.close();
+      });
+      Future<void> settle() async {
+        ticks.add(engine.snapshot());
+        for (var i = 0; i < 6; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      final sound = kit([
+        pad('Samples/Kick.wav', 3),
+        pad('Samples/Lost.wav', 4),
+      ]);
+      expect(player.plays(sound), isTrue);
+      expect(player.apply(copyOf(sound)), EngineResult.ok);
+      await settle();
+      expect(engine.simulatedDevice(2), InstrumentDevice.impulse);
+      expect(engine.simulatedDeviceValues(2), impulse.engineValues(sound));
+      final sent = engine.simulatedImpulseSamples(2).single;
+      expect(sent.pad, 3);
+      expect(sent.start, 5);
+      expect(sent.end, 900.5);
+      expect(sent.channels, 2);
+      expect(sent.sampleRate, 44100);
+      expect(sent.int16, hasLength(8));
+      expect(sent.markers, [0, 2, 4]);
+      expect(engine.simulatedSampleZones(2), isEmpty);
+      // The same samples again are not sent again.
+      engine.instrumentCalls.clear();
+      player.apply(copyOf(sound.withValues({...sound.values})));
+      await settle();
+      expect(engine.instrumentCalls, isNot(contains('setImpulseSamples')));
+      // An engine that starts over is handed them again.
+      engine.resetSimulatedInstruments();
+      await settle();
+      expect(engine.instrumentCalls, contains('setImpulseSamples'));
+      expect(engine.simulatedImpulseSamples(2), hasLength(1));
+      // A slot sent without a sample it names is sent again once it can
+      // be read.
+      held.add('Samples/Lost.wav');
+      await player.retryMissingSamples();
+      await settle();
+      expect(engine.simulatedImpulseSamples(2), hasLength(2));
+      // A slot that plays another device lets its samples go.
+      player.apply(copyOf(driftSound()));
+      await settle();
+      expect(engine.simulatedImpulseSamples(2), isEmpty);
+    });
   });
 
   test('drafts are refused where they do not belong', () async {

@@ -225,7 +225,12 @@ class PerformanceRecorderArmed extends PerformanceRecorderState {
 /// there is nothing for the UI to show progress for.
 class PerformanceRecorderFinalizing extends PerformanceRecorderState {
   /// Creates a [PerformanceRecorderFinalizing].
-  const new({this.refusal = 0, this.refusedWith});
+  const new({
+    this.refusal = 0,
+    this.refusedWith,
+    this.elapsed = Duration.zero,
+    this.endedBySessionChange = false,
+  });
 
   /// Arms refused so far (see [PerformanceRecorderIdle.refusal]): a Capture
   /// press while the take is saved bumps it, and the UI says why (#1633).
@@ -234,8 +239,21 @@ class PerformanceRecorderFinalizing extends PerformanceRecorderState {
   /// Why the last press in this state was refused, or null before any was.
   final PerformanceArmRefusal? refusedWith;
 
+  /// How long the take ran: the band's `SAVING` keeps showing it.
+  final Duration elapsed;
+
+  /// An Open or a New session ended the take: nothing about it is drawn
+  /// over the new session (see
+  /// [PerformanceRecorderRendering.endedBySessionChange]).
+  final bool endedBySessionChange;
+
   @override
-  List<Object?> get props => [refusal, refusedWith];
+  List<Object?> get props => [
+    refusal,
+    refusedWith,
+    elapsed,
+    endedBySessionChange,
+  ];
 }
 
 /// The bundle is finalized; the offline dry/wet/master render (parts 7-8)

@@ -15,11 +15,12 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/standard_palettes.dart';
 import '../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -304,6 +305,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,
@@ -331,31 +333,29 @@ void main() {
     await tester.pump();
   }
 
-  LoopChoiceButton chip(WidgetTester tester, Key key) =>
-      tester.widget<LoopChoiceButton>(find.byKey(key));
+  SetupOption chip(WidgetTester tester, Key key) =>
+      tester.widget<SetupOption>(find.byKey(key));
 
-  LoopOutlinedButton button(WidgetTester tester, Key key) =>
-      tester.widget<LoopOutlinedButton>(find.byKey(key));
+  SetupMorphButton button(WidgetTester tester, Key key) =>
+      tester.widget<SetupMorphButton>(find.byKey(key));
 
   // ------------------------------------------------------------- the header
 
-  testWidgets('the workspace starts under the title and spans the content '
-      'box (#1590 SET-1, SET-2)', (tester) async {
+  testWidgets('the blocks start under the band and span the body inset', (
+    tester,
+  ) async {
     await pump(tester);
-    final workspace = tester.getRect(
-      find
-          .descendant(
-            of: find.byKey(const Key('device_page')),
-            matching: find.byType(SingleChildScrollView),
-          )
-          .first,
+    final l10n = l10nOf(tester);
+    expect(find.text(l10n.setupIoTitle), findsOneWidget);
+    final interface = tester.getRect(
+      find.ancestor(
+        of: find.text(l10n.setupIoInterface),
+        matching: find.byType(SetupBlock),
+      ),
     );
-    expect(
-      workspace.left,
-      tester.getTopLeft(find.byKey(const Key('loop_settings_title'))).dx,
-    );
-    expect(workspace.left, 32);
-    expect(workspace.right, 1920 - 32);
+    expect(interface.left, 24);
+    expect(interface.right, 1920 - 24);
+    expect(interface.top, 112 + 14);
   });
 
   group('the interface', () {
@@ -365,21 +365,27 @@ void main() {
       await pump(tester);
       final l10n = l10nOf(tester);
       expect(find.text('Scarlett 18i20'), findsOneWidget);
-      expect(find.text(l10n.deviceInputsOutputs(18, 20)), findsOneWidget);
+      expect(find.text(l10n.setupIoChannels(18, 20)), findsOneWidget);
       expect(find.text(l10n.deviceConnected), findsOneWidget);
     });
 
     testWidgets('Change interface lists the interfaces, and a pick is drafted, '
         'not applied', (tester) async {
       await pump(tester);
+      final l10n = l10nOf(tester);
       await tester.tap(find.byKey(const Key('device_change_interface')));
       await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
       // One row per box, its counts once for both directions; unknown counts
       // say nothing.
       expect(find.text(l10n.audioDeviceChannels(18, 20)), findsOneWidget);
       expect(find.text('HDMI'), findsOneWidget);
+      // The one in use is tagged; the page stays until Use.
+      expect(find.text(l10n.audioChooseInUse), findsOneWidget);
       await tester.tap(find.byKey(const Key('audio_device_option_1')));
+      await tester.pumpAndSettle();
+      expect(audio.state.draft, isNull);
+      expect(find.text(l10n.audioChooseUse('Built-in audio')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('audio_choose_use')));
       await tester.pumpAndSettle();
 
       expect(audio.state.draft?.playbackDeviceId, 'builtin-out');
@@ -393,9 +399,10 @@ void main() {
     ) async {
       when(repository.devices).thenReturn(const []);
       await pump(tester);
+      final l10n = l10nOf(tester);
       await tester.tap(find.byKey(const Key('device_change_interface')));
       await tester.pumpAndSettle();
-      expect(find.text(l10nOf(tester).audioDeviceUnplugged), findsOneWidget);
+      expect(find.text(l10n.audioChooseNotPlugged), findsOneWidget);
     });
 
     testWidgets('every output off gets a banner, not silence', (tester) async {
@@ -403,16 +410,15 @@ void main() {
         tester,
         looper: const LooperState(status: _open, outputEnabledMask: 0),
       );
-      expect(find.byKey(const Key('audio_no_outputs_banner')), findsOneWidget);
+      expect(find.text(l10nOf(tester).audioNoOutputsBanner), findsOneWidget);
     });
   });
 
   // --------------------------------------------------------- the buffer row
 
   group('the buffer row (#1529)', () {
-    testWidgets('offers 32 to 512 as five equal chips across the row', (
-      tester,
-    ) async {
+    testWidgets('offers 32 to 512 as five equal options across the block, '
+        'each with its length at the rate', (tester) async {
       await pump(tester);
 
       const sizes = [32, 64, 128, 256, 512];
@@ -420,15 +426,13 @@ void main() {
         for (final frames in sizes)
           tester.getRect(find.byKey(Key('device_buffer_$frames'))),
       ];
-      for (final rect in rects) {
-        expect(rect.width, moreOrLessEquals((831 - 4 * 13) / 5));
-        expect(rect.height, 84);
-      }
       for (var i = 1; i < rects.length; i++) {
-        expect(rects[i].left - rects[i - 1].right, moreOrLessEquals(13));
+        expect(rects[i].width, moreOrLessEquals(rects[0].width));
+        expect(rects[i].left - rects[i - 1].right, moreOrLessEquals(10));
       }
-      // The pen's 831 of content, no more.
-      expect(rects.last.right - rects.first.left, moreOrLessEquals(831));
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.setupIoBufferMs('2.7')), findsOneWidget);
+      expect(find.text(l10n.setupIoBufferMs('10.7')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -456,25 +460,23 @@ void main() {
 
       expect(chip(tester, const Key('device_buffer_32')).selected, isTrue);
       expect(chip(tester, const Key('device_buffer_64')).selected, isFalse);
-      expect(find.text('0.67'), findsOneWidget);
+      expect(find.text(l10nOf(tester).setupIoBufferMs('0.7')), findsOneWidget);
     });
   });
 
   // -------------------------------------------------------------- the draft
 
   group('the draft (pen 28/01)', () {
-    testWidgets('tapping 256 shows the Apply row and the period, calling '
-        'nothing; Cancel restores 128', (tester) async {
+    testWidgets('tapping 256 shows Apply in the band, calling nothing; '
+        'Cancel restores 128', (tester) async {
       await pump(tester);
       final l10n = l10nOf(tester);
       expect(find.byKey(const Key('device_apply_row')), findsNothing);
-      expect(find.text('2.67'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('device_buffer_256')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('device_apply_row')), findsOneWidget);
-      expect(find.text(l10n.deviceApplyNote), findsOneWidget);
-      expect(find.text('5.33'), findsOneWidget);
+      expect(find.text(l10n.setupIoApplyNote), findsOneWidget);
       expect(chip(tester, const Key('device_buffer_256')).selected, isTrue);
       verifyNever(() => repository.applyAudioConfig(any()));
 
@@ -506,12 +508,6 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.byKey(const Key('audio_max_loop_row')));
-      await tester.pumpAndSettle();
-      // Opening scrolls the whole grid into view: at full size its second
-      // row of chips would end below the screen.
-      final chip = tester.getRect(find.byKey(const Key('audio_max_loop_5')));
-      expect(chip.bottom, lessThanOrEqualTo(1080));
       await tester.tap(find.byKey(const Key('audio_max_loop_5')));
       await tester.pumpAndSettle();
       verifyNever(() => repository.applyAudioConfig(any()));
@@ -523,6 +519,26 @@ void main() {
                   .single
               as EngineConfig;
       expect(asked.maxLoopFrames, 5 * 60 * 48000);
+    });
+
+    testWidgets('Back with a draft asks to apply it, and Cancel keeps it '
+        '(SEG-244)', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('device_buffer_256')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.text('Apply your changes?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('leave_cancel')));
+      await tester.pumpAndSettle();
+      expect(audio.state.draft, isNotNull);
+      verifyNever(() => repository.applyAudioConfig(any()));
+
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leave_save')));
+      await tester.pumpAndSettle();
+      verify(() => repository.applyAudioConfig(any())).called(1);
     });
 
     testWidgets('leaving the page drops the draft', (tester) async {
@@ -574,6 +590,17 @@ void main() {
 
       final l10n = l10nOf(tester);
       expect(find.text(l10n.audioApplyTitle), findsOneWidget);
+      // The sheet lists what changes: only the buffer was touched.
+      expect(find.text(l10n.deviceBufferSize), findsWidgets);
+      expect(find.text(l10n.audioApplySamples(256)), findsOneWidget);
+      // The page's own Longest loop block sits under the sheet.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('device_confirm_dialog')),
+          matching: find.text(l10n.audioApplyLoopRow),
+        ),
+        findsNothing,
+      );
       expect(focused(const Key('device_confirm_cancel')), isTrue);
       verifyNever(() => repository.applyAudioConfig(any()));
 
@@ -583,19 +610,19 @@ void main() {
       verify(() => repository.applyAudioConfig(any())).called(1);
     });
 
-    testWidgets('locked rate chips stay, disabled, and say why to a screen '
-        'reader', (tester) async {
+    testWidgets('locked rate options stay, disabled, and the block says why', (
+      tester,
+    ) async {
       when(() => repository.state).thenReturn(recordedRig);
       await pump(tester, looper: recordedRig);
       final l10n = l10nOf(tester);
       final handle = tester.ensureSemantics();
-      expect(chip(tester, const Key('device_rate_96000')).enabled, isFalse);
+      expect(chip(tester, const Key('device_rate_96000')).onTap, isNull);
       expect(find.text(l10n.audioRateLocked), findsOneWidget);
       final node = tester.getSemantics(
         find.byKey(const Key('device_rate_96000')),
       );
       expect(node.label.trim(), l10n.sampleRateKhzLabel(96000));
-      expect(node.hint, l10n.audioRateLocked);
       handle.dispose();
       await tester.tap(find.byKey(const Key('device_rate_96000')));
       await tester.pumpAndSettle();
@@ -636,16 +663,46 @@ void main() {
       verifyNever(() => repository.applyAudioConfig(any()));
     });
 
-    testWidgets('a device that negotiates something else reports it', (
-      tester,
-    ) async {
+    testWidgets('a device that negotiates another rate says so in the '
+        'Sample rate block', (tester) async {
       await pump(tester);
       await tester.tap(find.byKey(const Key('device_rate_96000')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('device_apply')));
       await tester.pumpAndSettle();
       expect(audio.state.phase, ConfigPhase.refused);
-      expect(find.byKey(const Key('audio_refused_banner')), findsOneWidget);
+      final l10n = l10nOf(tester);
+      expect(
+        find.text(
+          l10n.setupIoRefusedRate(
+            'Scarlett 18i20',
+            l10n.sampleRateKhzLabel(96000),
+            l10n.sampleRateKhzLabel(48000),
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a device that negotiates another buffer says so in the '
+        'Buffer size block, which takes the focus (AudioRefused)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('device_buffer_64')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('device_apply')));
+      await tester.pumpAndSettle();
+      final l10n = l10nOf(tester);
+      expect(
+        find.text(l10n.setupIoRefusedBuffer('Scarlett 18i20', 64, 128)),
+        findsOneWidget,
+      );
+      final block = find.ancestor(
+        of: find.byKey(const Key('device_buffer_64')),
+        matching: find.byType(SetupCard),
+      );
+      expect(tester.widget<SetupCard>(block).focused, isTrue);
     });
 
     testWidgets('a failed open says so', (tester) async {
@@ -660,14 +717,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('device_apply')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('audio_open_failed_banner')), findsOneWidget);
+      expect(audio.state.error, AudioSetupError.openDeviceFailed);
+      expect(
+        find.text(
+          l10nOf(tester).failedToOpenDevice(audio.state.errorDetail ?? ''),
+        ),
+        findsOneWidget,
+      );
     });
   });
 
   // -------------------------------------------------------- the round trip
 
   group('the round trip', () {
-    testWidgets('shows the measured figure, the offset, and the health rows', (
+    testWidgets('shows the measured figure, what it does and the dropouts', (
       tester,
     ) async {
       const dropping = LooperState(
@@ -688,16 +751,15 @@ void main() {
       when(() => repository.state).thenReturn(dropping);
       await pump(tester, looper: dropping);
       final l10n = l10nOf(tester);
-      expect(find.text(l10n.latencyMs('7.42')), findsOneWidget);
-      expect(find.text(l10n.audioRecordOffsetSub(64)), findsOneWidget);
-      expect(find.text(l10n.deviceEngineRunning), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const Key('device_dropouts')),
-          matching: find.text('3'),
-        ),
+        find.textContaining(RegExp('^7\\.4.${l10n.setupIoDelayUnit}\$')),
         findsOneWidget,
       );
+      expect(
+        find.text('${l10n.setupIoDelayNote} ${l10n.setupIoDropouts(3)}'),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.setupIoMeasureAgain), findsOneWidget);
     });
 
     testWidgets(
@@ -709,21 +771,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(button(tester, const Key('audio_measure')).onTap, isNull);
         expect(
-          find.text(l10nOf(tester).deviceApplyBeforeMeasuring),
+          find.textContaining(l10nOf(tester).deviceApplyBeforeMeasuring),
           findsOneWidget,
         );
       },
     );
 
-    testWidgets('a stopped engine: not measured, Measure disabled, Stopped', (
-      tester,
-    ) async {
+    testWidgets('a stopped engine: not measured, Measure disabled, '
+        'Disconnected', (tester) async {
       when(() => repository.state).thenReturn(const LooperState());
       await pump(tester, looper: const LooperState());
       final l10n = l10nOf(tester);
       expect(find.text(l10n.notMeasured), findsOneWidget);
-      expect(find.text(l10n.audioMeasureUnavailable), findsOneWidget);
-      expect(find.text(l10n.deviceEngineStopped), findsOneWidget);
+      expect(find.textContaining(l10n.audioMeasureUnavailable), findsOneWidget);
+      expect(find.text(l10n.deviceDisconnected), findsOneWidget);
       expect(button(tester, const Key('audio_measure')).onTap, isNull);
     });
 
@@ -746,7 +807,7 @@ void main() {
       final measured = Completer<LatencyResult>();
       var live = owed;
       when(() => repository.state).thenAnswer((_) => live);
-      // Setting the offset settles it, as the repository does.
+      // Setting the offset settles it and says so, as the repository does.
       when(() => repository.setRecordOffset(any())).thenAnswer((_) {
         live = const LooperState(
           status: EngineStatus(
@@ -760,6 +821,7 @@ void main() {
             excludedInputMask: 1 << 4,
           ),
         );
+        engine.add(live);
         return EngineResult.ok;
       });
       when(() => repository.measureLoopbackLatency())
@@ -769,16 +831,95 @@ void main() {
       await tester.pump();
       final l10n = l10nOf(tester);
 
-      expect(find.text(l10n.measuringEllipsis), findsOneWidget);
+      // The figure and the button.
+      expect(find.text(l10n.measuringEllipsis), findsNWidgets(2));
       expect(button(tester, const Key('audio_measure')).onTap, isNull);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('audio_measure_cable')))
+            .onTap,
+        isNull,
+      );
 
       measured.complete(const LatencyResult(LatencyOutcome.timedOut));
       await tester.pump();
       await tester.pump();
 
       expect(find.text(l10n.notMeasured), findsOneWidget);
-      expect(find.text(l10n.deviceLoopbackFailed), findsOneWidget);
+      expect(find.textContaining(l10n.deviceLoopbackFailed), findsOneWidget);
       expect(button(tester, const Key('audio_measure')).onTap, isNotNull);
+    });
+
+    testWidgets('while audio is starting neither Measure can be pressed, and '
+        'the note says why', (tester) async {
+      const starting = LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          deviceName: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          inputChannels: 6,
+          outputChannels: 4,
+          devicePresent: true,
+          excludedInputMask: 1 << 4,
+          warmingUp: true,
+        ),
+      );
+      when(() => repository.state).thenReturn(starting);
+      await pump(tester, looper: starting);
+
+      expect(button(tester, const Key('audio_measure')).onTap, isNull);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('audio_measure_cable')))
+            .onTap,
+        isNull,
+      );
+      expect(
+        find.textContaining(l10nOf(tester).audioStartingBanner),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an interface with a loopback measures through it, and keeps '
+        'the cable as a second button', (tester) async {
+      const loopback = LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          deviceName: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          inputChannels: 6,
+          outputChannels: 4,
+          devicePresent: true,
+          excludedInputMask: 1 << 4,
+        ),
+      );
+      final measured = Completer<LatencyResult>();
+      when(() => repository.state).thenReturn(loopback);
+      when(() => repository.setRecordOffset(any())).thenReturn(EngineResult.ok);
+      when(() => repository.measureLoopbackLatency())
+          .thenAnswer((_) => measured.future);
+      when(repository.cancelLatency).thenReturn(null);
+      await pump(tester, looper: loopback);
+      final l10n = l10nOf(tester);
+
+      await tester.tap(find.byKey(const Key('audio_measure')));
+      await tester.pump();
+      // The button's words cross over.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('cable_test_dialog')), findsNothing);
+      expect(find.text(l10n.measuringEllipsis), findsNWidgets(2));
+      measured.complete(
+        const LatencyResult.done(offsetFrames: 292, latencyMs: 6.08),
+      );
+      await tester.pumpAndSettle();
+      verify(() => repository.setRecordOffset(292)).called(1);
+      expect(find.byKey(const Key('cable_test_dialog')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('audio_measure_cable')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.audioCableBodyConverters), findsOneWidget);
     });
 
     group('the cable test (#1270 Part 3b)', () {
@@ -814,17 +955,26 @@ void main() {
             .isNotEmpty;
       }
 
-      testWidgets('the encoder alone: output, input, Start test, Cancel', (
-        tester,
-      ) async {
+      testWidgets('the encoder alone: the output jacks, the input jacks, '
+          'Cancel, Start test', (tester) async {
         await pump(tester);
         await open(tester);
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
-        expect(focused(const Key('cable_test_output')), isTrue);
+        expect(
+          find.text(l10nOf(tester).audioCableBodyNoLoopback),
+          findsOneWidget,
+        );
+        expect(focused(const Key('cable_test_output_1')), isTrue);
         for (final key in const [
-          Key('cable_test_input'),
-          Key('cable_test_start'),
+          Key('cable_test_output_2'),
+          Key('cable_test_output_3'),
+          Key('cable_test_output_4'),
+          Key('cable_test_input_1'),
+          Key('cable_test_input_2'),
+          Key('cable_test_input_3'),
+          Key('cable_test_input_4'),
           Key('cable_test_cancel'),
+          Key('cable_test_primary'),
         ]) {
           FocusManager.instance.primaryFocus!.nextFocus();
           await tester.pump();
@@ -832,22 +982,33 @@ void main() {
         }
       });
 
-      testWidgets('a press steps the jack; Start test measures it, and DONE '
-          'closes the dialog', (tester) async {
+      testWidgets('a press picks a jack, a press on the picked one steps past '
+          'the four shown; Start test measures it, and DONE closes the sheet', (
+        tester,
+      ) async {
         await pump(tester);
         await open(tester);
-        for (final jack in const [
-          Key('cable_test_output'),
-          Key('cable_test_output'),
-          Key('cable_test_input'),
-        ]) {
-          await tester.tap(find.byKey(jack));
-          await tester.pump();
-        }
+        await tester.tap(find.byKey(const Key('cable_test_output_4')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('cable_test_output_4')));
+        await tester.pump();
+        // Out 5 is chosen, so the row shows Out 5 to Out 8.
+        expect(find.byKey(const Key('cable_test_output_1')), findsNothing);
+        await tester.pump();
+        // The encoder follows the step onto Out 5, not into nothing.
+        expect(focused(const Key('cable_test_output_5')), isTrue);
+        expect(find.byKey(const Key('cable_test_output_8')), findsOneWidget);
+        expect(
+          find.text(l10nOf(tester).audioCableNote('Out 5')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('cable_test_input_2')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('cable_test_start')));
         await tester.pump();
 
-        verify(() => repository.measureLatency(output: 2, input: 1)).called(1);
+        // The repository counts jacks from 0.
+        verify(() => repository.measureLatency(output: 4, input: 1)).called(1);
         expect(find.byKey(const Key('cable_test_measuring')), findsOneWidget);
         result.complete(
           const LatencyResult.done(offsetFrames: 240, latencyMs: 5),
@@ -886,12 +1047,19 @@ void main() {
         when(() => repository.state).thenReturn(playingRig);
         await pump(tester, looper: playingRig);
         await open(tester);
-        expect(find.text(l10nOf(tester).audioCableNoteStops), findsOneWidget);
+        expect(
+          find.text(l10nOf(tester).audioCableNoteStops('Out 1')),
+          findsOneWidget,
+        );
       });
 
-      testWidgets('no return keeps the dialog open with Retry', (tester) async {
+      testWidgets('no return keeps the sheet open, at its size, with Retry', (
+        tester,
+      ) async {
         await pump(tester);
         await open(tester);
+        final sheet = find.byKey(const Key('cable_test_dialog'));
+        final size = tester.getSize(sheet);
         await tester.tap(find.byKey(const Key('cable_test_start')));
         await tester.pump();
         result.complete(const LatencyResult(LatencyOutcome.noReturn));
@@ -900,6 +1068,10 @@ void main() {
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
         expect(find.text(l10n.audioCableNoReturn), findsOneWidget);
         expect(find.text(l10n.audioCableRetry), findsOneWidget);
+        expect(find.byKey(const Key('cable_test_retry')), findsOneWidget);
+        // One size while the player tries again: the note's two lines are
+        // kept, and the button's swap does not change the height.
+        expect(tester.getSize(sheet), size);
       });
 
       testWidgets('leaving the page cancels a run', (tester) async {

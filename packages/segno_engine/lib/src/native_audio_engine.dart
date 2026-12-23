@@ -9,6 +9,7 @@ import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/ffi_strings.dart';
@@ -905,63 +906,67 @@ class NativeAudioEngine implements AudioEngine {
     if (!settings.isValid) return EngineResult.invalid;
     final ptr = calloc<le_mix_settings>();
     try {
-      final native = ptr.ref..revision = settings.revision;
-      for (final entry in settings.trackLevels.entries) {
-        native.track_gain_mask |= 1 << entry.key;
-        native.track_gain[entry.key] = entry.value;
-      }
-      for (final entry in settings.lanes.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.lane_mask |= 1 << i;
-        native.lane_gain[i] = entry.value.gain;
-        native.lane_pan[i] = entry.value.pan;
-      }
-      for (final entry in settings.images.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.image_mask |= 1 << i;
-        native.image_gain[i] = entry.value.gain;
-        native.image_pan[i] = entry.value.pan;
-      }
-      for (final entry in settings.monitors.entries) {
-        native.monitor_mask |= 1 << entry.key;
-        native.monitor_gain[entry.key] = entry.value.gain;
-        native.monitor_pan[entry.key] = entry.value.pan;
-      }
-      for (final entry in settings.trims.entries) {
-        native.trim_mask |= 1 << entry.key;
-        native.input_trim[entry.key] = entry.value;
-      }
-      for (final entry in settings.solos.entries) {
-        native.solo_mask |= 1 << entry.key;
-        if (entry.value) native.solo_values |= 1 << entry.key;
-      }
-      for (final entry in settings.outputs.entries) {
-        native.output_mask |= 1 << entry.key;
-        native.output_level[entry.key] = entry.value.level;
-        native.output_balance[entry.key] = entry.value.balance;
-        if (entry.value.muted) native.output_muted |= 1 << entry.key;
-        if (entry.value.mono) native.output_mono |= 1 << entry.key;
-      }
-      for (final entry in settings.laneInputs.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.routing_input_mask |= 1 << i;
-        native.lane_input[i] = entry.value;
-      }
-      for (final entry in settings.laneOutputs.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.routing_output_mask |= 1 << i;
-        native.lane_output[i] = entry.value;
-      }
-      for (final entry in settings.laneCounts.entries) {
-        native.lane_count_mask |= 1 << entry.key;
-        native.lane_count[entry.key] = entry.value;
-      }
-      for (final channel in settings.sourceTracks) {
-        native.source_track_mask |= 1 << channel;
-      }
+      _writeMix(ptr.ref, settings);
       return EngineResult.fromCode(le_engine_set_mix(_engine, ptr));
     } finally {
       calloc.free(ptr);
+    }
+  }
+
+  void _writeMix(le_mix_settings target, EngineMixSettings settings) {
+    final native = target..revision = settings.revision;
+    for (final entry in settings.trackLevels.entries) {
+      native.track_gain_mask |= 1 << entry.key;
+      native.track_gain[entry.key] = entry.value;
+    }
+    for (final entry in settings.lanes.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.lane_mask |= 1 << i;
+      native.lane_gain[i] = entry.value.gain;
+      native.lane_pan[i] = entry.value.pan;
+    }
+    for (final entry in settings.images.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.image_mask |= 1 << i;
+      native.image_gain[i] = entry.value.gain;
+      native.image_pan[i] = entry.value.pan;
+    }
+    for (final entry in settings.monitors.entries) {
+      native.monitor_mask |= 1 << entry.key;
+      native.monitor_gain[entry.key] = entry.value.gain;
+      native.monitor_pan[entry.key] = entry.value.pan;
+    }
+    for (final entry in settings.trims.entries) {
+      native.trim_mask |= 1 << entry.key;
+      native.input_trim[entry.key] = entry.value;
+    }
+    for (final entry in settings.solos.entries) {
+      native.solo_mask |= 1 << entry.key;
+      if (entry.value) native.solo_values |= 1 << entry.key;
+    }
+    for (final entry in settings.outputs.entries) {
+      native.output_mask |= 1 << entry.key;
+      native.output_level[entry.key] = entry.value.level;
+      native.output_balance[entry.key] = entry.value.balance;
+      if (entry.value.muted) native.output_muted |= 1 << entry.key;
+      if (entry.value.mono) native.output_mono |= 1 << entry.key;
+    }
+    for (final entry in settings.laneInputs.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.routing_input_mask |= 1 << i;
+      native.lane_input[i] = entry.value;
+    }
+    for (final entry in settings.laneOutputs.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.routing_output_mask |= 1 << i;
+      native.lane_output[i] = entry.value;
+    }
+    for (final entry in settings.laneCounts.entries) {
+      native.lane_count_mask |= 1 << entry.key;
+      native.lane_count[entry.key] = entry.value;
+    }
+    for (final channel in settings.sourceTracks) {
+      native.source_track_mask |= 1 << channel;
     }
   }
 
@@ -1586,6 +1591,14 @@ class NativeAudioEngine implements AudioEngine {
     _checkAlive();
     return EngineResult.fromCode(
       le_engine_set_rec_dub(_engine, enabled ? 1 : 0),
+    );
+  }
+
+  @override
+  EngineResult setTakeSnap({required bool enabled}) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_take_snap(_engine, enabled ? 1 : 0),
     );
   }
 
@@ -2929,6 +2942,125 @@ class NativeAudioEngine implements AudioEngine {
     return EngineResult.fromCode(le_engine_render_cancel(_engine, job));
   }
 
+  @override
+  RequestAdmission bounce(BounceRequest request) {
+    _checkAlive();
+    final native = calloc<le_bounce_request>();
+    try {
+      return _admitBounce(
+        topology: request.topology,
+        laneFx: request.laneFx,
+        trackFx: request.trackFx,
+        send: (topology, laneFx, trackFx, receipt) {
+          native.ref
+            ..job = request.job
+            ..destination = request.destination
+            ..keep_sources = request.keepSources ? 1 : 0
+            ..topology = topology
+            ..lane_fx = laneFx
+            ..lane_fx_count = request.laneFx.length
+            ..track_fx = trackFx;
+          return le_engine_bounce(_engine, native, receipt);
+        },
+      );
+    } finally {
+      calloc.free(native);
+    }
+  }
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) {
+    _checkAlive();
+    final native = calloc<le_bounce_recover_request>();
+    try {
+      return _admitBounce(
+        topology: request.topology,
+        laneFx: request.laneFx,
+        trackFx: request.trackFx,
+        send: (topology, laneFx, trackFx, receipt) {
+          native.ref
+            ..destination = request.destination
+            ..redo = request.redo ? 1 : 0
+            ..topology = topology
+            ..lane_fx = laneFx
+            ..lane_fx_count = request.laneFx.length
+            ..track_fx = trackFx;
+          return le_engine_bounce_recover(_engine, native, receipt);
+        },
+      );
+    } finally {
+      calloc.free(native);
+    }
+  }
+
+  /// Marshals what a Bounce and its recovery share, then sends it.
+  RequestAdmission _admitBounce({
+    required EngineMixSettings? topology,
+    required List<FxRecipe> laneFx,
+    required FxRecipe? trackFx,
+    required int Function(
+      Pointer<le_mix_settings> topology,
+      Pointer<le_fx_recipe> laneFx,
+      Pointer<le_fx_recipe> trackFx,
+      Pointer<Uint64> receipt,
+    )
+    send,
+  }) {
+    const refused = (result: EngineResult.invalid, request: 0);
+    if (!(topology?.isValid ?? true) || laneFx.length > LE_MAX_LANES) {
+      return refused;
+    }
+    final mix = topology == null
+        ? nullptr.cast<le_mix_settings>()
+        : calloc<le_mix_settings>();
+    final lanes = laneFx.isEmpty
+        ? nullptr.cast<le_fx_recipe>()
+        : calloc<le_fx_recipe>(laneFx.length);
+    final track = trackFx == null
+        ? nullptr.cast<le_fx_recipe>()
+        : calloc<le_fx_recipe>();
+    final receipt = calloc<Uint64>();
+    try {
+      if (topology != null) _writeMix(mix.ref, topology);
+      for (final (lane, recipe) in laneFx.indexed) {
+        if (!_writeFxRecipe(lanes[lane], recipe)) return refused;
+      }
+      if (trackFx != null && !_writeFxRecipe(track.ref, trackFx)) {
+        return refused;
+      }
+      final result = EngineResult.fromCode(send(mix, lanes, track, receipt));
+      return (result: result, request: result.isOk ? receipt.value : 0);
+    } finally {
+      if (mix != nullptr) calloc.free(mix);
+      if (lanes != nullptr) calloc.free(lanes);
+      if (track != nullptr) calloc.free(track);
+      calloc.free(receipt);
+    }
+  }
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) {
+    _checkAlive();
+    final out = calloc<le_bounce_group>();
+    try {
+      final rc = le_engine_bounce_group(_engine, channel, redo ? 1 : 0, out);
+      if (rc != 0) return null;
+      return BounceGroup(
+        destination: out.ref.destination,
+        sources: renderTracksOfMask(out.ref.source_mask),
+        whole: out.ref.whole != 0,
+      );
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_bounce_withdraw(_engine, channel));
+  }
+
   // ---- InstrumentHost (#1197) ----
 
   /// The catalogue never changes for a build, so it is read once.
@@ -2977,6 +3109,19 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<double> instrumentDeviceDefaults(InstrumentDevice device) {
+    final count = device.params;
+    final out = calloc<Float>(count);
+    try {
+      final rc = le_inst_device_defaults(device.id, out, count);
+      if (rc != 0) throw StateError('no defaults for ${device.name}: $rc');
+      return List.unmodifiable(out.asTypedList(count));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
   EngineResult setInstrumentDevice({
     required int slot,
     required InstrumentDevice device,
@@ -3007,6 +3152,196 @@ class NativeAudioEngine implements AudioEngine {
     return EngineResult.fromCode(
       le_engine_set_instrument_device_param(_engine, slot, param, value),
     );
+  }
+
+  @override
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    _checkAlive();
+    if (values.length != device.params) return EngineResult.invalid;
+    final valuesPtr = calloc<Float>(values.length);
+    try {
+      for (var p = 0; p < values.length; p++) {
+        valuesPtr[p] = values[p];
+      }
+      return EngineResult.fromCode(
+        le_engine_set_instrument_device_params(_engine, slot, valuesPtr),
+      );
+    } finally {
+      calloc.free(valuesPtr);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  }) {
+    _checkAlive();
+    if (samples.length % kWavetableFrame != 0 ||
+        samples.length > kWavetableFrame * kWavetableFramesMax) {
+      return EngineResult.invalid;
+    }
+    final frames = samples.length ~/ kWavetableFrame;
+    final samplesPtr = calloc<Float>(samples.isEmpty ? 1 : samples.length);
+    try {
+      samplesPtr.asTypedList(samples.length).setAll(0, samples);
+      return EngineResult.fromCode(
+        le_engine_set_instrument_wavetable(
+          _engine,
+          slot,
+          oscillator,
+          samplesPtr,
+          frames,
+        ),
+      );
+    } finally {
+      calloc.free(samplesPtr);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  }) {
+    _checkAlive();
+    if (zones.length > kSamplerZonesMax || zones.any((z) => !z.isValid)) {
+      return EngineResult.invalid;
+    }
+    final begun = EngineResult.fromCode(
+      le_engine_begin_instrument_samples(_engine, slot),
+    );
+    if (begun != EngineResult.ok) return begun;
+    final settings = calloc<Float>(kSamplerZoneSettings);
+    try {
+      for (final zone in zones) {
+        settings.asTypedList(kSamplerZoneSettings).setAll(0, zone.settings);
+        final added = _addSampleZone(slot, zone, settings);
+        if (added != EngineResult.ok) return added;
+      }
+    } finally {
+      calloc.free(settings);
+    }
+    return EngineResult.fromCode(
+      le_engine_commit_instrument_samples(_engine, slot),
+    );
+  }
+
+  EngineResult _addSampleZone(
+    int slot,
+    InstrumentSampleZone zone,
+    Pointer<Float> settings,
+  ) {
+    final int16 = zone.int16;
+    final float32 = zone.float32;
+    final markerCount = zone.markers.length;
+    final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
+    Pointer<Int16> intData = nullptr;
+    Pointer<Float> floatData = nullptr;
+    try {
+      if (markerCount > 0) {
+        markers.asTypedList(markerCount).setAll(0, zone.markers);
+      }
+      if (int16 != null) {
+        intData = calloc<Int16>(int16.length);
+        intData.asTypedList(int16.length).setAll(0, int16);
+      } else {
+        floatData = calloc<Float>(float32!.length);
+        floatData.asTypedList(float32.length).setAll(0, float32);
+      }
+      return EngineResult.fromCode(
+        le_engine_add_instrument_sample(
+          _engine,
+          slot,
+          settings,
+          intData,
+          floatData,
+          zone.frames,
+          zone.channels,
+          zone.sampleRate,
+          markers,
+          markerCount,
+        ),
+      );
+    } finally {
+      if (markers != nullptr) calloc.free(markers);
+      if (intData != nullptr) calloc.free(intData);
+      if (floatData != nullptr) calloc.free(floatData);
+    }
+  }
+
+  @override
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
+  }) {
+    _checkAlive();
+    if (samples.length > kImpulsePads || samples.any((s) => !s.isValid)) {
+      return EngineResult.invalid;
+    }
+    final begun = EngineResult.fromCode(
+      le_engine_begin_impulse_samples(_engine, slot),
+    );
+    if (begun != EngineResult.ok) return begun;
+    for (final sample in samples) {
+      final added = _addImpulseSample(slot, sample);
+      if (added != EngineResult.ok) return added;
+    }
+    return EngineResult.fromCode(
+      le_engine_commit_impulse_samples(_engine, slot),
+    );
+  }
+
+  EngineResult _addImpulseSample(int slot, ImpulseSample sample) {
+    final int16 = sample.int16;
+    final float32 = sample.float32;
+    final markerCount = sample.markers.length;
+    final settings = le_impulse_zone_setting.LE_IMPULSE_ZONE_SETTINGS.value;
+    final zone = calloc<Double>(settings);
+    final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
+    Pointer<Int16> intData = nullptr;
+    Pointer<Float> floatData = nullptr;
+    try {
+      zone.asTypedList(settings).setAll(0, [
+        sample.pad.toDouble(),
+        sample.start,
+        sample.end,
+      ]);
+      if (markerCount > 0) {
+        markers.asTypedList(markerCount).setAll(0, sample.markers);
+      }
+      if (int16 != null) {
+        intData = calloc<Int16>(int16.length);
+        intData.asTypedList(int16.length).setAll(0, int16);
+      } else {
+        floatData = calloc<Float>(float32!.length);
+        floatData.asTypedList(float32.length).setAll(0, float32);
+      }
+      return EngineResult.fromCode(
+        le_engine_add_impulse_sample(
+          _engine,
+          slot,
+          zone,
+          intData,
+          floatData,
+          sample.frames,
+          sample.channels,
+          sample.sampleRate,
+          markers,
+          markerCount,
+        ),
+      );
+    } finally {
+      calloc.free(zone);
+      if (markers != nullptr) calloc.free(markers);
+      if (intData != nullptr) calloc.free(intData);
+      if (floatData != nullptr) calloc.free(floatData);
+    }
   }
 
   @override

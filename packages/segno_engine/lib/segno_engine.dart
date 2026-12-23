@@ -49,6 +49,7 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
+export 'src/bounce.dart' show BounceGroup, BounceRecovery, BounceRequest;
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'
     show
@@ -89,13 +90,17 @@ export 'src/fx_recipe.dart'
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
+        ImpulseSample,
         InstrumentDevice,
         InstrumentRemap,
         InstrumentRoute,
+        InstrumentSampleZone,
         InstrumentsSnapshot,
         MidiCaptureHandle,
         MidiInputSnapshot,
         MidiRemapKind,
+        kImpulsePadFields,
+        kImpulsePads,
         kInstrumentSourceBase,
         kMaxChordNotes,
         kMaxInstrumentRemaps,
@@ -103,7 +108,13 @@ export 'src/instruments.dart'
         kMaxMidiPorts,
         kMaxRemapNotes,
         kMaxSources,
-        kMaxVoiceLimit;
+        kMaxVoiceLimit,
+        kSamplerFramesMax,
+        kSamplerMarkersMax,
+        kSamplerZoneSettings,
+        kSamplerZonesMax,
+        kWavetableFrame,
+        kWavetableFramesMax;
 export 'src/interface_inputs.dart'
     show
         InterfaceControl,

@@ -277,11 +277,17 @@ static const mx_known k_known[] = {
      * 0.1 dB; test_room_verb_at_44k_and_96k). */
     {"roomverb", MX_ENVELOPE, 44100, 5.2},
     {"roomverb", MX_ENVELOPE, 96000, 5.1},
-    /* The Wah and Degrade (SEG-130) are the Looper X's own, which runs at
-     * 48 kHz, and the Wah keeps its arithmetic at every rate.
+    /* The Wah, Vinyl and Degrade (SEG-130, SEG-206) are the Looper X's own,
+     * which runs at 48 kHz, and the Wah and Vinyl keep their arithmetic at
+     * every rate.
      * - The Wah: its curve stage puts the Looper X's DC on a loud input
      *   (-40 dBFS); its filter's corner is 2 pi f / fs, unwarped, so at
      *   96 kHz the top octave reads 1.8 dB over 48 kHz's.
+     * - The Vinyl: its rectifier and square law run at the rate and fold
+     *   back (-44.6 dB at 48 kHz, as the Looper X's), its filter's corner is
+     *   unwarped (1.4 dB at 96 kHz), and its noise bed is random, so a rate
+     *   draws another bed (Loop Vinyl's envelope at 44.1 kHz, 6.5 dB). Its
+     *   DC is taken out (SEG-206).
      * - The Degrade: its hold and post filter work in samples, so at
      *   44.1 kHz the anti-aliased hold's images and the filter's corner
      *   land elsewhere against the band. At 96 kHz it runs at 48 kHz
@@ -290,6 +296,11 @@ static const mx_known k_known[] = {
     {"wah", MX_DC, 44100, -39.0},
     {"wah", MX_DC, 48000, -39.1},
     {"wah", MX_DC, 96000, -38.7},
+    {"vinyl", MX_RESPONSE, 96000, 2.4},
+    {"vinyl", MX_ENVELOPE, 44100, 7.5},
+    {"vinyl", MX_ALIAS, 44100, -42.2},
+    {"vinyl", MX_ALIAS, 48000, -43.6},
+    {"vinyl", MX_ALIAS, 96000, -56.9},
     {"degrade", MX_RESPONSE, 44100, 2.1},
     /* The Whammy and Smart Tune at 44.1 and 96 kHz (SEG-132): the 16 kHz
      * band. Each ends in the Looper X's output low-pass (the Whammy's at

@@ -256,7 +256,7 @@ static void eds_rack(le_fx_recipe* r) {
       r->params[s][0] = 0.935f; /* Full Drive Power, the 4x12" */
       r->params[s][4] = 7.0f / 11.0f;
     } else if (k == LE_FX_ROOM_VERB) {
-      r->params[s][2] = 3.0f / 15.0f; /* BOX: the most early taps */
+      r->params[s][2] = 3.0f / 18.0f; /* BOX: the most early taps */
     } else if (k == LE_FX_MODE_DELAY) {
       r->params[s][0] = 9.0f / 19.0f;
       r->params[s][3] = 7.0f / 13.0f; /* RES LO L/R: both taps voiced */

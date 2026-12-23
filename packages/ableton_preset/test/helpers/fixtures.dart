@@ -5,6 +5,7 @@
 //
 // Markup is split across adjacent strings where no whitespace belongs.
 // ignore_for_file: missing_whitespace_between_adjacent_strings
+// ignore_for_file: no_adjacent_strings_in_list
 
 import 'dart:convert';
 import 'dart:io';
@@ -153,3 +154,79 @@ List<String> driftParameters() => [
   manual('Global_Transpose', -12, min: -48, max: 48),
   leaf('Global_HiQuality', true),
 ];
+
+/// One sample zone of a sample player, with invented values, naming the
+/// sample at [place].
+String samplePart(String place, {int root = 60}) =>
+    '<MultiSamplePart Id="0">'
+    '${leaf('Name', 'Zone')}'
+    '<KeyRange>${leaf('Min', 0)}${leaf('Max', 127)}</KeyRange>'
+    '${leaf('RootKey', root)}'
+    '<SampleRef><FileRef>${leaf('RelativePathType', 5)}'
+    '${leaf('RelativePath', place)}</FileRef></SampleRef>'
+    '</MultiSamplePart>';
+
+/// A sample player preset document ([device]) playing [parts].
+String samplerPreset(String device, Iterable<String> parts) =>
+    devicePreset(device, [
+      manual('On', true),
+      '<Player><MultiSampleMap><SampleParts>${parts.join()}</SampleParts>'
+          '${leaf('LayerCrossfade', 0)}</MultiSampleMap>'
+          '${manual('Reverse', false)}</Player>',
+    ]);
+
+/// The settings of Impulse's slot [slot], with invented values.
+List<String> impulseSlot(int slot) => [
+  manual('StartStart.$slot', 0, min: 0, max: 100),
+  leaf('StartSoft.$slot', false),
+  manual('StartTune.$slot', slot - 3, min: -48, max: 48),
+  manual('StartVelocity.$slot', 0, min: 0, max: 1),
+  manual('StartRandom.$slot', 0, min: 0, max: 1),
+  manual('StartStretchType.$slot', slot.isOdd),
+  manual('StartStretch.$slot', 0, min: -1, max: 1),
+  manual('StartStretchVel.$slot', 0, min: -1, max: 1),
+  leaf('DecaySatOn.$slot', false),
+  manual('DecayDrive.$slot', 0, min: 0, max: 36),
+  leaf('FilterOn.$slot', slot == 2),
+  manual('FilterType.$slot', slot % 7, min: 0, max: 6),
+  manual('FilterFreq.$slot', 2500, min: 30, max: 18500),
+  manual('FilterQ.$slot', 0.7, min: 0.3, max: 10),
+  manual('FilterVelocity.$slot', 0, min: 0, max: 1),
+  manual('FilterRandom.$slot', 0, min: 0, max: 1),
+  manual('DecayDecayType.$slot', false),
+  manual('DecayDecay.$slot', 400 + slot, min: 5, max: 10000),
+  manual('VolumePan.$slot', 0, min: -1, max: 1),
+  manual('VolumePanVel.$slot', 0, min: 0, max: 1),
+  manual('VolumePanRand.$slot', 0, min: 0, max: 1),
+  manual('VolumeVolume.$slot', -6, min: -36, max: 36),
+  manual('VolumeVolumeVel.$slot', 0.5, min: 0, max: 1),
+  leaf('VolumeSolo.$slot', false),
+  leaf('VolumeMute.$slot', false),
+];
+
+/// An Impulse preset document with invented values; slot `i` holds the
+/// sample at `places[i]` (none past the list's end or where it is null),
+/// played from frame 0 to 1000 + i.
+String impulsePreset(
+  List<String?> places,
+) => devicePreset('InstrumentImpulse', [
+  manual('On', true),
+  manual('GlobalVolume', -3, min: -36, max: 36),
+  manual('GlobalTime', 0, min: -1, max: 1),
+  manual('GlobalPitch', 0, min: -48, max: 48),
+  for (var slot = 0; slot < 8; slot++) ...impulseSlot(slot),
+  for (var slot = 0; slot < 8; slot++) leaf('SlotNumber.$slot', slot),
+  for (var slot = 0; slot < 8; slot++)
+    if (slot < places.length && places[slot] != null)
+      '<TabSample.$slot><Value><SampleRef Id="0"><FileRef>'
+          '${leaf('RelativePathType', 5)}${leaf('RelativePath', places[slot]!)}'
+          '</FileRef>${leaf('DefaultSampleRate', 44100)}</SampleRef></Value>'
+          '</TabSample.$slot>'
+    else
+      '<TabSample.$slot><Value /></TabSample.$slot>',
+  for (var slot = 0; slot < 8; slot++) leaf('TabAlpha.$slot', 0),
+  for (var slot = 0; slot < 8; slot++) leaf('TabOmega.$slot', 1000 + slot),
+  for (var slot = 0; slot < 8; slot++) leaf('TabTitle.$slot', 'Slot $slot'),
+  leaf('LinkVoices7and8', true),
+  leaf('RelativePitchScrollPosition', 0),
+]);

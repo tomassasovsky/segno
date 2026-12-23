@@ -32,7 +32,7 @@ void main() {
         savedAt: session == null ? null : savedAt,
       );
 
-  Finder marker(String key) => find.byKey(Key('power_step_$key'));
+  Finder marker(String key) => find.byKey(Key('system_step_$key'));
 
   group(PowerGoodbye, () {
     group('Saving', () {
@@ -71,23 +71,16 @@ void main() {
         expect(find.text('Writing the session'), findsOneWidget);
         expect(find.text('Finishing on disk'), findsOneWidget);
         expect(marker('done'), findsNWidgets(2));
-        expect(marker('current'), findsOneWidget);
-        expect(marker('pending'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: marker('current'),
-            matching: find.byType(CircularProgressIndicator),
-          ),
-          findsOneWidget,
-        );
-        final bar = tester.widget<LinearProgressIndicator>(
-          find.byKey(const Key('power_progress')),
-        );
-        expect(bar.value, 0.5);
+        expect(marker('now'), findsOneWidget);
+        expect(marker('todo'), findsOneWidget);
+        // No bar on the main screen's Saving (SysSaving); it says what
+        // comes after the steps.
+        expect(find.byKey(const Key('power_progress')), findsNothing);
+        expect(find.text('Then it switches off.'), findsOneWidget);
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, kPowerGoodbyeFill);
+        expect(box.color, SystemPalette.standard.ground);
       });
 
       testWidgets('starts with every step ahead', (tester) async {
@@ -95,8 +88,8 @@ void main() {
           PowerGoodbye(state: saving(PowerStep.stopPlayback)),
         );
         expect(marker('done'), findsNothing);
-        expect(marker('current'), findsOneWidget);
-        expect(marker('pending'), findsNWidgets(3));
+        expect(marker('now'), findsOneWidget);
+        expect(marker('todo'), findsNWidgets(3));
         expect(find.text('Stopping playback'), findsOneWidget);
         expect(find.text('Saving settings'), findsOneWidget);
         expect(find.text('Settings saved'), findsNothing);
@@ -107,8 +100,8 @@ void main() {
           PowerGoodbye(state: saving(PowerStep.finishOnDisk)),
         );
         expect(marker('done'), findsNWidgets(3));
-        expect(marker('current'), findsOneWidget);
-        expect(marker('pending'), findsNothing);
+        expect(marker('now'), findsOneWidget);
+        expect(marker('todo'), findsNothing);
         // A step names what it did once done, what it does until then.
         expect(find.text('Session written'), findsOneWidget);
         expect(find.text('Writing the session'), findsNothing);
@@ -124,7 +117,7 @@ void main() {
         expect(find.text('Saving'), findsOneWidget);
         expect(find.text('Writing the session'), findsNothing);
         expect(marker('done'), findsOneWidget);
-        expect(marker('pending'), findsOneWidget);
+        expect(marker('todo'), findsOneWidget);
       });
     });
 
@@ -210,7 +203,7 @@ void main() {
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, kPowerGoodbyeFill);
+        expect(box.color, SystemPalette.standard.ground);
         expect(find.byKey(const Key('power_restarting')), findsNothing);
         expect(find.byType(Text), findsNothing);
       });

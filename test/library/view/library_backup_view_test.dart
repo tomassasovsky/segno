@@ -11,15 +11,20 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/view/library_page.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -75,6 +80,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
+    when(session.save).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -111,6 +117,10 @@ void main() {
       const Stream<LooperState>.empty(),
       initialState: const LooperState(),
     );
+    final tracks = _MockTracksCubit();
+    when(
+      () => tracks.state,
+    ).thenReturn(TracksState(names: List.generate(8, (c) => 'TRACK ${c + 1}')));
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -128,6 +138,12 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider(
+              create: (_) => FxPresetsCubit(
+                settings: SettingsRepository(store: FakeKeyValueStore()),
+              ),
+            ),
           ],
           child: const LibraryPage(),
         ),
@@ -136,20 +152,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> more(WidgetTester tester, String option) async {
+    await tester.tap(find.byKey(const Key('library_more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('fx_option_$option')));
+  }
+
   Future<void> backUp(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('library_back_up')));
+    await more(tester, 'backUp');
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Backup in Library: the preview offers Back up to USB, and a '
-      'finished backup says so', (tester) async {
-    await openLibrary(tester);
+  Future<void> openBackups(WidgetTester tester) async {
+    await more(tester, 'backups');
+    await tester.pumpAndSettle();
+  }
 
-    expect(find.text(l10n.libraryBackUp), findsOneWidget);
+  testWidgets('Back up to USB from More saves the open session first, and a '
+      'finished backup says so (SEG-177)', (tester) async {
+    await openLibrary(tester);
     expect(find.byKey(const Key('library_return_to_tracks')), findsOneWidget);
 
     await backUp(tester);
 
+    verify(session.save).called(1);
     expect(drive.files, [
       'Segno/Sessions/$_id/session.json',
       'Segno/Sessions/$_id/track0_lane0_L0.wav',
@@ -163,20 +189,24 @@ void main() {
     final hold = Completer<void>();
     drive.hold = hold;
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_back_up')));
-    await tester.pump();
-    await tester.pump();
+    await more(tester, 'backUp');
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
-    expect(find.text(l10n.libraryBackingUp('Evening loop')), findsOneWidget);
+    expect(
+      find.text(l10n.libraryBackingUpSaved('Evening loop')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('library_backup_bar')), findsOneWidget);
-    expect(find.byKey(const Key('library_back_up')), findsNothing);
+    expect(find.byKey(const Key('library_return_to_tracks')), findsNothing);
 
     await tester.tap(find.byKey(const Key('library_backup_cancel')));
     hold.complete();
     await tester.pumpAndSettle();
 
     expect(drive.files, isEmpty);
-    expect(find.byKey(const Key('library_back_up')), findsOneWidget);
+    expect(find.byKey(const Key('library_return_to_tracks')), findsOneWidget);
   });
 
   testWidgets('Matching backup name: Cancel, Keep both and Replace', (
@@ -231,18 +261,18 @@ void main() {
     expect(find.text(l10n.libraryBackedUp), findsOneWidget);
   });
 
-  testWidgets('USB session list: Session and Saved, Restore to Library once '
-      'a backup is selected', (tester) async {
+  testWidgets('The Backups page: the drive and its backups, Restore to '
+      'Library once a backup is selected', (tester) async {
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
 
-    expect(find.text(l10n.libraryBackupSession), findsOneWidget);
-    expect(find.text(l10n.libraryBackupSaved), findsOneWidget);
+    expect(find.text(l10n.libraryBackupsOn('USB', 2)), findsOneWidget);
     expect(find.text('Acoustic set'), findsOneWidget);
     expect(find.text(l10n.libraryRestoreAdds), findsOneWidget);
     expect(
-      find.text(l10n.libraryBackupMeta(l10n.libraryTrackCount(3), 15)),
+      find.textContaining(
+        '${l10n.libraryTrackCount(3)} · ${l10n.libraryBackupFx(15)}',
+      ),
       findsOneWidget,
     );
 
@@ -251,8 +281,8 @@ void main() {
     verifyNever(() => sessions.restoreFrom(any()));
   });
 
-  testWidgets('Restored session selected: the copy shows in Internal with '
-      'Open session, and the catalog is read again', (tester) async {
+  testWidgets('Restored session selected: the Backups page closes on the '
+      'copy, with Load session, and the catalog is read again', (tester) async {
     when(() => sessions.restoreFrom(any())).thenAnswer((_) async => 's-new');
     when(session.refreshSessions).thenAnswer((_) async {
       sessionStates.add(
@@ -267,8 +297,7 @@ void main() {
       );
     });
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
 
@@ -293,8 +322,7 @@ void main() {
     when(() => sessions.restoreFrom(any()))
         .thenThrow(const FileSystemException('gone'));
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_s-other')));
     await tester.pumpAndSettle();
 

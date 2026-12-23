@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
@@ -13,15 +14,20 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/view/library_page.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../helpers/helpers.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -41,7 +47,8 @@ final _current = SessionSummary(
   fxCount: 15,
 );
 
-/// Images of pen section 34 (#1178 Part 8) for review. CI renders them into
+/// Images of the backups (pen section 34, #1178 Part 8; the redesign's
+/// LibBackups board, SEG-235) for review. CI renders them into
 /// the `screenshots` artifact; nothing compares pixels.
 void main() {
   late Directory temp;
@@ -50,6 +57,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  FxPresetsCubit? presets;
 
   setUpAll(() async {
     if (!rendersScreenshots) return;
@@ -79,6 +87,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
+    when(session.save).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -100,22 +109,35 @@ void main() {
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
+    // My sounds: twelve saved on the console, three on the drive, one of
+    // them a name already saved.
+    presets = null;
+    for (final name in ['Warm pad', 'Bright', 'Hall']) {
+      File('${drive.mount}/Segno/Sounds/$name.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode(_sound(name).toJson()));
+    }
   });
 
   tearDown(() async {
     WidgetsApp.debugAllowBannerOverride = true;
     await sessionStates.close();
+    await presets?.close();
     await drive.close();
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester) async {
+  Future<void> openLibrary(WidgetTester tester, {Locale? locale}) async {
     final looper = _MockLooperBloc();
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
       initialState: const LooperState(),
     );
+    final tracks = _MockTracksCubit();
+    when(
+      () => tracks.state,
+    ).thenReturn(TracksState(names: List.generate(8, (c) => 'TRACK ${c + 1}')));
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -133,16 +155,30 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<FxPresetsCubit>.value(value: presets ??= _presets()),
           ],
           child: const LibraryPage(),
         ),
       ),
+      locale: locale,
     );
     await tester.pumpAndSettle();
   }
 
+  Future<void> more(WidgetTester tester, String option) async {
+    await tester.tap(find.byKey(const Key('library_more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('fx_option_$option')));
+  }
+
   Future<void> backUp(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('library_back_up')));
+    await more(tester, 'backUp');
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openBackups(WidgetTester tester) async {
+    await more(tester, 'backups');
     await tester.pumpAndSettle();
   }
 
@@ -151,31 +187,54 @@ void main() {
     matchesGoldenFile('goldens/library_backup_$name.png'),
   );
 
-  testWidgets('Backup in Library', (tester) async {
-    await openLibrary(tester);
-    await shot('tile');
-  }, skip: !rendersScreenshots);
-
   testWidgets('Inline copy progress', (tester) async {
     final hold = Completer<void>();
     drive.hold = hold;
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_back_up')));
-    await tester.pump();
-    await tester.pump();
+    await more(tester, 'backUp');
+    // The sheet closes; the copy holds.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await shot('progress');
     hold.complete();
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
-  testWidgets('USB session list', (tester) async {
+  testWidgets('The Backups page (LibBackups)', (tester) async {
+    // Made in the test's own zone, so its writes run on the test's clock.
+    final saved = presets = _presets();
+    for (final name in _saved) {
+      await saved.save(name: name, entries: _sound(name).entries);
+    }
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
   }, skip: !rendersScreenshots);
+
+  // The board's case: one of the drive's three is already saved, so Keep
+  // mine adds the other two. Spanish for its longer line.
+  for (final (locale, name) in const [
+    (Locale('en'), 'sounds_clash'),
+    (Locale('es'), 'sounds_clash_es'),
+  ]) {
+    testWidgets('My sounds: a name already there asks first, $locale', (
+      tester,
+    ) async {
+      // Made in the test's own zone, so its writes run on the test's clock.
+      final saved = presets = _presets();
+      for (final name in _saved) {
+        await saved.save(name: name, entries: _sound(name).entries);
+      }
+      await openLibrary(tester, locale: locale);
+      await openBackups(tester);
+      await tester.tap(find.byKey(const Key('library_sounds_add')));
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Matching backup name', (tester) async {
     File('${drive.mount}/Segno/Sessions/$_id/session.json')
@@ -207,8 +266,7 @@ void main() {
       );
     });
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('library_restore')));
@@ -225,3 +283,31 @@ void main() {
     await shot('interrupted');
   }, skip: !rendersScreenshots);
 }
+
+/// The console's twelve saved sounds in the shots.
+const _saved = [
+  'Warm pad',
+  'Clean verse',
+  'Crunch',
+  'Space',
+  'Slapback',
+  'Shimmer',
+  'Lo-fi',
+  'Tremble',
+  'Octave up',
+  'Wah',
+  'Room',
+  'Dub',
+];
+
+/// A saved sound called [name]: one delay.
+FxUserPreset _sound(String name) => FxUserPreset(
+  id: 'p-$name',
+  name: name,
+  entries: [BuiltInEffect(type: TrackEffectType.delay)],
+  isRack: false,
+);
+
+/// An empty saved list.
+FxPresetsCubit _presets() =>
+    FxPresetsCubit(settings: SettingsRepository(store: FakeKeyValueStore()));

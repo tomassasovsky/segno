@@ -11,7 +11,7 @@ environment:
 dependencies:
   backing_repository:
     path: packages/backing_repository
-  bloc: ^9.2.1
+  bloc: ^9.2.2
   brightness_repository:
     path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
@@ -24,13 +24,11 @@ dependencies:
     path: packages/console_services_repository
   controller_repository:
     path: packages/controller_repository
-  cpu_load_repository:
-    path: packages/cpu_load_repository
   cupertino_icons: ^2.0.0
   equatable: ^3.0.0
   flutter:
     sdk: flutter
-  flutter_bloc: ^9.1.1
+  flutter_bloc: ^9.1.2
   flutter_localizations:
     sdk: flutter
   fx_catalogue_repository:
@@ -43,7 +41,7 @@ dependencies:
   intl: ^0.20.2
   looper_repository:
     path: packages/looper_repository
-  lucide_icons_flutter: ^4.0.1
+  lucide_icons_flutter: ^4.0.5
   material_ui: ^1.11.1
   meta: ^1.16.0
   midi_device_repository:
@@ -69,7 +67,6 @@ dependencies:
     path: packages/touch_calibration_repository
   update_repository:
     path: packages/update_repository
-  url_launcher: ^6.3.3
   wifi_repository:
     path: packages/wifi_repository
 
@@ -82,7 +79,7 @@ dev_dependencies:
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1
-  bloc_test: ^10.0.0
+  bloc_test: ^10.0.1
   bloc_tools: ^0.1.0-dev.26
   # The data clients below are test-only (fakes and integration tests import
   # them); production code reaches them through the repositories, and
@@ -124,7 +121,7 @@ dev_dependencies:
     path: packages/touch_calibration_client
   usb_storage_client:
     path: packages/usb_storage_client
-  very_good_analysis: ^11.0.0
+  very_good_analysis: ^11.1.0
   wifi_client:
     path: packages/wifi_client
 
@@ -132,16 +129,6 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
-    # The external pedals the CTRL jacks take, as generated art rather than a
-    # photograph of any product. WebP because they carry alpha and the PNGs
-    # they came from are 2.6 MB against 284 KB here, on an appliance image.
-    - assets/hardware/external_single.webp
-    - assets/hardware/external_dual.webp
-    - assets/hardware/external_expression.webp
-    # The ten Settings tiles' art: the owner's Segno menu set from the design
-    # program (docs/design/settings-art in segno-design, commit 9a9996d41 on
-    # docs/design-program-2026-09), byte for byte.
-    - assets/settings/
     # The stomp pedals' finish tiles (hammertone, flake, brushed metal,
     # marble), written by tool/stomp_textures.py.
     - assets/images/stomp/

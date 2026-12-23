@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Where a MIDI input stands, as its card says it.
@@ -84,9 +84,11 @@ List<MidiDeviceCard> midiDeviceCards(
   return [...cards.values];
 }
 
-/// The row of MIDI inputs at the top of the MIDI controls page. Every
-/// plugged-in input feeds its own mappings; choosing one lists them.
-class MidiDeviceCards extends StatefulWidget {
+/// The Controllers block's grid (the SetupMidi board): every MIDI input as
+/// an option, two to a row, the selected one ticked, and a dashed tile in
+/// the next free place that says another can be plugged in. Every plugged-in
+/// input feeds its own mappings; choosing one lists them.
+class MidiDeviceCards extends StatelessWidget {
   /// Creates a [MidiDeviceCards].
   const new({required this.cards, required this.onSelect, super.key});
 
@@ -96,55 +98,46 @@ class MidiDeviceCards extends StatefulWidget {
   /// Lists an input's mappings.
   final ValueChanged<String> onSelect;
 
-  /// The pen's card.
-  static const Size cardSize = Size(320, 100);
-
-  @override
-  State<MidiDeviceCards> createState() => _MidiDeviceCardsState();
-}
-
-class _MidiDeviceCardsState extends State<MidiDeviceCards> {
-  final ScrollController _scroll = ScrollController();
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    if (widget.cards.isEmpty) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: AppText(
-          l10n.midiNoDevices,
-          key: const Key('midi_no_devices'),
-          style: TextStyle(color: surface.textSecondary, fontSize: 25),
-        ),
-      );
-    }
-    return Scrollbar(
-      controller: _scroll,
-      thumbVisibility: true,
-      trackVisibility: true,
-      child: ListView.separated(
-        controller: _scroll,
-        scrollDirection: Axis.horizontal,
-        itemCount: widget.cards.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 18),
-        itemBuilder: (context, index) => _DeviceCard(
-          card: widget.cards[index],
-          onTap: () => widget.onSelect(widget.cards[index].id),
-        ),
+    final cells = <Widget>[
+      for (final card in cards)
+        _DeviceOption(card: card, onTap: () => onSelect(card.id)),
+      _PlugTile(
+        key: cards.isEmpty ? const Key('midi_no_devices') : null,
+        label: cards.isEmpty ? l10n.midiNoDevices : l10n.setupMidiPlugAnother,
       ),
+    ];
+    // With no controller the tile takes the whole row.
+    final perRow = cards.isEmpty ? 1 : 2;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var row = 0; row * perRow < cells.length; row++) ...[
+          if (row > 0) const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < perRow; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: row * perRow + i < cells.length
+                        ? cells[row * perRow + i]
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _DeviceCard extends StatelessWidget {
+class _DeviceOption extends StatelessWidget {
   const new({required this.card, required this.onTap});
 
   final MidiDeviceCard card;
@@ -153,85 +146,79 @@ class _DeviceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final status = switch (card.status) {
-      MidiDeviceStatus.connected => l10n.midiDeviceConnected,
-      MidiDeviceStatus.disconnected => l10n.midiDeviceDisconnected,
-      MidiDeviceStatus.openFailed => l10n.midiDeviceOpenFailed,
-    };
-    return Semantics(
-      button: true,
-      selected: card.selected,
+    return SetupOption(
+      key: Key('midi_device_${card.id}'),
       label: card.name,
-      value: status,
+      sub: switch (card.status) {
+        MidiDeviceStatus.connected => l10n.midiDeviceConnected,
+        MidiDeviceStatus.disconnected => l10n.midiDeviceDisconnected,
+        MidiDeviceStatus.openFailed => l10n.midiDeviceOpenFailed,
+      },
+      selected: card.selected,
+      minHeight: 90,
       onTap: onTap,
-      excludeSemantics: true,
-      child: LoopFocusable(
-        onActivate: onTap,
-        child: Material(
-          key: Key('midi_device_${card.id}'),
-          color: card.selected ? surface.accentSurface : surface.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: card.selected ? surface.accent : surface.borderSubtle,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox.fromSize(
-              size: MidiDeviceCards.cardSize,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: card.online
-                            ? surface.textPrimary
-                            : surface.textMuted,
-                      ),
-                    ),
-                    const SizedBox(width: 24),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          AppText(
-                            card.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: surface.textPrimary,
-                              fontSize: 25,
-                              height: 1.2,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          AppText(
-                            status,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: surface.textSecondary,
-                              fontSize: 18,
-                              height: 1.2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    );
+  }
+}
+
+/// The board's dashed tile: 2 px dashed line edge, radius 14, its words
+/// centred in 20 px muted.
+class _PlugTile extends StatelessWidget {
+  const new({required this.label, super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _DashedEdge(setupPalette: context.setupPalette),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 90),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              color: context.setupPalette.muted,
+              height: 1.2,
             ),
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// A 2 px dashed edge inside the box, radius 14, as a browser draws
+/// `border: 2px dashed`: dashes three times the line's width, gaps as long.
+class _DashedEdge extends CustomPainter {
+  const new({required this.setupPalette});
+
+  final SetupPalette setupPalette;
+
+  static const double _width = 2;
+  static const double _dash = 6;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = setupPalette.line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _width;
+    final edge = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(_width / 2),
+      const Radius.circular(14 - _width / 2),
     );
+    for (final metric in (Path()..addRRect(edge)).computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 2 * _dash) {
+        canvas.drawPath(metric.extractPath(at, at + _dash), paint);
+      }
+    }
   }
+
+  @override
+  bool shouldRepaint(_DashedEdge oldDelegate) =>
+      oldDelegate.setupPalette != setupPalette;
 }

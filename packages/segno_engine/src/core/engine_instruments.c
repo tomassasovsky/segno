@@ -40,6 +40,9 @@
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
+#include "impulse_voice.h"   /* le_impulse_begin_samples & co. */
+#include "sampler_voice.h"   /* le_sampler_begin_samples & co. */
+#include "wavetable_voice.h" /* le_wavetable_prepare_table */
 #include "synth_voice.h"
 
 enum {
@@ -169,6 +172,15 @@ void le_instruments_destroy(le_engine* e) {
   e->synth = NULL;
   e->inst_bus = NULL;
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    /* the sample player's samples live apart from its instances */
+    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_SAMPLER &&
+                    k < LE_MAX_INSTRUMENTS; ++k) {
+      le_sampler_free_samples((le_sampler*)dev_at(e, i, k));
+    }
+    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_IMPULSE &&
+                    k < LE_MAX_INSTRUMENTS; ++k) {
+      le_impulse_free_samples((le_impulse*)dev_at(e, i, k));
+    }
     le_rt_free(e->dev[i]);
     e->dev[i] = NULL;
   }
@@ -393,6 +405,97 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
   publish_device_params(engine, slot, device, engine->inst_device_request[slot], v,
                         device_params(device));
   return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
+                                                         int32_t slot,
+                                                         const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || values == NULL) {
+    return LE_ERR_INVALID;
+  }
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  const int32_t device = engine->inst_device_requested[slot];
+  if (device == LE_INST_DEVICE_NONE) return LE_ERR_NO_INSTRUMENT;
+  const int32_t n = device_params(device);
+  float v[LE_INST_DEVICE_MAX_PARAMS];
+  for (int p = 0; p < n; ++p) {
+    if (values[p] != values[p]) return LE_ERR_INVALID;
+    v[p] = device_clamp(device, p, values[p]);
+  }
+  publish_device_params(engine, slot, device, engine->inst_device_request[slot], v, n);
+  return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
+                                                     int32_t osc, const float* samples,
+                                                     int32_t frames) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || osc < 0 || osc > 1 ||
+      frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
+    return LE_ERR_INVALID;
+  }
+  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_WAVETABLE);
+  le_wavetable* w = (le_wavetable*)dev_at(engine, (int)(dv - le_inst_devices), slot);
+  return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
+}
+
+/* Slot k's sample player, or NULL for a bad engine or slot. */
+static le_sampler* sampler_at(le_engine* e, int32_t slot) {
+  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
+  return (le_sampler*)le_instruments_device(e, LE_INST_DEVICE_SAMPLER, slot);
+}
+
+static int32_t sampler_result(int32_t r) {
+  return r == 0 ? LE_OK : r == -2 ? LE_ERR_CAPACITY : LE_ERR_INVALID;
+}
+
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot) {
+  le_sampler* d = sampler_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_begin_samples(d));
+}
+
+LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
+                                                  const float* zone, const int16_t* int16,
+                                                  const float* float32, int32_t frames,
+                                                  int32_t channels, double sample_rate,
+                                                  const int32_t* markers,
+                                                  int32_t marker_count) {
+  le_sampler* d = sampler_at(engine, slot);
+  if (d == NULL) return LE_ERR_INVALID;
+  return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
+                                              sample_rate, markers, marker_count));
+}
+
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot) {
+  le_sampler* d = sampler_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_commit_samples(d));
+}
+
+/* Slot k's drum sampler, or NULL for a bad engine or slot. */
+static le_impulse* impulse_at(le_engine* e, int32_t slot) {
+  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
+  return (le_impulse*)le_instruments_device(e, LE_INST_DEVICE_IMPULSE, slot);
+}
+
+LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot) {
+  le_impulse* d = impulse_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_begin_samples(d));
+}
+
+LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
+                                               const double* zone, const int16_t* int16,
+                                               const float* float32, int32_t frames,
+                                               int32_t channels, int32_t sample_rate,
+                                               const int32_t* markers,
+                                               int32_t marker_count) {
+  le_impulse* d = impulse_at(engine, slot);
+  if (d == NULL) return LE_ERR_INVALID;
+  return sampler_result(le_impulse_add_sample(d, zone, int16, float32, frames, channels,
+                                              sample_rate, markers, marker_count));
+}
+
+LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot) {
+  le_impulse* d = impulse_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_commit_samples(d));
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,

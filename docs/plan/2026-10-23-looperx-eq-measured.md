@@ -246,8 +246,11 @@ frequency, for the same stored values.
 - The layout setting picks four bells and both cuts (Ed's, Dub, Lo-Fi,
   Rhythmic), low and high shelves and no cuts (Drum), or four bells and no
   cuts (Vocal, Studio, Vocal Tuner). The cuts never switch off.
-- Dub's Para EQ works as labelled: Mid Freq moves the frequency (owner
-  decision), as in Lo-Fi.
+- Dub's Para EQ works as the Looper X's (owner decision, 2026-12-16, SEG-214;
+  it worked as labelled before): the bell stays at 2 kHz, Mid Freq and Mid
+  Gain both set its gain and the last one moved wins. A preset loads Mid
+  Gain's. Moving Mid Freq moves Mid Gain's slider too, so the screen shows the
+  gain that sounds. Mid Freq reads in Hz, as on the Looper X.
 - The bands run in double precision: in float, the rounding of the 20 Hz
   cut's coefficients alone moved its response by 0.1 dB.
 - Against the captures, the native tests' probes land within 0.05 dB for

@@ -1110,6 +1110,9 @@ command 120, facts 329 and 330, events.log version 11; 10 is Multiply/Divide's):
   recorded master as well as the saved retimed base; the restore
   re-establishes the retimed clock, the take at its ratio, and publishes
   the kept recorded tempo again rather than latching the tempo in force.
+  Since SEG-211 the history entry holds the loop length the take was recorded
+  on, so a take from any tempo returns at its ratio and nothing is fitted
+  against the recorded master.
 - **No click, no drift (review L1).** A following track that sounds opens
   the turn window at a retime: the old head reads on from its own index
   while the new rate's index (locked to the whole-frame clock, up to a

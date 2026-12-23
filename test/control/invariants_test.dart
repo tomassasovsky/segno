@@ -95,10 +95,40 @@ void main() {
     test('accepts a bank-B cursor', () {
       final c = ControlContext(
         looper: looper(),
-        overlay: const ControlState(cursor: 5, activeBank: 1),
+        overlay: const ControlState(cursor: 5, activeBank: 1, trackBank: 1),
         frame: frame(selectedTrack: 5, activeBank: 1),
       );
       expect(violation(c, 'cursor-and-bank-in-range'), isNull);
+    });
+  });
+
+  group('bank-in-view-is-the-modes-own', () {
+    ControlContext on(ControlState overlay) =>
+        ControlContext(looper: looper(), overlay: overlay, frame: frame());
+    const name = 'bank-in-view-is-the-modes-own';
+
+    test('Record and Mute show the track bank', () {
+      for (final mode in [InteractionMode.record, InteractionMode.mute]) {
+        expect(
+          violation(on(ControlState(mode: mode, activeBank: 1)), name),
+          isNotNull,
+        );
+        expect(
+          violation(
+            on(ControlState(mode: mode, activeBank: 1, trackBank: 1)),
+            name,
+          ),
+          isNull,
+        );
+      }
+    });
+
+    test('Custom shows its own bank; a tool pages freely', () {
+      const custom = ControlState(mode: InteractionMode.custom, trackBank: 1);
+      expect(violation(on(custom), name), isNull);
+      expect(violation(on(custom.copyWith(activeBank: 1)), name), isNotNull);
+      const fade = ControlState(mode: InteractionMode.fade, activeBank: 1);
+      expect(violation(on(fade), name), isNull);
     });
   });
 
@@ -159,6 +189,7 @@ void main() {
           mode: InteractionMode.mute,
           cursor: 4,
           activeBank: 1,
+          trackBank: 1,
         ),
         frame: c.frame,
       );

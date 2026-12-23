@@ -14,6 +14,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 
@@ -34,7 +35,7 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
 /// [backing] is null when no backing player is mounted; the session then
 /// counts as having content.
 ///
-/// Count-in is the looper transport's own flag, not TransportClockState
+/// Count-in is the looper transport's own flag, not the transport
 /// running — that flag is also true while loops play, which is not in-flight.
 PowerSnapshot powerSnapshotOf({
   required LooperState looper,
@@ -76,11 +77,6 @@ Future<void> Function() saveOpenSession(BuildContext context) {
     }
   };
 }
-
-/// Opens Power options exactly as a short press of the rear power button
-/// does; [PowerHost] presents it.
-void requestPower(BuildContext context) =>
-    context.read<PowerCubit>().press(currentPowerSnapshot(context));
 
 /// Restarts through the one guarded path (save first, unless the session is
 /// unnamed and empty), for an update's Install and restart, which has asked
@@ -175,7 +171,11 @@ class _PowerHostState extends State<PowerHost> {
     switch (state.phase) {
       case PowerPhase.refuse:
       case PowerPhase.options:
+        unawaited(_openDialog());
       case PowerPhase.saveFailed:
+        // Internal's space is read on occasions only, so the panel asks for
+        // a reading now: it says when Internal is nearly full (SEG-174).
+        unawaited(context.read<StorageCubit>().refresh());
         unawaited(_openDialog());
       case PowerPhase.saveAs:
         unawaited(_openSaveAs());

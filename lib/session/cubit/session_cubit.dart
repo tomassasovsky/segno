@@ -56,20 +56,17 @@ class SessionCubit({
   /// Creates a [SessionCubit] backed by [_repository], [_looper], and
   /// [_performance].
   ///
-  /// [_controls] crosses the session's pedal remap (part 6b) as an opaque
-  /// string: the bindings in force are read fresh at each save, and a load
-  /// hands its own back. Through it this cubit also releases any held
-  /// momentary BEFORE a load applies its rig (see [open] for why the two
-  /// halves sit on opposite sides of the apply), and follows the session
-  /// commands a control can be assigned. It is shared through the session
-  /// repository rather than a `ControlCubit` dependency for the usual
-  /// reason: a cubit never calls a cubit, and the binding model belongs to
-  /// the control layer. A load's bindings and a release are direct calls
-  /// into the controls: they have applied a load's bindings before this
-  /// cubit says it loaded, and a throw there reaches this cubit, which rolls
-  /// back or fails the boot on it. The commands arrive as a synchronous
-  /// stream, each run on its own. With no bindings in force set there, a
-  /// save has no session remap (the global set applies, A12).
+  /// Through [_controls] this cubit releases any held momentary BEFORE a
+  /// load applies its rig, tells the controls AFTER it that a session was
+  /// loaded (see [open] for why the two halves sit on opposite sides of the
+  /// apply), and follows the session commands a control can be assigned. It
+  /// is shared through the session repository rather than a `ControlCubit`
+  /// dependency for the usual reason: a cubit never calls a cubit. A load
+  /// signal and a release are direct calls into the controls: they have
+  /// settled a load before this cubit says it loaded, and a throw there
+  /// reaches this cubit, which rolls back or fails the boot on it. The
+  /// commands arrive as a synchronous stream, each run on its own. A session
+  /// carries no pedal map: the console's is the only one (SEG-197).
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
@@ -92,7 +89,6 @@ class SessionCubit({
 
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
-  String? _pendingLoadedBindings;
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;
   List<SessionSummary>? _pendingLoadedSessions;
@@ -181,7 +177,8 @@ class SessionCubit({
     final device = _looper.state.status.deviceName;
     return _run(
       () => _captureSettings.runExclusive(() async {
-        _savedFingerprint = await _asSaveFailure(
+        final heldAudio = await _holdsAudio(id);
+        final saved = await _asSaveFailure(
           () async => await _saveCurrentRig(
             await _repository.bundlePathOf(id),
             name,
@@ -190,15 +187,114 @@ class SessionCubit({
             device,
           ),
         );
+        _savedFingerprint = saved.fingerprint;
+        // A rig with no audio written over a session that held some (SEG-110)
+        // is allowed: a session's settings saved to loop live on. The save
+        // says so, and offers Undo while Clear all can still be undone.
+        final DroppedAudio? dropped;
+        if (!heldAudio || saved.hasAudio) {
+          dropped = null;
+        } else if (_looper.state.clearAllUndoable) {
+          dropped = DroppedAudio.undoable;
+        } else {
+          dropped = DroppedAudio.gone;
+        }
+        _droppedAudioOf = dropped == DroppedAudio.undoable ? id : null;
         // Re-list, like every other mutation: the Library stays open, and its
         // date column reads the catalog — without this a just-saved session
         // goes on saying "yesterday".
         return _ActionResult(
           SessionOutcome.saved,
           sessions: await _repository.listSessions(),
+          droppedAudio: dropped,
         );
       }),
     );
+  }
+
+  /// The session whose audio the last Save dropped while Clear all could
+  /// still be undone, or null. [undoDroppedAudio] gives it back.
+  SessionId? _droppedAudioOf;
+
+  /// How long [undoDroppedAudio] waits for the engine to put the cleared
+  /// takes back before it gives up without saving.
+  static const Duration _restoreTimeout = Duration(seconds: 2);
+
+  /// Whether the saved bundle [id] holds recorded audio, per its manifest.
+  /// A manifest that cannot be read counts as none: the save goes on as it
+  /// always has, and its notice says nothing was dropped.
+  Future<bool> _holdsAudio(SessionId id) async {
+    try {
+      return (await _repository.readPreview(id)).summary.trackCount > 0;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The Undo on a Save that dropped the open session's audio
+  /// ([DroppedAudio.undoable]): restores the takes Clear all cleared, through
+  /// the same whole-rig undo the pedal and `⌘⇧C` run, then saves the session
+  /// again with them, so the bundle is what it was before the Clear all.
+  ///
+  /// Does nothing when the takes cannot come back: another session was
+  /// opened or saved since, or a new take retired the restore point. When
+  /// the engine refuses the undo, or has not put every cleared track back
+  /// within a moment, nothing is saved and the action fails with
+  /// [SessionError.audioNotRestored], so the player is told.
+  Future<void> undoDroppedAudio() async {
+    final id = _droppedAudioOf;
+    if (_closing || isClosed || id == null) return;
+    if (id != state.currentSessionId || !_looper.state.clearAllUndoable) {
+      _droppedAudioOf = null;
+      return;
+    }
+    final cleared = {
+      for (final track in _looper.state.tracks)
+        if (track.clearRestore) track.channel,
+    };
+    if (!_looper.undoClearAll().isOk) {
+      _failRestore();
+      return;
+    }
+    _droppedAudioOf = null;
+    final restoring = _awaitRestored(cleared);
+    _track(restoring);
+    final restored = await restoring;
+    if (_closing || isClosed) return;
+    if (!restored) {
+      _failRestore();
+      return;
+    }
+    if (id != state.currentSessionId) return;
+    await save();
+  }
+
+  void _failRestore() => emit(
+    state.copyWith(
+      status: SessionStatus.failure,
+      failureCount: state.failureCount + 1,
+      error: SessionError.audioNotRestored,
+      errorMessage: 'the cleared takes did not come back',
+    ),
+  );
+
+  /// Waits until every track in [cleared] holds audio again, or
+  /// [_restoreTimeout] passes. Every one, not the first: a save between two
+  /// tracks' restores would write the rig half back.
+  Future<bool> _awaitRestored(Set<int> cleared) async {
+    bool back() => cleared.every(
+      (channel) =>
+          channel < _looper.state.tracks.length &&
+          _looper.state.tracks[channel].hasContent,
+    );
+    final waited = Stopwatch()..start();
+    while (!back()) {
+      if (_closing || isClosed || waited.elapsed > _restoreTimeout) {
+        return false;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 8));
+    }
+    return true;
   }
 
   /// Saves the live rig under a fresh id, named [name] or, when null, the
@@ -247,7 +343,7 @@ class SessionCubit({
     }
     final id = await _repository.newSessionId();
     try {
-      final fingerprint = await _asSaveFailure(
+      final (:fingerprint, hasAudio: _) = await _asSaveFailure(
         () async => await _saveCurrentRig(
           await _repository.bundlePathOf(id),
           slug,
@@ -310,7 +406,6 @@ class SessionCubit({
     return _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: _controls.bindingsInForce,
     );
   }
 
@@ -350,7 +445,7 @@ class SessionCubit({
     final id = state.currentSessionId;
     if (id != null) {
       final name = state.currentSessionName;
-      _savedFingerprint = await _asSaveFailure(
+      _savedFingerprint = (await _asSaveFailure(
         () async => await _saveCurrentRig(
           await _repository.bundlePathOf(id),
           name,
@@ -358,7 +453,7 @@ class SessionCubit({
           generation,
           device,
         ),
-      );
+      )).fingerprint;
       // A bundle saved before names were metadata is named by its id, as
       // the catalog shows it.
       return name ?? id;
@@ -454,11 +549,12 @@ class SessionCubit({
   }
 
   /// Captures and writes the live rig to [directory], returning the
-  /// fingerprint of what it captured. The fingerprint is taken before the
+  /// fingerprint of what it captured and whether the written manifest names
+  /// any recorded audio. The fingerprint is taken before the
   /// write's own capture, so an edit landing between the two makes it older,
   /// never newer: the next Open then saves once more rather than skipping an
   /// edit.
-  Future<String> _saveCurrentRig(
+  Future<({String fingerprint, bool hasAudio})> _saveCurrentRig(
     String directory,
     String? name,
     int revision,
@@ -474,21 +570,18 @@ class SessionCubit({
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final pedalBindings = _controls.bindingsInForce;
     final fingerprint = _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: pedalBindings,
     );
-    await _repository.save(
+    final written = await _repository.save(
       directory,
       chains: captured.chains,
       settings: captured.settings,
-      pedalBindings: pedalBindings,
       name: name,
       captureStillValid: stillOwned,
     );
-    return fingerprint;
+    return (fingerprint: fingerprint, hasAudio: written.tracks.isNotEmpty);
   }
 
   /// Opens the session [id] into the engine through the looper repository
@@ -540,7 +633,6 @@ class SessionCubit({
             defaultMs: bundle.session.defaultFadeDurationMs,
             overrides: bundle.session.trackFadeDurationOverrides,
           ),
-          pedalBindings: bundle.session.pedalBindings,
           backing: (
             backing: bundle.session.backing,
             clickPan: bundle.session.clickPan,
@@ -594,6 +686,7 @@ class SessionCubit({
   /// sets it: no sheet told the player the session stays (#1229, #1910).
   Future<void> newLoop({
     NewLoopTemplate? template,
+    bool keepSetup = true,
     bool announceKept = false,
   }) => _run(() async {
     SessionId? reserved;
@@ -606,7 +699,11 @@ class SessionCubit({
         // Checked before anything on the live rig changes, on the chains
         // as they are now: ending a take can have copied an input chain
         // onto a lane since the sheet checked.
-        if (template != null && !newLoopTemplateFits(_looper, template)) {
+        // Without the live setup, only the template's own chains remain,
+        // which the sheet's budget check has no live chains to add to.
+        if (template != null &&
+            keepSetup &&
+            !newLoopTemplateFits(_looper, template)) {
           throw const _SessionRefusal(SessionError.templateDoesNotFit);
         }
         // A held momentary belongs to the outgoing rig, not to the chains
@@ -625,19 +722,17 @@ class SessionCubit({
         final live = _repository.liveSession(
           settings: captured.settings,
           chains: captured.chains,
-          pedalBindings: _controls.bindingsInForce,
         );
         final name = await _repository.nextAutomaticName(automaticNamePrefix);
         final id = reserved = await _repository.newSessionId();
         await _applyRig(
           id: id,
           name: name,
-          rig: rigForNewLoop(live, template: template),
+          rig: rigForNewLoop(live, template: template, keepSetup: keepSetup),
           fade: FadeDurations(
             defaultMs: live.defaultFadeDurationMs,
             overrides: live.trackFadeDurationOverrides,
           ),
-          pedalBindings: live.pedalBindings,
         );
         applied = true;
         var namesSaved = true;
@@ -653,13 +748,13 @@ class SessionCubit({
         // The outgoing rig's fingerprint no longer describes anything.
         _savedFingerprint = null;
         try {
-          _savedFingerprint = await _saveCurrentRig(
+          _savedFingerprint = (await _saveCurrentRig(
             await _repository.bundlePathOf(id),
             name,
             _looper.sessionRevision,
             _looper.mixGeneration,
             _looper.state.status.deviceName,
-          );
+          )).fingerprint;
         } on Object catch (error) {
           // Not a failed save of the outgoing session, which is safe: the new
           // session is started and named, and only its empty bundle is
@@ -720,7 +815,6 @@ class SessionCubit({
     required String name,
     required SessionRig rig,
     required FadeDurations fade,
-    required String pedalBindings,
     ({SessionBacking backing, double clickPan})? backing,
     SessionInstruments? instruments,
     String? path,
@@ -794,9 +888,8 @@ class SessionCubit({
           }
           throw StateError('audio device changed before session load');
         }
-        // The remap is control-surface configuration outside the rig.
-        // applies, so it leaves through its own seam rather than
-        // `SessionRig`. Its halves sit on opposite sides of the apply.
+        // The controls hear a load through their own seam rather than
+        // `SessionRig`, in two halves on opposite sides of the apply.
         //
         // Release first: a held momentary's state belongs on the outgoing
         // rig. After apply it would instead stamp the old values onto
@@ -888,14 +981,13 @@ class SessionCubit({
             : await _commitConversion(path, conversion);
         _pendingLoadedId = id;
         _pendingLoadedName = name;
-        _pendingLoadedBindings = pedalBindings;
         _pendingLoadedSessions = sessions;
         _pendingLoadedFade = fade;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
         _pendingUnavailable = unavailable;
         // The live rig is the new session, even if boot keys fail later.
-        // Do not publish loaded or enable its bindings until persistence
+        // Do not publish loaded or tell the controls until persistence
         // and readback of the full image have finished.
         if (!isClosed) {
           emit(
@@ -910,12 +1002,11 @@ class SessionCubit({
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls.loadBindings(pedalBindings);
+        _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
         _pendingLoadedName = null;
-        _pendingLoadedBindings = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
@@ -995,7 +1086,7 @@ class SessionCubit({
     );
   }
 
-  /// Retries the stopped loaded rig's exact retained boot image and bindings.
+  /// Retries the stopped loaded rig's exact retained boot image.
   ///
   /// Takes no `sessionApply` guard: it re-persists settings for a rig that is
   /// already applied and stopped, and never re-applies audio to the engine.
@@ -1003,7 +1094,6 @@ class SessionCubit({
     () => _captureSettings.runExclusive(() async {
       final id = _pendingLoadedId;
       final name = _pendingLoadedName;
-      final bindings = _pendingLoadedBindings;
       final sessions = _pendingLoadedSessions;
       final fade = _pendingLoadedFade;
       final backing = _pendingLoadedBacking;
@@ -1011,7 +1101,6 @@ class SessionCubit({
       final unavailable = _pendingUnavailable;
       if (id == null ||
           name == null ||
-          bindings == null ||
           sessions == null ||
           fade == null ||
           !_fxPersistence.sessionBootRecoveryRequired) {
@@ -1021,12 +1110,11 @@ class SessionCubit({
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls.loadBindings(bindings);
+        _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
         _pendingLoadedName = null;
-        _pendingLoadedBindings = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
@@ -1263,6 +1351,7 @@ class SessionCubit({
           conversion: result.conversion,
           trackNamesNotSaved: result.trackNamesNotSaved,
           keptSessionName: result.keptSessionName,
+          droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
         ),
       );
@@ -1393,6 +1482,7 @@ class _ActionResult {
     this.conversion,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.droppedAudio,
     this.unavailableInstruments = const [],
   });
 
@@ -1403,5 +1493,6 @@ class _ActionResult {
   final SessionConversionNotice? conversion;
   final bool trackNamesNotSaved;
   final String? keptSessionName;
+  final DroppedAudio? droppedAudio;
   final List<String> unavailableInstruments;
 }

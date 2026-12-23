@@ -759,6 +759,7 @@ class TrackSnapshot {
     this.headRate = 1,
     this.transpose = (stored: 0, effective: 0),
     this.lengthHistoryRefusals = 0,
+    this.takeSnaps = 0,
     this.followTempoOverride,
     this.pitchModeOverride,
     this.pitchEffectiveCents = 0,
@@ -809,6 +810,7 @@ class TrackSnapshot {
       headRate = 1,
       transpose = (stored: 0, effective: 0),
       lengthHistoryRefusals = 0,
+      takeSnaps = 0,
       followTempoOverride = null,
       pitchModeOverride = null,
       pitchEffectiveCents = 0,
@@ -877,6 +879,7 @@ class TrackSnapshot {
       effective: native.transpose_effective_st,
     ),
     lengthHistoryRefusals: native.length_history_refusals,
+    takeSnaps: native.take_snaps,
     followTempoOverride: native.follow_override < 0
         ? null
         : native.follow_override != 0,
@@ -915,6 +918,11 @@ class TrackSnapshot {
   /// overdub stopped at a length edit. Counted since the engine was created
   /// and never reset; the host reports each increase.
   final int lengthHistoryRefusals;
+
+  /// How many free first takes on this track closed on their own beat
+  /// rather than where they were pressed (SEG-226). Counted since the engine
+  /// was configured and never reset; the host says each increase once.
+  final int takeSnaps;
 
   /// This track's Follow tempo override (#1179): null inherits
   /// [EngineSnapshot.followTempo], true follows, false keeps its recorded
@@ -1046,7 +1054,9 @@ class TrackSnapshot {
 
   /// How many of the track's waveform buckets hold the take in flight
   /// (#1936); 0 unless recording. Toward a target the buckets span the
-  /// target; without one they span what is captured so far.
+  /// target; without one they span what is captured so far, or over a
+  /// master the 1, 2, 4 or 8 loops the take has reached, each frame at its
+  /// place in the loop.
   final int captureVizPoints;
 
   /// What the arm reported by [pending] waits for: `0` the quantize grid,
@@ -1153,6 +1163,7 @@ class TrackSnapshot {
           headRate == other.headRate &&
           transpose == other.transpose &&
           lengthHistoryRefusals == other.lengthHistoryRefusals &&
+          takeSnaps == other.takeSnaps &&
           followTempoOverride == other.followTempoOverride &&
           pitchModeOverride == other.pitchModeOverride &&
           pitchEffectiveCents == other.pitchEffectiveCents &&
@@ -1199,6 +1210,7 @@ class TrackSnapshot {
     headRate,
     transpose,
     lengthHistoryRefusals,
+    takeSnaps,
     followTempoOverride,
     pitchModeOverride,
     pitchEffectiveCents,
@@ -1796,6 +1808,7 @@ class EngineSnapshot {
     this.outputMuted = const [],
     this.outputMono = const [],
     this.outputBalances = const [],
+    this.outputFaultCounts = const [],
     this.tailResetRev = 0,
     this.perfFollowOutput = false,
     this.perfCaptureBus = -1,
@@ -1899,6 +1912,7 @@ class EngineSnapshot {
       outputMuted = const [],
       outputMono = const [],
       outputBalances = const [],
+      outputFaultCounts = const [],
       tailResetRev = 0,
       perfFollowOutput = false,
       perfCaptureBus = -1,
@@ -2018,6 +2032,9 @@ class EngineSnapshot {
       outputBalances: [
         for (var k = 0; k < buses; k++) native.output_balance[k],
       ],
+      outputFaultCounts: [
+        for (var k = 0; k < buses; k++) native.output_fault_count[k],
+      ],
       tailResetRev: native.tail_reset_rev,
       perfFollowOutput: native.perf_follow_output != 0,
       perfCaptureBus: native.perf_capture_bus,
@@ -2125,6 +2142,7 @@ class EngineSnapshot {
     List<bool>? outputMuted,
     List<bool>? outputMono,
     List<double>? outputBalances,
+    List<int>? outputFaultCounts,
     int? tailResetRev,
     bool? perfFollowOutput,
     int? perfCaptureBus,
@@ -2225,6 +2243,7 @@ class EngineSnapshot {
     outputMuted: outputMuted ?? this.outputMuted,
     outputMono: outputMono ?? this.outputMono,
     outputBalances: outputBalances ?? this.outputBalances,
+    outputFaultCounts: outputFaultCounts ?? this.outputFaultCounts,
     tailResetRev: tailResetRev ?? this.tailResetRev,
     perfFollowOutput: perfFollowOutput ?? this.perfFollowOutput,
     perfCaptureBus: perfCaptureBus ?? this.perfCaptureBus,
@@ -2337,9 +2356,9 @@ class EngineSnapshot {
 
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: its engaged effects summed, the largest chain taken. The octaver
-  /// family adds about 25 ms at 48 kHz, the oversampled Distortion and
-  /// Vinyl under 0.1 ms (#1547), the Degrade 7 frames at 96 kHz; `0` when no
-  /// such effect is engaged. Purely
+  /// family adds about 25 ms at 48 kHz, the oversampled Distortion under
+  /// 0.1 ms (#1547), the Degrade 7 frames at 96 kHz; `0` when no such
+  /// effect is engaged. Purely
   /// informational (see [fxAddedLatencyMs]); never feeds
   /// [recordOffsetFrames] or any compensation.
   final int fxAddedLatencyFrames;
@@ -2650,6 +2669,11 @@ class EngineSnapshot {
   /// Per-bus balance (`-1..1`), retained while Mono.
   final List<double> outputBalances;
 
+  /// Per-bus count of damaged signals (NaN or infinity) met since the engine
+  /// was created: the bad samples played as silence (SEG-73). A fault that
+  /// goes on counts at most ten times a second.
+  final List<int> outputFaultCounts;
+
   /// Advances once per Cut all sound the audio thread applied: a change here
   /// is the only signal that every tail was cleared.
   final int tailResetRev;
@@ -2807,6 +2831,7 @@ class EngineSnapshot {
           _listEquals(outputMuted, other.outputMuted) &&
           _listEquals(outputMono, other.outputMono) &&
           _listEquals(outputBalances, other.outputBalances) &&
+          _listEquals(outputFaultCounts, other.outputFaultCounts) &&
           tailResetRev == other.tailResetRev &&
           perfFollowOutput == other.perfFollowOutput &&
           perfOutputLevel == other.perfOutputLevel &&
@@ -2909,6 +2934,7 @@ class EngineSnapshot {
     Object.hashAll(outputMuted),
     Object.hashAll(outputMono),
     Object.hashAll(outputBalances),
+    Object.hashAll(outputFaultCounts),
     tailResetRev,
     perfFollowOutput,
     perfCaptureBus,

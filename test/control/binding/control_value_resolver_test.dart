@@ -131,8 +131,8 @@ void main() {
   );
 
   group('a rack variant shown range', () {
-    // A Drum Rack Reverb on monitor 2, on its sixth ER room of 12: position 9
-    // of the kind's 16.
+    // A Drum Rack Reverb on monitor 2, on its sixth ER room of 15: position 9
+    // of the kind's 19.
     const room = FxParamTarget(
       address: FxAddress(stage: FxStage.input, index: 2),
       slotId: 'rv-2',
@@ -155,7 +155,7 @@ void main() {
     });
 
     test('converts a binding value to the chain setting', () {
-      expect(looper.fxKindSettingFor(room, 0), closeTo(4 / 15, 1e-9));
+      expect(looper.fxKindSettingFor(room, 0), closeTo(4 / 18, 1e-9));
       expect(looper.fxKindSettingFor(room, 1), closeTo(1, 1e-9));
       // A parameter the rack shows as the kind does passes through.
       const mix = FxParamTarget(
@@ -167,7 +167,7 @@ void main() {
     });
 
     test('reads the room as a setting of the shown range', () {
-      expect(rigValue(room), closeTo(5 / 11, 1e-9));
+      expect(rigValue(room), closeTo(5 / 14, 1e-9));
     });
   });
 

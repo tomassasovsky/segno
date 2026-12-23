@@ -12,8 +12,6 @@ import 'package:console_facts_repository/system.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
-import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
@@ -54,7 +52,6 @@ import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -164,8 +161,6 @@ Future<void> runSegno(
     log: AppLog.warn,
     storageIo: NativeStorageIo.new,
     bootId: readKernelBootId,
-    // The completion sheet's Show in Finder: the host's file manager.
-    revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;
@@ -178,10 +173,14 @@ Future<void> runSegno(
   // Each device's capture lists itself here while open, so instruments play
   // from the capture the controls read, never a second one (#1197 D8).
   final openMidiCaptures = OpenMidiCaptures();
+  final keptWavetables = internalWavetablesFolder(defaultPresetsRoot);
+  final keptSamples = internalSamplesFolder(defaultPresetsRoot);
   final instruments = InstrumentRepository(
     engine: audio,
     snapshots: engineSnapshots.stream,
     midiCaptures: openMidiCaptures,
+    wavetables: internalWavetables(keptWavetables),
+    samples: internalSamples(keptSamples),
   );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
@@ -279,6 +278,20 @@ Future<void> runSegno(
     drives: presetDrives.drives,
     beginDriveRead: presetDrives.beginDriveRead,
     log: AppLog.warn,
+    wavetables: keptWavetables,
+    samples: keptSamples,
+    // A build that does not know its version reads the presets each time.
+    saved: () async {
+      final version = await updates.currentVersion();
+      return version == Version.none
+          ? null
+          : LibraryIndex(path: await defaultPresetIndex(), version: '$version');
+    },
+    runElsewhere: Isolate.run,
+  );
+  // A scan may copy in samples an instrument asked for before it ran.
+  abletonLibrary.libraries.listen(
+    (_) => unawaited(instruments.retryMissingSamples()),
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never
@@ -352,7 +365,6 @@ Future<void> runSegno(
           client: createTouchCalibrationClient(run: runProcess),
         ),
         consoleFacts: ConsoleFactsRepository(client: consoleFacts),
-        cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
         appliance: appliance,
@@ -430,18 +442,6 @@ ConsoleServicesRepository consoleServicesFor(
     powerKey: main ? openKey() : null,
     notify: main ? openNotify() : null,
   );
-}
-
-/// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
-/// where the kernel has them, [CpuLoadRepository.unsupported] where it does
-/// not.
-///
-/// The core count is the cores online, which are the ones whose idle time
-/// the kernel advances.
-CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
-  final read = openCpuLoadReader(proc: proc);
-  if (read == null) return const CpuLoadRepository.unsupported();
-  return CpuLoadRepository(read: read, cores: Platform.numberOfProcessors);
 }
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it

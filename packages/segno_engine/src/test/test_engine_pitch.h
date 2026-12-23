@@ -54,6 +54,8 @@ static void pitch_ref_input(float* x, int n, int sr) {
 static void pitch_tune_params(float* p, const float* v) {
   memset(p, 0, sizeof(float) * LE_FX_PARAMS);
   for (int k = 0; k < 4; ++k) p[k] = v[k];
+  p[4] = 0.25f; /* Tracking: Default */
+  p[5] = 0.5f;  /* Audio Type: Mid */
 }
 
 static void pitch_whammy_params(float* p, const float* v) {
@@ -130,23 +132,33 @@ static int pitch_ref_misses(const float* y, const float* ref, double* db) {
 
 /* Each setting renders what the reference renders, to the bit, on both
  * sides. The first setting is Smart Tune's defaults: Speed at 32 ms, the
- * Looper X's, C Major, 440 Hz. */
+ * Looper X's, C Major, 440 Hz. The last two are away from the default
+ * Tracking and Audio Type. */
 static void test_smart_tune_matches_the_reference(void) {
   printf("test_smart_tune_matches_the_reference\n");
   float d[LE_FX_PARAMS];
   le_fx_defaults(LE_FX_SMART_TUNE, d);
   for (int k = 0; k < 4; ++k) CHECK(d[k] == PITCH_REF_TUNE[0][k]);
+  CHECK(d[4] == 0.25f);
+  CHECK(d[5] == 0.5f);
   const int n = PITCH_REF_LEN;
   float* x = (float*)malloc(sizeof(float) * (size_t)n);
   float* l = (float*)malloc(sizeof(float) * (size_t)n);
   float* r = (float*)malloc(sizeof(float) * (size_t)n);
   pitch_ref_input(x, n, PITCH_SR);
-  for (int m = 0; m < 3; ++m) {
+  for (int m = 0; m < 5; ++m) {
     float p[LE_FX_PARAMS];
-    pitch_tune_params(p, PITCH_REF_TUNE[m]);
+    if (m < 3) {
+      pitch_tune_params(p, PITCH_REF_TUNE[m]);
+    } else {
+      memset(p, 0, sizeof(p));
+      for (int k = 0; k < 6; ++k) p[k] = PITCH_REF_TUNE_MODES[m - 3][k];
+    }
     pitch_run(LE_FX_SMART_TUNE, p, PITCH_SR, x, l, r, n);
     double db;
-    const int miss = pitch_ref_misses(l, PITCH_REF_TUNE_OUT[m], &db);
+    const int miss = pitch_ref_misses(
+        l, m < 3 ? PITCH_REF_TUNE_OUT[m] : PITCH_REF_TUNE_MODES_OUT[m - 3],
+        &db);
     printf("  setting %d: %d of %d frames differ (%.1f dB)\n", m, miss,
            PITCH_REF_N, db);
     CHECK(miss == 0);
@@ -384,15 +396,15 @@ static int pitch_fade_frames(int sr) {
 /* How long a slot of [type] switched on passes the dry input: its latency,
  * twice over for the octave voices, which shifting down reach the input
  * late. */
-static int pitch_warmup(int32_t type, int sr) {
-  return le_fx_added_latency(NULL, 0, type, sr) *
+static int pitch_warmup(int32_t type, int sr, const float* p) {
+  return le_fx_added_latency(NULL, 0, type, sr, p) *
          (type == LE_FX_SMART_TUNE || type == LE_FX_VOCAL_PITCH ? 1 : 2);
 }
 
 /* The first frame a slot of [type] switched on at frame [on] plays its
  * kernel alone: the warm-up, then the crossfade in. */
-static int pitch_faded_in(int32_t type, int on) {
-  return on + pitch_warmup(type, PITCH_SR) + pitch_fade_frames(PITCH_SR);
+static int pitch_faded_in(int32_t type, int on, const float* p) {
+  return on + pitch_warmup(type, PITCH_SR, p) + pitch_fade_frames(PITCH_SR);
 }
 
 /* Switched off and on, Smart Tune goes on from what the Looper X keeps
@@ -424,7 +436,7 @@ static void test_smart_tune_keeps_its_state_through_off_and_on(void) {
   memcpy(w, x, sizeof(float) * (size_t)n);
   for (int i = on; i < n; ++i) le_lx_tune_process(&kept, &z[i], &w[i], 1);
   int miss = 0;
-  for (int i = pitch_faded_in(LE_FX_SMART_TUNE, on); i < n; ++i) {
+  for (int i = pitch_faded_in(LE_FX_SMART_TUNE, on, p); i < n; ++i) {
     miss += y[i] != z[i];
   }
   printf("  after the switch: %d frames off the kept run\n", miss);
@@ -479,7 +491,7 @@ static void test_pitch_kinds_start_afresh_after_off_and_on(void) {
       for (int i = on; i < n; ++i) le_lx_pitch_process(&fresh, &z[i], &w[i]);
     }
     int miss = 0;
-    for (int i = pitch_faded_in(type, on); i < n; ++i) miss += y[i] != z[i];
+    for (int i = pitch_faded_in(type, on, p); i < n; ++i) miss += y[i] != z[i];
     CHECK(miss == 0);
   }
   free(x);
@@ -525,9 +537,13 @@ static void test_pitch_kinds_switch_on_without_a_gap(void) {
   printf("test_pitch_kinds_switch_on_without_a_gap\n");
   static const struct {
     int32_t type;
-    float p[4];
+    float p[6];
   } cases[] = {
-      {LE_FX_SMART_TUNE, {0.501716673f, 0.0f, 0.0f, 0.5f}},
+      {LE_FX_SMART_TUNE, {0.501716673f, 0.0f, 0.0f, 0.5f, 0.25f, 0.5f}},
+      /* Audio Type Very Low, the longest latency, and Very High, the
+       * shortest. */
+      {LE_FX_SMART_TUNE, {0.501716673f, 0.0f, 0.0f, 0.5f, 0.25f, 0.0f}},
+      {LE_FX_SMART_TUNE, {0.501716673f, 0.0f, 0.0f, 0.5f, 0.25f, 1.0f}},
       {LE_FX_WHAMMY, {1.0f, 1.0f}},                   /* an octave up */
       {LE_FX_WHAMMY, {1.0f, 0.0f}},                   /* and down */
       {LE_FX_STUDIO_PITCH, {1.0f, 1.0f}},             /* up */
@@ -544,8 +560,8 @@ static void test_pitch_kinds_switch_on_without_a_gap(void) {
     const int32_t type = cases[c].type;
     for (int ri = 0; ri < 3; ++ri) {
       const int sr = rates[ri];
-      const int lat = le_fx_added_latency(NULL, 0, type, sr);
-      CHECK(lat > sr / 200 && lat < sr / 30);
+      const int lat = le_fx_added_latency(NULL, 0, type, sr, cases[c].p);
+      CHECK(lat > sr / 200 && lat < sr / 27);
       const int n = sr, off = sr / 2, on = off + sr / 10;
       float* x = (float*)malloc(sizeof(float) * (size_t)n);
       float* y = (float*)malloc(sizeof(float) * (size_t)n);
@@ -556,7 +572,7 @@ static void test_pitch_kinds_switch_on_without_a_gap(void) {
       pitch_run_off_on(fx, type, p, sr, x, y, n, off, on);
       dyn_free(fx);
       int run = 0, longest = 0;
-      const int end = on + pitch_warmup(type, sr) + 4 * pitch_fade_frames(sr);
+      const int end = on + pitch_warmup(type, sr, p) + 4 * pitch_fade_frames(sr);
       for (int i = on; i < end; ++i) {
         run = fabsf(y[i]) < 1e-3f ? run + 1 : 0;
         if (run > longest) longest = run;

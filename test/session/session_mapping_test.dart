@@ -1643,7 +1643,6 @@ void main() {
       syncTempo: false,
       recDub: true,
       autoRecord: true,
-      pedalBindings: 'remap',
       inputSetup: const SessionInputSetup(
         trimDb: {0: 3},
         pan: {0: 0.5},
@@ -1712,7 +1711,6 @@ void main() {
         'syncTempo',
         'recDub',
         'autoRecord',
-        'pedalBindings',
         'inputSetup',
         'outputSetup',
         'backing',
@@ -1790,6 +1788,18 @@ void main() {
       expect(rig.trackChains.keys, [3]);
       expect(rig.outputChains.keys, [1]);
       expect(rig.allTracksChain, opened.allTracksChain);
+    });
+
+    test('rigForNewLoop without the setup has no chains and no tempo', () {
+      final rig = rigForNewLoop(full, keepSetup: false);
+
+      expect(rig.tempoBpm, 0);
+      expect(rig.tempoSource, TempoSource.none);
+      expect(rig.laneChains, isEmpty);
+      expect(rig.trackChains, isEmpty);
+      expect(rig.outputChains, isEmpty);
+      expect((rig.tsNum, rig.tsDen), (7, 8));
+      expect(rig.monitors.single.input, 1);
     });
   });
 

@@ -86,7 +86,7 @@ static void test_amp_at_other_rates(void) {
       lv[k] = lx_tone_db(LE_FX_AMP_CAB, p, rates[k], 1000.0, -24.0, &finite);
       CHECK(finite);
       le_fx_state* fx = dyn_state(LE_FX_AMP_CAB, rates[k]);
-      CHECK(le_fx_added_latency(fx, 0, LE_FX_AMP_CAB, rates[k]) == 0);
+      CHECK(added_latency(fx, 0, LE_FX_AMP_CAB, rates[k]) == 0);
       dyn_free(fx);
     }
     printf("  setting %d: %.2f / %.2f / %.2f dBFS\n", s, lv[0], lv[1], lv[2]);

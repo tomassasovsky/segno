@@ -36,6 +36,9 @@ int32_t le_length_presets_check(le_engine* engine, const int32_t* bars,
  * bit-exact loopback detects a very quiet burst (#1541); at the cable test's
  * 0.25 it is the fixed 1e-4 it replaced. */
 #define LE_LATENCY_FLOOR_RATIO 4e-4f
+/* Silence before the pulse = sample_rate / this (~100ms): what was playing when
+ * the measurement began returns in it, and is not captured (SEG-247). */
+#define LE_LATENCY_SETTLE_DIV 10
 #define LE_LATENCY_PULSE_DIV 100   /* pulse length = sample_rate / this (~10ms) */
 #define LE_LATENCY_CAPTURE_DIV 10  /* capture window = sample_rate / this (~100ms) */
 
@@ -279,9 +282,12 @@ static inline int32_t le_reclock_whole_beats(int32_t base, int32_t beats,
  * re-clock every dependent); any other track must fit the mode's span rule
  * against the unchanged base. `lap` is the loop length the take was recorded
  * on (le_track_lap): while the song plays at another tempo it is not `base`,
- * and the edit is refused until the tempo returns (SEG-209). */
+ * and the edit is refused until the tempo returns (SEG-209). [retempo]
+ * (SEG-226): a snapped close's entry keeps the beat count and lets the
+ * tempo follow `len`, so the whole-beat rule does not apply to it. */
 static inline int32_t le_length_fit_check(int32_t mode, int32_t base,
-                                          int32_t lap, int32_t beats, int others,
+                                          int32_t lap, int32_t beats,
+                                          int retempo, int others,
                                           int primary, int32_t len,
                                           int32_t cap, le_length_fit* out) {
   out->len = len;
@@ -295,7 +301,9 @@ static inline int32_t le_length_fit_check(int32_t mode, int32_t base,
   if (lap != base) return LE_ERR_MODE_MISMATCH;
   if (!others) {
     out->reclock = len;
-    if (beats > 0 && base > 0) {
+    if (retempo) {
+      out->beats = beats; /* the count stays; the tempo follows len */
+    } else if (beats > 0 && base > 0) {
       out->beats = le_reclock_whole_beats(base, beats, len);
       if (out->beats == 0) return LE_ERR_MODE_MISMATCH;
     }
@@ -390,7 +398,14 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
    * still mix the new slot up to one frame BEFORE that fact (its own relaxed
    * load runs after lane 0's in the same frame); the fact is exact for lane 0,
    * which is all today's lane-0 renderer consumes. */
-  for (int32_t l = lanes - 1; l >= 0; --l) {
+  /* The inactive lanes that hold nothing follow too (SEG-96): one may be
+   * joining, its lane count posted and not applied yet, and must land on this
+   * image. The callback reads no inactive lane's a_live. */
+  for (int32_t l = LE_MAX_LANES - 1; l >= 0; --l) {
+    if (l >= lanes && atomic_load_explicit(&t->lanes[l].a_recoverable,
+                                           memory_order_acquire)) {
+      continue;
+    }
     atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
   }
   le_audio_rev_bump(t); /* [R1] a_live now names other audio */
@@ -550,6 +565,17 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel);
  * about to be dropped whole and are skipped. Runs BEFORE
  * le_engine_reopen_settle. */
 void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
+
+/* Handles every event the audio thread has queued (SEG-50), for a capture
+ * about to stop its drain: a pass that retired since the last poll is copied
+ * while the drain can still write it. `replenish` as le_handle_event takes
+ * it: 0 when the command ring is about to be re-initialised. */
+void le_perf_stage_queued(le_engine* engine, int replenish);
+
+/* The same for a capture that a reconfigure ends, before the pools are freed:
+ * the queued retires, then what each track plays, since the disarm snapshot
+ * is taken only after the material is gone. Workers joined, device closed. */
+void le_perf_stage_ending(le_engine* engine);
 
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -332,6 +333,40 @@ void main() {
       expect(held.params.first, .8);
     },
   );
+
+  // The ledger names the tied gain itself when the control that holds Mid
+  // Freq holds it too. A gain it does not name was set by something else.
+  test("the Dub EQ's Mid Freq and gain are each saved as the ledger names "
+      'them', () {
+    final eq = fxModuleEntry(
+      kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+      const FxPreset(
+        family: 'Dub Rack',
+        name: 'p',
+        id: 'p',
+        type: 4,
+        params: {'Para EQ': 1, 'EQ Mid Freq': 0.5, 'EQ Mid Gain': 0.8},
+      ),
+    ).copyWith(slotId: 'eq');
+    const freq = FxParamTarget(address: address, slotId: 'eq', param: 15);
+    const gain = FxParamTarget(address: address, slotId: 'eq', param: 7);
+    (double, double) saved(Map<FxParamTarget, double> parameters) {
+      projection.replace(powers: const {}, parameters: parameters);
+      final entry =
+          projection
+                  .project(address, FxChainEnvelope(entries: [eq]))
+                  .entries
+                  .single
+              as BuiltInEffect;
+      return (entry.params[15], entry.params[7]);
+    }
+
+    expect(saved(const {}), (0.5, 0.8));
+    expect(saved({freq: 0.2, gain: 0.2}), (0.2, 0.2));
+    expect(saved({freq: 0.2}), (0.2, 0.8));
+    expect(saved({gain: 0.6}), (0.5, 0.6));
+    expect(saved({freq: 0.2, gain: 0.6}), (0.2, 0.6));
+  });
 
   test('refused pending recipe leaves accepted projection intact', () async {
     projection.replace(powers: const {}, parameters: {target: .2});

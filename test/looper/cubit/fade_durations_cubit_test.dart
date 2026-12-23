@@ -56,6 +56,22 @@ void main() {
     verify: (cubit) => expect(cubit.state, same(settings.live)),
   );
 
+  blocTest<FadeDurationsCubit, FadeDurations?>(
+    'a track that is reset takes the time every track starts with',
+    build: () => FadeDurationsCubit(settings: settings),
+    act: (cubit) async {
+      await settings.load();
+      await settings.setOverride(2, 9000);
+      expect(cubit.state!.effectiveMs(2), 9000);
+      cubit.reset(2);
+      await pumpEventQueue();
+    },
+    verify: (cubit) {
+      expect(cubit.state!.effectiveMs(2), 4000);
+      expect(cubit.state!.overrides, isEmpty);
+    },
+  );
+
   group('an owner that needs recovery again', () {
     late _FailingStore store;
     late FadeSettings owing;

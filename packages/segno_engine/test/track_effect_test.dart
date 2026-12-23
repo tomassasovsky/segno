@@ -503,7 +503,7 @@ void main() {
         // and both cuts.
         TrackEffectType.eq: [
           0.21, 0.5, 0.384476, 0.0, 0.5, 0.17575, 0.174, 0.5, 0.66058, //
-          0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5,
+          0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5, 0.5,
         ],
         // Ed's compressor (a 1.8 dB make-up); the transient shaper neutral;
         // the Vocal Rack's HP/Gate (high-pass off, -120 dB, the Looper X's
@@ -521,7 +521,7 @@ void main() {
         // The Lo-Fi Rack's vinyl, degrade and low-pass filter.
         TrackEffectType.vinyl: [0.4, 0.35, 0.3, 0.9],
         TrackEffectType.degrade: [1.0, 1.0, 1.0],
-        TrackEffectType.lpf: [1.0, 1.0, 0.0, 0.4],
+        TrackEffectType.lpf: [1.0, 1.0, 0.0, 0.4, 0.0, 0.4683078],
         // The Guitar Rack's spring: 2.00 s, 50 %.
         TrackEffectType.spring: [0.30103, 0.5],
         // The Dub Rack's reverbs as a fresh rack has them: Dub-Verb Dec 0.7,
@@ -531,9 +531,9 @@ void main() {
         // The Guitar Rack's Whammy: heel down, range -12.
         TrackEffectType.whammy: [0.0, 0.0],
         // The Rhythmic Rack's Pumper: 1/4, 70 %.
-        TrackEffectType.pumper: [0.3, 0.7],
+        TrackEffectType.pumper: [0.3, 0.7, 0.0, 0.5766641],
         // The Rhythmic Rack's Slicer: AABB, 1/16, 100 %.
-        TrackEffectType.slicer: [0.0, 0.5, 1.0],
+        TrackEffectType.slicer: [0.0, 0.5, 1.0, 0.0, 0.5496546],
         // The Looper X's delay: 1/8D, 50 %, 20 %, DIGI.
         TrackEffectType.modeDelay: [
           8 / 19,
@@ -545,6 +545,8 @@ void main() {
           0.0,
           0.5,
           0.35,
+          0.0,
+          0.8580104,
         ],
         // Ed's Rack's Dual Octaver: down, Octave 1 at 100 %, all wet.
         TrackEffectType.dualOctaver: [0.0, 1.0, 1.0, 0.0],
@@ -554,10 +556,11 @@ void main() {
         // The Mod: every control at 50 %, the chorus.
         TrackEffectType.mod: [0.5, 0.5, 0.5, 0.0],
         // The Room reverb: the modes' racks' Length (1.42 s) and Mix, HALL,
-        // Bright 80 %, and the Drum's Lo/Hi, Tail/ER and Density defaults.
+        // Bright 80 %, the Drum's Lo/Hi, Tail/ER and Density defaults.
         TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0],
-        // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz.
-        TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5],
+        // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz, Tracking
+        // Default and Audio Type Mid.
+        TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5, 0.25, 0.5],
         // The Studio Rack's Pitch Shift: unison, all wet.
         TrackEffectType.studioPitch: [0.5, 1.0],
         // The Vocal Rack's, the same.
@@ -569,6 +572,8 @@ void main() {
           0.5, 0.5, 0.5, 0.5, 0.5, 0.5, //
           1.0, 3 / 13, 1 / 6, 60 / 66, 0.5, 0.5, 0.0, //
           1.0, 5 / 13, 2 / 6, 60 / 66, 0.5, 0.5, 0.0, //
+          0.0, //
+          0.0, 0.0, 0.0, 0.0, //
         ],
       };
       for (final type in TrackEffectType.values) {

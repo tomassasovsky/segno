@@ -2,6 +2,8 @@
 library;
 
 import 'dart:ffi';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,12 +163,173 @@ void main() {
       ),
       EngineResult.invalid,
     );
+    EngineResult setAll(List<double> values) =>
+        engine.setInstrumentDeviceParams(
+          slot: 0,
+          device: InstrumentDevice.drift,
+          values: values,
+        );
+    expect(setAll(values), EngineResult.ok);
+    expect(setAll(values.sublist(1)), EngineResult.invalid);
+    expect(setAll([...values]..[2] = double.nan), EngineResult.invalid);
+    engine.pump(frames: 256);
+    expect(engine.snapshot().instruments.voices[0], greaterThan(0));
     final pad = engine.synthCatalogue().byId('pad')!.index;
     expect(engine.setInstrument(slot: 0, patch: pad), EngineResult.ok);
+    expect(setAll(values), EngineResult.noInstrument);
     expect(
       engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 1),
       EngineResult.noInstrument,
     );
+  });
+
+  test('every device gives one default per parameter, and takes '
+      'them back', () {
+    final engine = configured();
+    for (final device in InstrumentDevice.values) {
+      final defaults = engine.instrumentDeviceDefaults(device);
+      expect(defaults, hasLength(device.params), reason: device.name);
+      expect(defaults.every((v) => v.isFinite), isTrue, reason: device.name);
+      expect(defaults.any((v) => v != 0), isTrue, reason: device.name);
+      // The engine takes its own defaults.
+      expect(
+        engine.setInstrumentDevice(slot: 0, device: device, values: defaults),
+        EngineResult.ok,
+        reason: device.name,
+      );
+    }
+  });
+
+  test('the sample player plays the zones it is handed, none silence', () {
+    final engine = configured();
+    const frames = 24000;
+    final sine = Float32List.fromList([
+      for (var i = 0; i < frames; i++)
+        0.5 * math.sin(2 * math.pi * 220 * i / 48000),
+    ]);
+    final pcm = Int16List.fromList([
+      for (final v in sine) (v * 32767).round(),
+      for (final v in sine) (v * 32767).round(),
+    ]);
+    final mono = InstrumentSampleZone(
+      settings: sampleZoneSettings(frames),
+      float32: sine,
+      channels: 1,
+      sampleRate: 48000,
+      markers: const [0, 6000, 12000, frames],
+    );
+    final stereo = InstrumentSampleZone(
+      settings: sampleZoneSettings(frames),
+      int16: pcm,
+      channels: 2,
+      sampleRate: 44100,
+    );
+    expect(
+      engine.setInstrumentSamples(slot: 0, zones: [mono, stereo]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.sampler,
+        values: engine.instrumentDeviceDefaults(InstrumentDevice.sampler),
+      ),
+      EngineResult.ok,
+    );
+    expect(
+      engine.instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100),
+      EngineResult.ok,
+    );
+    engine.pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], greaterThan(0));
+    expect(
+      engine.setInstrumentSamples(slot: -1, zones: [mono]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentSamples(
+        slot: 0,
+        zones: [
+          InstrumentSampleZone(
+            settings: sampleZoneSettings(frames),
+            channels: 1,
+            sampleRate: 48000,
+          ),
+        ],
+      ),
+      EngineResult.invalid,
+    );
+    // An empty set: the sounding note fades and new ones play nothing.
+    expect(engine.setInstrumentSamples(slot: 0, zones: []), EngineResult.ok);
+    for (var i = 0; i < 8; i++) {
+      engine.pump();
+    }
+    expect(
+      engine.instrumentNoteOn(slot: 0, origin: 2, note: 62, velocity: 100),
+      EngineResult.ok,
+    );
+    for (var i = 0; i < 8; i++) {
+      engine.pump();
+    }
+    expect(engine.snapshot().instruments.peaks[0], 0);
+  });
+
+  test('the drum sampler plays the pad samples it is handed', () {
+    final engine = configured();
+    const frames = 24000;
+    final pcm = Int16List.fromList([
+      for (var i = 0; i < 2 * frames; i++)
+        (16000 * math.sin(2 * math.pi * 220 * (i ~/ 2) / 48000)).round(),
+    ]);
+    final kick = ImpulseSample(
+      pad: 0,
+      start: 0,
+      end: frames.toDouble(),
+      int16: pcm,
+      channels: 2,
+      sampleRate: 44100,
+      markers: const [0, 12000, frames],
+    );
+    expect(engine.setImpulseSamples(slot: 0, samples: [kick]), EngineResult.ok);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.impulse,
+        values: engine.instrumentDeviceDefaults(InstrumentDevice.impulse),
+      ),
+      EngineResult.ok,
+    );
+    // Key 60 plays the first pad; another key plays nothing.
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 1, note: 61, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], 0);
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 2, note: 60, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], greaterThan(0));
+    expect(
+      engine.setImpulseSamples(slot: -1, samples: [kick]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setImpulseSamples(
+        slot: 0,
+        samples: [
+          ImpulseSample(
+            pad: 0,
+            start: 0,
+            end: 1,
+            channels: 1,
+            sampleRate: 48000,
+            float32: Float32List(4),
+            markers: const [3, 1],
+          ),
+        ],
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.setImpulseSamples(slot: 0, samples: []), EngineResult.ok);
   });
 
   test('sustain holds a released note on until the contributor lets go', () {
@@ -231,4 +394,22 @@ void main() {
     expect(engine.snapshot().midiInput.attachedMask, 0);
     expect(engine.snapshot().midiInput.rebinds, greaterThan(0));
   });
+}
+
+/// A zone over every key and velocity, rooted at middle C, playing the whole
+/// of [frames] frames.
+List<double> sampleZoneSettings(int frames) {
+  final s = List<double>.filled(kSamplerZoneSettings, 0);
+  s[1] = 127; // key max
+  s[3] = 127; // key fade max
+  s[4] = 1; // velocity min
+  s[5] = 127; // velocity max
+  s[6] = 1; // velocity fade min
+  s[7] = 127; // velocity fade max
+  s[12] = 60; // root key
+  s[14] = 100; // tune scale
+  s[16] = 1; // volume
+  s[18] = frames - 1.0; // end
+  s[26] = 3; // release loop mode: the sustain loop plays on
+  return s;
 }

@@ -20,6 +20,7 @@ abstract final class AppNoticeId {
   static const recordingInputRequired = 'recordingInputRequired';
   static const recordRefused = 'recordRefused';
   static const overdubRefused = 'overdubRefused';
+  static const speedRecordRefused = 'speedRecordRefused';
   static const deviceLost = 'deviceLost';
   static const deviceMaterialCleared = 'deviceMaterialCleared';
   static const engineStopped = 'engineStopped';
@@ -37,7 +38,6 @@ abstract final class AppNoticeId {
   static const monitorRestore = 'monitorRestore';
   static const powerCycle = 'powerCycle';
   static const powerCycleDismiss = 'powerCycle_dismiss';
-  static const powerCyclePowerOff = 'powerCycle_powerOff';
   static const weakCharger = 'weakCharger';
   static const update = 'update';
   static const updateAction = 'update_update';
@@ -55,6 +55,7 @@ abstract final class AppNoticeId {
   static const footMixerFailure = 'footMixerFailure';
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
+  static const footSpeedFailure = 'footSpeedFailure';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
@@ -78,6 +79,8 @@ abstract final class AppNoticeId {
   static const instrumentsSettings = 'instrumentsSettings';
   static const instruments = 'instruments';
   static const session = 'session';
+  static const sessionAudioDropped = 'sessionAudioDropped';
+  static const sessionAudioDroppedUndo = 'sessionAudioDropped_undo';
   static const sessionOpenSetup = 'session_openSetup';
   static const performance = 'performance';
   static const looperMode = 'looperMode';
@@ -88,6 +91,11 @@ abstract final class AppNoticeId {
   static const brightnessSave = 'brightnessSave';
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
+  static const backup = 'backup';
+  static const audioPlugged = 'audioPlugged';
+  static const audioPluggedUse = 'audioPlugged_use';
+  static const pedalPlugged = 'pedalPlugged';
+  static const pedalPluggedSetUp = 'pedalPlugged_setUp';
 }
 
 /// Retry on the must-act recovery [id]: [retry] runs it, and the owner ends

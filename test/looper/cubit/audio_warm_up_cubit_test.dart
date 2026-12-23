@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../../helpers/test_log.dart';
@@ -279,6 +280,9 @@ void main() {
         ),
         guards: guards,
         screen: TouchScreen.main,
+        panel: (width: 1920, height: 1080),
+        keptArea: kWholePanel,
+        keepArea: (_) async {},
         captureTargets: const [
           (x: 0.1, y: 0.1),
           (x: 0.9, y: 0.1),
@@ -288,14 +292,14 @@ void main() {
       )..start();
       addTearDown(calibration.close);
       await pumpEventQueue();
-      expect(calibration.state.phase, TouchCalibrationPhase.capture);
+      expect(calibration.state.phase, TouchCalibrationPhase.area);
       expect(guards.active.map((op) => op.kind), [GuardKind.touchCalibration]);
       await build();
 
       await tick(4);
 
       verify(looper.finishWarmUp).called(1);
-      expect(calibration.state.phase, TouchCalibrationPhase.capture);
+      expect(calibration.state.phase, TouchCalibrationPhase.area);
     });
 
     test('a refused admission is tried again on the next tick', () async {

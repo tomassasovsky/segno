@@ -21,7 +21,8 @@ class Playhead extends Equatable {
   /// Each track's play position as a share of its loop, `0..1`, indexed by
   /// channel. `0` while the track has no length. A take recording over a
   /// running master reads the master loop's position, so it moves in step
-  /// with the loop from the press; any other recording take reads its share
+  /// with the loop from the press (past one loop with no target, its place
+  /// in 2, 4 or 8 loops); any other recording take reads its share
   /// of its target ([TakeCapture.progress]).
   final List<double> tracks;
 
@@ -69,7 +70,13 @@ class Playhead extends Equatable {
 /// and where it ends by itself. Like the position, it moves on every poll.
 class TakeCapture extends Equatable {
   /// Creates a [TakeCapture].
-  const new({this.frames = 0, this.targetFrames = 0, this.vizPoints = 0});
+  const new({
+    this.frames = 0,
+    this.targetFrames = 0,
+    this.vizPoints = 0,
+    this.loopFrames = 0,
+    this.placeFrames = 0,
+  });
 
   /// No take in flight.
   static const none = TakeCapture();
@@ -83,13 +90,40 @@ class TakeCapture extends Equatable {
   final int targetFrames;
 
   /// How many of the track's waveform buckets hold the take so far: toward
-  /// a target they span the target, else what is captured.
+  /// a target they span the target, over a master the loops it has reached,
+  /// else what is captured.
   final int vizPoints;
+
+  /// The master loop's length when the take records over one, else `0`.
+  final int loopFrames;
+
+  /// Over a master, how far the take has got from the top of the lap it began
+  /// in: [frames] plus where in the loop its press fell. `0` without one.
+  final int placeFrames;
+
+  /// Over a master, the frames the take is drawn across: its target, or the
+  /// 1, 2, 4 or 8 loops it has reached (SEG-202), the span its waveform has.
+  /// `0` without a master.
+  int get spanFrames {
+    if (loopFrames <= 0) return 0;
+    if (targetFrames > 0) return targetFrames;
+    var span = loopFrames;
+    while (placeFrames >= span) {
+      span *= 2;
+    }
+    return span;
+  }
 
   /// How much of [targetFrames] is captured, `0..1`; `0` without a target.
   double get progress =>
       targetFrames > 0 ? (frames / targetFrames).clamp(0.0, 1.0) : 0;
 
   @override
-  List<Object?> get props => [frames, targetFrames, vizPoints];
+  List<Object?> get props => [
+    frames,
+    targetFrames,
+    vizPoints,
+    loopFrames,
+    placeFrames,
+  ];
 }

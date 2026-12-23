@@ -38,6 +38,11 @@ abstract final class ScreenLinkOp {
   /// Main to readout: draw nothing (the readout preference is off).
   static const hide = 'hide';
 
+  /// Main to readout: whether the high-contrast colours are on, under `on`.
+  /// Sent whether or not the readout is drawn, because calibration is drawn
+  /// there either way.
+  static const highContrast = 'highContrast';
+
   /// Main to readout: one waveform frame, with `seq`, `progress`,
   /// `selectedTrack` and, only when the peaks changed, `samples`.
   static const waveform = 'waveform';
@@ -67,15 +72,15 @@ abstract final class ScreenLinkOp {
   /// normalized coordinates.
   static const calibrationTap = 'calibrationTap';
 
-  /// Readout to main: a change the player asked for on the readout's Loop
-  /// panel (#1654), a `ReadoutCommand` map under `command`. An accepted
-  /// change has no reply: the readout sees the result in its next [readout].
-  static const command = 'command';
+  /// Both ways: the visible area being calibrated, `area` as
+  /// `[left, top, right, bottom]` in whole panel pixels. Main to readout it
+  /// shows the step with its line there; readout to main a player moved a
+  /// side.
+  static const calibrationArea = 'calibrationArea';
 
-  /// Main to readout: the main screen refused a [command] whose refusal the
-  /// player needs to hear (a Clear tempo the tempo lock keeps), the
-  /// `ReadoutRefusal` name under `refusal`.
-  static const refused = 'refused';
+  /// Readout to main: the answer to the visible area's question, `next` true
+  /// for the touch targets and false to cancel.
+  static const calibrationAnswer = 'calibrationAnswer';
 }
 
 /// A copy of [value] that a [SendPort] can carry between isolate groups.
@@ -105,6 +110,19 @@ Object? sendableCopy(Object? value) => switch (value) {
     'cannot cross between engines: ${value.runtimeType}',
   ),
 };
+
+/// The insets [value] carries as `[left, top, right, bottom]`; `null` for
+/// anything else.
+({int left, int top, int right, int bottom})? unpackInsets(Object? value) =>
+    switch (value) {
+      [final int left, final int top, final int right, final int bottom] => (
+        left: left,
+        top: top,
+        right: right,
+        bottom: bottom,
+      ),
+      _ => null,
+    };
 
 /// Packs waveform peaks for the link: a [Float32List] cannot cross between
 /// isolate groups, but its bytes can.

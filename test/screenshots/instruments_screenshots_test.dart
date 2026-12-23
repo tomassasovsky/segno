@@ -1,16 +1,21 @@
 @Tags(['screenshots'])
 library;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_art/instrument_art.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart' show MonitorMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/instruments/view/device_editor_page.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../helpers/screenshot_fonts.dart';
+import '../helpers/text_fit.dart';
+import '../instruments/helpers/ableton_presets.dart';
 import '../instruments/helpers/instruments_control.dart';
 import '../instruments/helpers/instruments_harness.dart';
 import '../instruments/helpers/instruments_rig.dart';
@@ -56,7 +61,7 @@ void main() {
     await unmount(tester);
   }
 
-  testWidgets('page (gGTXF)', (tester) async {
+  testWidgets('page (board Instruments)', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
     await shoot(tester, 'page');
@@ -99,46 +104,192 @@ void main() {
     await shoot(tester, 'monitoring_off');
   }, skip: !rendersScreenshots);
 
-  Future<void> openEditor(WidgetTester tester, String played) => act(
-    tester,
-    () => tester.tap(
-      find.descendant(
-        of: find.byKey(Key('instruments_played_by_$played')),
-        matching: find.byKey(const Key('instruments_source_edit')),
+  /// Opens Played by, then the [played] source's editor there.
+  Future<void> openEditor(WidgetTester tester, String played) async {
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_played_by_midi'))),
+    );
+    await act(
+      tester,
+      () => tester.tap(
+        find.byKey(
+          Key(
+            played == 'midi'
+                ? 'instruments_midi_device'
+                : 'instruments_keys_mappings',
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  testWidgets('MIDI input (kole9)', (tester) async {
-    await tester.runAsync(() async {
-      await seedPenInstruments(rig);
-      rig
-        ..connectDevice('MIDI In', 'MIDI In')
-        ..connectDevice('Keyboard', 'Keyboard')
-        ..disconnectDevice('Keyboard');
-    });
+  /// The boards' MIDI input: KeyLab 61 from C1 to G6, beside MIDI In.
+  Future<void> seedBoardInput({
+    List<String> more = const [],
+    List<NoteRemap> remaps = const [],
+  }) async {
+    await rig.settings.add(soundId: 'keys', name: 'Warm pad');
+    await rig.settings.add(soundId: 'drums', name: 'Acoustic kit');
+    for (final name in ['KeyLab 61', 'MIDI In', ...more]) {
+      rig.connectDevice(name, name);
+    }
+    rig.plug('KeyLab 61');
+    await rig.settings.setMidiInput(
+      rig.settings.confirmed.instruments.first.id,
+      MidiNoteInput(
+        enabled: true,
+        deviceId: 'KeyLab 61',
+        low: 36,
+        high: 103,
+        remaps: remaps,
+      ),
+    );
+    await rig.tick();
+  }
+
+  Future<void> tapKey(WidgetTester tester, String key) =>
+      act(tester, () => tester.tap(find.byKey(Key(key))));
+
+  /// Every text of the open popup shows in full.
+  Future<void> popupFits(WidgetTester tester) async {
+    expect(tester.takeException(), isNull);
+    expect(
+      clippedTexts(tester, within: find.byKey(const Key('instruments_popup'))),
+      isEmpty,
+    );
+  }
+
+  testWidgets('MIDI input (board InstrMidiInput)', (tester) async {
+    await tester.runAsync(seedBoardInput);
     await pumpInstruments(tester, rig);
     await openEditor(tester, 'midi');
+    await popupFits(tester);
     await shoot(tester, 'midi_input');
   }, skip: !rendersScreenshots);
 
-  testWidgets('computer key mappings (Uv25f)', (tester) async {
-    await tester.runAsync(() => seedPenInstruments(rig));
+  testWidgets('computer keys (board InstrKeys)', (tester) async {
+    await tester.runAsync(seedBoardInput);
     await pumpInstruments(tester, rig);
     await openEditor(tester, 'keys');
+    await popupFits(tester);
     await shoot(tester, 'key_mappings');
   }, skip: !rendersScreenshots);
 
-  testWidgets('edit computer key mapping (t00H3H)', (tester) async {
-    await tester.runAsync(() => seedPenInstruments(rig));
+  testWidgets('computer key (board InstrKeyEdit)', (tester) async {
+    await tester.runAsync(seedBoardInput);
     await pumpInstruments(tester, rig);
     await openEditor(tester, 'keys');
-    await act(
-      tester,
-      () => tester.tap(find.byKey(const Key('instruments_mapping_edit_0'))),
-    );
-    await shoot(tester, 'learn_notes');
+    await tapKey(tester, 'instruments_mapping_0');
+    await tapKey(tester, 'instruments_key_64');
+    await tapKey(tester, 'instruments_key_67');
+    await popupFits(tester);
+    await shoot(tester, 'key_editor');
   }, skip: !rendersScreenshots);
+
+  group('popups with more than fits', () {
+    const remaps = [
+      NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [60]),
+      NoteRemap(trigger: RemapTrigger.note, number: 37, notes: [60, 64, 67]),
+      NoteRemap(
+        trigger: RemapTrigger.controller,
+        number: 127,
+        channel: 10,
+        notes: [61, 63, 66, 68],
+      ),
+    ];
+
+    testWidgets('devices, in Spanish and large text', (tester) async {
+      await tester.runAsync(() async {
+        await seedBoardInput(
+          more: ['Novation Launchkey Mini MK3 MIDI Port', 'Keyboard'],
+          remaps: remaps,
+        );
+        rig.disconnectDevice('MIDI In');
+        await rig.settings.setMidiInput(
+          rig.settings.confirmed.instruments.last.id,
+          const MidiNoteInput(enabled: true, deviceId: 'KeyLab 61'),
+        );
+      });
+      await pumpInstruments(
+        tester,
+        rig,
+        locale: const Locale('es'),
+        largeText: true,
+      );
+      await openEditor(tester, 'midi');
+      // The devices scroll.
+      expect(tester.takeException(), isNull);
+      expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+      await shoot(tester, 'midi_input_es');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('remaps', (tester) async {
+      await tester.runAsync(() => seedBoardInput(remaps: remaps));
+      await pumpInstruments(tester, rig);
+      await openEditor(tester, 'midi');
+      await tapKey(tester, 'instruments_midi_remapping');
+      await popupFits(tester);
+      await shoot(tester, 'pad_mappings');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('keys scroll', (tester) async {
+      await tester.runAsync(() async {
+        await seedBoardInput();
+        await rig.settings.setComputerKeys(
+          rig.settings.confirmed.instruments.first.id,
+          ComputerKeys(
+            mappings: [
+              for (final (i, key)
+                  in 'QWERTYUIOPASDFGHJKLZXCVB'.split('').indexed)
+                KeyMapping(
+                  key: key,
+                  notes: [for (var n = 0; n <= i % 8; n++) 49 + 2 * n],
+                ),
+            ],
+          ),
+        );
+      });
+      await pumpInstruments(tester, rig);
+      await openEditor(tester, 'keys');
+      await shoot(tester, 'key_mappings_scroll');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a full chord on a taken key, in Spanish and large text', (
+      tester,
+    ) async {
+      await tester.runAsync(seedBoardInput);
+      await pumpInstruments(
+        tester,
+        rig,
+        locale: const Locale('es'),
+        largeText: true,
+      );
+      await openEditor(tester, 'keys');
+      await tapKey(tester, 'instruments_mapping_0');
+      for (var note = 61; note < 60 + maxMappingNotes; note++) {
+        await tapKey(tester, 'instruments_key_$note');
+      }
+      await tapKey(tester, 'instruments_mapping_learn');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pumpAndSettle();
+      // The chips scroll.
+      expect(tester.takeException(), isNull);
+      expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+      await shoot(tester, 'key_editor_es');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a new pad, learning', (tester) async {
+      await tester.runAsync(seedBoardInput);
+      await pumpInstruments(tester, rig);
+      await openEditor(tester, 'midi');
+      await tapKey(tester, 'instruments_midi_remapping');
+      await tapKey(tester, 'instruments_mapping_add');
+      await tapKey(tester, 'instruments_mapping_learn');
+      await popupFits(tester);
+      await shoot(tester, 'pad_learning');
+    }, skip: !rendersScreenshots);
+  });
 
   Future<void> shootControls(
     WidgetTester tester,
@@ -188,7 +339,7 @@ void main() {
     await tester.runAsync(control.close);
   }
 
-  testWidgets('pedals and controls (J2uTq)', (tester) async {
+  testWidgets('played by (board InstrControls)', (tester) async {
     await shootControls(tester, 'pedals_controls');
   }, skip: !rendersScreenshots);
 
@@ -196,13 +347,48 @@ void main() {
     await shootControls(tester, 'pedals_controls_assigned', assigned: true);
   }, skip: !rendersScreenshots);
 
-  testWidgets('notes played by buttons', (tester) async {
+  testWidgets('notes the pedals play (board InstrPedalNotes)', (tester) async {
     await shootControls(
       tester,
       'button_notes',
       tap: 'instruments_button_notes',
     );
   }, skip: !rendersScreenshots);
+
+  // Setup › Appearance › Text size › Large (SEG-229): the page and the
+  // instrument editor show every text in full on the console's 1920 x 1080.
+  group('large text', () {
+    Future<void> fits(WidgetTester tester) async {
+      expect(tester.takeException(), isNull);
+      expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+    }
+
+    testWidgets('page', (tester) async {
+      await tester.runAsync(() => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig, largeText: true);
+      await fits(tester);
+      await shoot(tester, 'page_large');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the Drift editor', (tester) async {
+      await tester.runAsync(() async {
+        final sound = driftSoundOf(
+          rig.instruments.parametersOfDevice('Drift'),
+          bassPresets[2],
+        );
+        await rig.settings.addAbletonPreset(sound: sound, name: 'Synth bass');
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig, largeText: true);
+      await act(
+        tester,
+        () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
+      );
+      expect(find.byType(DeviceEditorPage), findsOneWidget);
+      await fits(tester);
+      await shoot(tester, 'drift_editor_large');
+    }, skip: !rendersScreenshots);
+  });
 
   testWidgets('appliance, no computer keys', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));

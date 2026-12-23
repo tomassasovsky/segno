@@ -6,9 +6,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/foot_pedal_rows.dart';
-import 'package:segno/looper/view/foot_top_bar.dart';
-import 'package:segno/looper/view/performance_pedal.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -22,12 +21,15 @@ String footTunerRefusalText(AppLocalizations l10n, FootTunerRefusal refusal) =>
       FootTunerRefusal.armFailed => l10n.footTunerStartFailed,
     };
 
-/// The foot Tuner face (pen 23/x, #1229): the A4 reference, the reading for
-/// the tuned input, and the pedal map. Driven by the shared Control owner;
-/// the reading comes from the app-wide [TunerCubit].
+/// The Tuner foot mode on the stage (`STAGE / Tuner foot mode`): the note
+/// and its needle over the full width, and the four inputs of the page in
+/// the columns' places, each track pedal tuning its input.
 class FootTunerView extends StatelessWidget {
-  /// Creates the surface within the real Tracks hierarchy.
+  /// Creates a [FootTunerView].
   const new({super.key});
+
+  /// The height of the reading on top.
+  static const double readingHeight = 440;
 
   @override
   Widget build(BuildContext context) {
@@ -41,62 +43,236 @@ class FootTunerView extends StatelessWidget {
     final projection = context.select<LooperBloc, FootTunerProjection>(
       (bloc) => projectFootTuner(bloc.state, selection, preferences),
     );
+    final names = context.select<InputsCubit, Map<int, String>>(
+      (cubit) => cubit.state.names,
+    );
     final l10n = context.l10n;
-    final surface = context.surface;
-    return DefaultTextStyle.merge(
-      style: TextStyle(
-        fontWeight: FontWeight.w400,
-        fontFamily: SurfaceTheme.displayFont,
-        color: surface.textPrimary,
+    final source = projection.hasSource
+        ? l10n.inputName(names, projection.source)
+        : null;
+    final contacts = FootContacts(
+      pressed: control.footTunerPressed,
+      released: control.footTunerReleased,
+      cancelled: control.footTunerCancelled,
+      activate: control.activateFootTunerPedal,
+    );
+    final hz =
+        '${SettingsRepository.tunerReferenceDefaultHz} '
+        '${l10n.footTunerHzUnit}';
+    FootPedal strip(FootTunerPedal pedal) => switch (pedal.role) {
+      FootTunerRole.mute when source != null => FootPedal(
+        button: pedal.button,
+        press: projection.muted
+            ? l10n.footTunerUnmuteOf(source)
+            : l10n.footTunerMuteOf(source),
       ),
-      child: Column(
-        key: const Key('foot_tuner_view'),
+      FootTunerRole.referenceDown => FootPedal(
+        button: pedal.button,
+        press: l10n.footTunerA4Down,
+        hold: hz,
+      ),
+      FootTunerRole.referenceUp => FootPedal(
+        button: pedal.button,
+        press: l10n.footTunerA4Up,
+        hold: hz,
+      ),
+      FootTunerRole.nextPage when pedal.available => FootPedal(
+        button: pedal.button,
+        press: l10n.footTunerNextInputs,
+      ),
+      FootTunerRole.exit => FootPedal(
+        button: pedal.button,
+        press: l10n.actionModeExit,
+      ),
+      _ => FootPedal(
+        button: pedal.button,
+        press: '',
+        kind: FootPedalKind.inert,
+        enabled: false,
+      ),
+    };
+    return FootStage(
+      key: const Key('foot_tuner_view'),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
         children: [
-          FootTopBar(
-            exitKey: const Key('foot_tuner_exit'),
-            onExit: () => control.activateFootTunerPedal(PedalButton.mode),
+          SizedBox(
+            height: readingHeight,
+            child: _Reading(projection: projection, source: source),
           ),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(60, 24, 60, 24),
-              child: FittedBox(
-                child: SizedBox(
-                  width: 1800,
-                  height: 880,
-                  child: Stack(
+            child: FootColumns(
+              children: [
+                for (final button in PedalBindingKey.trackButtons)
+                  _InputColumn(
+                    number:
+                        projection.page * FootTunerProjection.pageSize +
+                        button.index -
+                        PedalButton.track1.index +
+                        1,
+                    pedal: projection[button],
+                    contacts: contacts,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      strip: FootStrip(
+        mode: InteractionMode.tuner,
+        contacts: contacts,
+        pedals: {
+          for (final button in const [
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.mode,
+            PedalButton.clear,
+            PedalButton.bank,
+          ])
+            button: strip(projection[button]),
+        },
+      ),
+    );
+  }
+}
+
+/// The reading: what is tuned and the reference on the first line, then the
+/// note, the needle over its ticks, and how far off it is.
+class _Reading extends StatelessWidget {
+  const new({required this.projection, required this.source});
+
+  final FootTunerProjection projection;
+  final String? source;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final tuner = context.watch<TunerCubit>().state;
+    final source = this.source;
+    final pitch = source != null && tuner.input == projection.source
+        ? tuner.pitch
+        : null;
+    final words = pitch == null
+        ? (source == null
+              ? l10n.tunerNoTunableInput
+              : l10n.footTunerPlayOneNote)
+        : pitch.isInTune
+        ? l10n.footTunerInTune
+        : '${pitch.cents < 0 ? l10n.footTunerFlat : l10n.footTunerSharp}'
+              ' · ${l10n.footTunerCents('${pitch.cents.abs().round()}')}';
+    final noteColour = pitch != null && tuner.isStale
+        ? context.stagePalette.dim
+        : context.stagePalette.ink;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.stagePalette.column,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Stack(
+        children: [
+          if (source != null)
+            PositionedDirectional(
+              start: 24,
+              top: 22,
+              end: 400,
+              child: AppText.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '${l10n.footTunerTuning} '),
+                    TextSpan(
+                      text:
+                          '$source · '
+                          '${l10n.inputChannelLabel(projection.source + 1)}',
+                      style: TextStyle(color: context.stagePalette.ink),
+                    ),
+                    TextSpan(
+                      text: projection.muted
+                          ? ' · ${l10n.footTunerMutedLower}'
+                          : ' · ${l10n.footTunerAudibleLower}',
+                    ),
+                  ],
+                ),
+                key: const Key('foot_tuner_source_status'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 20, color: context.stagePalette.dim),
+              ),
+            ),
+          PositionedDirectional(
+            end: 24,
+            top: 22,
+            child: Semantics(
+              key: const Key('foot_tuner_reference'),
+              label:
+                  '${l10n.footTunerReference} ${projection.referenceHz} '
+                  '${l10n.footTunerHzUnit}',
+              child: ExcludeSemantics(
+                child: AppText.rich(
+                  TextSpan(
                     children: [
-                      PositionedDirectional(
-                        start: 40,
-                        top: 16,
-                        child: AppText(
-                          l10n.actionModeTuner,
-                          style: const TextStyle(fontSize: 40),
-                        ),
-                      ),
-                      PositionedDirectional(
-                        start: 40,
-                        top: 176,
-                        width: 418,
-                        child: _ReferenceBlock(hz: projection.referenceHz),
-                      ),
-                      PositionedDirectional(
-                        start: 908,
-                        top: 70,
-                        width: 852,
-                        child: _ReadingBlock(projection: projection),
-                      ),
-                      Positioned.fill(
-                        child: FootPedalRows(
-                          pedal: (button) => _FootTunerPedal(
-                            projection: projection,
-                            button: button,
-                          ),
-                        ),
+                      TextSpan(text: '${l10n.footTunerReference} '),
+                      TextSpan(
+                        text:
+                            '${projection.referenceHz} '
+                            '${l10n.footTunerHzUnit}',
+                        style: TextStyle(color: context.stagePalette.ink),
                       ),
                     ],
                   ),
+                  style: TextStyle(
+                    fontSize: 20,
+                    color: context.stagePalette.dim,
+                  ),
                 ),
               ),
+            ),
+          ),
+          Center(
+            child: Column(
+              key: const Key('foot_tuner_reading'),
+              mainAxisSize: MainAxisSize.min,
+              spacing: 22,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    AppText(
+                      pitch?.note ?? '—',
+                      key: const Key('foot_tuner_note'),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 150,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        color: noteColour,
+                      ),
+                    ),
+                    if (pitch != null)
+                      AppText(
+                        '${pitch.octave}',
+                        key: const Key('foot_tuner_octave'),
+                        style: TextStyle(
+                          fontSize: 56,
+                          color: context.stagePalette.dim,
+                        ),
+                      ),
+                  ],
+                ),
+                _Needle(cents: pitch?.cents),
+                AppText(
+                  words,
+                  key: const Key('foot_tuner_direction'),
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -105,206 +281,18 @@ class FootTunerView extends StatelessWidget {
   }
 }
 
-/// `A4 reference`, then the value and its unit.
-class _ReferenceBlock extends StatelessWidget {
-  const new({required this.hz});
-
-  final int hz;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    return Semantics(
-      key: const Key('foot_tuner_reference'),
-      label: '${l10n.footTunerReference} $hz ${l10n.footTunerHzUnit}',
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AppText(
-              l10n.footTunerReference,
-              style: TextStyle(fontSize: 24, color: surface.textSecondary),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                AppText('$hz', style: const TextStyle(fontSize: 56)),
-                const SizedBox(width: 12),
-                AppText(
-                  l10n.footTunerHzUnit,
-                  style: TextStyle(fontSize: 24, color: surface.textSecondary),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The tuned input, the note with its direction and cents, and the meter.
-class _ReadingBlock extends StatelessWidget {
-  const new({required this.projection});
-
-  final FootTunerProjection projection;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    final names = context.select<InputsCubit, Map<int, String>>(
-      (cubit) => cubit.state.names,
-    );
-    final tuner = context.watch<TunerCubit>().state;
-    // Only a reading for the tuned input is drawn.
-    final pitch = projection.hasSource && tuner.input == projection.source
-        ? tuner.pitch
-        : null;
-    final name = projection.hasSource
-        ? l10n.inputName(names, projection.source)
-        : l10n.tunerNoTunableInput;
-    final direction = pitch == null
-        ? (projection.hasSource ? l10n.footTunerPlayOneNote : '')
-        : pitch.isInTune
-        ? l10n.footTunerInTune
-        : pitch.cents < 0
-        ? l10n.footTunerFlat
-        : l10n.footTunerSharp;
-    final cents = pitch == null
-        ? ''
-        : l10n.footTunerCents(
-            pitch.cents.abs() < 0.05
-                ? '0.0'
-                : '${pitch.cents > 0 ? '+' : ''}'
-                      '${pitch.cents.toStringAsFixed(1)}',
-          );
-    final noteColor = pitch != null && tuner.isStale
-        ? surface.textSecondary
-        : surface.textPrimary;
-    return Column(
-      key: const Key('foot_tuner_reading'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 32),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: AppText(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 27),
-                ),
-              ),
-              if (projection.hasSource) ...[
-                const SizedBox(width: 24),
-                AppText(
-                  projection.muted
-                      ? l10n.footTunerInputMuted
-                      : l10n.footTunerInputAudible,
-                  key: const Key('foot_tuner_source_status'),
-                  style: TextStyle(fontSize: 20, color: surface.textSecondary),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 138,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 32),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 170,
-                  child: AppText(
-                    pitch?.note ?? '—',
-                    key: const Key('foot_tuner_note'),
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 120,
-                      height: 1,
-                      color: noteColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 32),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      direction,
-                      key: const Key('foot_tuner_direction'),
-                      style: const TextStyle(fontSize: 27),
-                    ),
-                    if (cents.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      AppText(
-                        cents,
-                        style: TextStyle(
-                          fontSize: 21,
-                          color: surface.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 40),
-          child: _CentsMeter(cents: pitch?.cents),
-        ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 32),
-          child: SizedBox(
-            width: 820,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final label in const ['−50', '0', '+50'])
-                  AppText(
-                    label,
-                    style: TextStyle(
-                      fontSize: 18,
-                      color: surface.textSecondary,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The −50..+50 cents scale: 21 ticks, a centre box, and the needle when
-/// there is a reading.
-class _CentsMeter extends StatelessWidget {
+/// Twenty-one ticks from −50 to +50 cents, a box around the in-tune
+/// middle, and the needle.
+class _Needle extends StatelessWidget {
   const new({required this.cents});
 
   final double? cents;
 
-  static const double width = 804;
-  static const double height = 48;
+  static const double width = 1400;
+  static const double height = 100;
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final cents = this.cents;
     return SizedBox(
       key: const Key('foot_tuner_meter'),
@@ -313,29 +301,48 @@ class _CentsMeter extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          PositionedDirectional(
-            start: width / 2 - height / 2,
-            top: 0,
-            width: height,
-            height: height,
-            child: ColoredBox(color: surface.cardHigh),
-          ),
           for (var tick = 0; tick <= 20; tick++)
-            PositionedDirectional(
-              start: tick * width / 20 - 1,
-              top: tick % 5 == 0 ? 18 : 31,
+            Positioned(
+              left: tick * width / 20 - 1,
+              top: tick % 5 == 0 ? 10 : 30,
               width: 2,
-              height: tick % 5 == 0 ? 28 : 15,
-              child: ColoredBox(color: surface.controlStrong),
+              height: tick % 5 == 0 ? 80 : 40,
+              child: ColoredBox(
+                color: tick == 10
+                    ? context.stagePalette.dim
+                    : context.stagePalette.tickOn,
+              ),
             ),
+          Positioned(
+            left: width * 0.45,
+            width: width * 0.1,
+            top: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  width: 2,
+                  color: context.stagePalette.tickOn,
+                ),
+              ),
+            ),
+          ),
           if (cents != null)
-            PositionedDirectional(
+            AnimatedPositioned(
               key: const Key('foot_tuner_needle'),
-              start: (cents.clamp(-50, 50) + 50) / 100 * width - 2.5,
-              top: -2,
-              width: 5,
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+              left: (cents.clamp(-50, 50) + 50) / 100 * width - 3,
+              top: 0,
+              width: 6,
               height: height,
-              child: ColoredBox(color: surface.warning),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.stagePalette.ink,
+                  borderRadius: const BorderRadius.all(Radius.circular(3)),
+                ),
+              ),
             ),
         ],
       ),
@@ -343,77 +350,98 @@ class _CentsMeter extends StatelessWidget {
   }
 }
 
-class _FootTunerPedal extends StatelessWidget {
-  const new({required this.projection, required this.button});
+/// One input of the page in a column's place: `INPUT 1`, its name and
+/// channel, and its track pedal's card (outlined while it is tuned).
+class _InputColumn extends StatelessWidget {
+  const new({
+    required this.number,
+    required this.pedal,
+    required this.contacts,
+  });
 
-  final FootTunerProjection projection;
-  final PedalButton button;
+  /// The slot's input number, counted from 1.
+  final int number;
+  final FootTunerPedal pedal;
+  final FootContacts contacts;
 
   @override
   Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
+    final l10n = context.l10n;
+    final input = pedal.input;
     final names = context.select<InputsCubit, Map<int, String>>(
       (cubit) => cubit.state.names,
     );
-    final l10n = context.l10n;
-    final pedal = projection[button];
-    final resetHint = l10n.footTunerHoldReset(
-      SettingsRepository.tunerReferenceDefaultHz,
-    );
-    final pageInputs = projection.pageInputs;
-    final (title, hint) = switch (pedal.role) {
-      FootTunerRole.input => switch (pedal.input) {
-        final input? => (
-          l10n.inputName(names, input),
-          l10n.routingInputOrdinal(input + 1),
+    final tuned = pedal.lit;
+    final name = input == null ? null : l10n.inputName(names, input);
+    final card = input == null
+        ? null
+        : FootPedal(
+            button: pedal.button,
+            press: tuned ? l10n.footTunerTuningCard : l10n.footTunerTune(name!),
+            kind: tuned ? FootPedalKind.same : FootPedalKind.lit,
+            enabled: pedal.available,
+          );
+    final column = Opacity(
+      opacity: input == null ? 0.45 : 1,
+      child: AnimatedContainer(
+        duration: footSwapDuration,
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+        decoration: BoxDecoration(
+          color: context.stagePalette.column,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            width: 2,
+            color: tuned ? context.stagePalette.muted : Colors.transparent,
+          ),
         ),
-        null => ('—', ''),
-      },
-      FootTunerRole.mute =>
-        projection.muted
-            ? (l10n.footTunerUnmuteInput, l10n.footTunerInputMuted)
-            : (l10n.footTunerMuteInput, l10n.footTunerInputAudible),
-      FootTunerRole.referenceDown => (l10n.footTunerReferenceDown, resetHint),
-      FootTunerRole.referenceUp => (l10n.footTunerReferenceUp, resetHint),
-      FootTunerRole.nextPage => (
-        pageInputs.isEmpty
-            ? l10n.footTunerInputs(1, 4)
-            : pageInputs.length == 1
-            ? l10n.footTunerInputsOne(pageInputs.single + 1)
-            : l10n.footTunerInputs(pageInputs.first + 1, pageInputs.last + 1),
-        projection.pageCount > 1 ? l10n.footTunerNextInputs : '',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            AppText(
+              l10n.footTunerInputsOne(number).toUpperCase(),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.4,
+                color: context.stagePalette.faint,
+              ),
+            ),
+            Expanded(
+              child: input == null
+                  ? FootSoft(
+                      l10n.footTunerNoInput,
+                      colour: context.stagePalette.faint,
+                      maxLines: 2,
+                    )
+                  : Align(
+                      alignment: AlignmentDirectional.topStart,
+                      child: FootFigure(
+                        text: name!,
+                        size: 40,
+                        colour: tuned
+                            ? context.stagePalette.ink
+                            : context.stagePalette.muted,
+                        sub: [
+                          l10n.inputChannelLabel(input + 1),
+                          if (tuned) l10n.footTunerTuningNow,
+                        ].join(' · '),
+                      ),
+                    ),
+            ),
+            if (card != null)
+              FootTrackCard(
+                pedal: card,
+                mode: InteractionMode.tuner,
+                outlined: tuned,
+              ),
+          ],
+        ),
       ),
-      FootTunerRole.exit => (l10n.actionModeExit, ''),
-      FootTunerRole.none => (l10n.actionRecordPlay, ''),
-    };
-    final holds =
-        pedal.role == FootTunerRole.referenceDown ||
-        pedal.role == FootTunerRole.referenceUp;
-    return PerformancePedal(
-      keyPrefix: 'foot_tuner_pedal',
-      button: button,
-      label: switch (button) {
-        PedalButton.recPlay => '●+▶',
-        PedalButton.stop => '■',
-        PedalButton.undo => l10n.footMixerUndo,
-        PedalButton.clear => l10n.footMixerClear,
-        PedalButton.bank => l10n.footMixerBank,
-        PedalButton.mode => l10n.footMixerMode,
-        _ => '${button.index - PedalButton.track1.index + 1}',
-      },
-      title: title,
-      titleMaxLines: 2,
-      detail: '',
-      hint: hint,
-      enabled: pedal.available,
-      selected: pedal.lit,
-      onPressed: control.footTunerPressed,
-      onReleased: control.footTunerReleased,
-      onCancelled: control.footTunerCancelled,
-      onActivate: () => control.activateFootTunerPedal(button),
-      onHold: holds
-          ? () => control.activateFootTunerPedal(button, hold: true)
-          : null,
     );
+    if (card == null) return column;
+    return FootPedalTarget(pedal: card, contacts: contacts, child: column);
   }
 }
