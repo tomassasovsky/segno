@@ -4389,6 +4389,40 @@ static inline int le_sync_quantize_active(le_engine* e, int32_t ch) {
   return load_i32(&pt->a_multiple) == 1;
 }
 
+/* Adversarial-review BUG 4 fix: whether channel [ch] IS the crowned primary
+ * in Sync/Band mode — regardless of whether it is currently "established"
+ * (le_sync_quantize_active deliberately excludes ch == primary from its
+ * own gate). Used by finalize_new_track to force the primary's OWN
+ * re-record to exactly one base loop instead of the ordinary auto-round-up
+ * whenever it lands here (e->clock.length > 0 already — i.e. this is NOT
+ * the primary's first-ever defining take, which goes through
+ * finalize_master instead and is untouched by this).
+ *
+ * Concretely: clearing the primary while a dependent Sync track survives
+ * keeps e->clock alive (handle_clear only resets it when EVERY track is
+ * empty) — a_primary_track itself also survives, per D18. Re-recording the
+ * primary then hits finalize_new_track (e->clock.length is nonzero), and
+ * without this check it would auto-round like any other track — landing
+ * a_multiple at 2 or 4 if the new take doesn't match the old base exactly,
+ * silently "un-establishing" the primary (le_sync_quantize_active's
+ * a_multiple == 1 check would start failing) for every FUTURE Sync/Band
+ * recording, with zero user-visible signal. D18: the primary is a
+ * deliberate, persistent designation — its re-record must always
+ * re-establish as exactly one base loop. e->clock.length itself is
+ * deliberately left UNTOUCHED (unlike a true fresh defining recording,
+ * finalize_master): a sibling may already be phase-locked to it, so the take
+ * ends by itself after one base loop (le_sync_auto_full), as a fixed x1 does,
+ * rather than ever changing the shared base a sibling depends on.
+ * A useful side effect: this also closes the "someone else recorded
+ * first, defining e->clock, before the primary's own first take"
+ * mis-ordering le_sync_quantize_active's doc used to flag as a documented
+ * limitation — the primary now always lands at multiple == 1 there too. */
+static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
+  return load_i32(&e->a_primary_track) == ch;
+}
+
 /* Whether [ch] is a Band section (#1323): a non-primary track under an
  * established primary, the tracks that play one at a time. */
 static inline int le_band_section(le_engine* e, int32_t ch) {

@@ -2203,39 +2203,33 @@ static void test_clock_transport_continue_attaches(void) {
  * one the clock ends keeps all of it. */
 static void test_clock_transport_sync_keeps_the_take(void) {
   printf("test_clock_transport_sync_keeps_the_take\n");
-  for (int primary = 0; primary < 2; ++primary) {
-    mi_fake_capture c;
-    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 2, 192000, 120.0f, 8);
-    CHECK(le_engine_crown_primary(e, 0) == LE_OK);
-    const int ch = primary ? 0 : 2;
-    if (primary) CHECK(le_engine_clear(e, 0) == LE_OK);
-    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
-    ct_run(e, &c, &m, 48000, NULL);
-    CHECK(load_i32(&e->a_primary_track) == 0);
-    CHECK(le_engine_record(e, ch) == LE_OK);
-    /* A later take waits for the loop's top; the primary's starts at once.
-     * Each records 1.4 loops. */
-    ct_run(e, &c, &m,
-           268800 + (primary ? 0 : 192000 - e->clock.position), NULL);
-    CHECK(ct_state(e, ch) == LE_TRACK_RECORDING);
-    const int32_t from = e->tracks[ch].record_start;
-    const int32_t to = e->tracks[ch].record_pos;
-    const uint64_t base = e->frame_clock - (uint64_t)to;
-    ct_send(e, &c, &m, 0xFC, 0);
-    ct_run(e, &c, &m, 25600, NULL);
-    CHECK(ct_state(e, ch) == LE_TRACK_STOPPED);
-    const int32_t len = load_i32(&e->tracks[ch].lanes[0].a_len);
-    CHECK(to - from > 192000 && len == 384000);
-    const float* take = e->tracks[ch].lanes[0].pool[
-        load_i32(&e->tracks[ch].lanes[0].a_live)];
-    int bad = 0;
-    for (int32_t i = from + 480; i < to - 480; ++i) {
-      bad += take[i] != ct_in(base + (uint64_t)i);
-    }
-    CHECK(bad == 0);
-    CHECK(mi_snapshot(e).clock_resume_mask == (primary ? 2u : 3u));
-    le_engine_destroy(e);
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 2, 192000, 120.0f, 8);
+  CHECK(le_engine_crown_primary(e, 0) == LE_OK);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 48000, NULL);
+  CHECK(load_i32(&e->a_primary_track) == 0);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  /* It waits for the loop's top, then records 1.4 loops. */
+  ct_run(e, &c, &m, 268800 + 192000 - e->clock.position, NULL);
+  CHECK(ct_state(e, 2) == LE_TRACK_RECORDING);
+  const int32_t from = e->tracks[2].record_start;
+  const int32_t to = e->tracks[2].record_pos;
+  const uint64_t base = e->frame_clock - (uint64_t)to;
+  ct_send(e, &c, &m, 0xFC, 0);
+  ct_run(e, &c, &m, 25600, NULL);
+  CHECK(ct_state(e, 2) == LE_TRACK_STOPPED);
+  const int32_t len = load_i32(&e->tracks[2].lanes[0].a_len);
+  CHECK(to - from > 192000 && len == 384000);
+  const float* take = e->tracks[2].lanes[0].pool[
+      load_i32(&e->tracks[2].lanes[0].a_live)];
+  int bad = 0;
+  for (int32_t i = from + 480; i < to - 480; ++i) {
+    bad += take[i] != ct_in(base + (uint64_t)i);
   }
+  CHECK(bad == 0);
+  CHECK(mi_snapshot(e).clock_resume_mask == 3u);
+  le_engine_destroy(e);
 }
 
 /* Song plays one section, Band its primary and one; Free keeps each track's

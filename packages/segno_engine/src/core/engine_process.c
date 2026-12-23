@@ -2630,56 +2630,18 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
   le_restore_multiple_or_divisor(t, lap, len);
 }
 
-/* Adversarial-review BUG 4 fix: whether channel [ch] IS the crowned primary
- * in Sync/Band mode — regardless of whether it is currently "established"
- * (le_sync_quantize_active deliberately excludes ch == primary from its
- * own gate). Used by finalize_new_track to force the primary's OWN
- * re-record to exactly one base loop instead of the ordinary auto-round-up
- * whenever it lands here (e->clock.length > 0 already — i.e. this is NOT
- * the primary's first-ever defining take, which goes through
- * finalize_master instead and is untouched by this).
- *
- * Concretely: clearing the primary while a dependent Sync track survives
- * keeps e->clock alive (handle_clear only resets it when EVERY track is
- * empty) — a_primary_track itself also survives, per D18. Re-recording the
- * primary then hits finalize_new_track (e->clock.length is nonzero), and
- * without this check it would auto-round like any other track — landing
- * a_multiple at 2 or 4 if the new take doesn't match the old base exactly,
- * silently "un-establishing" the primary (le_sync_quantize_active's
- * a_multiple == 1 check would start failing) for every FUTURE Sync/Band
- * recording, with zero user-visible signal. D18: the primary is a
- * deliberate, persistent designation — its re-record must always
- * re-establish as exactly one base loop. e->clock.length itself is
- * deliberately left UNTOUCHED (unlike a true fresh defining recording,
- * finalize_master): a sibling may already be phase-locked to it, so this
- * truncates any overflow past one base loop (the same "can round DOWN"
- * behavior le_sync_choose_ratio already has for ordinary non-primary
- * tracks) rather than ever changing the shared base a sibling depends on.
- * A useful side effect: this also closes the "someone else recorded
- * first, defining e->clock, before the primary's own first take"
- * mis-ordering le_sync_quantize_active's doc used to flag as a documented
- * limitation — the primary now always lands at multiple == 1 there too. */
-static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
-  const int32_t mode = load_i32(&e->a_looper_mode);
-  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  return load_i32(&e->a_primary_track) == ch;
-}
-
-/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has filled
- * the longest length those modes allow and the buffer holds: four base loops,
- * or two or one where four have no room. With a primary the length follows how
- * long it was played (the fold places it); without one the take is kept where
- * the phase-locked head wrote it, so its head must reach that length's end. */
+/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has been played
+ * for the longest length it can have: four base loops, or two or one where
+ * four have no room in the buffer. A primary recorded again is one loop, unless
+ * the crown came to a take already longer. */
 static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
                              int32_t base) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  const int64_t longest =
-      (int64_t)le_sync_multiple_at_most(4, e->max_loop_frames, base) * base;
-  const int64_t held = le_sync_quantize_active(e, ch)
-                           ? (int64_t)t->record_pos - t->record_start
-                           : t->record_pos;
-  return held >= longest;
+  const int32_t played = t->record_pos - t->record_start;
+  if (played == base && le_is_reestablishing_primary(e, ch)) return 1;
+  return played >= (int64_t)base *
+                       le_sync_multiple_at_most(4, e->max_loop_frames, base);
 }
 
 /* Finalizes a non-defining track that recorded freely across one or more base
@@ -2756,13 +2718,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
       le_track_set_len(t, k * base);
     }
   } else if (le_is_reestablishing_primary(e, ch) &&
-             !(e->take_whole && t->record_pos - t->record_start > base)) {
+             t->record_pos - t->record_start <= base) {
     /* BUG 4: the primary re-recording over a master a sibling kept alive —
      * always exactly one base loop, e->clock.length untouched. It begins at
      * the press, so what it recorded past the loop's end is folded into the
-     * start it left empty. One its player did not end, and that is longer
-     * than a loop, keeps all of it in the longer length below. */
-    sync_fold = 1;
+     * start it left empty; a take cleared or cancelled now has no time to. */
+    sync_fold = allow_fold;
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
@@ -2775,7 +2736,8 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * a loop top, and its head is phase-locked (record_pos counts from the
      * loop top), so Auto rounds UP to the first of 1, 2 or 4 loops that
      * holds what was written: rounding down would drop audio, and a half
-     * would not line up. le_effective_multiple already drops a fixed
+     * would not line up. Where that is longer than a take can be, the fold
+     * brings what lies past the length back in. le_effective_multiple already drops a fixed
      * multiple to 4, 2 or 1. */
     const int32_t forced = le_effective_multiple(e);
     int32_t want = forced;
@@ -2787,9 +2749,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, k);
     le_track_set_len(t, k * base);
-    /* A take that lost its primary while it recorded can lie past the length
-     * that holds what was played: the fold brings it back in. */
-    sync_fold = t->record_pos > k * base;
+    sync_fold = allow_fold && t->record_pos > k * base;
   } else {
     /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
      * rounds up to whole base loops based on how much was recorded. */
@@ -14104,6 +14064,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
           captured = rp - tr->record_start;
           const int32_t eff = le_effective_multiple(e);
           if (eff >= 1) target = eff * e->clock.length;
+          else if (le_is_reestablishing_primary(e, t)) target = e->clock.length;
         }
         if (captured < 0) captured = 0;
       }

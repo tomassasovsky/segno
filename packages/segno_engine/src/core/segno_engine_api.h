@@ -1457,7 +1457,8 @@ typedef struct le_track_snapshot {
    * capture_frames counts the frames captured since the press (a take over a
    * master counts from its own start, not from the master's phase).
    * capture_target_frames is where the take ends by itself: a length preset
-   * armed on a defining take, or a fixed multiple of the master loop; 0 when
+   * armed on a defining take, a fixed multiple of the master loop, or one loop
+   * for a Sync or Band primary recorded again; 0 when
    * nothing ends it but a press (Auto, Sync, a free take). Published once per
    * block beside position_frames. */
   int32_t capture_frames;

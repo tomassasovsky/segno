@@ -749,7 +749,7 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
  * instead of merging into the base. rec/dub mode continues any second-press
  * finalize into overdub, so any capture qualifies when it is on. With rec/dub
  * off, only a non-defining capture (master already exists) with a fixed loop
- * multiple auto-finalizes into overdub; a defining capture, or one with an auto
+ * multiple, or of a primary recorded again, auto-finalizes into overdub; a defining capture, or one with an auto
  * multiple, finalizes to playback and is skipped so it never strands a pre-armed
  * slot (cap-sized, since the length is unknown until finalize).
  *
@@ -770,7 +770,8 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
                                   int has_master) {
   if (engine->rec_dub) return 1;
   if (!has_master) return 0;
-  return le_effective_multiple(engine) > 0;
+  return le_effective_multiple(engine) > 0 ||
+         le_is_reestablishing_primary(engine, channel);
 }
 
 /* Pushes onto the redo stack, refusing rather than running off the end.

@@ -1286,10 +1286,9 @@ As built (SEG-66, stacked on #2242):
   that sends no clock while stopped) places the loops by arrival times. The
   follower keeps the downbeat's place in its count (`le_clock_follow.mark`)
   when it corrects the count, so the phase lock holds to it once Synced.
-- A crowned primary recorded again and ended by the clock after more than one
-  loop becomes 2 or 4 loops long, so that nothing is cut. Sync's own lengths
-  and Band's handoff are then off until it is one loop again, as with any
-  crown on a longer track.
+- A crowned primary recorded again ends by itself after one loop and goes on as
+  an overdub, as a Multi track does. So the clock never finds one that is
+  longer, and nothing is cut.
 - A Continue while the loops run moves nothing; it only closes captures.
 - A Continue adds `L_out` only after a Song Position. The place a Stop keeps
   already has it, so there it adds the time from the Stop to the pulse the

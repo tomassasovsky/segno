@@ -34031,9 +34031,8 @@ static void test_sync_long_fold_stays_ahead_of_playback(void) {
 
 /* SEG-200: four loops is the longest Sync length, so an Auto take ends
  * there by itself, into overdub, as a fixed x4 does, instead of recording
- * audio its finalize would drop. With a primary the four loops are played
- * time (the fold places a take started at 1500); without one, the head
- * must reach the fourth loop's end. */
+ * audio its finalize would drop. The four loops are played time: the fold
+ * places a take started mid-loop. */
 static void test_sync_auto_take_ends_at_four_loops(void) {
   printf("test_sync_auto_take_ends_at_four_loops\n");
   {
@@ -34077,7 +34076,7 @@ static void test_sync_auto_take_ends_at_four_loops(void) {
     tg_advance(e, (press - s.master_position_frames + SB_BASE) % SB_BASE);
     CHECK(!le_sync_quantize_active(e, 2));
     CHECK(le_engine_record(e, 2) == LE_OK);
-    feed_const(e, 0.5f, 4 * SB_BASE - press - 1, NULL, NULL);
+    feed_const(e, 0.5f, 4 * SB_BASE - 1, NULL, NULL);
     le_engine_get_snapshot(e, &s);
     CHECK(s.tracks[2].state == LE_TRACK_RECORDING);
     feed_const(e, 0.5f, 1, NULL, NULL);
@@ -34131,34 +34130,66 @@ static void test_sync_auto_take_ends_where_it_fits(void) {
   }
 }
 
-/* A primary recorded again from the middle of the loop, for one loop by its
- * player's own presses, keeps all of it: what lies past the loop's end is
- * folded into the start. */
+/* A primary recorded again from the middle of the loop keeps all of it: what
+ * lies past the loop's end is folded into the start. After one loop it ends by
+ * itself, and what is played on is an overdub of its own to undo. */
 static void test_primary_re_record_from_mid_loop_keeps_the_take(void) {
   printf("test_primary_re_record_from_mid_loop_keeps_the_take\n");
-  le_engine* e = fold_make_engine(3000, 20000);
-  CHECK(le_engine_record(e, 2) == LE_OK); /* keeps the loop */
-  feed_const(e, 0.5f, 3000, NULL, NULL);
-  CHECK(le_engine_record(e, 2) == LE_OK);
-  drain(e);
-  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
-  drain(e);
-  fold_arm_at(e, 1500);
-  feed_const(e, 2.0f, 2900, NULL, NULL);
-  CHECK(e->tracks[1].record_pos > 3000);
-  CHECK(le_engine_record(e, 1) == LE_OK);
-  feed_const(e, 0.0f, 3000, NULL, NULL);
-  drain(e);
-  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 3000);
-  const int kept = fold_kept_frames(e, 3000);
-  printf("  %d of 2900 frames kept\n", kept);
-  CHECK(kept >= 2900 - 40);
-  le_engine_destroy(e);
+  for (int over = 0; over < 2; ++over) {
+    le_engine* e = fold_make_engine(3000, 20000);
+    CHECK(le_engine_record(e, 2) == LE_OK); /* keeps the loop */
+    feed_const(e, 0.5f, 3000, NULL, NULL);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    drain(e);
+    CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+    drain(e);
+    fold_arm_at(e, 1500);
+    feed_const(e, 2.0f, 2900, NULL, NULL);
+    drain(e);
+    CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_RECORDING);
+    CHECK(e->tracks[1].record_pos > 3000);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].capture_target_frames == 3000);
+    if (over) {
+      feed_const(e, 2.0f, 1100, NULL, NULL);
+      CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_OVERDUBBING);
+      drain(e);
+    }
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    for (int i = 0; i < 8; ++i) {
+      feed_const(e, 0.0f, 1000, NULL, NULL);
+      drain(e);
+      le_engine_get_snapshot(e, &s);
+    }
+    CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 3000);
+    CHECK(load_i32(&e->tracks[1].a_multiple) == 1);
+    CHECK(s.tracks[1].undo_depth == over);
+    if (over) {
+      static float buf[3000];
+      CHECK(le_engine_export_track(e, 1, buf, 3000) == 3000);
+      int layered = 0;
+      for (int i = 0; i < 3000; ++i) layered += buf[i] > 3.9f;
+      CHECK(layered > 900);
+      CHECK(le_engine_undo(e, 1) == LE_OK);
+      drain(e);
+      CHECK(le_engine_export_track(e, 1, buf, 3000) == 3000);
+      layered = 0;
+      for (int i = 0; i < 3000; ++i) layered += buf[i] > 2.1f;
+      CHECK(layered == 0);
+    }
+    const int kept = fold_kept_frames(e, 3000);
+    const int played = over ? 3000 : 2900;
+    printf("  %d of %d frames kept, %d layers\n", kept, played,
+           s.tracks[1].undo_depth);
+    CHECK(kept >= played - 40);
+    le_engine_destroy(e);
+  }
 }
 
 /* A take whose primary is cleared while it records lies where the head wrote
- * it, past the fourth loop's end when it began late in the loop: it ends
- * there, and is folded into the four loops, not cut. */
+ * it, past the fourth loop's end when it began late in the loop: it is folded
+ * into the four loops, not cut. */
 static void test_sync_take_without_its_primary_keeps_its_end(void) {
   printf("test_sync_take_without_its_primary_keeps_its_end\n");
   le_engine* e = fold_make_engine(3000, 20000);
@@ -34173,10 +34204,11 @@ static void test_sync_take_without_its_primary_keeps_its_end(void) {
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
   CHECK(le_engine_clear(e, 0) == LE_OK);
   feed_const(e, 2.0f, 2, NULL, NULL);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
-  CHECK(s.tracks[1].length_frames == 12000);
   CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].length_frames == 12000);
   feed_const(e, 0.0f, 12000, NULL, NULL);
   drain(e);
   const int kept = fold_kept_frames(e, 12000);
