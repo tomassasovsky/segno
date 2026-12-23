@@ -21830,6 +21830,31 @@ static void test_record_grid_clear_without_ring_room_changes_nothing(void) {
   }
 }
 
+/* SEG-52: the internal CLEAR must not let anything else into the slots the
+ * press counted. Here the track was cleared in mid overdub and the callback has
+ * not applied it, so a general event drain would top up its shadow slots. */
+static void test_record_grid_clear_keeps_the_ring_room_it_checked(void) {
+  printf("test_record_grid_clear_keeps_the_ring_room_it_checked\n");
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch in */
+  drain(e);
+  pump_frames(e, 1.0f, LOOP_N / 2);
+  le_track* t = &e->tracks[0];
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(load_i32(&t->a_layer_in_flight) != 0);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(t->clear_restore_pending);
+  /* CLEAR, one unmute, RECORD */
+  while (ring_room(e) > 3) CHECK(le_push(e, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(ring_room(e) == 0);
+  drain(e);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+  CHECK(load_i32(&e->a_master_len) == 0);
+  le_engine_destroy(e);
+}
+
 static void test_record_image_deferred_shadow_survives_until_capture(void) {
   printf("test_record_image_deferred_shadow_survives_until_capture\n");
   for (int sound = 0; sound <= 1; ++sound) {
@@ -41981,6 +42006,7 @@ int main(void) {
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
   SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
   SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
+  SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
   SHARD(test_record_image_deferred_shadow_survives_until_capture);
   SHARD(test_record_image_acceptance_and_arm);
   SHARD(test_armed_image_keeps_live_faders_and_cancel_drops_context);

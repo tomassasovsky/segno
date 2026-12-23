@@ -2600,23 +2600,22 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
      * grid it would have set before this press lands; the internal clear
      * behind it resets that grid too, so this take defines its own. */
     if (has_master || t->cancel_pending) {
+      /* Preserve retirement staging before reclaiming history, but do not
+       * run the general drain's shadow/queued-undo producers: the complete
+       * CLEAR + capture sequence already owns the checked ring capacity. An
+       * image publishes the CLEAR with the final record/arm below. */
       if (image) {
-        /* Preserve retirement staging before reclaiming history, but do not
-         * run the general drain's shadow/queued-undo producers: the complete
-         * CLEAR + capture sequence already owns the checked ring capacity.
-         * CLEAR itself is published with the final record/arm below. */
-        le_command evt;
-        while (le_ring_pop(&engine->evt_ring, &evt))
-          le_handle_event(engine, &evt, 0);
-        le_prepare_clear(t, 0);
-        le_finish_clear(engine, channel, 0, NULL);
         clear_first = 1;
-        has_master = 0;
       } else {
-        const int32_t cleared = le_engine_clear(engine, channel);
+        const int32_t cleared = le_push(engine, LE_CMD_CLEAR, channel, 0.0f);
         if (cleared != LE_OK) return cleared;
-        has_master = 0;
       }
+      le_command evt;
+      while (le_ring_pop(&engine->evt_ring, &evt))
+        le_handle_event(engine, &evt, 0);
+      le_prepare_clear(t, 0);
+      le_finish_clear(engine, channel, 0, NULL);
+      has_master = 0;
     }
   }
 
