@@ -403,7 +403,7 @@ class const StagePalette({
   /// A white key.
   final Color keyWhite = const Color(0xFFE8E8EC),
 
-  /// A key's C label.
+  /// A white key's C label.
   final Color keyLabel = const Color(0xFF6B6B75),
 
   /// A C label on the notes editor's keys (`InstrKeyEdit`).
@@ -423,6 +423,9 @@ class const StagePalette({
 
   /// An off switch's ground.
   final Color toggleOff = const Color(0xFF26262C),
+
+  /// An off switch's knob.
+  final Color knobOff = const Color(0xFF6B6B75),
 
   /// A note-range cell outside the range.
   final Color rangeOff = const Color(0xFF2A2A32),
@@ -542,8 +545,11 @@ class const StagePalette({
     optionEdge: Color(0xFF8A8A90),
     block: Color(0xFF000000),
     buttonInk: Color(0xFFFFFFFF),
+    sliderFill: Color(0xFF6E6E74),
     live: Color(0xFF6EE77F),
+    keyLabel: Color(0xFF4A4A52),
     remove: Color(0xFFFF7A7E),
+    knobOff: Color(0xFFB4B4B4),
     detail: Color(0xFF000000),
     detailEdge: Color(0xFF6E6E74),
     popupEdge: Color(0xFF8A8A90),

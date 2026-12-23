@@ -349,7 +349,7 @@ class _Source extends StatelessWidget {
               weight: FontWeight.w700,
               color: selected
                   ? context.stagePalette.sliderFill
-                  : context.stagePalette.keyLabel,
+                  : context.stagePalette.faintText,
             ),
         ],
       ),

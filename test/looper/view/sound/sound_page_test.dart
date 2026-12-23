@@ -377,6 +377,36 @@ void main() {
       expect(pedal('t0-0 Compressor'), findsOneWidget);
     });
 
+    testLive('a tile under the pedal in the hand shows its drop edge alone, '
+        'with no tile edge over it', (tester, sound) async {
+      BoxDecoration over() =>
+          tester
+                  .widget<AnimatedContainer>(
+                    find.descendant(
+                      of: trackTile(1),
+                      matching: find.byWidgetPredicate(
+                        (w) =>
+                            w is AnimatedContainer &&
+                            w.foregroundDecoration != null,
+                      ),
+                    ),
+                  )
+                  .foregroundDecoration!
+              as BoxDecoration;
+      expect(over().border, isNotNull);
+      final finger = await tester.startGesture(
+        faceOf(tester, 't0-0 Compressor'),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.moveTo(tester.getCenter(trackTile(1)));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(over().border, isNull);
+      await finger.up();
+      await sound.settle(tester);
+      expect(over().border, isNotNull);
+    });
+
     testLive('dropped past the join, it is everyone’s; undo makes it the '
         'input’s again', (tester, sound) async {
       await tap(tester, trackTile(1));

@@ -401,12 +401,15 @@ class _BoardTileState extends State<_BoardTile> {
                   : context.soundBoardPalette.tile,
               borderRadius: BorderRadius.circular(20),
             ),
-            // Over the tile, so it takes no room from it.
+            // Over the tile, so it takes no room from it. A drop target has
+            // its own edge, which this one would cover.
             foregroundDecoration: BoxDecoration(
-              border: Border.all(
-                color: context.soundBoardPalette.tileEdge,
-                width: 2,
-              ),
+              border: target
+                  ? null
+                  : Border.all(
+                      color: context.soundBoardPalette.tileEdge,
+                      width: 2,
+                    ),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Stack(
