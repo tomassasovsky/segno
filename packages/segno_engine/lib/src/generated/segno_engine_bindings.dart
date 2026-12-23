@@ -9765,9 +9765,9 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (SEG-73): how many times each output has met a NaN or an
   /// infinity since the engine was created. The bad samples play as silence
-  /// and never reach the output's effects; effects that made one themselves
-  /// start again from silence at the end of the block. A fault that goes on
-  /// counts at most ten times a second.
+  /// and never reach the output's effects; an effect that made one itself
+  /// starts again from silence at the end of the block. A fault of either kind
+  /// that goes on counts at most ten times a second.
   @ffi.Array.multi([16])
   external ffi.Array<ffi.Uint32> output_fault_count;
 }

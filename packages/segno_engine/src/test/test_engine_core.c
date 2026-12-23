@@ -42675,7 +42675,7 @@ int main(void) {
   SHARD(test_output_bus_honours_disabled_channels);
   SHARD(test_output_bus_recovers_from_a_bad_frame_in_one_block);
   SHARD(test_plain_output_bus_drops_only_the_bad_sample);
-  SHARD(test_output_bus_resets_effects_that_break);
+  SHARD(test_output_bus_resets_an_effect_that_breaks);
   SHARD(test_fx_retype_mid_drain_starts_clean);
   SHARD(test_perf_follow_survives_configure_and_capture_bus);
   SHARD(test_cut_sound_stops_tracks_and_clears_tails);

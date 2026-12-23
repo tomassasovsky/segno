@@ -105,37 +105,48 @@ static void test_plain_output_bus_drops_only_the_bad_sample(void) {
 }
 
 /* An effect that goes bad by itself: the filter's memory is broken by hand,
- * once and then in every block of a second. */
-static void test_output_bus_resets_effects_that_break(void) {
-  printf("test_output_bus_resets_effects_that_break\n");
-  le_engine* e = bf_engine(4, 0x3, 0xC);
-  CHECK(le_engine_set_output_fx(e, 0, 0, LE_FX_FILTER) == LE_OK);
-  CHECK(le_engine_set_output_fx_count(e, 0, 1) == LE_OK);
-  float* const memory = e->outputs[0].fx.fx.svf_ic1[0];
-  float out[4 * BF_BLOCK];
-  float settled = 0.0f;
-  for (int i = 0; i < 500; ++i) settled = bf_block(e, 4, -1, 0.0f, out);
-  CHECK(settled > .01f);
+ * once and then in every block of a second. With a reverb after it, which
+ * reads a NaN as silence; and right after a bad input sample, whose wait must
+ * not hold the reset back. */
+static void test_output_bus_resets_an_effect_that_breaks(void) {
+  printf("test_output_bus_resets_an_effect_that_breaks\n");
+  for (int count = 1; count <= 2; ++count) {
+    le_engine* e = bf_engine(4, 0x3, 0xC);
+    CHECK(le_engine_set_output_fx(e, 0, 0, LE_FX_FILTER) == LE_OK);
+    CHECK(le_engine_set_output_fx(e, 0, 1, LE_FX_REVERB) == LE_OK);
+    CHECK(le_engine_set_output_fx_count(e, 0, count) == LE_OK);
+    float* const memory = e->outputs[0].fx.fx.svf_ic1[0];
+    float out[4 * BF_BLOCK];
+    float settled = 0.0f;
+    for (int i = 0; i < 1500; ++i) settled = bf_block(e, 4, -1, 0.0f, out);
+    CHECK(settled > .01f);
 
-  memory[0] = NAN;
-  CHECK(bf_block(e, 4, -1, 0.0f, out) == 0.0f);
-  CHECK(bf_count(e, 0) == 1);
-  float after = 0.0f;
-  for (int i = 0; i < 500; ++i) after = bf_block(e, 4, -1, 0.0f, out);
-  CHECK(fabsf(after - settled) < 1e-3f);
-  CHECK(bf_count(e, 0) == 1);
-
-  const int blocks = 48000 / BF_BLOCK;
-  for (int i = 0; i < blocks; ++i) {
+    (void)bf_block(e, 4, 20, NAN, out);
+    CHECK(bf_count(e, 0) == 1);
     memory[0] = NAN;
-    (void)bf_block(e, 4, -1, 0.0f, out);
-    CHECK(fabsf(out[2] - .25f) < 1e-6f);
+    const float peak = bf_block(e, 4, -1, 0.0f, out);
+    if (count == 1) CHECK(peak == 0.0f);
+    CHECK(bf_count(e, 0) == 2);
+    CHECK(isfinite(memory[0]));
+    float after = 0.0f;
+    for (int i = 0; i < 1500; ++i) after = bf_block(e, 4, -1, 0.0f, out);
+    CHECK(fabsf(after - settled) < 1e-3f);
+    CHECK(bf_count(e, 0) == 2);
+
+    const int blocks = 48000 / BF_BLOCK;
+    for (int i = 0; i < blocks; ++i) {
+      memory[0] = NAN;
+      (void)bf_block(e, 4, -1, 0.0f, out);
+      CHECK(fabsf(out[2] - .25f) < 1e-6f);
+    }
+    const uint32_t resets = bf_count(e, 0) - 2;
+    CHECK(resets >= 9 && resets <= 10);
+    for (int i = 0; i < 48000 / 10 / BF_BLOCK + 2; ++i) {
+      (void)bf_block(e, 4, -1, 0.0f, out);
+    }
+    CHECK(isfinite(memory[0])); /* reset again within the wait */
+    for (int i = 0; i < 1500; ++i) after = bf_block(e, 4, -1, 0.0f, out);
+    CHECK(fabsf(after - settled) < 1e-3f);
+    le_engine_destroy(e);
   }
-  const uint32_t resets = bf_count(e, 0) - 1;
-  CHECK(resets >= 9 && resets <= 10);
-  for (int i = 0; i < 48000 / 10 / BF_BLOCK + 2; ++i) {
-    after = bf_block(e, 4, -1, 0.0f, out);
-  }
-  CHECK(after > .001f); /* sound again within the wait */
-  le_engine_destroy(e);
 }

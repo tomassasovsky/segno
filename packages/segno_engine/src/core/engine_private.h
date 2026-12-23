@@ -774,6 +774,9 @@ typedef struct le_fx_state {
   int32_t enable_target[LE_FX_MAX];
   int32_t enable_warmup[LE_FX_MAX];
   int32_t enable_clear_cooldown;
+  /* Bit s: built-in slot s put out a NaN or an infinity (SEG-73), played as
+   * silence. Callback-owned; the output buses reset those slots. */
+  uint64_t broken;
   /* Bypass tail drain (slice 3b; accepted: "bypass sends new audio dry and
    * drains old wet tails"). enable_drain marks a bypassed slot that still
    * runs on a silent feed (0 = settled, skipped); enable_quiet counts
@@ -1355,10 +1358,11 @@ typedef struct le_output_bus {
   _Atomic uint32_t a_bal_gr_bits;
   le_fx_bus fx;
   /* The non-finite guard (SEG-73, output_bus_guard_end). a_fault_count is
-   * le_snapshot.output_fault_count; fault_wait (audio thread) is the frames
-   * left before the guard may act on this bus again. */
+   * le_snapshot.output_fault_count. The waits (audio thread) are the frames
+   * left before the guard may again count a bad sample, or reset effects. */
   _Atomic uint32_t a_fault_count;
   int32_t fault_wait;
+  int32_t reset_wait;
 } le_output_bus;
 
 /* The output bus a performance capture reads (engine_commands.c): the first

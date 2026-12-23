@@ -2108,9 +2108,9 @@ typedef struct le_snapshot {
   uint32_t instrument_sustain_mask;
   /* Trailing (SEG-73): how many times each output has met a NaN or an
    * infinity since the engine was created. The bad samples play as silence
-   * and never reach the output's effects; effects that made one themselves
-   * start again from silence at the end of the block. A fault that goes on
-   * counts at most ten times a second. */
+   * and never reach the output's effects; an effect that made one itself
+   * starts again from silence at the end of the block. A fault of either kind
+   * that goes on counts at most ten times a second. */
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
 } le_snapshot;
 
