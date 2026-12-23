@@ -232,8 +232,15 @@ class _StandingNoticesState extends State<StandingNotices> {
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) => banner(l10n, namesTakes: true),
-        shortBody: (l10n) => banner(l10n, namesTakes: false),
+        body: (l10n) =>
+            '${banner(l10n, namesTakes: true)} ${l10n.fxNoRoomAdvice}',
+        // What to do comes before which take it is: Open effects opens it.
+        shortBodies: [
+          (l10n) =>
+              '${banner(l10n, namesTakes: false)} ${l10n.fxNoRoomShortAdvice}',
+          (l10n) => banner(l10n, namesTakes: true),
+          (l10n) => banner(l10n, namesTakes: false),
+        ],
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
           id: AppNoticeId.fxHeldOpen,

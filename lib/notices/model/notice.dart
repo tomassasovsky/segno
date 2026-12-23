@@ -99,7 +99,7 @@ class NoticeOf<L> {
     required this.title,
     this.tone = NoticeTone.neutral,
     this.body,
-    this.shortBody,
+    this.shortBodies = const [],
     this.overline,
     this.icon,
     this.action,
@@ -123,8 +123,9 @@ class NoticeOf<L> {
   /// A second part: the consequence or what to do.
   final NoticeTextOf<L>? body;
 
-  /// What a bar says in place of [body] where that does not fit whole.
-  final NoticeTextOf<L>? shortBody;
+  /// What a bar says in place of [body] where that does not fit whole: the
+  /// first of them that does.
+  final List<NoticeTextOf<L>> shortBodies;
 
   /// A track's message: the short cause over it.
   final NoticeTextOf<L>? overline;

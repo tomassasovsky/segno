@@ -231,6 +231,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
   void _switchChain({required bool on}) => notifyFxEditResult(
     context,
     context.read<FxCubit>().setChainEnabled(_address, enabled: !on),
+    action: FxEditAction.turnOn,
   );
 
   // ---- the encoder --------------------------------------------------------
@@ -259,7 +260,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       index,
       fxEntryKindSetting(entry, index, shown.clamp(0.0, 1.0)),
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.setting);
   }
 
   /// A push: turns an off chain on, a chosen rack on or off, else the
@@ -267,7 +268,11 @@ class _FxChainEditorState extends State<FxChainEditor> {
   void _push() {
     final fx = context.read<FxCubit>();
     if (!readFxChainOn(context, _address)) {
-      notifyFxEditResult(context, fx.setChainEnabled(_address, enabled: true));
+      notifyFxEditResult(
+        context,
+        fx.setChainEnabled(_address, enabled: true),
+        action: FxEditAction.turnOn,
+      );
       return;
     }
     if (_rack case final rack?) {
@@ -278,6 +283,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       notifyFxEditResult(
         context,
         fx.setGroupEnabled(_address, rack, enabled: !group.isOn),
+        action: FxEditAction.turnOn,
       );
       return;
     }
@@ -293,7 +299,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       slot,
       enabled: !entry.enabled,
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
   }
 
   // ---- moving -------------------------------------------------------------

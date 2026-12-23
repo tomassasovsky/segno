@@ -157,8 +157,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     tempo: context.read<TempoCubit>(),
     backing: context.read<BackingMixCubit>(),
     inputs: context.read<InputsCubit>(),
-    report: (result) {
-      if (mounted) notifyFxEditResult(context, result);
+    report: (result, action) {
+      if (mounted) notifyFxEditResult(context, result, action: action);
     },
   );
   Duration _last = Duration.zero;

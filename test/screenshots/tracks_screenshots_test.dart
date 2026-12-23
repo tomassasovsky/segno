@@ -3359,8 +3359,14 @@ void main() {
           id: 'fx_held',
           tone: NoticeTone.warning,
           title: (l10n) => l10n.fxHeldTitle,
-          body: (l10n) =>
-              l10n.fxHeldBanner(l10n.fxHeldTake('RC-20', 'Acoustic guitar'), 1),
+          body: (l10n) {
+            final take = l10n.fxHeldTake('RC-20', 'Acoustic guitar');
+            return '${l10n.fxHeldBanner(take, 1)} ${l10n.fxNoRoomAdvice}';
+          },
+          shortBodies: [
+            (l10n) =>
+                '${l10n.fxHeldBanner('RC-20', 1)} ${l10n.fxNoRoomShortAdvice}',
+          ],
           action: NoticeAction(
             label: (l10n) => l10n.fxHeldOpen,
             onPressed: () {},
@@ -3861,6 +3867,78 @@ void main() {
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);
+
+      // SEG-156: each refusal names what was asked for.
+      for (final (name, act) in [
+        (
+          'fx_no_room_add',
+          (WidgetTester tester, VoidCallback fill) async {
+            stageEdits.startAdding();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.byKey(const Key('fx_add_singles')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            fill();
+            await tester.tap(
+              find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+            );
+          },
+        ),
+        (
+          'fx_no_room_turn_on',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            await tester.tap(find.byKey(const Key('fx_chain_switch')));
+          },
+        ),
+        (
+          'fx_no_room_setting',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            for (var i = 0; i < 2; i++) {
+              await tester.tap(find.byKey(const ValueKey(('edit_tile', 0))));
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          },
+        ),
+      ]) {
+        testWidgets('$name$tag', (tester) async {
+          stubWrites();
+          const track = FxAddress(stage: FxStage.track, index: 1);
+          final held = name == 'fx_no_room_turn_on';
+          when(() => repository.fxChainHeld(track)).thenReturn(held);
+          when(() => repository.fxHeldChainFits(track)).thenReturn(!held);
+          final low = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+          final effects = [
+            low.copyWith(params: [for (final _ in low.params) 0]),
+          ];
+          when(() => repository.trackEffects(any())).thenReturn(effects);
+          seed(rig(effects: effects, held: {if (held) track}));
+          await openPanel(
+            tester,
+            const FxDestination.recordedTrack(1),
+            locale: locale,
+          );
+          await act(tester, () {
+            // Every change grows what the chain costs.
+            var cost = 1000;
+            when(
+              () => repository.fxGrowthNs(
+                any(),
+                chainSwitches: any(named: 'chainSwitches'),
+              ),
+            ).thenAnswer((_) => cost--);
+            when(() => repository.fxRoomNs).thenReturn(0);
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await shoot(tester, '$name$tag');
+          await tester.pump(const Duration(seconds: 7));
+          stageEdits.dismiss();
+          await tester.pump(const Duration(milliseconds: 400));
+        }, skip: !rendersScreenshots);
+      }
 
       testWidgets('a track that records two inputs$tag', (tester) async {
         stubWrites();

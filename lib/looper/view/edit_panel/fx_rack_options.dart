@@ -90,6 +90,7 @@ class FxRackOptions extends StatelessWidget {
                 onTap: () => notifyFxEditResult(
                   context,
                   fx.setGroupEnabled(address, rack.id, enabled: !group.isOn),
+                  action: FxEditAction.turnOn,
                 ),
               ),
               EditOptionRow(

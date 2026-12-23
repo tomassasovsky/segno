@@ -23,9 +23,27 @@ import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/notices/notices.dart';
 
+/// What a change to a chain asked for, as the notice names it when the change
+/// does not fit the processing left.
+enum FxEditAction {
+  /// Put an effect or a sound on the chain.
+  add,
+
+  /// Switch an effect, a rack or the chain on.
+  turnOn,
+
+  /// Change a setting.
+  setting,
+}
+
 /// What the edit panel says after a change to a chain: nothing when it
 /// landed, a notice when it was refused, did not fit or was not saved.
-void notifyFxEditResult(BuildContext context, FxEditResult result) {
+/// [action] is what the change asked for.
+void notifyFxEditResult(
+  BuildContext context,
+  FxEditResult result, {
+  FxEditAction action = FxEditAction.add,
+}) {
   switch (result.status) {
     case FxEditStatus.refused:
       context.read<NoticesCubit>().show(
@@ -40,7 +58,13 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
         Notice(
           id: AppNoticeId.fx,
           tone: NoticeTone.warning,
-          title: (l10n) => l10n.fxOverBudget,
+          title: (l10n) => switch (action) {
+            FxEditAction.add => l10n.fxNoRoomToAdd,
+            FxEditAction.turnOn => l10n.fxNoRoomToTurnOn,
+            FxEditAction.setting => l10n.fxNoRoomForSetting,
+          },
+          body: (l10n) => l10n.fxNoRoomAdvice,
+          shortBodies: [(l10n) => l10n.fxNoRoomShortAdvice],
         ),
       );
     case FxEditStatus.unsaved:

@@ -50,7 +50,7 @@ void main() {
               title: 'Effects',
               titleStyle: const TextStyle(fontSize: 12),
               body: 'RC-20 Acoustic guitar is off',
-              shortBody: 'RC-20 is off',
+              shortBodies: const ['RC-20 take is off now', 'RC-20 is off'],
               bodyStyle: const TextStyle(fontSize: 12),
               wraps: wraps,
               maxLines: wraps ? 2 : null,
@@ -62,7 +62,11 @@ void main() {
           .widgetList<RichText>(find.byType(RichText))
           .map((text) => text.text.toPlainText())
           .join(' ');
-      for (final body in ['RC-20 Acoustic guitar is off', 'RC-20 is off']) {
+      for (final body in [
+        'RC-20 Acoustic guitar is off',
+        'RC-20 take is off now',
+        'RC-20 is off',
+      ]) {
         expect(words.contains(body), body == said, reason: words);
       }
     });

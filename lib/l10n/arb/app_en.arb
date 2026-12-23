@@ -3395,9 +3395,25 @@
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
     },
-    "fxOverBudget": "Not enough processing left to add this",
-    "@fxOverBudget": {
-        "description": "Shown when adding an effect would overload the audio processing, so the add was refused."
+    "fxNoRoomToAdd": "Not enough processing left to add this.",
+    "@fxNoRoomToAdd": {
+        "description": "Shown when adding an effect or a sound would overload the audio processing, so it was refused. fxNoRoomAdvice follows it."
+    },
+    "fxNoRoomToTurnOn": "Not enough processing left to turn this on.",
+    "@fxNoRoomToTurnOn": {
+        "description": "Shown when switching an effect, a rack or a whole chain on would overload the audio processing, so it was refused. fxNoRoomAdvice follows it."
+    },
+    "fxNoRoomForSetting": "Not enough processing left for this setting.",
+    "@fxNoRoomForSetting": {
+        "description": "Shown when a setting that costs more, such as the octaver's mode, would overload the audio processing, so it was refused. fxNoRoomAdvice follows it."
+    },
+    "fxNoRoomShortAdvice": "Remove another effect first.",
+    "@fxNoRoomShortAdvice": {
+        "description": "fxNoRoomAdvice, for a bar with no room for all of it. It keeps removing, which always frees processing: an effect that is off still counts while a pedal or a control can turn it on."
+    },
+    "fxNoRoomAdvice": "Turn off or remove another effect first.",
+    "@fxNoRoomAdvice": {
+        "description": "What to do when an effect does not fit the audio processing: the second sentence of a refusal, and of the notice that some effects are off."
     },
     "fxTakePrintedTitle": "This take's Post effects are recorded into it",
     "@fxTakePrintedTitle": {
@@ -3411,7 +3427,7 @@
     "@fxBindOverBudget": {
         "description": "Shown when saving a pedal, MIDI or external switch assignment is refused: the effects it could switch on would not fit the audio processing, so nothing was saved."
     },
-    "fxHeldBanner": "{chains} {count, plural, =1{is} other{are}} off",
+    "fxHeldBanner": "{chains} {count, plural, =1{is} other{are}} off.",
     "@fxHeldBanner": {
         "description": "Standing stage notice: chains the rig could not run when it came up are switched off (#1515). chains is a list such as 'Guitar's input chain and Track 3'.",
         "placeholders": {

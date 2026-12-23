@@ -1304,7 +1304,7 @@ void main() {
         await tester.pump();
         // Refused for room, so the switch the player left on stays on.
         expect(
-          find.text('Not enough processing left to add this'),
+          find.text('Not enough processing left to turn this on.'),
           findsOneWidget,
         );
         verifyNever(
@@ -1352,19 +1352,6 @@ void main() {
       });
     }
 
-    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
-      final edits = await openOn(
-        tester,
-        rig(),
-        destination: const FxDestination.allTracks(),
-      );
-      expect(find.text('All tracks'), findsWidgets);
-      expect(find.text('Effects on all eight together'), findsOneWidget);
-      expect(find.text('Effects on'), findsNothing);
-      edits.dismiss();
-      await settle(tester);
-    });
-
     Future<void> openRackMenu(WidgetTester tester) async {
       // The name itself: the line beside it is not the pill.
       await tester.tap(
@@ -1378,6 +1365,127 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('fx_rack_options')), findsOneWidget);
     }
+
+    // What a chain costs in these tests: 100 for each effect that is on, and
+    // more the higher its settings.
+    int cost(Map<FxAddress, List<TrackEffect>> chains) => [
+      for (final fx in chains.values.expand((chain) => chain))
+        if (fx is BuiltInEffect && fx.enabled && !(fx.rack?.bypassed ?? false))
+          100 + (fx.params.fold<double>(0, (a, b) => a + b) * 100).round(),
+    ].fold(0, (a, b) => a + b);
+
+    final offDrive = BuiltInEffect(
+      type: TrackEffectType.drive,
+      slotId: 'd1',
+      enabled: false,
+    );
+    final lowDrive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+    for (final (what, effects, said, act) in [
+      (
+        'adding an effect',
+        chain,
+        'Not enough processing left to add this.',
+        (WidgetTester tester, VoidCallback fill) async {
+          tester
+              .element(find.byType(TracksView))
+              .read<StageEditCubit>()
+              .startAdding();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tap(find.byKey(const Key('fx_add_singles')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          // The sheet weighed it when it opened; the room went after that.
+          fill();
+          await tester.tap(
+            find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+          );
+        },
+      ),
+      (
+        'switching an effect on',
+        [offDrive],
+        'Not enough processing left to turn this on.',
+        (WidgetTester tester, VoidCallback fill) async {
+          fill();
+          Actions.invoke(
+            FocusManager.instance.primaryFocus!.context!,
+            const StageEncoderPressIntent(),
+          );
+        },
+      ),
+      (
+        'switching a rack on',
+        [
+          for (final fx in chain.take(2).cast<BuiltInEffect>())
+            fx.copyWith(rack: rack.copyWith(bypassed: true)),
+        ],
+        'Not enough processing left to turn this on.',
+        (WidgetTester tester, VoidCallback fill) async {
+          await openRackMenu(tester);
+          fill();
+          await tester.tap(find.byKey(const Key('fx_rack_option_on')));
+        },
+      ),
+      (
+        'turning a setting up',
+        [
+          lowDrive.copyWith(params: [for (final _ in lowDrive.params) 0]),
+        ],
+        'Not enough processing left for this setting.',
+        (WidgetTester tester, VoidCallback fill) {
+          fill();
+          return doubleTap(tester, 0);
+        },
+      ),
+    ]) {
+      testWidgets('$what with no room says so, and what to do', (tester) async {
+        final edits = await openOn(tester, rig(effects: effects));
+        when(
+          () => repository.fxGrowthNs(
+            any(),
+            chainSwitches: any(named: 'chainSwitches'),
+          ),
+        ).thenAnswer(
+          (call) => cost(
+            call.positionalArguments.first as Map<FxAddress, List<TrackEffect>>,
+          ),
+        );
+        await act(tester, () {
+          when(() => repository.fxRoomNs).thenReturn(0);
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining(said), findsOneWidget);
+        // The test font leaves the band no room for the advice.
+        expect(
+          tester
+              .element(find.byType(TracksView))
+              .read<NoticesCubit>()
+              .state
+              .message!
+              .notice
+              .body!(lookupAppLocalizations(const Locale('en'))),
+          'Turn off or remove another effect first.',
+        );
+        await tester.pump(const Duration(seconds: 7));
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
+
+    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(),
+        destination: const FxDestination.allTracks(),
+      );
+      expect(find.text('All tracks'), findsWidgets);
+      expect(find.text('Effects on all eight together'), findsOneWidget);
+      expect(find.text('Effects on'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
 
     testWidgets("a rack's menu switches it, and names its rows "
         '(FxRackOptions)', (tester) async {

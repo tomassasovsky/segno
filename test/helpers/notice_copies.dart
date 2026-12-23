@@ -15,7 +15,7 @@ typedef NoticeCopy = ({
   NoticeTone tone,
   NoticeText title,
   NoticeText? body,
-  NoticeText? shortBody,
+  List<NoticeText> shortBodies,
   NoticeText? action,
   NoticeText? secondary,
 });
@@ -25,7 +25,7 @@ NoticeCopy _copy(
   NoticeText title, {
   NoticeTone tone = NoticeTone.warning,
   NoticeText? body,
-  NoticeText? shortBody,
+  List<NoticeText> shortBodies = const [],
   NoticeText? action,
   NoticeText? secondary,
 }) => (
@@ -33,7 +33,7 @@ NoticeCopy _copy(
   tone: tone,
   title: title,
   body: body,
-  shortBody: shortBody,
+  shortBodies: shortBodies,
   action: action,
   secondary: secondary,
 );
@@ -72,8 +72,14 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'effects held',
     (l) => l.fxHeldTitle,
-    body: (l) => l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1),
-    shortBody: (l) => l.fxHeldBanner('TRACK 8', 1),
+    body: (l) =>
+        '${l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1)} '
+        '${l.fxNoRoomAdvice}',
+    shortBodies: [
+      (l) => '${l.fxHeldBanner('TRACK 8', 1)} ${l.fxNoRoomShortAdvice}',
+      (l) => l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1),
+      (l) => l.fxHeldBanner('TRACK 8', 1),
+    ],
     action: (l) => l.fxHeldOpen,
     secondary: (l) => l.dismiss,
   ),
@@ -326,7 +332,24 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.loopSettingsRefusedBody,
   ),
   _copy('fx refused', (l) => l.fxChangeNotApplied),
-  _copy('fx over budget', (l) => l.fxOverBudget),
+  _copy(
+    'fx no room to add',
+    (l) => l.fxNoRoomToAdd,
+    body: (l) => l.fxNoRoomAdvice,
+    shortBodies: [(l) => l.fxNoRoomShortAdvice],
+  ),
+  _copy(
+    'fx no room to turn on',
+    (l) => l.fxNoRoomToTurnOn,
+    body: (l) => l.fxNoRoomAdvice,
+    shortBodies: [(l) => l.fxNoRoomShortAdvice],
+  ),
+  _copy(
+    'fx no room for a setting',
+    (l) => l.fxNoRoomForSetting,
+    body: (l) => l.fxNoRoomAdvice,
+    shortBodies: [(l) => l.fxNoRoomShortAdvice],
+  ),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
     'preset saved',

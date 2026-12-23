@@ -317,7 +317,13 @@ void main() {
       expect(bannerId(), AppNoticeId.fxHeld);
       expect(notices.state.banner?.notice.tone, NoticeTone.warning);
       expect(find.text('Some effects are off'), findsOneWidget);
-      expect(find.text("Vox and Guitar's input chain are off"), findsOneWidget);
+      expect(
+        find.text(
+          "Vox and Guitar's input chain are off. "
+          'Turn off or remove another effect first.',
+        ),
+        findsOneWidget,
+      );
     });
 
     LooperState heldTakes(int guitar) => LooperState(
@@ -340,16 +346,31 @@ void main() {
     testWidgets('a take is named by its track and its input, and follows the '
         'input it records', (tester) async {
       await pump(tester, looperState: heldTakes(0));
-      expect(find.text('Vox Guitar is off'), findsOneWidget);
+      expect(find.textContaining('Vox Guitar is off.'), findsOneWidget);
       looperStates.add(heldTakes(3));
       await tester.pump();
       await tester.pump();
-      expect(notices.state.banner!.notice.body!(english), 'Vox Input 4 is off');
+      expect(
+        notices.state.banner!.notice.body!(english),
+        'Vox Input 4 is off. Turn off or remove another effect first.',
+      );
     });
 
-    testWidgets('the short words name the track alone', (tester) async {
+    testWidgets('where that does not fit it names the track alone', (
+      tester,
+    ) async {
       await pump(tester, looperState: heldTakes(0));
-      expect(notices.state.banner!.notice.shortBody!(english), 'Vox is off');
+      expect(
+        [
+          for (final body in notices.state.banner!.notice.shortBodies)
+            body(english),
+        ],
+        [
+          'Vox is off. Remove another effect first.',
+          'Vox Guitar is off.',
+          'Vox is off.',
+        ],
+      );
     });
 
     testWidgets("an instrument's live chain is named by the instrument "
@@ -369,7 +390,10 @@ void main() {
         ),
       );
       expect(bannerId(), AppNoticeId.fxHeld);
-      expect(find.text("Electric keys's input chain is off"), findsOneWidget);
+      expect(
+        find.textContaining("Electric keys's input chain is off."),
+        findsOneWidget,
+      );
     });
 
     testWidgets('offers the fix, Open effects, beside Dismiss', (tester) async {
