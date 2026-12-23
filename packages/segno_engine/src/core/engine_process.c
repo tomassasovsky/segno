@@ -1019,14 +1019,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     e->grid_prev_beat = -1;
     e->loop_viz_bucket = -1;
   }
-  /* A mode that keeps the shared loop keeps its beats: a timing track shorter
-   * than a bar (le_crown_apply) would otherwise read as a whole one. */
-  const int32_t base = le_mode_base_channel(e, m);
-  const int32_t beats = load_i32(&e->a_loop_beats);
-  const int same_loop =
-      !to_free && beats > 0 && base >= 0 && e->clock.length > 0 &&
-      load_i32(&e->tracks[base].lanes[0].a_len) == e->clock.length;
-  le_rig_reclock(e, m, same_loop ? beats : -1, frame);
+  le_rig_reclock(e, m, -1, frame);
 }
 
 /* Sets the clocks of a stopped rig again for its takes under mode [m], from
@@ -3733,8 +3726,8 @@ static void le_stop_playing(le_engine* e, uint64_t frame) {
 }
 
 /* LE_CMD_CROWN_PRIMARY. In Sync and Band a recorded track becomes the shared
- * loop: every other take keeps its length and is counted again as 1/2, 1, 2
- * or 4 of it, and the grid keeps its beats. Playing takes stop first and stay
+ * loop: every other take keeps its length and its place against it and is
+ * counted again as 1/2, 1, 2 or 4 of it, and the grid keeps its beats. Playing takes stop first and stay
  * stopped. It changes nothing when le_timing_fits or le_reclock_blocked says
  * no, as le_engine_timing_track_gate told the caller. In the other modes, and
  * for a track with no take, only the designation moves. */
@@ -3747,21 +3740,29 @@ static void le_crown_apply(le_engine* e, int32_t ch, uint64_t frame) {
     store_i32(&e->a_primary_track, ch);
     return;
   }
-  int32_t lens[LE_MAX_TRACKS], laps[LE_MAX_TRACKS];
+  le_timing_take takes[LE_MAX_TRACKS];
   for (int32_t c = 0; c < e->track_count; ++c) {
-    lens[c] = load_i32(&e->tracks[c].lanes[0].a_len);
-    laps[c] = le_track_lap(e, &e->tracks[c]);
+    le_track* t = &e->tracks[c];
+    takes[c] = (le_timing_take){load_i32(&t->lanes[0].a_len),
+                                le_track_lap(e, t), le_track_anchor(t)};
   }
   int32_t beats = 0;
   if (le_reclock_blocked(e) ||
-      !le_timing_fits(mode, ch, lens, laps, e->track_count,
-                      load_i32(&e->a_loop_beats), &beats)) {
+      !le_timing_fits(mode, ch, takes, e->track_count,
+                      load_i32(&e->a_loop_beats), load_i32(&e->a_ts_num),
+                      &beats)) {
     return;
   }
   le_song_cancel(e);
   le_song_forget(e);
   le_stop_playing(e, frame);
   store_i32(&e->a_primary_track, ch);
+  /* The new loop starts where its take does: every other take is counted
+   * from there. */
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track_anchor_set(&e->tracks[c],
+                        le_timing_offset(&takes[ch], &takes[c]));
+  }
   le_rig_reclock(e, mode, beats, frame);
   /* A take recorded later in the same capture is phased on the new loop. */
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,

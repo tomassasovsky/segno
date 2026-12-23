@@ -3561,7 +3561,8 @@ external int le_engine_tap_tempo(ffi.Pointer<le_engine> engine);
 /// What le_engine_crown_primary would do with [channel] right now: one of
 /// le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
 /// LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
-/// 1/2, 1, 2 or 4 times this one, or this one holds a fraction of a beat.
+/// 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+/// one holds a fraction of a bar.
 /// PLAYING is what a "stop and switch" confirmation stands for. OPEN for
 /// today's timing track, for a track with no take, and outside Sync/Band.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()

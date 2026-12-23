@@ -3236,7 +3236,8 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
 /* What le_engine_crown_primary would do with [channel] right now: one of
  * le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
  * LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
- * 1/2, 1, 2 or 4 times this one, or this one holds a fraction of a beat.
+ * 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+ * one holds a fraction of a bar.
  * PLAYING is what a "stop and switch" confirmation stands for. OPEN for
  * today's timing track, for a track with no take, and outside Sync/Band. */
 LE_EXPORT int32_t le_engine_timing_track_gate(le_engine* engine,

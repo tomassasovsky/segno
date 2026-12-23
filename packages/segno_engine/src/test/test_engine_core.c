@@ -27655,9 +27655,9 @@ static void record_ramp_at_loop_top(le_engine* e, int32_t ch, int32_t frames,
 
 /* SEG-94: a performance that moves the timing track and records on the new
  * loop exports what was heard. */
-static void test_perf_render_across_a_timing_track_change(void) {
-  printf("test_perf_render_across_a_timing_track_change\n");
-  const char* dir = render_test_dir("timingtrack");
+static void timing_track_change_case(int long_take) {
+  const char* dir =
+      render_test_dir(long_take ? "timingtracklong" : "timingtrack");
   const int32_t sr = 4800;
   float out[64];
   le_engine* e = le_engine_create();
@@ -27673,11 +27673,24 @@ static void test_perf_render_across_a_timing_track_change(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
   record_ramp_at_loop_top(e, 1, 8, 0.02f);
+  if (long_take) {
+    /* Four loops that start one two-loop take after track 1. */
+    const int32_t first = le_track_anchor(&e->tracks[1]);
+    process_const(e, 0.0f, 4, out);
+    while (((int32_t)e->loop_iteration + 1 - first) % 4 != 2) {
+      process_const(e, 0.0f, 4, out);
+    }
+    record_ramp_at_loop_top(e, 3, 15, 0.005f); /* rounds up to four */
+    CHECK(load_i32(&e->tracks[3].a_multiple) == 4);
+  }
   process_const(e, 0.0f, 5, out);
   CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  drain(e);
+  if (long_take) CHECK(le_track_anchor(&e->tracks[3]) == 1);
   process_const(e, 0.0f, 3, out); /* stopped */
   CHECK(le_engine_play(e, 0) == LE_OK);
   CHECK(le_engine_play(e, 1) == LE_OK);
+  if (long_take) CHECK(le_engine_play(e, 3) == LE_OK);
   drain(e);
   process_const(e, 0.0f, 3, out);
   record_ramp_at_loop_top(e, 2, 8, 0.01f);
@@ -27686,8 +27699,14 @@ static void test_perf_render_across_a_timing_track_change(void) {
   CHECK(s.master_length_frames == 8);
   CHECK(s.tracks[2].multiple == 1);
   process_const(e, 0.0f, 21, out);
-  check_offline_master_is_live(e, dir, sr, 3);
+  check_offline_master_is_live(e, dir, sr, long_take ? 4 : 3);
   le_engine_destroy(e);
+}
+
+static void test_perf_render_across_a_timing_track_change(void) {
+  printf("test_perf_render_across_a_timing_track_change\n");
+  timing_track_change_case(0);
+  timing_track_change_case(1);
 }
 
 static void test_perf_render_fresh_multiloop_second_track_phase(void) {
@@ -34373,6 +34392,7 @@ static void test_crown_division_becomes_the_shared_loop(void) {
     le_engine* e = make_configured_engine();
     float out[64], before[2][SB_BASE], after[2][SB_BASE];
     CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+    CHECK(le_engine_set_sync_tempo(e, 0) == LE_OK); /* no bars to keep */
     drain(e);
     sb_make_primary(e, 1.0f); /* track 0: 16 frames */
     sb_arm_and_start(e, 1);
@@ -34426,31 +34446,54 @@ static void test_crown_division_becomes_the_shared_loop(void) {
   }
 }
 
-/* SEG-94: half a bar as the timing track keeps its beats when the mode moves
- * between Sync and Band. */
-static void test_crown_half_bar_survives_a_mode_switch(void) {
-  printf("test_crown_half_bar_survives_a_mode_switch\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
-  drain(e);
-  sb_make_primary(e, 1.0f);
-  sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, SB_BASE / 2, out);
-  le_engine_record(e, 1);
-  drain(e);
-  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
-  drain(e);
-  le_snapshot before, after;
-  le_engine_get_snapshot(e, &before);
-  CHECK(before.loop_beats % 4 != 0); /* a fraction of a bar */
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
-  drain(e);
-  le_engine_get_snapshot(e, &after);
-  CHECK(after.looper_mode == LE_LOOPER_MODE_BAND);
-  CHECK(after.loop_beats == before.loop_beats);
-  CHECK(after.tempo_bpm == before.tempo_bpm);
-  le_engine_destroy(e);
+/* SEG-94: two takes of two loops, started a loop apart, cannot both start on
+ * a two-loop top, so neither can set the timing. Started together, one can,
+ * and the four-loop take after them keeps its place against it. */
+static void test_crown_keeps_the_takes_lined_up(void) {
+  printf("test_crown_keeps_the_takes_lined_up\n");
+  for (int apart = 0; apart < 2; ++apart) {
+    le_engine* e = make_configured_engine();
+    float out[128];
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    sb_make_primary(e, 1.0f);
+    int32_t starts[4] = {0};
+    const int32_t loops[4] = {1, 2, 2, 4};
+    for (int c = 1; c < 4; ++c) {
+      /* Track 1 starts on an odd loop, track 2 beside it or one after, and
+       * track 3 two loops after track 1. */
+      const int32_t want = c == 1 ? 1 : c == 2 ? 1 + apart : 3;
+      for (;;) {
+        le_snapshot s;
+        le_engine_get_snapshot(e, &s);
+        const int32_t left = s.master_length_frames - s.master_position_frames;
+        if (((int32_t)e->loop_iteration + 1) % 4 == want) break;
+        process_const(e, 0.0f, left, out);
+      }
+      sb_arm_and_start(e, c);
+      starts[c] = (int32_t)e->loop_iteration;
+      process_const(e, (float)(c + 1), loops[c] * SB_BASE, out);
+      le_engine_record(e, c);
+      drain(e);
+      CHECK(load_i32(&e->tracks[c].a_multiple) == loops[c]);
+      CHECK(le_track_anchor(&e->tracks[c]) == starts[c] % loops[c]);
+    }
+    if (apart) {
+      CHECK(le_engine_timing_track_gate(e, 1) == LE_MODE_GATE_SPANS);
+      CHECK(le_engine_crown_primary(e, 1) == LE_ERR_INVALID);
+      CHECK(le_engine_timing_track_gate(e, 2) == LE_MODE_GATE_SPANS);
+    } else {
+      CHECK(le_engine_timing_track_gate(e, 1) == LE_MODE_GATE_PLAYING);
+      CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+      drain(e);
+      CHECK(e->clock.length == 2 * SB_BASE);
+      CHECK(le_track_anchor(&e->tracks[1]) == 0);
+      CHECK(le_track_anchor(&e->tracks[2]) == 0);
+      CHECK(load_i32(&e->tracks[3].a_multiple) == 2);
+      CHECK(le_track_anchor(&e->tracks[3]) == 1); /* two old loops later */
+    }
+    le_engine_destroy(e);
+  }
 }
 
 /* SEG-94: a longer take as the timing track, and back: the takes and the grid
@@ -34492,13 +34535,13 @@ static void test_crown_longer_take_and_back(void) {
   le_engine_destroy(e);
 }
 
-/* SEG-94: half of a loop with an odd beat count cannot carry whole beats, so
- * it is refused and nothing moves. */
-static void test_crown_refuses_a_fraction_of_a_beat(void) {
-  printf("test_crown_refuses_a_fraction_of_a_beat\n");
+/* SEG-94: half of a one-bar loop holds no whole bar (4/4), or no whole beats
+ * (3/4), and loops follow a tempo by their bars: it is refused and nothing
+ * moves. */
+static void crown_half_bar_case(int32_t num) {
   le_engine* e = make_configured_engine();
   float out[64];
-  CHECK(le_engine_set_time_signature(e, 3, 4) == LE_OK);
+  CHECK(le_engine_set_time_signature(e, num, 4) == LE_OK);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   sb_make_primary(e, 1.0f);
@@ -34508,7 +34551,7 @@ static void test_crown_refuses_a_fraction_of_a_beat(void) {
   drain(e);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.loop_beats % 2 == 1);
+  CHECK(s.loop_beats == num);
   CHECK(s.tracks[1].sync_divisor == 2);
   CHECK(le_engine_timing_track_gate(e, 1) == LE_MODE_GATE_SPANS);
   CHECK(le_engine_crown_primary(e, 1) == LE_ERR_INVALID);
@@ -34517,6 +34560,12 @@ static void test_crown_refuses_a_fraction_of_a_beat(void) {
   CHECK(s.primary_track == 0);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
   le_engine_destroy(e);
+}
+
+static void test_crown_refuses_a_fraction_of_a_bar(void) {
+  printf("test_crown_refuses_a_fraction_of_a_bar\n");
+  crown_half_bar_case(4);
+  crown_half_bar_case(3);
 }
 
 /* SEG-94: with a half and a four-loop take, neither can time the other. A take
@@ -43060,9 +43109,9 @@ int main(void) {
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_becomes_the_shared_loop);
-  SHARD(test_crown_half_bar_survives_a_mode_switch);
+  SHARD(test_crown_keeps_the_takes_lined_up);
   SHARD(test_crown_longer_take_and_back);
-  SHARD(test_crown_refuses_a_fraction_of_a_beat);
+  SHARD(test_crown_refuses_a_fraction_of_a_bar);
   SHARD(test_crown_gate_refusals);
   SHARD(test_primary_re_record_after_clear_forces_one_base_loop);
   SHARD(test_sync_force_arm_from_mid_cycle_fires_at_exact_boundary);

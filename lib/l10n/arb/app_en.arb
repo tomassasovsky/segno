@@ -10911,7 +10911,7 @@
     "@loopTimingSourceRecordFirst": {
         "description": "Setup > Loop: follows loopTimingSourceHelp while a track is empty."
     },
-    "loopTimingSourceUnfitWhy": "A dimmed recording doesn’t fit the lengths of the others.",
+    "loopTimingSourceUnfitWhy": "A dimmed recording doesn’t line up with the others.",
     "@loopTimingSourceUnfitWhy": {
         "description": "Setup > Loop: follows loopTimingSourceHelp while a track cannot set the timing."
     },

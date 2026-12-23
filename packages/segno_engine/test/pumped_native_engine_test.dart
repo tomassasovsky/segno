@@ -1245,6 +1245,7 @@ void main() {
 
     test('a timing track of half the loop becomes the loop', () {
       expect(engine.setLooperMode(LooperMode.sync), EngineResult.ok);
+      expect(engine.setSyncTempo(on: false), EngineResult.ok);
       engine.pump(frames: 0);
       for (final (channel, frames) in [(0, 256), (1, 128)]) {
         expect(engine.record(channel: channel), EngineResult.ok);

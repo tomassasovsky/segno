@@ -2718,7 +2718,7 @@
     "loopTimingSourceTitle": "Fuente de tiempo",
     "loopTimingSourceHelp": "Sync y Band siguen esta pista grabada. Las grabaciones conservan su duración.",
     "loopTimingSourceRecordFirst": "Graba las vacías antes de usarlas.",
-    "loopTimingSourceUnfitWhy": "Una grabación atenuada no encaja con la duración de las demás.",
+    "loopTimingSourceUnfitWhy": "Una grabación atenuada no encaja con las demás.",
     "loopTimingSwitchTitle": "¿Usar {track} como referencia?",
     "loopTimingSwitchBody": "Detiene las pistas que suenan y cambia la fuente de tiempo. Las grabaciones conservan su duración.",
     "loopTimingSwitchConfirm": "Detener y cambiar",

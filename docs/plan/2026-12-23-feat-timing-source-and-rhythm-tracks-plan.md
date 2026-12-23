@@ -51,8 +51,9 @@ and it is Band's only track that is not a section. SEG-203 separates them.
   today's behavior and is what breaks snapping.
 
 A track cannot be chosen when another take would not be ½, 1, 2 or 4 times its
-length, or when the new loop would hold a fraction of a beat. Neither case
-trims or repeats a take. The gate (`le_engine_timing_track_gate`) answers with
+length, when another take starts part-way through it (they would no longer line
+up as they were played), or when the new loop would hold a fraction of a bar
+(loops follow a tempo by their bars). No case trims or repeats a take. The gate (`le_engine_timing_track_gate`) answers with
 the same codes as the looper mode gate, and the audio thread checks again.
 
 ### 3. Who times a Band rig

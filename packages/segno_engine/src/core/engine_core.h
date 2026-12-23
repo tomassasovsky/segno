@@ -271,24 +271,47 @@ static inline int32_t le_reclock_whole_beats(int32_t base, int32_t beats,
   return (int32_t)kept;
 }
 
+/* A track's take as le_timing_fits reads it: its length (0: no take), the
+ * loop it was recorded on, and the lap of that loop its first lap plays on
+ * (le_track_anchor). */
+typedef struct {
+  int32_t len, lap, anchor;
+} le_timing_take;
+
+/* The laps [t] starts after the timing take [p], within [t]'s own length.
+ * They are what keeps the two lined up when [p] becomes the shared loop. */
+static inline int32_t le_timing_offset(const le_timing_take* p,
+                                       const le_timing_take* t) {
+  const int32_t k = t->lap > 0 ? t->len / t->lap : 0;
+  if (k <= 1) return 0;
+  return ((t->anchor - p->anchor) % k + k) % k;
+}
+
 /* Whether the take on [ch] can be Sync's or Band's timing track as the rig
- * is: every other take is 1/2, 1, 2 or 4 times it, and the shared loop's
- * `beats` come out whole over it, so the tempo stays. `lens` and `laps` are
- * each track's length (0: no take) and the loop it was recorded on. *out is
- * the beats the new loop holds, 0 without a grid. Shared by the control gate
- * and the callback. */
-static inline int le_timing_fits(int32_t mode, int32_t ch, const int32_t* lens,
-                                 const int32_t* laps, int32_t count,
-                                 int32_t beats, int32_t* out) {
+ * is:
+ *   - every other take is 1/2, 1, 2 or 4 times it, and starts a whole number
+ *     of its lengths after it, so they line up as they were played;
+ *   - the shared loop's `beats` come out whole over it, so the tempo stays,
+ *     and whole bars (of `bar` beats) stay whole, as following a tempo needs.
+ * *out is the beats the new loop holds, 0 without a grid. Shared by the
+ * control gate and the callback. */
+static inline int le_timing_fits(int32_t mode, int32_t ch,
+                                 const le_timing_take* takes, int32_t count,
+                                 int32_t beats, int32_t bar, int32_t* out) {
+  const le_timing_take* p = &takes[ch];
   *out = 0;
-  if (lens[ch] <= 0) return 0;
+  if (p->len <= 0 || p->lap <= 0) return 0;
+  const int32_t laps = p->len > p->lap ? p->len / p->lap : 1;
   for (int32_t c = 0; c < count; ++c) {
-    if (!le_mode_take_fits(mode, lens[ch], laps[ch], lens[c], laps[c])) {
+    const le_timing_take* t = &takes[c];
+    if (!le_mode_take_fits(mode, p->len, p->lap, t->len, t->lap) ||
+        le_timing_offset(p, t) % laps != 0) {
       return 0;
     }
   }
-  if (beats <= 0 || laps[ch] <= 0) return 1;
-  *out = le_reclock_whole_beats(laps[ch], beats, lens[ch]);
+  if (beats <= 0) return 1;
+  *out = le_reclock_whole_beats(p->lap, beats, p->len);
+  if (bar > 0 && beats % bar == 0 && *out % bar != 0) return 0;
   return *out > 0;
 }
 

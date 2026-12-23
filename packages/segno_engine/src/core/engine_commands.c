@@ -4988,17 +4988,23 @@ int32_t le_engine_timing_track_gate(le_engine* engine, int32_t channel) {
       load_i32(&engine->a_primary_track) == channel) {
     return LE_MODE_GATE_OPEN;
   }
-  int32_t lens[LE_MAX_TRACKS], laps[LE_MAX_TRACKS];
-  for (int32_t c = 0; c < engine->track_count; ++c) {
-    lens[c] = le_effective_len(&engine->tracks[c]);
-    laps[c] = le_effective_lap(engine, &engine->tracks[c]);
-  }
-  if (lens[channel] <= 0) return LE_MODE_GATE_OPEN; /* only the designation */
+  /* First, because it applies what the callback finished (a queued Undo can
+   * empty a track), and the lengths are read after that. */
   const int32_t busy = le_reclock_gate(engine);
+  le_timing_take takes[LE_MAX_TRACKS];
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    takes[c] = (le_timing_take){le_effective_len(t),
+                                le_effective_lap(engine, t),
+                                load_i32(&t->a_anchor)};
+  }
+  /* Only the designation moves. */
+  if (takes[channel].len <= 0) return LE_MODE_GATE_OPEN;
   if (busy != LE_MODE_GATE_OPEN) return busy;
   int32_t beats = 0;
-  if (!le_timing_fits(mode, channel, lens, laps, engine->track_count,
-                      load_i32(&engine->a_loop_beats), &beats)) {
+  if (!le_timing_fits(mode, channel, takes, engine->track_count,
+                      load_i32(&engine->a_loop_beats),
+                      load_i32(&engine->a_ts_num), &beats)) {
     return LE_MODE_GATE_SPANS;
   }
   return le_playing_gate(engine);
