@@ -49,6 +49,13 @@ class BoardEdits extends ChangeNotifier {
   final void Function(FxEditResult result) _report;
 
   final List<_Step> _steps = [];
+
+  /// The levels being turned: the last one written, and for a live input what
+  /// it, or each of its pair, had when the turn began.
+  final Map<SoundSpot, ({double to, Map<int, double> live})> _turns = {};
+
+  /// The live levels written and not yet confirmed.
+  final Map<int, double> _writing = {};
   bool _gone = false;
 
   /// Which run of steps is kept: [forget] starts another.
@@ -83,6 +90,7 @@ class BoardEdits extends ChangeNotifier {
   /// Forgets every step: another session or another engine is on.
   void forget() {
     _life++;
+    _turns.clear();
     if (_steps.isEmpty) return;
     _steps.clear();
     notifyListeners();
@@ -288,6 +296,11 @@ class BoardEdits extends ChangeNotifier {
 
   /// Sets the level of [spot], as the setting's own number.
   void setLevel(SoundSpot spot, double value) {
+    _turns[spot] = (to: value, live: _turns[spot]?.live ?? _liveLevels(spot));
+    _writeLevel(spot, value);
+  }
+
+  void _writeLevel(SoundSpot spot, double value) {
     switch (spot) {
       case PlayerSpot(player: SoundPlayer.backing):
         _backing.setLevel(value);
@@ -297,7 +310,12 @@ class BoardEdits extends ChangeNotifier {
         final index = destination.index;
         switch (destination.kind) {
           case FxDestinationKind.liveInput:
-            unawaited(_monitors.setVolume(index, value));
+            unawaited(
+              _writeLive({
+                for (final each in _monitors.membersOf(index))
+                  each.input: value,
+              }),
+            );
           case FxDestinationKind.recordedTrack:
             if (!destination.isAllTracks) {
               _looper.add(LooperVolumeChanged(index, value));
@@ -308,21 +326,56 @@ class BoardEdits extends ChangeNotifier {
     }
   }
 
-  /// Keeps [before], the level of [spot] when a turn began, as one step, of
-  /// the board [at] when that is no longer the one on show.
-  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) =>
-      _push(() {
-        setLevel(spot, before);
-        return true;
-      }, at: at);
+  /// What the live input [spot] is, or each of its pair, plays at. Empty for
+  /// any other spot.
+  Map<int, double> _liveLevels(SoundSpot spot) => switch (spot) {
+    ChainSpot(:final destination)
+        when destination.kind == FxDestinationKind.liveInput =>
+      {
+        for (final InputMonitor(:input, :volume) in _monitors.membersOf(
+          destination.index,
+        ))
+          input: _writing[input] ?? volume,
+      },
+    _ => const {},
+  };
+
+  Future<void> _writeLive(Map<int, double> levels) async {
+    _writing.addAll(levels);
+    await _monitors.setVolumes(levels);
+    _writing.removeWhere((input, level) => levels[input] == level);
+  }
+
+  /// Ends the turn of [spot]'s level, which was [before] when it began, and
+  /// keeps it as one step, of the board [at] when that is no longer the one on
+  /// show. A turn that moved nothing leaves none.
+  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) {
+    final turn = _turns.remove(spot);
+    if (turn == null) return;
+    final (:to, :live) = turn;
+    bool moved(double from) => (to - from).abs() > 0.004;
+    if (!(live.isEmpty ? moved(before) : live.values.any(moved))) return;
+    _push(() {
+      if (live.isEmpty) {
+        _writeLevel(spot, before);
+      } else {
+        unawaited(_writeLive(live));
+      }
+      return true;
+    }, at: at);
+  }
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
-  /// An input that was never heard is heard from then on.
+  /// An input that was never heard is heard from then on, once one is added.
   void setOutputs(SoundSpot spot, int mask, {required int before}) {
     if (spot case ChainSpot(:final destination)
         when destination.kind == FxDestinationKind.liveInput) {
       final input = destination.index;
-      _hear(input, () => _monitors.setOutputMask(input, mask, hear: true));
+      final shown = _monitors.membersOf(input).first;
+      final heard = shown.mode == MonitorMode.off ? 0 : shown.outputMask;
+      // One taken away makes nothing heard that was not.
+      final hear = mask & ~heard != 0;
+      _hear(input, () => _monitors.setOutputMask(input, mask, hear: hear));
       return;
     }
     _outputs(spot, mask);

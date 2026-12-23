@@ -168,7 +168,7 @@ class BoardSpeaker extends StatefulWidget {
   /// Told the level while the ring is turned.
   final ValueChanged<double> onLevel;
 
-  /// Told what the level was before the turn that ended.
+  /// Told what the level was before the turn that ended, moved or not.
   final ValueChanged<double> onLevelKept;
 
   /// Where it plays, in words, or null when that is not to be chosen.
@@ -216,7 +216,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     widget.shown.removeListener(_turned);
     _hide?.cancel();
     final before = _before;
-    if (before != null && (_to - before).abs() > 0.004) {
+    if (before != null) {
       scheduleMicrotask(() => widget.onLevelKept(before));
     }
     super.dispose();
@@ -270,7 +270,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     _before = null;
     _hideSoon();
     if (before == null) return;
-    if ((_to - before).abs() > 0.004) widget.onLevelKept(before);
+    widget.onLevelKept(before);
   }
 
   @override

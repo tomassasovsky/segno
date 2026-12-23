@@ -462,6 +462,13 @@ void main() {
         expect(modes(), [MonitorMode.auto, MonitorMode.auto, MonitorMode.off]);
       });
 
+      test('an output chosen while neither shows as heard makes both heard '
+          'alike', () async {
+        await cubit.setEach(modes: {1: MonitorMode.auto});
+        await cubit.setOutputMask(0, 0x1, hear: true);
+        expect(modes(), [MonitorMode.on, MonitorMode.on, MonitorMode.off]);
+      });
+
       test('no longer linked, each is its own', () async {
         live.setInputPair(input: 0, paired: false);
         await cubit.setMode(0, MonitorMode.on);

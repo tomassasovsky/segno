@@ -385,22 +385,59 @@ void main() {
       }
     });
 
-    testLive('a level turned on a stereo pair is both inputs’', (
+    testLive('an output taken from a stereo pair wakes neither', (
       tester,
       sound,
     ) async {
       final repository = sound.repository;
+      await sound.monitors.setMode(0, MonitorMode.on);
+      await sound.monitors.setOutputMask(0, 0xF);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorOutput(0), 0x3);
+      expect(repository.monitorOutput(1), 0x3);
+      expect(repository.monitorMode(1), MonitorMode.off);
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorMode(1), MonitorMode.on);
+    });
+
+    testLive('a level turned on a stereo pair is both inputs’, and one undo '
+        'puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
       expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
       await sound.settle(tester);
       await tap(tester, tile(const FxDestination.liveInput(0)));
       await tester.drag(key('board_speaker'), const Offset(-100, 0));
       await sound.settle(tester);
-      expect(repository.monitorVolume(0), lessThan(1));
+      expect(repository.monitorVolume(0), inExclusiveRange(0.2, 1));
       expect(repository.monitorVolume(1), repository.monitorVolume(0));
       expect(repository.monitorVolume(2), 1);
       await undo(tester, sound);
       expect(repository.monitorVolume(0), 1);
-      expect(repository.monitorVolume(1), 1);
+      expect(repository.monitorVolume(1), 0.2);
+    });
+
+    testLive('undo of a level turned before linking leaves the other input', (
+      tester,
+      sound,
+    ) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tester.drag(key('board_speaker'), const Offset(-100, 0));
+      await sound.settle(tester);
+      repository.setInputPair(input: 0, paired: true);
+      await sound.settle(tester);
+      await undo(tester, sound);
+      expect(repository.monitorVolume(0), 1);
+      expect(repository.monitorVolume(1), 0.2);
     });
 
     testLive('a pedal goes where it is dropped, and undo puts it back', (

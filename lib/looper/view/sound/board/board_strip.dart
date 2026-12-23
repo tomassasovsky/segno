@@ -65,7 +65,7 @@ class BoardStrip extends StatefulWidget {
   /// Told the level of one while its fader moves.
   final void Function(SoundSpot spot, double level) onLevel;
 
-  /// Told what the level was before a fader moved.
+  /// Told what the level was before a fader was held, once it is let go.
   final void Function(SoundSpot spot, double before) onLevelKept;
 
   /// How high the row is.
@@ -322,9 +322,7 @@ class _BoardTileState extends State<_BoardTile> {
     final before = _before;
     if (before == null) return;
     setState(() => _before = null);
-    if ((_to - before).abs() > 0.004) {
-      widget.strip.onLevelKept(widget.spot, before);
-    }
+    widget.strip.onLevelKept(widget.spot, before);
   }
 
   @override

@@ -235,6 +235,25 @@ void main() {
   );
 
   test(
+    'two monitor levels are one write, and none when one is refused',
+    () async {
+      expect(
+        (await coordinator.setMonitorVolumes({0: .3, 1: .3})).isOk,
+        isTrue,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(persistence.candidates.single.monitorLevels[0], .3);
+      expect(persistence.candidates.single.monitorLevels[1], .3);
+      expect(
+        (await coordinator.setMonitorVolumes({0: .5, 1: 2})).isOk,
+        isFalse,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(repository.monitorVolume(0), .3);
+    },
+  );
+
+  test(
     'monitor Held is live while save retains linear Released gain',
     () async {
       const target = MonitorVolumeTarget(0);

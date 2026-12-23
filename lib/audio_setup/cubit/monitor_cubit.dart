@@ -553,7 +553,8 @@ class MonitorCubit({
 
   /// Sets and persists the output bitmask of [input], or of the pair it is in.
   /// With [hear], for an output the player just chose, an input that was never
-  /// heard is heard from then on.
+  /// heard is heard from then on, and both of a pair are heard as its left
+  /// one is.
   Future<void> setOutputMask(int input, int mask, {bool hear = false}) {
     final members = membersOf(input);
     final shown = members.first.mode;
@@ -563,7 +564,7 @@ class MonitorCubit({
       modes: {
         if (hear)
           for (final each in members)
-            if (each.mode == MonitorMode.off) each.input: heard,
+            if (each.mode != heard) each.input: heard,
       },
     );
   }
@@ -594,20 +595,18 @@ class MonitorCubit({
 
   /// Sets and persists the output gain (silence to unity) of [input], or of
   /// the pair it is in.
-  Future<void> setVolume(int input, double volume) async {
-    final members = [for (final each in membersOf(input)) each.input];
-    final results = await Future.wait([
-      for (final member in members)
-        _mixSettings.setMonitorVolume(input: member, volume: volume),
-    ]);
-    if (isClosed) return;
+  Future<void> setVolume(int input, double volume) =>
+      setVolumes({for (final each in membersOf(input)) each.input: volume});
+
+  /// Sets and persists the output gain of each input of [volumes], by itself
+  /// and not as a pair. All of them change, or none does.
+  Future<void> setVolumes(Map<int, double> volumes) async {
+    final result = await _mixSettings.setMonitorVolumes(volumes);
+    if (isClosed || !result.isOk) return;
     var next = state;
-    for (final (i, member) in members.indexed) {
-      if (!results[i].isOk) continue;
+    for (final input in volumes.keys) {
       next = next.withInput(
-        next
-            .forInput(member)
-            .copyWith(volume: _repository.monitorVolume(member)),
+        next.forInput(input).copyWith(volume: _repository.monitorVolume(input)),
       );
     }
     emit(next);
