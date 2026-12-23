@@ -3510,18 +3510,24 @@ struct le_engine {
   uint64_t clock_now_ns;     /* this block's start, as the drain read it */
   int32_t lock_on;
   int32_t lock_len;          /* the clock length the anchor was taken at */
+  double lock_lap;           /* that lap in the master's bars, unrounded */
   uint64_t lock_iter0;
-  int64_t lock_s;            /* the anchor's song frame */
+  double lock_s;             /* the anchor's song frame, in those */
   double lock_k;             /* the master's pulse phase there */
   int64_t lock_prev_s;       /* the song frame at the previous block... */
   uint64_t lock_prev_frame;  /* ...and that block's frame_clock */
   uint64_t lock_wrap_iter;   /* the lap the last loop-top check belongs to */
   int32_t lock_slip_due;     /* a loop top passed: check the phase */
+  double lock_rest;          /* the error the last loop-top check left... */
+  uint64_t lock_rest_iter;   /* ...and its lap: the drift since is the tempo's */
   int32_t lock_off;          /* the master is off the session tempo... */
   uint64_t lock_off_pulses;  /* ...since this pulse count */
-  /* The master runs at a tempo the loops do not (more than 0.05 BPM off a
-   * locked session tempo): no slips; the loops keep theirs until pitch/time
-   * retimes them (Part 3b). */
+  /* Part 3b: the master's tempo changed for real (over 0.05 BPM for a beat),
+   * and the loops are to be retimed to it, at most once a bar. */
+  int32_t lock_retime;
+  uint64_t lock_next_retime; /* not before this pulse count */
+  /* The loops do not run at the master's tempo: the change waits for a take,
+   * an arm or a count-in to end, or this loop cannot be retimed. */
   int32_t clock_tempo_held;
   uint32_t clock_slips;      /* slips applied since the source was selected */
   int64_t clock_slip_total;  /* their frames, signed */
@@ -3541,6 +3547,8 @@ struct le_engine {
   _Atomic uint32_t a_clock_receipt;
   _Atomic int32_t a_clock_result;
   _Atomic uint32_t a_clock_losses;
+  _Atomic int32_t a_clock_tempo_held;
+  _Atomic uint32_t a_clock_detaches;
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */
@@ -4549,14 +4557,22 @@ static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   return -1;
 }
 
+/* Forgets the anchor and any tempo change it was following (#1228 Part 3b). */
+static inline void le_clock_lock_drop(le_engine* e) {
+  e->lock_on = 0;
+  e->lock_slip_due = 0;
+  e->lock_off = 0;
+  e->lock_retime = 0;
+  e->lock_next_retime = 0;
+  e->clock_tempo_held = 0;
+}
+
 /* The MIDI clock phase lock starts over (#1228 Part 3a): a new source, a new
  * session or sample rate. The next tempo-ready block takes a new anchor. */
 static inline void le_clock_lock_reset(le_engine* e) {
   le_clock_time_reset(&e->clock_time);
-  e->lock_on = 0;
-  e->lock_slip_due = 0;
-  e->lock_off = 0;
-  e->clock_tempo_held = 0;
+  le_clock_lock_drop(e);
+  atomic_store_explicit(&e->a_clock_detaches, 0u, memory_order_relaxed);
   e->clock_slips = 0;
   e->clock_slip_total = 0;
 }

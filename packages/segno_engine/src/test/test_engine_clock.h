@@ -242,10 +242,11 @@ static void test_clock_sync_locked_while_recording(void) {
   le_engine_destroy(e);
 }
 
-/* A rig with content locks the tempo (D6): the clock is followed and shown,
- * but never written over a recorded loop (review L3; retiming is Part 3b). */
-static void test_clock_sync_never_retimes_content(void) {
-  printf("test_clock_sync_never_retimes_content\n");
+/* A rig with content locks the tempo against the player, not against the
+ * master (Part 3b): the song follows, and a take whose track does not follow
+ * the tempo keeps its length and speed. */
+static void test_clock_sync_retimes_content(void) {
+  printf("test_clock_sync_retimes_content\n");
   le_engine* e = tg_make_engine_cap(1000, 100000);
   le_engine_set_now_fn_for_test(e, ec_now, NULL);
   ec_now_ns = 10000000000ull;
@@ -262,8 +263,11 @@ static void test_clock_sync_never_retimes_content(void) {
   ec_pulses(e, &c, 126.0, 24 * 6);
   le_snapshot s = mi_snapshot(e);
   CHECK(s.clock_state == LE_CLOCK_STATE_SYNCED && s.clock_bpm == 126.0f);
-  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f);
-  CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
+  CHECK(fabsf(s.tempo_bpm - 126.0f) < 0.05f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+  CHECK(s.clock_detaches == 1u && s.clock_tempo_held == 0);
+  CHECK(s.tracks[0].length_frames == 4000);
+  CHECK(s.tracks[0].head_rate_milli == 1000);
   le_engine_destroy(e);
 }
 
@@ -419,6 +423,7 @@ typedef struct cl_master {
   double t0;        /* the master's pulse 0, ns */
   double period;    /* its pulse period, ns */
   uint64_t next;    /* the next pulse to push */
+  double grid_ns;   /* 0, or pulses are stamped on this grid (audio blocks) */
 } cl_master;
 
 static cl_master cl_master_at(le_engine* e, double quarter_bpm, double ppm,
@@ -429,6 +434,7 @@ static cl_master cl_master_at(le_engine* e, double quarter_bpm, double ppm,
   m.t0 = 10000000000.0 + offset_ns;
   m.period = 60e9 / (quarter_bpm * 24.0) / (1.0 + ppm * 1e-6);
   m.next = 0;
+  m.grid_ns = 0.0;
   return m;
 }
 
@@ -452,7 +458,8 @@ static void cl_run(le_engine* e, mi_fake_capture* c, cl_master* m, int frames,
     const double now = cl_time(e, m);
     ec_now_ns = (uint64_t)llround(now);
     for (;;) {
-      const double t = m->t0 + (double)m->next * m->period;
+      double t = m->t0 + (double)m->next * m->period;
+      if (m->grid_ns > 0.0) t = ceil(t / m->grid_ns) * m->grid_ns;
       if (t > now) break;
       CHECK(le_midi_sink_push(&c->sink, 0xF8, 0, 0, (uint64_t)llround(t)) ==
             1);
@@ -653,13 +660,385 @@ static void test_clock_lock_render_matches_live(void) {
   le_engine_destroy(e);
 }
 
+/* ---- Real tempo changes (#1228 Part 3b) ---- */
+
+/* The master goes on at `quarter_bpm` from its latest pulse. */
+static void cl_retempo(cl_master* m, double quarter_bpm) {
+  const double period = 60e9 / (quarter_bpm * 24.0);
+  const double last = (double)m->next - 1.0;
+  m->t0 += last * (m->period - period);
+  m->period = period;
+}
+
+/* How many quarter notes the master is ahead of a loop of `beats` of them,
+ * by whole laps the nearest. */
+static double cl_ahead(const le_engine* e, const cl_master* m, int beats) {
+  double by = cl_phase(e, m) / (24.0 * beats) -
+              (double)e->clock.position / (double)e->clock.length;
+  by -= floor(by + 0.5);
+  return by * beats;
+}
+
+/* How far that has moved from `ref`, an earlier reading, in ms at the
+ * master's tempo. */
+static double cl_moved_ms(const le_engine* e, const cl_master* m, int beats,
+                          double ref) {
+  double d = (cl_ahead(e, m, beats) - ref) / beats;
+  d -= floor(d + 0.5);
+  return d * beats * 24.0 * m->period / 1e6;
+}
+
+/* The take's sample a playing track reads at the current frame. */
+static double cl_index(le_engine* e, int channel) {
+  le_track* t = &e->tracks[channel];
+  const int64_t pos = (int64_t)((e->loop_iteration - t->start_iter) *
+                                (uint64_t)e->clock.length) +
+                      e->clock.position;
+  return le_head_index(&t->head, pos, load_i32(&t->lanes[0].a_len));
+}
+
+static void cl_follow(le_engine* e, int channel, int value) {
+  uint64_t id = 0;
+  CHECK(le_engine_set_follow_tempo(e, channel, value, &id) == LE_OK && id);
+  CHECK(le_engine_set_pitch_mode(e, -1, 1, &id) == LE_OK && id);
+  drain(e);
+}
+
+/* Runs until the tempo leaves `bpm` or `frames` have passed; returns the
+ * frames run. */
+static int cl_run_to_change(le_engine* e, mi_fake_capture* c, cl_master* m,
+                            float bpm, int frames) {
+  int at = 0;
+  while (at < frames && load_f32(&e->a_tempo_bpm_bits) == bpm) {
+    cl_run(e, c, m, 64, 64, NULL);
+    at += 64;
+  }
+  return at;
+}
+
+/* Four bars at 120; the master steps to 124. The loops are retimed once,
+ * within three beats, and stand where the master is as if they had changed
+ * with it; then the slips go on at the new tempo. A change of 0.01 BPM is
+ * left to the slips. */
+static void test_clock_retime_step(void) {
+  printf("test_clock_retime_step\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 384000, 120.0f, 16);
+  cl_follow(e, -1, 1);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.3e9);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  CHECK(e->lock_on);
+  const double ref = cl_ahead(e, &m, 16);
+  cl_retempo(&m, 120.01);
+  CHECK(cl_run_to_change(e, &c, &m, 120.0f, 12 * 48000) == 12 * 48000);
+  CHECK(fabs(cl_moved_ms(e, &m, 16, ref)) < 1.0);
+  cl_retempo(&m, 124.0);
+  const int ran = cl_run_to_change(e, &c, &m, 120.0f, 4 * 48000);
+  CHECK(ran < 3 * 48000 * 60 / 124);
+  le_snapshot s = mi_snapshot(e);
+  CHECK(fabsf(s.tempo_bpm - 124.0f) < 0.02f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_EXTERNAL && s.loop_bars == 4);
+  CHECK(abs(s.master_length_frames - 371613) <= 40);
+  CHECK(s.recorded_tempo_bpm == 120.0f);
+  CHECK(fabs(cl_moved_ms(e, &m, 16, ref)) < 0.1);
+  CHECK(e->lock_on && s.clock_tempo_held == 0 && s.clock_detaches == 0u);
+  CHECK(e->tracks[0].head.rate > 1.032 && e->tracks[0].head.rate < 1.035);
+  CHECK(e->tracks[0].head.origin == 0.0); /* still locked to the clock */
+  CHECK(s.tracks[0].length_frames == 384000);
+  /* 30 ppm of drift from here on is slipped, not retimed. */
+  const float at = s.tempo_bpm;
+  const uint32_t slips = e->clock_slips;
+  cl_retempo(&m, 124.0 * 1.00003);
+  CHECK(cl_run_to_change(e, &c, &m, at, 60 * 48000) == 60 * 48000);
+  CHECK(e->clock_slips > slips);
+  CHECK(fabs(cl_moved_ms(e, &m, 16, ref)) < 1.0);
+  /* Back at 120: the recorded length and the identity head again. */
+  cl_retempo(&m, 120.0);
+  cl_run(e, &c, &m, 10 * 48000, 64, NULL);
+  s = mi_snapshot(e);
+  CHECK(s.tempo_bpm == 120.0f && s.master_length_frames == 384000);
+  CHECK(e->tracks[0].head.rate == 1.0 && e->tracks[0].head.origin == 0.0);
+  CHECK(fabs(cl_moved_ms(e, &m, 16, ref)) < 1.0);
+  le_engine_destroy(e);
+}
+
+/* While a track overdubs the change waits, however long, and lands when the
+ * overdub has ended, the loop where the master is. A master back at the old
+ * tempo by then moves the loop and leaves the tempo and the take alone. */
+static void test_clock_retime_waits_for_overdub(void) {
+  printf("test_clock_retime_waits_for_overdub\n");
+  for (int back = 0; back < 2; ++back) {
+    mi_fake_capture c;
+    le_engine* e = cl_rig(&c, 96000, 120.0f, 4);
+    cl_follow(e, -1, 1);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+    const double ref = cl_ahead(e, &m, 4);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    cl_run(e, &c, &m, 64, 64, NULL);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_OVERDUBBING);
+    cl_retempo(&m, 124.0);
+    cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+    le_snapshot s = mi_snapshot(e);
+    CHECK(s.tempo_bpm == 120.0f && s.master_length_frames == 96000);
+    CHECK(s.clock_tempo_held == 1);
+    CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+    if (back) {
+      cl_retempo(&m, 120.0);
+      cl_run(e, &c, &m, 6 * 48000, 64, NULL);
+      CHECK(mi_snapshot(e).clock_tempo_held == 0);
+      CHECK(fabs(cl_moved_ms(e, &m, 4, ref)) > 50.0);
+    }
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    cl_run(e, &c, &m, 2 * 48000, 64, NULL);
+    s = mi_snapshot(e);
+    CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+    CHECK(s.tracks[0].length_frames == 96000 && s.clock_tempo_held == 0);
+    CHECK(fabsf(s.tempo_bpm - (back ? 120.0f : 124.0f)) < 0.05f);
+    CHECK(!back || (s.tempo_bpm == 120.0f && s.master_length_frames == 96000));
+    CHECK(fabs(cl_moved_ms(e, &m, 4, ref)) < 1.0);
+    le_engine_destroy(e);
+  }
+}
+
+/* The owner's rule (D4): the song follows the master, and a track with
+ * Follow tempo Off keeps its recorded speed on its own lap, whether it says
+ * so itself or by the default. Neither the retime nor a slip moves it; it
+ * counts once, however many times the tempo changes; a stopped rig's next
+ * Play puts it back on the song's clock. */
+static void test_clock_retime_detaches_follow_off(void) {
+  printf("test_clock_retime_detaches_follow_off\n");
+  for (int follow = 0; follow < 2; ++follow) {
+    mi_fake_capture c;
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+    le_engine_set_now_fn_for_test(e, ec_now, NULL);
+    static float pcm[96000];
+    for (int i = 0; i < 96000; ++i) pcm[i] = (float)(i % 1000) / 1000.0f;
+    CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+    CHECK(le_engine_import_track(e, 0, pcm, 96000) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, 96000) == LE_OK);
+    CHECK(le_engine_commit_session(e, 96000, 4) == LE_OK);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    CHECK(le_engine_play(e, 1) == LE_OK);
+    drain(e);
+    memset(&c, 0, sizeof(c));
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+    CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+    cl_follow(e, -1, 0);
+    if (follow) cl_follow(e, 0, 1); /* track 0 follows, track 1 does not */
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+    cl_retempo(&m, 124.0);
+    double want = cl_index(e, 1);
+    int bad = 0;
+    for (int b = 0; b < 40 * 48000 / 64; ++b) {
+      if (b == 10 * 48000 / 64) cl_retempo(&m, 128.0);
+      if (b == 20 * 48000 / 64) cl_retempo(&m, 128.0 * 1.0001);
+      cl_run(e, &c, &m, 64, 64, NULL);
+      want = le_head_wrap(want + 64.0, 96000);
+      double off = fabs(cl_index(e, 1) - want);
+      if (off > 48000.0) off = 96000.0 - off;
+      bad += off > 1e-3;
+    }
+    CHECK(bad == 0);
+    CHECK(e->clock_slips > 0u);
+    le_snapshot s = mi_snapshot(e);
+    CHECK(fabsf(s.tempo_bpm - 128.0f) < 0.05f);
+    CHECK(s.clock_detaches == (follow ? 1u : 2u));
+    CHECK(s.tracks[1].head_rate_milli == 1000);
+    CHECK(s.tracks[0].head_rate_milli == (follow ? 1066 : 1000));
+    CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    CHECK(le_engine_stop_track(e, 1) == LE_OK);
+    cl_run(e, &c, &m, 4800, 64, NULL);
+    CHECK(le_engine_play(e, 1) == LE_OK);
+    cl_run(e, &c, &m, 64, 64, NULL);
+    CHECK(e->tracks[1].head.origin == 0.0); /* on the song's clock */
+    le_engine_destroy(e);
+  }
+}
+
+/* A DAW accelerando, 120 to 130 over 8 s, from a clean source: at most one
+ * retime a bar all through it, never a stretch without one longer than two
+ * bars, and the bar line within 2 ms once it has settled. */
+static void test_clock_retime_ramp(void) {
+  printf("test_clock_retime_ramp\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 96000, 120.0f, 4);
+  cl_follow(e, -1, 1);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 10 * 48000, 64, NULL);
+  const double ref = cl_ahead(e, &m, 4);
+  float bpm = load_f32(&e->a_tempo_bpm_bits);
+  int retimes = 0, last = 0, close = 0, far = 0;
+  double worst = 0.0;
+  const int blocks = 14 * 48000 / 64;
+  for (int b = 0; b < blocks; ++b) {
+    const double t = (double)b * 64.0 / 48000.0;
+    cl_retempo(&m, t < 8.0 ? 120.0 + 1.25 * t : 130.0);
+    cl_run(e, &c, &m, 64, 64, NULL);
+    const double off = fabs(cl_moved_ms(e, &m, 4, ref));
+    if (off > worst) worst = off;
+    const float now = load_f32(&e->a_tempo_bpm_bits);
+    if (now == bpm) continue;
+    bpm = now;
+    if (retimes > 0 && b - last < (int)(1.84 * 48000 / 64)) close++;
+    if (b - last > 4 * 48000 / 64 && t < 9.0) far++;
+    last = b;
+    retimes++;
+  }
+  CHECK(retimes >= 5 && retimes <= 8);
+  CHECK(close == 0 && far == 0);
+  CHECK(worst < 60.0);
+  CHECK(fabsf(bpm - 130.0f) < 0.05f);
+  CHECK(fabs(cl_moved_ms(e, &m, 4, ref)) < 2.0);
+  le_engine_destroy(e);
+}
+
+/* Pulses stamped on audio-block edges (a DAW's, 512 frames at 44.1 kHz) seed a
+ * tempo up to a tenth off. A loop already at the master's tempo is not retimed
+ * to that error, wherever the blocks fall. */
+static void test_clock_retime_not_on_a_young_estimate(void) {
+  printf("test_clock_retime_not_on_a_young_estimate\n");
+  for (int phase = 0; phase < 12; ++phase) {
+    mi_fake_capture c;
+    le_engine* e = cl_rig(&c, 96000, 120.0f, 4);
+    cl_follow(e, -1, 1);
+    cl_master m = cl_master_at(e, 120.0, 0.0, phase * 1e6);
+    m.grid_ns = 512e9 / 44100.0;
+    CHECK(cl_run_to_change(e, &c, &m, 120.0f, 12 * 48000) == 12 * 48000);
+    CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_SYNCED);
+    le_engine_destroy(e);
+  }
+}
+
+/* The tempo a loop was retimed to from coarse pulses is a few hundredths off;
+ * on a loop this long that drifts more in a lap than a slip takes back, and
+ * the drift of a lap puts the tempo right. */
+static void test_clock_retime_settles_on_a_long_loop(void) {
+  printf("test_clock_retime_settles_on_a_long_loop\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 384000, 120.0f, 16);
+  cl_follow(e, -1, 1);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.grid_ns = 512e9 / 44100.0;
+  cl_run(e, &c, &m, 10 * 48000, 64, NULL);
+  const double ref = cl_ahead(e, &m, 16);
+  cl_retempo(&m, 124.0);
+  cl_run(e, &c, &m, 40 * 48000, 64, NULL);
+  double worst = 0.0;
+  for (int b = 0; b < 120 * 48000 / 512; ++b) {
+    cl_run(e, &c, &m, 512, 512, NULL);
+    const double off = fabs(cl_moved_ms(e, &m, 16, ref));
+    if (off > worst) worst = off;
+  }
+  CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - 124.0f) < 0.015f);
+  CHECK(worst < 2.0);
+  le_engine_destroy(e);
+}
+
+/* A stopped rig takes the master's tempo while it waits, so Play starts at
+ * it; a loop with no bar grid cannot follow and says so. */
+static void test_clock_retime_stopped_and_no_grid(void) {
+  printf("test_clock_retime_stopped_and_no_grid\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 96000, 120.0f, 4);
+  cl_follow(e, -1, 1);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  cl_master m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  le_snapshot s = mi_snapshot(e);
+  CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+  CHECK(fabsf(s.tempo_bpm - 100.0f) < 0.02f);
+  CHECK(abs(s.master_length_frames - 115200) <= 24);
+  CHECK(s.clock_tempo_held == 0 && s.master_position_frames == 0);
+  le_engine_destroy(e);
+
+  e = cl_rig(&c, 48000, 120.0f, 2); /* half a bar */
+  cl_follow(e, -1, 1);
+  m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  s = mi_snapshot(e);
+  CHECK(s.tempo_bpm == 120.0f && s.master_length_frames == 48000);
+  CHECK(s.clock_tempo_held == 1);
+  CHECK(le_engine_set_clock_sync(e, -1, 0, 0) == LE_OK);
+  drain(e);
+  CHECK(mi_snapshot(e).clock_tempo_held == 0);
+  le_engine_destroy(e);
+}
+
+/* A Once take is not moved to the master's place, which could step over its
+ * end: it reads on from where it is, at the new rate, and stops there. */
+static void test_clock_retime_once_reads_on(void) {
+  printf("test_clock_retime_once_reads_on\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 384000, 120.0f, 16);
+  cl_follow(e, -1, 1);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 2 * 48000, 64, NULL);
+  store_i32(&e->tracks[0].a_one_shot, 1);
+  cl_retempo(&m, 110.0);
+  double prev = cl_index(e, 0), jump = 0.0;
+  for (int b = 0; b < 4 * 48000 / 64; ++b) {
+    cl_run(e, &c, &m, 64, 64, NULL);
+    const double at = cl_index(e, 0);
+    if (fabs(at - prev - 64.0) > jump) jump = fabs(at - prev - 64.0);
+    prev = at;
+  }
+  CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - 110.0f) < 0.02f);
+  CHECK(e->tracks[0].head.rate < 0.92);
+  CHECK(jump < 6.0); /* 64 frames at the new rate are 58.7 */
+  le_engine_destroy(e);
+}
+
+/* The stem of a performance the master retimed twice, the shared clock
+ * placed anew each time, equals the live output. */
+static void test_clock_retime_render_matches_live(void) {
+  printf("test_clock_retime_render_matches_live\n");
+  enum { LEN = 38400, FRAMES = 6 * 48000 };
+  for (int follow = 0; follow < 2; ++follow) {
+    mi_fake_capture c;
+    le_engine* e = cl_rig(&c, LEN, 300.0f, 4);
+    cl_follow(e, -1, follow);
+    static float pcm[LEN];
+    for (int i = 0; i < LEN; ++i) pcm[i] = (float)(i % 1000) / 1000.0f;
+    cl_master m = cl_master_at(e, 300.0, 0.0, 0.0);
+    cl_run(e, &c, &m, 2 * LEN, 512, NULL);
+    const char* dir = render_test_dir(follow ? "clock-retime" : "clock-detach");
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    static float live[FRAMES], replay[FRAMES];
+    cl_retempo(&m, 280.0);
+    cl_run(e, &c, &m, FRAMES / 2, 512, live);
+    CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - 280.0f) < 0.05f);
+    cl_retempo(&m, 290.0);
+    cl_run(e, &c, &m, FRAMES / 2, 512, live + FRAMES / 2);
+    CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - 290.0f) < 0.05f);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/track.wav", dir);
+    test_write_wav_mono(path, pcm, LEN, 48000);
+    fade_finalize_manifest(dir,
+      "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,\"volume\":1,"
+      "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}");
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 5000);
+    const int frames = test_read_wet_stem(dir, 0, replay, FRAMES);
+    CHECK(frames == FRAMES);
+    int bad = 0;
+    for (int i = 0; i < frames; ++i) bad += fabsf(replay[i] - live[i]) >= 1e-4f;
+    CHECK(bad == 0);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_engine_clock_tests(void) {
   test_clock_sync_follows_external_tempo();
   test_clock_sync_internal_ignores_clock();
   test_clock_sync_loss_and_stop();
   test_clock_sync_denominator_unit();
   test_clock_sync_locked_while_recording();
-  test_clock_sync_never_retimes_content();
+  test_clock_sync_retimes_content();
   test_clock_sync_rebind_and_gap();
   test_clock_sync_drops_backlog();
   test_clock_sync_no_tempo_write_during_refit();
@@ -668,4 +1047,13 @@ static void run_engine_clock_tests(void) {
   test_clock_lock_defers_during_overdub();
   test_clock_lock_auto_take_whole_bars();
   test_clock_lock_render_matches_live();
+  test_clock_retime_step();
+  test_clock_retime_waits_for_overdub();
+  test_clock_retime_detaches_follow_off();
+  test_clock_retime_ramp();
+  test_clock_retime_not_on_a_young_estimate();
+  test_clock_retime_settles_on_a_long_loop();
+  test_clock_retime_stopped_and_no_grid();
+  test_clock_retime_once_reads_on();
+  test_clock_retime_render_matches_live();
 }

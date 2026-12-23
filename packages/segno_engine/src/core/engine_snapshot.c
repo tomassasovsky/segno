@@ -678,6 +678,9 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->clock_result = load_i32(&engine->a_clock_result);
   out->clock_losses =
       atomic_load_explicit(&engine->a_clock_losses, memory_order_relaxed);
+  out->clock_tempo_held = load_i32(&engine->a_clock_tempo_held);
+  out->clock_detaches =
+      atomic_load_explicit(&engine->a_clock_detaches, memory_order_relaxed);
   /* Input clip (input clip, S2; trailing block): the audio thread's
    * published verdict. */
   out->input_clip_mask =

@@ -5321,6 +5321,18 @@ static int le_tempo_follow_open(le_engine* e) {
   return follower && le_speed_change_safe(e);
 }
 
+/* After the shared clock moved within its lap: the beat it is in has already
+ * begun, so it is shown without a click; the next beat clicks on time. */
+static void le_grid_beat_settle(le_engine* e) {
+  const int32_t pos = e->clock.position;
+  if (pos <= 0 || e->grid_total_beats <= 0) return;
+  const int32_t beat =
+      le_grid_beat_at(pos - 1, e->clock.length, e->grid_total_beats);
+  const int32_t num = load_i32(&e->a_ts_num);
+  e->grid_prev_beat = beat;
+  store_i32(&e->a_current_beat, num > 0 ? beat % num : 0);
+}
+
 /* Retimes the shared clock to `bpm` (#1179 Part 4a, plan 4.2). The new
  * length is the recorded one scaled by recorded / new tempo — exactly the
  * recorded length again at the recorded tempo — rounded up to a whole number
@@ -5330,9 +5342,13 @@ static int le_tempo_follow_open(le_engine* e) {
  * index stays locked to the clock and reads at speed * len / span. A track
  * that keeps its recorded speed re-origins so it reads on continuously at
  * its own lap. A window still mixing keeps mixing, its old head re-origined
- * at the new position. Returns 0 (nothing changes) when the length would
- * leave 1..max_loop_frames. */
-static int le_tempo_retime(le_engine* e, float bpm, int32_t source,
+ * at the new position.
+ * `at` is the lap fraction the clock goes on from: under 0 the phase it has,
+ * else where an external clock says the loop is (#1228 Part 3b). A track on
+ * the clock then moves there through its turn window; one that keeps its
+ * recorded speed, or plays Once, reads on from where it was. Returns 0
+ * (nothing changes) when the length would leave 1..max_loop_frames. */
+static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
                            uint64_t frame) {
   const int32_t from = e->clock.length;
   float ref_bpm = e->rec_bpm;
@@ -5370,7 +5386,8 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source,
   if (to < 1 || to > e->max_loop_frames) return 0;
   store_f32(&e->a_tempo_bpm_bits, bpm);
   store_i32(&e->a_tempo_source, source);
-  if (to == from) return 1;
+  const int placed = at >= 0.0;
+  if (to == from && !placed) return 1;
   double idx[LE_MAX_TRACKS], prev[LE_MAX_TRACKS];
   for (int c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -5382,8 +5399,9 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source,
   }
   /* The phase carries its fraction from one retime to the next (4a L1). */
   const double frac = e->retime_len == from ? e->retime_frac : 0.0;
-  const double scaled = ((double)e->clock.position + frac) * (double)to /
-                        (double)from;
+  const double scaled = placed ? at * (double)to
+                               : ((double)e->clock.position + frac) *
+                                     (double)to / (double)from;
   e->clock.position = (int32_t)scaled;
   if (e->clock.position >= (int32_t)to) e->clock.position = (int32_t)to - 1;
   e->retime_frac = scaled - (double)e->clock.position;
@@ -5391,16 +5409,27 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source,
   e->clock.length = (int32_t)to;
   store_i32(&e->a_master_len, (int32_t)to);
   store_i32(&e->a_master_pos, e->clock.position);
+  if (placed) le_grid_beat_settle(e);
   for (int c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     int32_t len;
     const int64_t pos = le_track_song_position(e, t, &len);
     if (len <= 0 || load_i32(&t->a_state) == LE_TRACK_EMPTY) continue;
+    const int moved = placed && load_i32(&t->a_state) == LE_TRACK_PLAYING;
     int32_t turn = 0;
     if (t->turn_left > 0) {
       t->prev_head.origin = le_head_origin(&t->prev_head, prev[c], pos, len);
       turn = t->turn_frames;
-    } else if (le_track_follows(e, t) && le_track_rate(e, t) != t->head.rate) {
+    }
+    if (moved && load_i32(&t->a_one_shot) && le_track_follows(e, t)) {
+      /* A Once take was launched, not placed: moving it could step over its
+       * end, so only its rate changes. */
+      t->head.origin = le_head_origin(&t->head, idx[c], pos, len);
+      le_head_refollow(e, t, frame);
+      continue;
+    }
+    if (t->turn_left <= 0 && le_track_follows(e, t) &&
+        (moved || le_track_rate(e, t) != t->head.rate)) {
       /* The new rate's locked index sits up to a sample from where the old
        * head was reading (the position is whole frames): the old head
        * reads on from its own index through the turn window (4a L1). */
@@ -5410,6 +5439,11 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source,
       }
     }
     if (le_track_follows(e, t)) {
+      if (moved && le_track_rate(e, t) == t->head.rate) {
+        /* The rate stands, but the index moved: logged all the same. */
+        le_span_log(e, t, frame, t->log_play_len,
+                    le_head_index(&t->head, pos, len), turn);
+      }
       le_head_follow(e, t, frame, turn);
     } else {
       t->head.origin = le_head_origin(&t->head, idx[c], pos, len);
@@ -6336,7 +6370,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
        * (#1179 Part 4a); a length that cannot fit leaves everything as it
        * was, as a locked change does. */
       if (le_tempo_locked(e)) {
-        (void)le_tempo_retime(e, bpm, LE_TEMPO_SOURCE_MANUAL, frame);
+        (void)le_tempo_retime(e, bpm, LE_TEMPO_SOURCE_MANUAL, -1.0, frame);
         break;
       }
       store_f32(&e->a_tempo_bpm_bits, bpm);
@@ -6370,7 +6404,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const float tapped = handle_tap(e);
       if (tapped <= 0.0f) break;
       if (locked) {
-        (void)le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, frame);
+        (void)le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame);
       } else {
         store_f32(&e->a_tempo_bpm_bits, tapped);
         store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_TAPPED);
@@ -11887,6 +11921,7 @@ static void le_clock_publish(le_engine* e) {
   store_i32(&e->a_clock_out_of_range,
             e->clock_source >= 0 && f->state != LE_CLOCK_FOLLOW_SYNCED &&
                 f->out_of_range);
+  store_i32(&e->a_clock_tempo_held, e->clock_tempo_held);
   atomic_store_explicit(&e->a_clock_pulses,
                         e->clock_source < 0 ? 0u : (uint32_t)f->pulses,
                         memory_order_relaxed);
@@ -11930,6 +11965,12 @@ static void le_clock_sync_apply(le_engine* e, const le_command* cmd) {
                         memory_order_release);
 }
 
+static float le_clock_clamp_bpm(double bpm) {
+  if (bpm < (double)LE_GRID_TEMPO_MIN) return LE_GRID_TEMPO_MIN;
+  if (bpm > (double)LE_GRID_TEMPO_MAX) return LE_GRID_TEMPO_MAX;
+  return (float)bpm;
+}
+
 /* Writes the follower's tempo as the session tempo while it is free to change
  * (no content locks it, D6). Once per beat, from a beat after an acquisition
  * or re-fit (le_clock_follow_tempo_ready): the seed itself is never written,
@@ -11938,10 +11979,8 @@ static void le_clock_sync_apply(le_engine* e, const le_command* cmd) {
 static void le_clock_write_tempo(le_engine* e) {
   const le_clock_follow* f = &e->clock_follow;
   if (f->state != LE_CLOCK_FOLLOW_SYNCED || le_tempo_locked(e)) return;
-  double bpm = le_clock_follow_engine_bpm(f);
-  if (bpm < (double)LE_GRID_TEMPO_MIN) bpm = LE_GRID_TEMPO_MIN;
-  if (bpm > (double)LE_GRID_TEMPO_MAX) bpm = LE_GRID_TEMPO_MAX;
-  store_f32(&e->a_tempo_bpm_bits, (float)bpm);
+  store_f32(&e->a_tempo_bpm_bits,
+            le_clock_clamp_bpm(le_clock_follow_engine_bpm(f)));
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
   regrid_surviving_master(e);
   e->clock_tempo_pulses = f->pulses;
@@ -11981,6 +12020,10 @@ static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns) {
   events |= le_clock_follow_check(f, now_ns);
   if (events & LE_CLOCK_EVENT_LOST) {
     atomic_fetch_add_explicit(&e->a_clock_losses, 1u, memory_order_relaxed);
+  }
+  if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_LOST |
+                LE_CLOCK_EVENT_WAITING)) {
+    le_clock_lock_drop(e); /* no phase is carried across a gap (D4) */
   }
   if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_REACQUIRED)) {
     e->clock_tempo_pulses = f->pulses; /* the first write is a beat on */
@@ -12161,26 +12204,42 @@ static void le_midi_ports_drain(le_engine* e) {
   }
 }
 
-/* ---- MIDI clock phase lock (#1228 Part 3a, plan D4) ----
+/* ---- MIDI clock phase lock (#1228 Parts 3a and 3b, plan D4) ----
  *
  * Under an external source the session tempo is the master's, but two
  * crystals tens of ppm apart still drift a loop by milliseconds a minute.
- * Nothing is resampled: at each loop top the shared position moves by the
- * frames it has drifted from the master's pulses, at most 2 ms a lap, under
- * the turn window Reverse and Speed use, so every track on the shared clock
- * moves with it, nothing changes a take's length, and Overdub stays
+ * Nothing is resampled for that: at each loop top the shared position moves
+ * by the frames it has drifted from the master's pulses, at most 2 ms a lap,
+ * under the turn window Reverse and Speed use, so every track on the shared
+ * clock moves with it, nothing changes a take's length, and Overdub stays
  * available. The reference is the loop's own phase to the master's pulses
  * when the anchor was taken (a loop started mid-bar keeps its offset); only
- * drift is removed. A take, an arm, a count-in or a launch defers the slip
- * to the first loop top after it (a skipped or repeated region would drop
- * or double input); the error is measured against the anchor, so the
- * deferred drift is worked off then, 2 ms a lap. */
+ * drift is removed.
+ *
+ * A real tempo change on the master retimes the loops (le_tempo_retime) and
+ * puts the shared clock where the anchor's pulse count says it belongs, so
+ * the time the follower took to be sure of the new tempo is made up at once.
+ * A change that goes on (a ramp) retimes once a bar.
+ *
+ * A take, an arm, a count-in or a launch defers both (a skipped or repeated
+ * region would drop or double input): a slip to the first loop top after it,
+ * a tempo change to its end. */
 
 /* A master tempo this far from the session's for a beat is a real change,
  * not drift (about 400 ppm at 120 BPM, ten times any crystal's error). */
 #define LE_CLOCK_REAL_CHANGE_BPM 0.05
+/* An estimate younger than eight beats is only good to 0.15 BPM (D3's seed):
+ * a loop already at the master's tempo must not be retimed to that error, so
+ * until then a change is what the seed could not be wrong by. */
+#define LE_CLOCK_YOUNG_CHANGE_BPM 0.2
+#define LE_CLOCK_YOUNG_PULSES (8 * LE_CLOCK_FOLLOW_PPQN)
 /* Drift under this many frames is left for the next lap. */
 #define LE_CLOCK_SLIP_MIN_FRAMES 2
+/* A retimed length is within this of its bars: half a frame of rounding, and
+ * one more to keep a Sync half whole. */
+#define LE_CLOCK_LAP_ROUNDING 2.0
+/* The most one slip moves the shared clock. */
+#define LE_CLOCK_SLIP_MAX_MS 2
 
 /* The master's pulses per frame at the session tempo, in its unit. */
 static double le_clock_pulses_per_frame(le_engine* e) {
@@ -12192,6 +12251,22 @@ static double le_clock_pulses_per_frame(le_engine* e) {
   return quarter_bpm * LE_CLOCK_FOLLOW_PPQN / (60.0 * (double)sr);
 }
 
+/* The length of the master's bars the loop holds, in frames at the session
+ * tempo. The clock's own length is that rounded to whole frames (and to
+ * whole Sync slices); counting laps by the rounded length would drift from
+ * the master by the rounding every lap. A loop that is not whole bars long
+ * has only its own length. */
+static double le_clock_lap_frames(le_engine* e) {
+  const double len = (double)e->clock.length;
+  const double ppf = le_clock_pulses_per_frame(e);
+  int32_t den = load_i32(&e->a_ts_den);
+  if (den <= 0) den = 4;
+  if (!(ppf > 0.0) || e->grid_total_beats <= 0) return len;
+  const double lap = (double)e->grid_total_beats * LE_CLOCK_FOLLOW_PPQN * 4.0 /
+                     (double)den / ppf;
+  return fabs(lap - len) <= LE_CLOCK_LAP_ROUNDING ? lap : len;
+}
+
 /* The shared clock's song frame since the anchor's lap. */
 static int64_t le_clock_song_frame(le_engine* e) {
   return (int64_t)((e->loop_iteration - e->lock_iter0) *
@@ -12199,10 +12274,16 @@ static int64_t le_clock_song_frame(le_engine* e) {
          e->clock.position;
 }
 
+/* A track that keeps its recorded speed on a clock a tempo change moved. */
+static int le_track_detached(le_engine* e, le_track* t) {
+  return t->span_clock > 0 && t->span_clock != e->clock.length &&
+         !le_track_follows(e, t);
+}
+
 /* Moves the shared clock `s` frames (the position stays within the lap) at
  * `frame`: every PLAYING track on it re-anchors through the turn window, the
  * old head reading on from where it was (a window still mixing is carried),
- * and the slip is logged for the renderer. */
+ * and the slip is logged for the renderer. A detached track reads on. */
 static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
   double idx[LE_MAX_TRACKS], prev[LE_MAX_TRACKS];
   int64_t before[LE_MAX_TRACKS];
@@ -12226,7 +12307,12 @@ static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
     }
     if (t->turn_left > 0) {
       t->prev_head.origin = le_head_origin(&t->prev_head, prev[c], pos, len);
-    } else if (le_turn_begin(e, t, len) > 0) {
+    }
+    if (le_track_detached(e, t)) {
+      t->head.origin = le_head_origin(&t->head, idx[c], pos, len);
+      continue; /* off the song's tempo, it has no phase to keep */
+    }
+    if (t->turn_left <= 0 && le_turn_begin(e, t, len) > 0) {
       t->prev_head.origin = le_head_origin(&t->prev_head, idx[c], pos, len);
     }
     turned |= 1u << c;
@@ -12238,62 +12324,169 @@ static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
                          e->clock.position, e->clock.length, turned}});
 }
 
-/* Once a block, after the drain: keeps the anchor and, at the first block
- * after each loop top, slips the shared clock by its drift. */
+/* Takes the anchor here: the loop's place in its lap, `frac` of a frame past
+ * the clock's position, beside the master's phase `k`. */
+static void le_clock_lock_anchor(le_engine* e, double k, double frac) {
+  const int32_t len = e->clock.length;
+  e->lock_on = 1;
+  e->lock_len = len;
+  e->lock_lap = le_clock_lap_frames(e);
+  e->lock_iter0 = e->loop_iteration;
+  e->lock_s =
+      ((double)e->clock.position + frac) * e->lock_lap / (double)len;
+  e->lock_k = k;
+  e->lock_wrap_iter = e->loop_iteration;
+  e->lock_slip_due = 0;
+  e->lock_rest = 0.0;
+  e->lock_rest_iter = e->loop_iteration;
+  e->lock_prev_s = e->clock.position;
+  e->lock_prev_frame = e->frame_clock;
+}
+
+/* How far the master is ahead of the loop, in frames, at its phase `k`. */
+static double le_clock_lock_error(le_engine* e, double k) {
+  const double ppf = le_clock_pulses_per_frame(e);
+  if (!(ppf > 0.0)) return 0.0;
+  const double song =
+      (double)(e->loop_iteration - e->lock_iter0) * e->lock_lap +
+      (double)e->clock.position * e->lock_lap / (double)e->lock_len;
+  return (k - e->lock_k) / ppf - (song - e->lock_s);
+}
+
+/* Retimes the loops to `bpm` (#1228 Part 3b), the shared clock placed where
+ * the anchor says the master is. The global Follow tempo Off does not lock
+ * it as it locks a local change: the song follows the master, and a track
+ * that does not follow the song keeps its recorded speed (owner, D4).
+ * Returns 1 when done, 0 to try the next block, -1 when this loop cannot be
+ * retimed (no bar grid, or no room for the new length). */
+static int le_clock_retime(le_engine* e, float bpm, double k, uint64_t frame) {
+  const int32_t len = e->clock.length;
+  if (len <= 0 || load_i32(&e->a_loop_bars) <= 0) return -1;
+  double at = -1.0;
+  if (e->lock_on) {
+    /* By whole laps the loop is where it was, so the nearest one. A move
+     * across the loop top would skip or repeat what happens there: wait for
+     * it, or to be clear of it, a time no longer than the move. */
+    double by = le_clock_lock_error(e, k) / e->lock_lap;
+    by -= floor(by + 0.5);
+    at = (double)e->clock.position / (double)len + by;
+    if (at < 0.0 || at >= 1.0) return 0;
+  }
+  uint32_t attached = 0;
+  for (int c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (load_i32(&t->a_state) != LE_TRACK_EMPTY && !le_track_detached(e, t)) {
+      attached |= 1u << c;
+    }
+  }
+  if (!le_tempo_retime(e, bpm, LE_TEMPO_SOURCE_EXTERNAL, at, frame)) return -1;
+  for (int c = 0; c < e->track_count; ++c) {
+    if ((attached & (1u << c)) && le_track_detached(e, &e->tracks[c])) {
+      atomic_fetch_add_explicit(&e->a_clock_detaches, 1u,
+                                memory_order_relaxed);
+    }
+  }
+  int32_t num = load_i32(&e->a_ts_num), den = load_i32(&e->a_ts_den);
+  if (num <= 0) num = 4;
+  if (den <= 0) den = 4;
+  e->lock_next_retime =
+      e->clock_follow.pulses +
+      (uint64_t)(num * LE_CLOCK_FOLLOW_PPQN * 4 / den);
+  return 1;
+}
+
+/* Once a block, after the drain: keeps the anchor, retimes the loops when
+ * the master's tempo has changed, and at the first block after each loop top
+ * slips the shared clock by its drift. */
 static void le_clock_lock_step(le_engine* e, uint64_t frame) {
   if (e->clock_source < 0) return;
   const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
   const double t_ns = le_clock_time_update(&e->clock_time, e->frame_clock,
                                            e->clock_now_ns, sr);
   const le_clock_follow* f = &e->clock_follow;
+  if (f->state != LE_CLOCK_FOLLOW_SYNCED) return; /* le_clock_step dropped it */
   const int32_t mode = load_i32(&e->a_looper_mode);
   const int32_t len = e->clock.length;
-  double k = 0.0;
   if (len <= 0 || mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG ||
-      le_transport_held(e) || !(t_ns > 0.0) ||
-      !le_clock_follow_phase_at(f, (uint64_t)t_ns, &k)) {
+      le_transport_held(e)) {
     e->lock_on = 0;
-    e->lock_off = 0;
-    e->clock_tempo_held = 0;
-    return;
   }
-  /* A real tempo change, held for a beat: the loops keep their tempo and no
-   * slip chases the master (Part 3b retimes them). */
-  const double off = fabs(le_clock_follow_engine_bpm(f) -
-                          (double)load_f32(&e->a_tempo_bpm_bits));
-  if (off > LE_CLOCK_REAL_CHANGE_BPM) {
+  if (e->lock_on) {
+    /* Anything but this many frames of running clock since the last block (a
+     * stop, a relaunch, a new length) ends the anchor. */
+    const int64_t song = le_clock_song_frame(e);
+    if (len != e->lock_len ||
+        song - e->lock_prev_s !=
+            (int64_t)(e->frame_clock - e->lock_prev_frame)) {
+      e->lock_on = 0;
+    } else {
+      e->lock_prev_s = song;
+      e->lock_prev_frame = e->frame_clock;
+    }
+  }
+  double k = 0.0;
+  if (!(t_ns > 0.0) || !le_clock_follow_phase_at(f, (uint64_t)t_ns, &k)) {
+    /* A tempo step is being fitted. The pulses are still counted, so the
+     * anchor holds, and the beat the new tempo must last to be believed is
+     * the one the follower takes over it. */
     if (!e->lock_off) {
       e->lock_off = 1;
       e->lock_off_pulses = f->pulses;
     }
-    if (f->pulses - e->lock_off_pulses >= (uint64_t)LE_CLOCK_FOLLOW_PPQN) {
-      e->clock_tempo_held = le_tempo_locked(e);
-      e->lock_on = 0;
-      return;
-    }
-  } else {
-    e->lock_off = 0;
-    e->clock_tempo_held = 0;
-  }
-  if (!e->lock_on) e->lock_iter0 = e->loop_iteration;
-  const int64_t song = le_clock_song_frame(e);
-  /* Anything but this many frames of running clock since the last block (a
-   * stop, a relaunch, a retime, a new length) re-anchors. */
-  if (!e->lock_on || len != e->lock_len ||
-      song - e->lock_prev_s != (int64_t)(e->frame_clock - e->lock_prev_frame)) {
-    e->lock_on = 1;
-    e->lock_iter0 = e->loop_iteration;
-    e->lock_len = len;
-    e->lock_s = e->clock.position;
-    e->lock_k = k;
-    e->lock_wrap_iter = e->loop_iteration;
-    e->lock_slip_due = 0;
-    e->lock_prev_s = e->clock.position;
-    e->lock_prev_frame = e->frame_clock;
     return;
   }
-  e->lock_prev_s = song;
-  e->lock_prev_frame = e->frame_clock;
+
+  const float session = load_f32(&e->a_tempo_bpm_bits);
+  const float master = le_clock_clamp_bpm(le_clock_follow_engine_bpm(f));
+  const int off = fabs((double)master - (double)session) >
+                  (f->since < LE_CLOCK_YOUNG_PULSES ? LE_CLOCK_YOUNG_CHANGE_BPM
+                                                    : LE_CLOCK_REAL_CHANGE_BPM);
+  if (!off) {
+    e->lock_off = 0;
+  } else if (!e->lock_off) {
+    e->lock_off = 1;
+    e->lock_off_pulses = f->pulses;
+  }
+  if (off && (int64_t)(f->pulses - e->lock_off_pulses) >=
+                 LE_CLOCK_FOLLOW_PPQN) {
+    e->lock_retime = 1;
+  }
+  if (e->lock_retime && !le_tempo_locked(e)) {
+    /* Nothing recorded holds the tempo: le_clock_write_tempo sets it. */
+    e->lock_retime = 0;
+    e->lock_on = 0;
+  }
+  if (e->lock_retime) {
+    const int busy = !le_speed_change_safe(e);
+    e->clock_tempo_held = busy && off;
+    if (busy || f->pulses < e->lock_next_retime) return;
+    /* Back at the session tempo after the wait, the loops only move to where
+     * the master is. */
+    const int done = le_clock_retime(e, off ? master : session, k, frame);
+    if (done == 0) return;
+    e->lock_retime = 0;
+    e->lock_off = 0;
+    e->clock_tempo_held = done < 0 && off;
+    if (done > 0 && e->lock_on) {
+      le_clock_lock_anchor(e, k, e->retime_frac);
+    } else {
+      e->lock_on = 0;
+    }
+    return;
+  }
+  if (e->clock_tempo_held) {
+    if (off) return; /* a loop that cannot follow this tempo */
+    e->clock_tempo_held = 0;
+  }
+
+  if (len <= 0 || mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG ||
+      le_transport_held(e)) {
+    return;
+  }
+  if (!e->lock_on) {
+    le_clock_lock_anchor(e, k, 0.0);
+    return;
+  }
   if (e->loop_iteration != e->lock_wrap_iter) {
     e->lock_wrap_iter = e->loop_iteration;
     e->lock_slip_due = 1;
@@ -12303,24 +12496,43 @@ static void le_clock_lock_step(le_engine* e, uint64_t frame) {
     e->lock_slip_due = 0; /* deferred to the first loop top after it */
     return;
   }
-  const double ppf = le_clock_pulses_per_frame(e);
-  if (!(ppf > 0.0)) return;
-  const double phi =
-      (k - e->lock_k) / ppf - (double)(song - e->lock_s);
-  if (fabs(phi) < (double)LE_CLOCK_SLIP_MIN_FRAMES) {
-    e->lock_slip_due = 0;
-    return;
+  const double phi = le_clock_lock_error(e, k);
+  const int64_t cap = (int64_t)sr * LE_CLOCK_SLIP_MAX_MS / 1000;
+  /* On a long loop a tempo a few hundredths off drifts more in a lap than a
+   * slip takes back. A lap measures the tempo better than the follower can,
+   * so the loops are retimed to what it says. A larger error than the
+   * follower would miss is jitter in the phase, not tempo. */
+  const uint64_t laps = e->loop_iteration - e->lock_rest_iter;
+  if (laps > 0) {
+    const double drift = (phi - e->lock_rest) / (double)laps;
+    const double fix = (double)session * drift / e->lock_lap;
+    if (fabs(drift) > (double)cap && le_tempo_locked(e) &&
+        fabs(fix) <= 2.0 * LE_CLOCK_REAL_CHANGE_BPM) {
+      const int done =
+          le_clock_retime(e, le_clock_clamp_bpm((double)session + fix), k,
+                          frame);
+      if (done == 0) return;
+      if (done > 0) {
+        le_clock_lock_anchor(e, k, e->retime_frac);
+        return;
+      }
+    }
   }
-  const int64_t cap = (int64_t)sr * 2 / 1000;
-  int64_t slip = llround(phi);
-  if (slip > cap) slip = cap;
-  if (slip < -cap) slip = -cap;
-  const int64_t to = (int64_t)e->clock.position + slip;
-  if (to < 0 || to >= len) return; /* too near the top: the next block */
-  le_clock_slip(e, (int32_t)slip, frame);
-  e->lock_prev_s += slip;
+  int64_t slip = 0;
+  if (fabs(phi) >= (double)LE_CLOCK_SLIP_MIN_FRAMES) {
+    slip = llround(phi);
+    if (slip > cap) slip = cap;
+    if (slip < -cap) slip = -cap;
+    const int64_t to = (int64_t)e->clock.position + slip;
+    if (to < 0 || to >= len) return; /* too near the top: the next block */
+    le_clock_slip(e, (int32_t)slip, frame);
+    e->lock_prev_s += slip;
+  }
+  e->lock_rest = phi - (double)slip;
+  e->lock_rest_iter = e->loop_iteration;
   e->lock_slip_due = 0;
 }
+
 
 #ifndef LE_MIX_HEARD_TU
 /* The end of a heard block's first loop (#1713): the post-pass writes the
