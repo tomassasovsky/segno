@@ -143,8 +143,12 @@ int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
   },
 };
 
-/// Every output [mask] can reach here, in order, with its name. Watched.
-List<({int bus, String name})> watchOutputs(BuildContext context, int mask) {
+/// Every output [mask] can reach here, in order, with its name and whether the
+/// interface has it. Watched.
+List<({int bus, String name, bool here})> watchOutputs(
+  BuildContext context,
+  int mask,
+) {
   final (buses, channels) = context.select<LooperBloc, (int, int)>((b) {
     final rig = SoundRig.of(b.state);
     return (rig.buses, rig.outputChannels);
@@ -156,6 +160,7 @@ List<({int bus, String name})> watchOutputs(BuildContext context, int mask) {
     for (final bus in soundBuses(mask, buses: buses))
       (
         bus: bus,
+        here: bus < buses,
         name: bus < buses
             ? context.l10n.outputName(names, bus, channels: channels)
             : context.l10n.outputPairLabel(2 * bus + 1, 2 * bus + 2),

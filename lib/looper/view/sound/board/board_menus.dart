@@ -173,10 +173,11 @@ class _Outputs extends StatelessWidget {
     final before = watchSpotMask(context, spot) ?? 0;
     return BoardOutputsMenu(
       outputs: [
-        for (final (:bus, :name) in watchOutputs(context, heard))
+        for (final (:bus, :name, :here) in watchOutputs(context, heard))
           (
             bus: bus,
             name: name,
+            here: here,
             glyph: boardOutputGlyph(name),
             on: outputMaskDrivesBus(heard, bus),
           ),
@@ -258,7 +259,9 @@ class _RecordsFrom extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sources = context
-        .select<LooperBloc, List<({int input, bool on, bool can})>>((b) {
+        .select<LooperBloc, List<({int input, bool on, bool can, bool here})>>((
+          b,
+        ) {
           final rig = SoundRig.of(b.state);
           final route = TrackRoute.of(b.state, track);
           return [
@@ -267,6 +270,14 @@ class _RecordsFrom extends StatelessWidget {
                 input: source.input,
                 on: route.inputs.contains(source.input),
                 can: route.canSwitch(source.input),
+                here: true,
+              ),
+            for (final input in rig.missingFrom(route))
+              (
+                input: input,
+                on: true,
+                can: route.canSwitch(input),
+                here: false,
               ),
           ];
         });
@@ -284,11 +295,15 @@ class _RecordsFrom extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final (:input, :on, :can) in sources)
+                    for (final (:input, :on, :can, :here) in sources)
                       BoardPopoverRow(
                         key: Key('board_from_$input'),
                         glyph: watchInputGlyph(context, input),
                         label: watchInputName(context, input),
+                        // A removed instrument's name already says so.
+                        note: here || input >= kInstrumentSourceBase
+                            ? null
+                            : context.l10n.boardNotOnInterface,
                         on: on,
                         onTap: can
                             ? () => edits.setRecords(track, input, on: !on)

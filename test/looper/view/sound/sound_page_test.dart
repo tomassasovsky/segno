@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -116,6 +117,47 @@ void main() {
       expect(key('board_output_1').hitTestable(), findsOneWidget);
       await tap(tester, key('board_outputs'));
       expect(key('board_output_1').hitTestable(), findsNothing);
+    });
+
+    testSound('an input the interface lacks is named where a track records '
+        'it, and can be switched off', (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(4)),
+      );
+      await tap(tester, find.byType(BoardSource));
+      final row = key('board_from_1');
+      expect(
+        find.descendant(of: row, matching: find.text('Not on this interface')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('board_from_0'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsNothing,
+      );
+      await tap(tester, row);
+      verify(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(4, 1, selected: false),
+        ),
+      ).called(1);
+    });
+
+    testSound('an output the interface lacks is named where a track plays '
+        'through it', (tester, sound) async {
+      await sound.pump(tester, rig: soundBoardRig(outputChannels: 2));
+      await tap(tester, key('board_outputs'));
+      expect(
+        find.descendant(
+          of: key('board_output_1'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testSound('the encoder turns the level, and one undo takes the turn '

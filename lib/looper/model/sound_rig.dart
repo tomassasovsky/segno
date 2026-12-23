@@ -11,6 +11,7 @@ class SoundRig extends Equatable {
     required this.inputs,
     required this.instruments,
     required this.sources,
+    required this.pairs,
     required this.channels,
     required this.buses,
     required this.outputChannels,
@@ -35,6 +36,7 @@ class SoundRig extends Equatable {
               (input: source.source, paired: false),
       ],
       sources: state.liveSources,
+      pairs: {...pairs.keys},
       channels: [for (final track in state.tracks) track.channel],
       buses: present ? state.outputBusCount : 0,
       outputChannels: present ? state.status.outputChannels : 0,
@@ -50,6 +52,27 @@ class SoundRig extends Equatable {
   /// Every live source's name and kind, for `AppLocalizations.inputName`.
   final List<LiveSource> sources;
 
+  /// The left jacks of the stereo pairs.
+  final Set<int> pairs;
+
+  /// What [route] records that this rig does not have, in order and with a
+  /// stereo pair once: a jack past the interface's own, or a removed
+  /// instrument. The track keeps it, and it works again when it is back.
+  /// With no interface open nothing is missing from it.
+  List<int> missingFrom(TrackRoute route) => [
+    if (buses > 0 || inputs.isNotEmpty)
+      for (final input in {for (final each in route.inputs) _shown(each)})
+        if (!has(input)) input,
+  ];
+
+  /// Whether [input] is one of its inputs or instruments, a stereo pair by
+  /// its left.
+  bool has(int input) =>
+      [...inputs, ...instruments].any((source) => source.input == input);
+
+  int _shown(int input) =>
+      input.isOdd && pairs.contains(input - 1) ? input - 1 : input;
+
   /// The tracks.
   final List<int> channels;
 
@@ -64,6 +87,7 @@ class SoundRig extends Equatable {
     inputs,
     instruments,
     sources,
+    pairs,
     channels,
     buses,
     outputChannels,

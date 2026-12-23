@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
@@ -26,6 +27,7 @@ class _MockInputs extends Mock implements InputsCubit;
 void main() {
   late _MockFx fx;
   late _MockInputs inputs;
+  late _MockLooper looper;
   late BoardEdits edits;
   late List<FxEditStatus> said;
   const home = FxDestination(kind: FxDestinationKind.recordedTrack, index: 0);
@@ -33,10 +35,11 @@ void main() {
   setUp(() {
     fx = _MockFx();
     inputs = _MockInputs();
+    looper = _MockLooper();
     said = [];
     edits = BoardEdits(
       fx: fx,
-      looper: _MockLooper(),
+      looper: looper,
       monitors: _MockMonitors(),
       tempo: _MockTempo(),
       backing: MockSoundBacking(),
@@ -81,6 +84,24 @@ void main() {
     restores(FxEditStatus.applied);
     await edits.undo();
     expect(edits.canUndo, isFalse);
+  });
+
+  test('an input the interface lacks cannot be put back until it is there '
+      'again', () async {
+    LooperState rig(int inputs) => soundPedalRig(inputChannels: inputs);
+    when(() => looper.state).thenReturn(rig(1));
+    edits.setRecords(4, 1, on: false);
+    await edits.undo();
+    expect(said, [FxEditStatus.refused]);
+    expect(edits.canUndo, isTrue);
+    when(() => looper.state).thenReturn(rig(2));
+    await edits.undo();
+    expect(edits.canUndo, isFalse);
+    verifyInOrder([
+      () =>
+          looper.add(const LooperRecordingInputChanged(4, 1, selected: false)),
+      () => looper.add(const LooperRecordingInputChanged(4, 1, selected: true)),
+    ]);
   });
 
   test('an undo refused twice makes way for the one before it', () async {
