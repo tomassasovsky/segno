@@ -294,7 +294,8 @@ Not confirmed:
   Logic describe one device chain per track, which suggests shared.
 - That Loopy Pro keeps the loop clean in this setup. Forum replies say so; the
   wiki page does not.
-- Headrush Looperboard, Aeros and Boomerang. Nothing usable was found.
+- Headrush Looperboard. One search found nothing that answers this.
+- Singular Sound Aeros and Boomerang. They were not looked into.
 
 ## Questions for the owner
 
