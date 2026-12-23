@@ -1087,10 +1087,21 @@ class ControlCubit({
           parameters.removeWhere(
             (target, _) =>
                 !_controlValueResolves(target, cleanup: held == false) ||
-                !_originCurrent(target, origins),
+                !_originCurrent(target, origins) ||
+                (target is FxParamTarget &&
+                    _looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_parameterHolders[target]?.containsKey(holder) ??
+                            false))),
           );
+          // A chain at rest takes only the end of what was held on it.
           activations.removeWhere(
-            (target, _) => !_live.bindingResolves(target),
+            (target, _) =>
+                !_live.bindingResolves(target) ||
+                (_looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_activationHolders[target]?.containsKey(holder) ??
+                            false))),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -4842,7 +4853,7 @@ class ControlCubit({
       hold ? binding.holdScope : binding.scope,
     );
     final prior = target == null ? null : _looper.bindingEnabled(target);
-    if (target == null || prior == null) {
+    if (target == null || prior == null || _looper.chainRests(target.address)) {
       _trace('binding on ${binding.key.button.name} is stale — no-op');
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;

@@ -743,7 +743,8 @@ extension MidiControlEditing on ControlCubit {
               var value = literal;
               if (target is FxBindingTarget) {
                 final current = _looper.bindingEnabled(target);
-                if (current == null) {
+                if (current == null ||
+                    (!ending && _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -763,7 +764,10 @@ extension MidiControlEditing on ControlCubit {
                 }
                 if (value != null) powers[target] = value >= 0.5;
               } else if (target is ControlValueTarget) {
-                if (!_controlValueResolves(target, cleanup: ending)) {
+                if (!_controlValueResolves(target, cleanup: ending) ||
+                    (!ending &&
+                        target is FxParamTarget &&
+                        _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);

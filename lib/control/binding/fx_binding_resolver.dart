@@ -112,7 +112,7 @@ extension FxBindingResolver on LooperRepository {
   bool? bindingLit(FxBindingTarget target) {
     final enabled = bindingEnabled(target);
     if (enabled == null) return null;
-    if (_rests(target.address)) return false;
+    if (chainRests(target.address)) return false;
     return switch (target) {
       FxChainTarget() || FxRackTarget() => enabled,
       FxSlotTarget(:final address, :final slotId) =>
@@ -125,7 +125,7 @@ extension FxBindingResolver on LooperRepository {
   }
 
   /// Whether the chain at [address] is kept but not heard.
-  bool _rests(FxAddress address) =>
+  bool chainRests(FxAddress address) =>
       address.stage == FxStage.input && inputChainRests(address.index);
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,

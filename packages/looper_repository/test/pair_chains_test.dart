@@ -276,21 +276,17 @@ void main() {
   });
 
   test('a take waits for a right input that does not play the pair’s chain '
-      'yet', () async {
+      'yet', () {
     start();
     repo
       ..setMonitorEffects(input: 0, effects: [_fx(_drive)])
       ..setLaneInput(channel: 0, lane: 0, inputChannel: 1);
-    engine.publishRecipes = false;
-    repo.setMonitorEffects(input: 1, effects: [_fx(_echo)]);
-    link(0);
-    expect(await repo.settleMixSettings(), EngineResult.ok);
-    final takes = engine.calls.where((call) => call == 'record').length;
+    engine.nextRecipeResult = le.EngineResult.notReady;
+    expect(link(0), EngineResult.ok);
+    expect(repo.mixSettingsSettled, isTrue);
     expect(repo.record(), EngineResult.notReady);
-    expect(engine.calls.where((call) => call == 'record'), hasLength(takes));
-    engine
-      ..publishRecipes = true
-      ..publishRecipe((le.FxOwner.monitor, 1, 0));
+    expect(engine.calls, isNot(contains('record')));
+    engine.nextRecipeResult = le.EngineResult.ok;
     expect(repo.record(), EngineResult.ok);
     expect(running(1), [le.TrackEffectType.overdrive]);
     expect(repo.laneEffects(0, 0).single, _isType(_drive));
