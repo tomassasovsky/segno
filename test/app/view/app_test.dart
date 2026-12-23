@@ -3859,8 +3859,8 @@ void main() {
         expect(
           message?.body?.call(l10n),
           redo
-              ? 'Undo the newer change on its tracks, then Redo again'
-              : 'Undo the newer change on its tracks first',
+              ? 'Undo the newer change on its tracks, then Redo'
+              : 'First undo the newer change on its tracks',
         );
       });
     }
