@@ -3273,6 +3273,12 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   if (le_test_fade_hook) le_test_fade_hook(engine, 4);
 #endif
 
+  /* A Bounce that has ended took this source's solo (#1202); an ordinary
+   * Clear leaves it on the track. */
+  if (e.bounce_flags & LE_BOUNCE_SOLOED) {
+    (void)le_push(engine, LE_CMD_SET_TRACK_SOLO, channel, 1.0f);
+  }
+
   t->undo_count--;
   /* Cannot fail: one entry off the undo stack for the one added here. */
   (void)le_redo_push(t, e);
@@ -4859,6 +4865,12 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
         atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire)) {
       return LE_MODE_GATE_CAPTURING;
     }
+  }
+  /* A Bounce still to clear or bring back its sources (#1202): the takes the
+   * mode would hold are not known until it lands. */
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    const le_bounce_bundle* b = engine->tracks[c].bounce_inflight;
+    if (b != NULL && b->target.members != 0) return LE_MODE_GATE_QUEUED;
   }
   /* Read before a_pending: with nothing in flight, every arm posted so far
    * has been applied and what it published is visible below. */
@@ -7075,6 +7087,9 @@ static void le_bounce_groups_settle(le_engine* engine) {
       le_hist_entry* h = &t->undo_stack[i];
       if (h->kind == LE_HIST_BOUNCE && !le_group_whole(engine, h, 0, 0)) {
         h->members = 0;
+        /* The old loop went with the sources: an Undo to empty has no take
+         * to bring back on it. */
+        if (h->state == LE_TRACK_EMPTY) h->master_len = 0;
       }
     }
   }

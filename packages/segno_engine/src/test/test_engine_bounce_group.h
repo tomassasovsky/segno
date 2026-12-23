@@ -918,6 +918,129 @@ static void test_bounce_clear_waiting_counts_as_playing(void) {
   drain(e);
   CHECK(atomic_load(&e->tracks[3].a_state) == LE_TRACK_EMPTY);
   CHECK(e->armed[3] != 0);
+  CHECK(le_engine_cancel_arm(e, 3) == LE_OK);
+  drain(e);
+  /* Which takes another mode would hold is not known until it lands. */
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_QUEUED);
+  /* Refused at the end of the wait: the destination plays on. */
+  e->launch_action[0] = 1;
+  int waited = 0;
+  while (e->tracks[2].bounce_parked != NULL && waited < 9 * RR_SR) {
+    e->launch_action[0] = 1;
+    rr_pump(e, NULL, 64, 64);
+    waited += 64;
+  }
+  e->launch_action[0] = 0;
+  CHECK(bg_result(e, receipt) == LE_ERR_NOT_READY);
+  bg_state(e, 0, LE_TRACK_PLAYING, BG_A, 0, 0);
+  bg_state(e, 1, LE_TRACK_PLAYING, BG_C, 0, 0);
+  bg_state(e, 2, LE_TRACK_PLAYING, BG_A, 1, 0);
+  le_engine_destroy(e);
+}
+
+/* A source comes back at its pitch, and so does the destination's take. */
+static void test_bounce_clear_keeps_the_transpose(void) {
+  printf("test_bounce_clear_keeps_the_transpose\n");
+  le_engine* e = bg_fixture();
+  uint64_t rq = 0;
+  CHECK(le_engine_transpose_step(e, 0, 1, &rq) == LE_OK);
+  CHECK(le_engine_transpose_step(e, 1, -1, &rq) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 1) == LE_OK);
+  CHECK(atomic_load(&e->tracks[0].a_transpose_st) == 0);
+  CHECK(atomic_load(&e->tracks[1].a_transpose_st) == 0);
+  CHECK(bb_recover(e, 1, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(atomic_load(&e->tracks[0].a_transpose_st) == 1);
+  CHECK(atomic_load(&e->tracks[1].a_transpose_st) == -1);
+  le_engine_destroy(e);
+}
+
+/* On a stopped rig every take comes back from the top, together. */
+static void test_bounce_clear_undone_while_stopped(void) {
+  printf("test_bounce_clear_undone_while_stopped\n");
+  le_engine* e = bg_fixture();
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  rr_pump(e, NULL, 1333, 31);
+  uint64_t rq = 0;
+  CHECK(le_engine_toggle_reverse(e, 1, &rq) == LE_OK);
+  rr_pump(e, NULL, 4096, 64);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 1) == LE_OK);
+  CHECK(le_engine_stop_track(e, 1) == LE_OK);
+  rr_pump(e, NULL, 4096, 64);
+  CHECK(bb_recover(e, 1, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(e->tracks[0].head.origin == 0.0);
+  CHECK(e->tracks[1].head.reversed == 1 && e->tracks[1].head.origin == 0.0);
+  le_engine_destroy(e);
+}
+
+/* Once a new take has ended the group, each step still brings back what it
+ * alone took: the soloed source its solo, a Redo a playing result. */
+static void test_bounce_clear_ended_group_steps(void) {
+  printf("test_bounce_clear_ended_group_steps\n");
+  le_engine* e = bg_fixture();
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  CHECK(le_engine_set_track_solo(e, 1, 1) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.5f, 3 * BG_A);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 2 * BG_C);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  drain(e);
+  CHECK(atomic_load(&e->tracks[1].a_solo) == 1);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(atomic_load(&e->tracks[2].a_solo) == 0); /* empty, it silences none */
+  CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
+  le_track_snapshot s;
+  le_engine_get_track(e, 2, &s);
+  CHECK(s.state == LE_TRACK_PLAYING && s.solo == 1);
+  le_engine_destroy(e);
+}
+
+/* A take recorded while a Bounce that would move the loop waits keeps its
+ * loop: the Bounce is refused, and nothing changes. */
+static void test_bounce_clear_wait_spares_a_new_take(void) {
+  printf("test_bounce_clear_wait_spares_a_new_take\n");
+  static float a[7000];
+  for (int i = 0; i < 7000; ++i) a[i] = 0.25f;
+  le_engine* e = rr_engine();
+  for (int c = 0; c < 3; ++c) {
+    CHECK(le_engine_import_track(e, c, a, 7000) == LE_OK);
+  }
+  CHECK(le_engine_commit_session(e, 7000, 0) == LE_OK);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  CHECK(le_engine_set_lane_fx(e, 2, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 2, 0, 1, 1) == LE_OK);
+  for (int c = 0; c < 3; ++c) CHECK(le_engine_play(e, c) == LE_OK);
+  drain(e);
+  le_render_request q = rr_request(0x3, LE_RENDER_CUT);
+  q.length_bars = 1;
+  uint32_t job = 0;
+  CHECK(le_engine_render_begin(e, &q, &job) == LE_OK);
+  drain(e);
+  int32_t result;
+  CHECK(rr_wait(e, job, &result) == LE_RENDER_DONE);
+  rr_pump(e, NULL, 4096, 64);
+  uint64_t receipt = 0;
+  CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+  rr_pump(e, NULL, 64, 64);
+  CHECK(e->tracks[2].bounce_parked != NULL);
+  CHECK(le_engine_record(e, 3) == LE_OK);
+  int waited = 0;
+  while (e->tracks[2].bounce_parked != NULL && waited < 9 * RR_SR) {
+    rr_pump(e, NULL, 64, 64);
+    waited += 64;
+  }
+  CHECK(bg_result(e, receipt) == LE_ERR_NOT_READY);
+  CHECK(e->clock.length == 7000);
+  for (int c = 0; c < 3; ++c) bg_state(e, c, LE_TRACK_PLAYING, 7000, 0, 0);
   le_engine_destroy(e);
 }
 
@@ -945,4 +1068,8 @@ static void run_bounce_group_tests(void) {
   test_bounce_clear_in_free_fades_in();
   test_bounce_clear_offers_no_plain_restore();
   test_bounce_clear_waiting_counts_as_playing();
+  test_bounce_clear_keeps_the_transpose();
+  test_bounce_clear_undone_while_stopped();
+  test_bounce_clear_ended_group_steps();
+  test_bounce_clear_wait_spares_a_new_take();
 }

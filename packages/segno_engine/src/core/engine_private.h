@@ -1482,8 +1482,10 @@ typedef struct {
   uint16_t members;
   uint16_t bounce_flags;
   /* BOUNCE and a grouped CLEAR: the read head's origin on the shared clock, so
-   * a take turned or sped up mid-loop returns where it sat against the rest. */
+   * a take turned or sped up mid-loop returns where it sat against the rest;
+   * and the take's Transpose, in semitones. */
   double head_origin;
+  int32_t transpose_st;
 } le_hist_entry;
 
 #define LE_BOUNCE_CLEARS 1u      /* Clear sources: the result takes over */

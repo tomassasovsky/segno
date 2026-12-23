@@ -5617,6 +5617,12 @@ static void le_bounce_set_transforms(le_engine* e, le_track* t,
   /* In Free and Song the take starts from its own top: origin 0, where a
    * reversed lap starts at len - 1 (engine_read_head.h). */
   if (e->clock.length > 0) t->head.origin = g->head_origin;
+  if (g->transpose_st != 0) {
+    /* As LE_CMD_TRANSPOSE: the sounding pitch follows with its render. */
+    t->transpose_st = g->transpose_st;
+    store_i32(&t->a_transpose_st, g->transpose_st);
+    le_track_disengage_prints(t);
+  }
   if (g->reversed) {
     t->head.reversed = 1;
     le_track_disengage_prints(t);
@@ -5647,6 +5653,7 @@ static le_hist_entry le_bounce_source_entry(le_engine* e, le_track* t,
   m.fade_ready = 1;
   m.reversed = t->head.reversed;
   m.head_origin = t->head.origin;
+  m.transpose_st = t->transpose_st;
   m.group_id = group_id;
   if (load_i32(&t->a_solo)) m.bounce_flags = LE_BOUNCE_SOLOED;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
@@ -5714,7 +5721,14 @@ static void le_bounce_restore_sources(le_engine* e, le_bounce_bundle* b,
 static int le_bounce_refused(le_engine* e, const le_bounce_bundle* b) {
   if (le_bounce_blocked(e, &e->tracks[b->channel])) return 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (!(b->target.members & (1u << c))) continue;
+    if (!(b->target.members & (1u << c))) {
+      /* A take made while it waited keeps the loop it was made on. */
+      if (b->reclock_to > 0 && c != b->channel &&
+          load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY) {
+        return 1;
+      }
+      continue;
+    }
     le_track* t = &e->tracks[c];
     const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
     if (le_bounce_blocked(e, t) || empty != (b->op == LE_BOUNCE_UNDO)) return 1;
@@ -5752,6 +5766,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
       (b->target.bounce_flags & ~LE_BOUNCE_SOLOED) |
       (load_i32(&t->a_solo) ? LE_BOUNCE_SOLOED : 0u));
   prev.head_origin = t->head.origin;
+  prev.transpose_st = t->transpose_st;
   prev.lap = le_track_lap(e, t);
   prev.rec_len = e->rec_master_len;
   prev.rec_bpm = e->rec_bpm;
@@ -5769,7 +5784,11 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
    * place carries on from it. */
   const int32_t loop_was = e->clock.length;
   const int clears = (g->bounce_flags & LE_BOUNCE_CLEARS) != 0;
-  const int takes = clears && b->op != LE_BOUNCE_UNDO;
+  /* A Redo whose group has ended has no source to take over from: it comes
+   * back in the state it was filed in. */
+  const int takes =
+      clears && b->op != LE_BOUNCE_UNDO &&
+      (g->members != 0 || (g->bounce_flags & LE_BOUNCE_DEST_SOURCE));
   const int gives = clears && b->op == LE_BOUNCE_UNDO;
   const int held = le_transport_held(e);
   const int exact_laps = reclock > 0 && loop_was == g->over_clock &&
@@ -5785,7 +5804,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
       sounding |= le_bounce_heard(e, &e->tracks[c]);
       soloed |= load_i32(&e->tracks[c].a_solo);
     }
-  } else if (gives) {
+  } else if (clears) {
     soloed = (g->bounce_flags & LE_BOUNCE_SOLOED) != 0;
   }
   /* A soloed source passes its solo on, so the result is heard as it was. */
@@ -5858,6 +5877,10 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     if (master == 0) le_track_anchor_rebase(t);
   }
   le_bounce_set_transforms(e, t, g, frame);
+  /* From the top, like every take a held rig brings back. */
+  if (held && b->op != LE_BOUNCE_APPLY) {
+    le_track_park_head_logged(e, t, frame);
+  }
   b->prev.over_lap = le_track_lap(e, t);
   if (st == LE_TRACK_EMPTY) {
     b->prev.lap = load_i32(&t->a_back_lap);
@@ -5911,6 +5934,16 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
 static void le_bounce_finish(le_engine* e, le_bounce_bundle* b, int32_t slot,
                              uint64_t frame) {
   const int32_t result = le_bounce_install(e, b, frame);
+  if (result != LE_OK && b->parked) {
+    /* It stopped the destination to wait: a refusal changes no track. */
+    le_track* t = &e->tracks[b->channel];
+    if (load_i32(&t->a_state) == LE_TRACK_STOPPED) {
+      le_plog_push(e, frame,
+                   (le_command){.code = LE_CMD_PLAY, .arg_i = b->channel});
+      store_i32(&t->a_state,
+                le_handoff_restore_state(e, b->channel, b->parked_state));
+    }
+  }
   atomic_store_explicit(&e->receipts[slot].result, result,
                         memory_order_release);
   /* One ack per command: an install of the empty side has run the Clear body
