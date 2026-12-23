@@ -327,6 +327,48 @@ void main() {
     expect(guards.active, isEmpty);
   });
 
+  test(
+    'a delete whose rename cannot be made durable keeps the session',
+    () async {
+      final before = await savedOldThenEdited();
+      final failing = SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        sessionsRoot: () async => root.path,
+        syncDirectory: (_) => throw const FileSystemException('I/O error'),
+      );
+
+      await expectLater(
+        failing.deleteSession('s-a'),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect((await repo().listSessions()).single.id, 's-a');
+      expect(snapshotOf(bundle()), before);
+    },
+  );
+
+  test('a read-only file does not stop a Duplicate, and the copy is durable '
+      'before and after it takes its name', () async {
+    await savedOldThenEdited();
+    final locked = layerPath(bundle())!;
+    Process.runSync('chmod', ['444', locked]);
+    final synced = <String>[];
+
+    final id = await SessionRepository(
+      guards: GuardRegistry(),
+      engine: engine,
+      sessionsRoot: () async => root.path,
+      syncDirectory: synced.add,
+    ).duplicateSession('s-a', 'Copy');
+
+    expect((await repo().read('${root.path}/$id')).session.name, 'Copy');
+    expect(synced.sublist(synced.length - 2), [
+      '${root.path}/$id.copying',
+      root.path,
+    ]);
+  });
+
   test('rename, move, duplicate and delete are refused during a shutdown, and '
       'change nothing', () async {
     final before = await savedOldThenEdited();
@@ -458,6 +500,34 @@ void main() {
       expect((await repo().listSessions()).single.name, 'Old');
       expect(rootEntries(), ['s-a']);
     });
+
+    test(
+      'so is one whose recordings are equal copies, without links',
+      () async {
+        await savedOldThenEdited();
+        final file = File(layerPath(bundle())!);
+        lay('${bundle()}.saving', {
+          file.path.substring(bundle().length + 1): file.readAsBytesSync(),
+        });
+
+        expect((await repo().listSessions()).single.name, 'Old');
+        expect(rootEntries(), ['s-a']);
+      },
+    );
+
+    test(
+      'a save cut while its manifest is written lists nothing new',
+      () async {
+        final stage = await stageOf();
+        lay('${bundle()}.saving', {
+          for (final MapEntry(:key, :value) in stage.entries)
+            if (key == Session.manifestName) '$key.tmp': [123] else key: value,
+        });
+
+        expect((await repo().listSessions()).single.name, 'Old');
+        expect(rootEntries(), hasLength(2));
+      },
+    );
 
     test('a good copy of a recording damaged in the session is kept', () async {
       await savedOldThenEdited();

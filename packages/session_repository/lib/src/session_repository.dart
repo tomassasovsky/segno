@@ -1114,40 +1114,62 @@ class SessionRepository {
     final parent = Directory(source).parent.path;
     final id = _reserveId(root, parent: parent);
     final target = Directory('$parent/$id');
+    // The source too: a save or a delete of it waits for the copy, so the
+    // copy never holds half of each.
+    await _copyBundle(
+      source,
+      target,
+      guarding: [source, target.path],
+      purpose: writePurpose,
+      name: () async {
+        await _requireFreeName(slug);
+        return slug;
+      },
+    );
+    return id;
+  }
+
+  /// Copies the bundle [source] to the reserved directory [target] under what
+  /// [name] answers once the audio is copied, holding a `sessionWrite` guard
+  /// on each of [guarding] meanwhile.
+  ///
+  /// Staged as a save is, the manifest last. A power cut leaves a stage the
+  /// next catalog read removes: [source] holds everything in it. A failure
+  /// removes the stage and [target], which are this copy's own.
+  Future<void> _copyBundle(
+    String source,
+    Directory target, {
+    required List<String> guarding,
+    required String purpose,
+    required Future<String> Function() name,
+  }) async {
     final stage = Directory('${target.path}$_copySuffix');
     final guards = <OperationGuard>[];
     _staging.add(stage.path);
     try {
-      // The source too: a save or a delete of it waits for the copy, so the
-      // copy never holds half of each.
-      for (final path in [source, target.path]) {
+      for (final path in guarding) {
         guards.add(
           _guards.enter(
             GuardKind.sessionWrite,
             GuardScope.internal(item: path),
-            purpose: writePurpose,
+            purpose: purpose,
           ),
         );
       }
-      // The manifest last. A power cut mid-copy leaves a stage the next
-      // catalog read removes: the source holds everything in it.
       await _copyDir(
         Directory(source),
         stage,
         skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
       );
-      await _requireFreeName(slug);
       _writeManifestNamed(
         from: '$source/${Session.manifestName}',
         to: '${stage.path}/${Session.manifestName}',
-        name: slug,
+        name: await name(),
       );
       debugOnDuplicateWrite?.call('${stage.path}/${Session.manifestName}');
+      _syncDirectory(stage.path, _directorySync);
       _publish(stage, target);
     } on Object {
-      // Everything in the reserved directory is this copy's own: remove it,
-      // so a failed Duplicate leaves neither a half bundle under the
-      // source's name nor an empty reservation. The source is untouched.
       _deleteStage(stage);
       if (target.existsSync()) target.deleteSync(recursive: true);
       rethrow;
@@ -1157,7 +1179,6 @@ class SessionRepository {
         guard.release();
       }
     }
-    return id;
   }
 
   /// Every file of the saved bundle [id], relative to its directory, the
@@ -1212,12 +1233,9 @@ class SessionRepository {
   /// Nothing reaches the engine; the live rig and every other bundle are
   /// untouched.
   ///
-  /// The copy follows Duplicate's rules: the reserved directory fills with
-  /// everything but the manifest, and the manifest, carrying the name, is
-  /// written last through a flushed temp file and a rename. A power cut
-  /// leaves an interrupted save that lists nowhere, never a half session,
-  /// and a failure removes the copy. It holds a `sessionWrite` guard on the
-  /// new bundle while it writes, so it is refused during a shutdown.
+  /// The copy follows Duplicate's rules ([_copyBundle]): a power cut or a
+  /// failure leaves no session, never half of one, and the backup is whole on
+  /// the drive. It is refused during a shutdown.
   ///
   /// Throws [ArgumentError] when [source] is not a bundle and [GuardRefused]
   /// when the guard table forbids the write.
@@ -1226,35 +1244,17 @@ class SessionRepository {
       throw ArgumentError.value(source, 'source', 'not a session bundle');
     }
     final root = await _rootPath();
-    final name = await _freeRestoredName(
-      _summaryOf(Directory(source), folder: null).name,
-    );
+    final name = _summaryOf(Directory(source), folder: null).name;
     final id = _reserveId(root);
     final target = Directory('$root/$id');
-    OperationGuard? guard;
-    try {
-      guard = _guards.enter(
-        GuardKind.sessionWrite,
-        GuardScope.internal(item: target.path),
-        purpose: name,
-      );
-      await _copyDir(
-        Directory(source),
-        target,
-        skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
-      );
-      _writeManifestNamed(
-        from: '$source/${Session.manifestName}',
-        to: '${target.path}/${Session.manifestName}',
-        name: name,
-      );
-      debugOnDuplicateWrite?.call('${target.path}/${Session.manifestName}');
-    } on Object {
-      if (target.existsSync()) target.deleteSync(recursive: true);
-      rethrow;
-    } finally {
-      guard?.release();
-    }
+    await _copyBundle(
+      source,
+      target,
+      guarding: [target.path],
+      purpose: name,
+      // After the copy: a save may have taken the name meanwhile.
+      name: () => _freeRestoredName(name),
+    );
     return id;
   }
 
@@ -1290,18 +1290,19 @@ class SessionRepository {
       if (entity is Directory) {
         await _copyDir(entity, Directory('${dst.path}/$name'));
       } else if (entity is File) {
-        final copy = await entity.copy('${dst.path}/$name');
-        final written = await copy.open(mode: FileMode.append);
-        try {
-          await written.flush();
-        } finally {
-          await written.close();
-        }
+        final copy = '${dst.path}/$name';
+        await entity.copy(copy);
+        await _flushFile(_storageIo, copy);
         debugOnDuplicateWrite?.call('${dst.path}/$name');
       }
     }
     _syncDirectory(dst.path, _directorySync);
   }
+
+  /// Flushes the file at [path] to the device, off the UI isolate. Static, so
+  /// the isolate's closure captures nothing else.
+  static Future<void> _flushFile(StorageIo io, String path) =>
+      Isolate.run(() => io.syncFile(path));
 
   /// Deletes the bundle [id] wherever it sits. A missing id is a no-op.
   ///
@@ -1314,7 +1315,13 @@ class SessionRepository {
     if (path == null) return;
     _guarded(path, () {
       final doomed = Directory(path).renameSync('$path$_deletingSuffix');
-      _syncDirectory(doomed.parent.path, _directorySync);
+      try {
+        _syncDirectory(doomed.parent.path, _directorySync);
+      } on Object {
+        // Reported as not deleted, so it must not be.
+        doomed.renameSync(path);
+        rethrow;
+      }
       try {
         debugOnSaveWrite?.call(doomed.path);
         doomed.deleteSync(recursive: true);
@@ -1854,10 +1861,13 @@ class SessionRepository {
     }
 
     final session = _sessionFrom(captured, tracks, chains, settings, name);
-    await File('$path/${Session.manifestName}').writeAsString(
+    // Under its name only once it is whole: that name says the bundle is.
+    final manifest = File('$path/${Session.manifestName}.tmp');
+    await manifest.writeAsString(
       const JsonEncoder.withIndent('  ').convert(session.toJson()),
       flush: true,
     );
+    manifest.renameSync('$path/${Session.manifestName}');
     debugOnSaveWrite?.call('$path/${Session.manifestName}');
     _syncDirectory(path, _directorySync);
     return session;
@@ -2203,8 +2213,8 @@ class SessionRepository {
       _publish(stage, live);
       return;
     }
-    // Held means the very file, which a save links: a file of the same name
-    // there can be damaged, and then this is the good one.
+    // Held means the very file, which a save links, or the same bytes: a file
+    // of the same name there can be damaged, and then this is the good one.
     final audio = Directory('$path/$audioFolder');
     final held = [
       if (live.existsSync())
@@ -2215,7 +2225,10 @@ class SessionRepository {
         audio.existsSync() &&
         audio.listSync().any(
           (file) => !held.any(
-            (other) => FileSystemEntity.identicalSync(file.path, other),
+            (other) =>
+                FileSystemEntity.identicalSync(file.path, other) ||
+                (_basename(other) == _basename(file.path) &&
+                    _sameBytes(File(file.path), File(other))),
           ),
         );
     if (!alone) {
@@ -2233,6 +2246,28 @@ class SessionRepository {
           ? live
           : Directory('$parent/${_reserveId(root.path, parent: parent)}'),
     );
+  }
+
+  /// Whether [a] and [b] hold the same bytes. Read on this isolate, a piece at
+  /// a time: only a save cut short where files cannot be linked, or over a
+  /// damaged one, asks.
+  static bool _sameBytes(File a, File b) {
+    if (a.lengthSync() != b.lengthSync()) return false;
+    final first = a.openSync();
+    final second = b.openSync();
+    try {
+      while (true) {
+        final x = first.readSync(1 << 20);
+        final y = second.readSync(1 << 20);
+        if (x.isEmpty) return y.isEmpty;
+        for (var i = 0; i < x.length; i++) {
+          if (x[i] != y[i]) return false;
+        }
+      }
+    } finally {
+      first.closeSync();
+      second.closeSync();
+    }
   }
 
   /// Whether [stage] is a whole bundle: a manifest this build reads, and

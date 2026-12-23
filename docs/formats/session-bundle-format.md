@@ -70,14 +70,14 @@ read ends what was interrupted:
 
 - A finished `<id>.saving` is put in place, whichever side of the renames the
   cut fell on.
-- An unfinished one never replaces anything. While it holds a recording that is
-  not the very file the session has, it is kept as an interrupted save (above), under the
+- An unfinished one never replaces anything. While it holds a recording the
+  session does not, compared by content, it is kept as an interrupted save (above), under the
   session's id if that is free and a new one otherwise. Nothing in the app
   shows it yet. With nothing of its own it is deleted.
 - `<id>.old` is put back when `<id>` is missing, and deleted beside a whole
   `<id>`.
 - `<id>.deleting`, the name a session takes while it is deleted, and
-  `<id>.copying`, an unfinished Duplicate, are deleted.
+  `<id>.copying`, an unfinished Duplicate or restore, are deleted.
 
 The stage is registered before it is created, so a catalog read during a
 save never takes it for a leftover. A failed second rename puts `<id>.old`
