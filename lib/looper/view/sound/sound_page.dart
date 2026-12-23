@@ -14,6 +14,7 @@ import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/rebuild_on.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -28,6 +29,7 @@ import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_ahead.dart';
 import 'package:segno/looper/view/sound/board/board_around.dart';
 import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_closeup.dart';
@@ -384,14 +386,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           opacity: 1,
         );
       }
-      final size = place.kind.size;
-      final scale = math.min(700 / size.height, 1.05);
-      return (
-        x: 420 - size.width * scale / 2,
-        y: 488 - size.height * scale / 2,
-        scale: scale,
-        opacity: 1,
-      );
+      return boardClosePose(place.kind.size);
     }
 
     for (final (i, place) in fresh.indexed) {
@@ -1340,6 +1335,27 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                   clipBehavior: Clip.none,
                   children: [
                     Positioned.fill(
+                      child: BoardAhead(
+                        pedals: [
+                          for (final section in _plan.sections)
+                            for (final run in _pedals)
+                              if (run.any(
+                                (pedal) => section.places.any(
+                                  (place) => place.id == pedal.id,
+                                ),
+                              ))
+                                run,
+                        ],
+                        resting:
+                            !behind &&
+                            !_shelfOpen &&
+                            !_menuOpen &&
+                            returning == null &&
+                            held == null &&
+                            !_reduced,
+                      ),
+                    ),
+                    Positioned.fill(
                       child: Listener(
                         behavior: HitTestBehavior.opaque,
                         onPointerDown: (_) => _downOnFloor = !behind,
@@ -1388,11 +1404,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         close: true,
                       ),
                     if (closeUp != null)
-                      Positioned(
-                        left: 800,
-                        top: 112,
-                        width: 1080,
-                        height: 740,
+                      Positioned.fromRect(
+                        // Without a key the header takes its place in this list
+                        // when it goes, and is built again from nothing.
+                        key: const ValueKey('board_controls'),
+                        rect: boardCloseUpPlace,
                         child: _SlideIn(
                           open: close,
                           still: still,
@@ -1534,17 +1550,27 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         still: still,
                         one: ExcludeFocus(
                           excluding: _shelfOpen,
-                          child: BoardStrip(
-                            key: _strip,
-                            groups: _groups,
-                            selected: spot,
-                            levels: _levels,
-                            held: held != null,
-                            target: _overTile,
-                            got: _got,
-                            onTap: _tapTile,
-                            onLevel: _edits.setLevel,
-                            onLevelKept: _edits.keepLevel,
+                          child: RebuildOn(
+                            values: [
+                              rig,
+                              spot,
+                              _levels,
+                              held != null,
+                              _overTile,
+                              _got,
+                            ],
+                            builder: (context) => BoardStrip(
+                              key: _strip,
+                              groups: _groups,
+                              selected: spot,
+                              levels: _levels,
+                              held: held != null,
+                              target: _overTile,
+                              got: _got,
+                              onTap: _tapTile,
+                              onLevel: _edits.setLevel,
+                              onLevelKept: _edits.keepLevel,
+                            ),
                           ),
                         ),
                         two: BoardThumbs(
