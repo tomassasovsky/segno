@@ -175,14 +175,13 @@ Future<void> _nameSession(
         return l10n.sessionNameDuplicate(slug);
       }
       await run(raw);
+      final result = session.state;
       // Internal's space is read on occasions only: read it as a save fails,
       // for what the sheet says about it.
-      if (session.state.error == SessionError.saveFailed) {
-        await storage.refresh();
-      }
+      if (result.error == SessionError.saveFailed) await storage.refresh();
       return _refusalOf(
         l10n,
-        session.state,
+        result,
         taken: l10n.sessionNameDuplicate(slug),
         lowInternalSpace: storage.state.lowInternalSpace,
       );
