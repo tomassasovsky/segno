@@ -651,7 +651,7 @@ static void test_stem_of_a_jump_into_an_unfinished_pass(void) {
       CHECK(le_engine_record(e, 0) == LE_OK);
     }
     sst_run(e, 0, 0.0f, 2 * SST_LEN, 1);
-    sst_expect(jumps[k], sst_finish(e, dir, 0), 
+    sst_expect(jumps[k], sst_finish(e, dir, 0),
                k >= 5 ? SST_EXACT : SST_FAILED);
     le_engine_destroy(e);
   }
