@@ -1555,7 +1555,7 @@ void main() {
             expect(transport.lastFrame!.colorFor(PedalButton.track3), ledWhite);
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             await Future<void>.delayed(const Duration(milliseconds: 1000));
             expect(fills(), isEmpty);
             verifyNever(() => looper.clear(channel: any(named: 'channel')));
@@ -1714,11 +1714,11 @@ void main() {
             transport.press(PedalButton.track3, down: true);
             await pumpEventQueue();
             await Future<void>.delayed(const Duration(milliseconds: 450));
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             // Released early: the fill ends and the pill reads as before.
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             expect(fills().last, const ClearHoldMessage());
           },
         );
@@ -2208,11 +2208,11 @@ void main() {
         expect(await settings.loadPedalSetup(), now.encode());
       });
 
-      test('a press of a pedal lit in the pressed colour blinks dark, '
-          'whatever that colour is', () async {
+      test('a press of a pedal lit in the pressed colour keeps it lit in '
+          'that colour', () async {
         await cubit.load();
         cubit.changePedalLights(
-          (lights) => lights.withColour(PedalLight.pressed, ledGreen),
+          (lights) => lights.withColour(PedalLight.pressed, ledRed),
         );
         setEngine(
           _tracksWith(const [
@@ -2220,10 +2220,11 @@ void main() {
           ]),
         );
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledGreen);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: true);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledDark);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
       });
@@ -2662,70 +2663,174 @@ void main() {
         verifyNever(() => looper.undo(channel: any(named: 'channel')));
       });
 
-      test('assignment alone stays dark; live Mute state drives LED', () async {
+      test(
+        'an on/off function stays dark while off; live Mute drives LED',
+        () async {
+          await assign(
+            PedalButton.track1,
+            const ControlGesturePair(
+              press: TrackOperationAction(
+                operation: TrackOperation.mute,
+                scope: SelectedTrackScope(),
+              ),
+            ),
+          );
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+          setEngine(_tracksWith(const [Track(muted: true)]));
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
+          cubit.selectTrack(1);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        },
+      );
+
+      test('every assigned pedal lights in its own colour, dimmer where '
+          'it does its usual job, and an unassigned one stays dark', () async {
+        // The default map: transport, modes and one-off commands.
+        var setup = PedalSetup.fresh;
+        setup = setup.withCustom(
+          PedalButton.track4,
+          bank: 0,
+          pair: ControlGesturePair.empty,
+        );
+        await cubit.setPedalSetup(setup);
+        setEngine(_emptyTracks());
+        cubit.setMode(InteractionMode.custom);
+        await pumpEventQueue();
+        final frame = transport.lastFrame!;
+        for (final button in [
+          PedalButton.recPlay,
+          PedalButton.stop,
+          PedalButton.undo,
+          PedalButton.clear,
+          PedalButton.bank,
+          PedalButton.track1,
+          PedalButton.track2,
+          PedalButton.track3,
+        ]) {
+          expect(frame.isLit(button), isTrue, reason: button.name);
+          final own = const PedalColours().of(button)!;
+          final usual = const {
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.bank,
+          }.contains(button);
+          expect(
+            frame.colorFor(button),
+            usual ? PedalColor(own.r ~/ 2, own.g ~/ 2, own.b ~/ 2) : own,
+            reason: button.name,
+          );
+        }
+        expect(frame.isLit(PedalButton.track4), isFalse);
+      });
+
+      test('Record/Play shows the loop on whichever pedal it is', () async {
+        await assign(
+          PedalButton.track2,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPlay),
+          ),
+        );
+        for (final (state, colour) in [
+          (TrackState.recording, ledRed),
+          (TrackState.overdubbing, ledAmber),
+          (TrackState.playing, ledGreen),
+          (TrackState.stopped, const PedalColours().of(PedalButton.track2)!),
+        ]) {
+          setEngine(_tracksWith([Track(state: state, lengthFrames: 48000)]));
+          await pumpEventQueue();
+          expect(
+            transport.lastFrame!.colorFor(PedalButton.track2),
+            colour,
+            reason: state.name,
+          );
+        }
+      });
+
+      test('a Hold with no on and off leaves the Press on/off light', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
             press: TrackOperationAction(
               operation: TrackOperation.mute,
-              scope: SelectedTrackScope(),
+              scope: FixedTrackScope(0),
             ),
+            hold: CommandAction(ControlCommand.tapTempo),
           ),
         );
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        when(() => looper.tapTempo()).thenReturn(EngineResult.ok);
         setEngine(_tracksWith(const [Track(muted: true)]));
+        transport.press(PedalButton.track1, down: true);
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-        cubit.selectTrack(1);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        setEngine(_tracksWith(const [Track()]));
         await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isFalse);
       });
 
-      test('refused Custom Record/Play lights only while held', () async {
-        await assign(
-          PedalButton.stop,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.recordPlay),
-          ),
-        );
-        when(() => looper.record(channel: any(named: 'channel')))
-            .thenReturn(EngineResult.notReady);
+      test(
+        'a refused Custom Record/Play goes back to the pedal own colour',
+        () async {
+          await assign(
+            PedalButton.stop,
+            const ControlGesturePair(
+              press: CommandAction(ControlCommand.recordPlay),
+            ),
+          );
+          when(() => looper.record(channel: any(named: 'channel')))
+              .thenReturn(EngineResult.notReady);
 
-        transport.press(PedalButton.stop, down: true);
-        await pumpEventQueue();
+          transport.press(PedalButton.stop, down: true);
+          await pumpEventQueue();
 
-        verify(() => looper.record(channel: any(named: 'channel'))).called(1);
-        // Every press lights at once, refused or not; release darkens it.
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-        transport.press(PedalButton.stop, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
-      });
+          verify(() => looper.record(channel: any(named: 'channel'))).called(1);
+          // Every press lights at once, refused or not.
+          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+          transport.press(PedalButton.stop, down: false);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(
+            transport.lastFrame?.colorFor(PedalButton.stop),
+            const PedalColours().of(PedalButton.stop),
+          );
+        },
+      );
 
-      test('refused Custom Clear All lights only while held', () async {
-        await assign(
-          PedalButton.stop,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.clearAll),
-          ),
-        );
-        setEngine(
-          _tracksWith(const [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-          ]),
-        );
-        when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
+      test(
+        'a refused Custom Clear All goes back to the pedal own colour',
+        () async {
+          await assign(
+            PedalButton.stop,
+            const ControlGesturePair(
+              press: CommandAction(ControlCommand.clearAll),
+            ),
+          );
+          setEngine(
+            _tracksWith(const [
+              Track(state: TrackState.playing, lengthFrames: 48000),
+            ]),
+          );
+          when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
 
-        transport.press(PedalButton.stop, down: true);
-        await pumpEventQueue();
+          transport.press(PedalButton.stop, down: true);
+          await pumpEventQueue();
 
-        verify(() => looper.clearAll([0])).called(1);
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-        transport.press(PedalButton.stop, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
-      });
+          verify(() => looper.clearAll([0])).called(1);
+          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+          transport.press(PedalButton.stop, down: false);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(
+            transport.lastFrame?.colorFor(PedalButton.stop),
+            const PedalColours().of(PedalButton.stop),
+          );
+        },
+      );
 
       test(
         'normal Stop lights while held, refused or not; link loss clears it',
@@ -6744,35 +6849,21 @@ void main() {
             PedalButton.track3,
             PedalButton.mode,
           ]) {
-            final before = transport.lastFrame!;
             transport.press(button, down: true);
             await pumpEventQueue();
             final held = transport.lastFrame!;
             transport.press(button, down: false);
             await pumpEventQueue();
-            bool litWhite(PedalStateFrame frame) =>
-                frame.isLit(button) &&
-                hidesPressFlash(frame.colorFor(button), ledWhite);
             expect(held.isLit(button), isTrue, reason: '$mode $button');
-            expect(
-              held.colorFor(button),
-              // A pedal lit white before the press blinks dark.
-              litWhite(before) ? ledDark : ledWhite,
-              reason: '$mode $button',
-            );
+            expect(held.colorFor(button), ledWhite, reason: '$mode $button');
           }
         }
-        // MODE is always lit, white in Tracks; its press blinks dark, then
-        // shows its white again while held.
+        // MODE is always lit, red in Tracks; its press flashes white.
         cubit.setMode(InteractionMode.record);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
+        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledRed);
         transport.press(PedalButton.mode, down: true);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledDark);
-        await Future<void>.delayed(
-          ControlCubit.pressBlinkTime + const Duration(milliseconds: 40),
-        );
         expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
         transport.press(PedalButton.mode, down: false);
         await pumpEventQueue();
