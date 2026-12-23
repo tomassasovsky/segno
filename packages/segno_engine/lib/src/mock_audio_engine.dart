@@ -1540,6 +1540,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+
+  @override
   EngineResult crownPrimary({required int channel}) {
     final result = _requireRunning();
     if (!result.isOk) return result;

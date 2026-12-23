@@ -271,6 +271,27 @@ static inline int32_t le_reclock_whole_beats(int32_t base, int32_t beats,
   return (int32_t)kept;
 }
 
+/* Whether the take on [ch] can be Sync's or Band's timing track as the rig
+ * is: every other take is 1/2, 1, 2 or 4 times it, and the shared loop's
+ * `beats` come out whole over it, so the tempo stays. `lens` and `laps` are
+ * each track's length (0: no take) and the loop it was recorded on. *out is
+ * the beats the new loop holds, 0 without a grid. Shared by the control gate
+ * and the callback. */
+static inline int le_timing_fits(int32_t mode, int32_t ch, const int32_t* lens,
+                                 const int32_t* laps, int32_t count,
+                                 int32_t beats, int32_t* out) {
+  *out = 0;
+  if (lens[ch] <= 0) return 0;
+  for (int32_t c = 0; c < count; ++c) {
+    if (!le_mode_take_fits(mode, lens[ch], laps[ch], lens[c], laps[c])) {
+      return 0;
+    }
+  }
+  if (beats <= 0 || laps[ch] <= 0) return 1;
+  *out = le_reclock_whole_beats(laps[ch], beats, lens[ch]);
+  return *out > 0;
+}
+
 /* The one verdict for a new length `len`, shared by control admission (its
  * effective view) and the callback recheck (the applied rig), so the two can
  * only disagree when the rig changed in between. `others`: another track holds

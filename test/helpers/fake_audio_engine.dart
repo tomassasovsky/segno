@@ -1044,6 +1044,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// What [timingTrackGate] answers for each channel; open when unset.
+  final Map<int, LooperModeGate> timingTrackGates = {};
+
+  @override
+  LooperModeGate timingTrackGate({required int channel}) =>
+      timingTrackGates[channel] ?? LooperModeGate.open;
+
   /// The last channel passed to [crownPrimary].
   int? lastCrownedChannel;
 

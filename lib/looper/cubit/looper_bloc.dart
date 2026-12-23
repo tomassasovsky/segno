@@ -674,9 +674,6 @@ class LooperBloc({
       );
     });
     on<LooperCutSoundPressed>((_, _) => _repository.cutSound());
-    on<LooperCrownPrimaryPressed>(
-      (event, _) => _repository.crownPrimary(channel: event.channel),
-    );
     on<LooperPlayAllPressed>((_, _) {
       final looper = state;
       final content = looper.tracks.where((track) => track.hasContent);

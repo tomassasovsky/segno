@@ -109,6 +109,8 @@ void main() {
     recordStartCaptureLocked = false;
     recordStartRecoveryRequired = false;
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+        .thenReturn(LooperModeGate.open);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;
@@ -406,6 +408,89 @@ void main() {
 
   /// The whole screen: the page and any sheet over it.
   final screen = find.byType(Navigator);
+
+  // Timing source (SEG-94): the list, what a take in progress does to it, and
+  // the question while loops play.
+  group('Timing source', () {
+    LooperState rig({TrackState last = TrackState.playing}) => LooperState(
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 384000),
+        const Track(
+          channel: 1,
+          state: TrackState.playing,
+          lengthFrames: 192000,
+        ),
+        const Track(
+          channel: 2,
+          state: TrackState.playing,
+          lengthFrames: 768000,
+        ),
+        Track(channel: 3, state: last, lengthFrames: 384000),
+        for (var i = 4; i < 8; i++) Track(channel: i),
+      ],
+      transport: const TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        masterLengthFrames: 384000,
+        loopBars: 4,
+        loopBeats: 16,
+        looperMode: LooperMode.sync,
+        primaryTrack: 0,
+        primaryDesignation: 0,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
+    );
+
+    void gates(LooperModeGate gate, {LooperModeGate? second}) {
+      when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+          .thenReturn(gate);
+      when(() => repository.timingTrackGate(channel: 1))
+          .thenReturn(second ?? gate);
+    }
+
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      final suffix = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('the list and the question $locale', (tester) async {
+        gates(LooperModeGate.playing, second: LooperModeGate.spans);
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          state: rig(),
+          locale: locale,
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('loop_timing_track_2')),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_timing_source$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_timing_track_2')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_timing_switch$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    testWidgets('a take in progress', (tester) async {
+      gates(LooperModeGate.capturing);
+      await pump(
+        tester,
+        page: LoopSettingsTab.mode,
+        state: rig(last: TrackState.overdubbing),
+      );
+      await tester.ensureVisible(find.byKey(const Key('loop_timing_track_2')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_timing_take.png'),
+      );
+    }, skip: !rendersScreenshots);
+  });
 
   // Loop mode (SEG-195, SEG-158): a refused card drawn as refused, the sheet
   // that asks for each cause, and the line after a switch.

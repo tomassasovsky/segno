@@ -10899,6 +10899,39 @@
     "@setupLoopFollowOff": {
         "description": "Setup > Loop: loops keep their recorded speed"
     },
+    "loopTimingSourceTitle": "Timing source",
+    "@loopTimingSourceTitle": {
+        "description": "Setup > Loop, Sync and Band: the block that picks the track the others follow."
+    },
+    "loopTimingSourceHelp": "Sync and Band follow this recorded track. Recordings keep their length.",
+    "@loopTimingSourceHelp": {
+        "description": "Setup > Loop: the help under Timing source."
+    },
+    "loopTimingSourceRecordFirst": "Record an empty track before using it for timing.",
+    "@loopTimingSourceRecordFirst": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track is empty."
+    },
+    "loopTimingSourceUnfitWhy": "A dimmed recording doesn’t fit the lengths of the others.",
+    "@loopTimingSourceUnfitWhy": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track cannot set the timing."
+    },
+    "loopTimingSwitchTitle": "Use {track} for timing?",
+    "@loopTimingSwitchTitle": {
+        "description": "The question before the timing source moves while loops play.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopTimingSwitchBody": "Stop playing tracks and switch the timing source. Recordings keep their length.",
+    "@loopTimingSwitchBody": {
+        "description": "Under loopTimingSwitchTitle."
+    },
+    "loopTimingSwitchConfirm": "Stop and switch",
+    "@loopTimingSwitchConfirm": {
+        "description": "The button that stops the loops and moves the timing source."
+    },
     "setupLoopTracksTitle": "Each track",
     "@setupLoopTracksTitle": {
         "description": "Setup > Loop: the block that opens one track's own settings"

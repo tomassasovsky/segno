@@ -62,8 +62,10 @@ typedef enum le_perf_log_code {
                                * captured nothing logs LE_PLOG_RECORD_ABORT
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
-                                     * — first record finalize, or a session
-                                     * commit/import. lock_log arm: len =
+                                     * — first record finalize, a session
+                                     * commit/import or a new timing track —
+                                     * or the clock goes on from the top after
+                                     * a hold (316). lock_log arm: len =
                                      * length in frames (aliases arg_i), and
                                      * position, where the clock goes on from
                                      * (events.log version 21, SEG-226; 0 in

@@ -2211,6 +2211,13 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  LooperModeGate timingTrackGate({required int channel}) {
+    _checkAlive();
+    final code = le_engine_timing_track_gate(_engine, channel);
+    return code < 0 ? LooperModeGate.open : LooperModeGate.fromCode(code);
+  }
+
+  @override
   EngineResult crownPrimary({required int channel}) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_crown_primary(_engine, channel));

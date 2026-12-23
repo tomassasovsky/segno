@@ -4865,15 +4865,9 @@ int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode) {
   return (int32_t)best;
 }
 
-int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {
-    return LE_ERR_INVALID;
-  }
-  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
-    return LE_ERR_NOT_RUNNING;
-  }
-  if (mode == load_i32(&engine->a_looper_mode)) return LE_MODE_GATE_OPEN;
+/* What a take, a count-in or an armed action says to a command that sets the
+ * shared loop again: CAPTURING, QUEUED, or OPEN when none stands in the way. */
+static int32_t le_reclock_gate(le_engine* engine) {
   le_engine_drain_events(engine);
   if (load_i32(&engine->a_counting_in)) return LE_MODE_GATE_CAPTURING;
   for (int32_t c = 0; c < engine->track_count; ++c) {
@@ -4910,7 +4904,11 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
       return LE_MODE_GATE_QUEUED;
     }
   }
-  if (!le_spans_fit_mode(engine, mode)) return LE_MODE_GATE_SPANS;
+  return LE_MODE_GATE_OPEN;
+}
+
+/* PLAYING when a take plays, which that command stops first; else OPEN. */
+static int32_t le_playing_gate(le_engine* engine) {
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     /* Effective on BOTH halves: le_restore_clear does not publish the length
@@ -4921,6 +4919,21 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
     }
   }
   return LE_MODE_GATE_OPEN;
+}
+
+int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  if (mode == load_i32(&engine->a_looper_mode)) return LE_MODE_GATE_OPEN;
+  const int32_t busy = le_reclock_gate(engine);
+  if (busy != LE_MODE_GATE_OPEN) return busy;
+  if (!le_spans_fit_mode(engine, mode)) return LE_MODE_GATE_SPANS;
+  return le_playing_gate(engine);
 }
 
 static int32_t le_post_clock_command(le_engine* engine, int32_t code,
@@ -4964,9 +4977,39 @@ int32_t le_engine_set_looper_mode_with_presets(
 
 /* ---- primary track / Sync + Band (B3/B3b, D16/D18) ---- */
 
+int32_t le_engine_timing_track_gate(le_engine* engine, int32_t channel) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  const int32_t mode = load_i32(&engine->a_looper_mode);
+  if ((mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) ||
+      load_i32(&engine->a_primary_track) == channel) {
+    return LE_MODE_GATE_OPEN;
+  }
+  int32_t lens[LE_MAX_TRACKS], laps[LE_MAX_TRACKS];
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    lens[c] = le_effective_len(&engine->tracks[c]);
+    laps[c] = le_effective_lap(engine, &engine->tracks[c]);
+  }
+  if (lens[channel] <= 0) return LE_MODE_GATE_OPEN; /* only the designation */
+  const int32_t busy = le_reclock_gate(engine);
+  if (busy != LE_MODE_GATE_OPEN) return busy;
+  int32_t beats = 0;
+  if (!le_timing_fits(mode, channel, lens, laps, engine->track_count,
+                      load_i32(&engine->a_loop_beats), &beats)) {
+    return LE_MODE_GATE_SPANS;
+  }
+  return le_playing_gate(engine);
+}
+
 int32_t le_engine_crown_primary(le_engine* engine, int32_t channel) {
   if (engine == NULL) return LE_ERR_INVALID;
   if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  const int32_t gate = le_engine_timing_track_gate(engine, channel);
+  if (gate == LE_MODE_GATE_CAPTURING || gate == LE_MODE_GATE_QUEUED ||
+      gate == LE_MODE_GATE_SPANS) return LE_ERR_INVALID;
   return le_post_clock_command(engine, LE_CMD_CROWN_PRIMARY, channel);
 }
 
