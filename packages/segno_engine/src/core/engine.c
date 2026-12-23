@@ -982,7 +982,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   le_clock_lock_reset(engine);
   engine->clock_action = 0;
   engine->clock_launch = 0;
-  engine->clock_bar_n = -1;
+  engine->clock_wait = 0;
   engine->clock_resume = 0u;
   engine->clock_ending = 0;
   atomic_store_explicit(&engine->a_clock_resume_mask, 0u, memory_order_relaxed);

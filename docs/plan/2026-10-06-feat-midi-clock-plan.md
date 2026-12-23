@@ -518,7 +518,8 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
     across a gap.
 - **Receive latency (review M10).** Segno's audio leaves the converter
   `L_out` after the block that renders it (`L_out` = negotiated playback
-  period × periods / rate, the same value D7 uses). A Start whose downbeat
+  period × periods / rate, or on ALSA the start threshold, as Part 4 found; the
+  same value D7 uses). A Start whose downbeat
   pulse is `d` frames in the past at block start sets the shared clock to
   position `d + L_out` (Continue: the resume position plus that), so
   Segno's output, not its block, lands on the master's downbeat. What
@@ -1273,16 +1274,24 @@ As built (SEG-66, stacked on #2242):
   empty, so there is no separate held flag: Song Position with nothing to
   resume is ignored without being counted.
 - A count-in take begins at the Start's downbeat in place of its own count.
-  It is not dropped.
+  It is not dropped. What is pressed, armed or counted to its end between the
+  byte and the downbeat begins on the downbeat too, so that no take is ended
+  as it starts; without a pulse for 250 ms it begins without one.
 - Song plays one section on Start, and Band its primary and one: a section
   waiting to record, else one waiting to play, sounding, in the resume set or
   heard last, else the first with content.
 - A Start whose downbeat comes while the follower still acquires (a master
-  that sends no clock while stopped) places the loops by arrival times, and
-  counts the downbeat's pulse so the phase lock holds to it once Synced.
+  that sends no clock while stopped) places the loops by arrival times. The
+  follower keeps the downbeat's place in its count (`le_clock_follow.mark`)
+  when it corrects the count, so the phase lock holds to it once Synced.
+- A crowned primary recorded again and ended by the clock after more than one
+  loop becomes 2 or 4 loops long, so that nothing is cut. Sync's own lengths
+  and Band's handoff are then off until it is one loop again, as with any
+  crown on a longer track.
 - A Continue while the loops run moves nothing; it only closes captures.
-- `L_out` is the negotiated playback period times the periods, at the
-  engine's rate, reported when the device opens. A retime (Part 3b) keeps it
+- `L_out` is what the playback buffer holds ahead of the output: the period
+  times the periods, or on ALSA the start threshold the duplex loop keeps it
+  at (two periods, or half the ring). A retime (Part 3b) keeps it
   as a time: it is another part of a lap at another tempo.
 - `events.log` version 23. The tracks a Start, Stop or Continue moves log
   their own Play, Stop or 329; the renderer reads 348 for the shared clock's

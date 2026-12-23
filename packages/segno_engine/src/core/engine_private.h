@@ -3545,10 +3545,11 @@ struct le_engine {
   int32_t clock_action;      /* the byte (0xFA, 0xFB) before its downbeat, 0 */
   int32_t clock_launch;      /* the byte after it, until the loops start, 0 */
   uint64_t clock_bar_ns;     /* the downbeat pulse's time... */
-  int64_t clock_bar_k;       /* ...its index in clock_follow.pulses... */
-  int32_t clock_bar_n;       /* ...and the pulses received since, counted
-                              * until the follower's own count is settled
-                              * (-1: it is, or there is no downbeat) */
+  int64_t clock_bar_k;       /* ...and its index in clock_follow.pulses, kept
+                              * right by clock_follow.mark */
+  int32_t clock_wait;        /* 1 from the byte until the loops start (or no
+                              * pulse has come): takes begun now begin then */
+  uint64_t clock_wait_ns;    /* when the byte was drained */
   uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
                               * any is set the stopped rig keeps its place */
   int32_t clock_ending;      /* the clock is ending a take: keep all of it */

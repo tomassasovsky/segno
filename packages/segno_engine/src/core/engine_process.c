@@ -799,9 +799,18 @@ static int le_launch_remove(le_engine* e, int32_t ch) {
   return 1;
 }
 
+/* count_in_total of a launch table that counts nothing: it waits for an
+ * external clock's downbeat. */
+#define LE_CLOCK_HELD_TAKES INT32_MAX
+
 static int le_launch_defer(le_engine* e, int32_t ch, int action) {
   if (e->launch_committing) return 0;
   if (le_launch_remove(e, ch)) return 1;
+  if (e->count_in_total == 0 && e->clock_wait) {
+    /* An external Start or Continue is a moment from its downbeat: this
+     * begins there with the loops (le_clock_wait_end). */
+    e->count_in_total = LE_CLOCK_HELD_TAKES;
+  }
   if (e->count_in_total == 0) {
     /* Only a capture counts in. Playing back what is already recorded has
      * nothing to come in on time for, so a stopped Play starts at once; it
@@ -2723,9 +2732,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
       le_track_set_len(t, k * base);
     }
   } else if (le_is_reestablishing_primary(e, ch) &&
-             !(e->clock_ending && t->record_pos > base)) {
+             !(e->clock_ending && t->record_pos - t->record_start > base)) {
     /* BUG 4: the primary re-recording over a master a sibling kept alive —
-     * always exactly one base loop, e->clock.length untouched. */
+     * always exactly one base loop, e->clock.length untouched. One the
+     * external clock ended keeps what it recorded past the loop's end: folded
+     * into the start it left empty, or in the longer length below. */
+    sync_fold = e->clock_ending;
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
@@ -5510,12 +5522,12 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
 }
 
 /* Follow Play/Stop (engine_clock_transport.inc). */
-static int le_clock_press_releases(int32_t code);
+static int le_clock_press_releases(const le_engine* e, int32_t code);
 static void le_clock_hold_release(le_engine* e, uint64_t frame);
 static void le_clock_transport_reset(le_engine* e, uint64_t frame);
 
 static void apply_command(le_engine* e, const le_command* cmd, uint64_t frame) {
-  if (e->clock_resume != 0u && le_clock_press_releases(cmd->code)) {
+  if (e->clock_resume != 0u && le_clock_press_releases(e, cmd->code)) {
     le_clock_hold_release(e, frame);
   }
   apply_command_image(e, cmd, frame, 0);
@@ -8137,7 +8149,9 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on,
     return;
   }
 
-  if (e->count_in_total > 0) {
+  if (e->count_in_total > 0 && e->clock_wait) {
+    /* The external clock's downbeat ends the count, not its own beats. */
+  } else if (e->count_in_total > 0) {
     /* Counting in: beats render from their index against the frozen nominal
      * fpb (no accumulation drift), audible in every mode but OFF. */
     if (e->count_in_beat < e->count_in_beats &&
@@ -8180,13 +8194,18 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on,
         if (bpm > 0.0f) {
           const int32_t fpb = (int32_t)llround(60.0 * (double)sr / (double)bpm);
           e->click_free_fpb = fpb > 0 ? fpb : 1;
-          /* A take an external Start began has its beats on the clock's. */
-          e->click_free_frame = e->click_free_lead % e->click_free_fpb;
-          e->click_free_lead = 0;
           const int32_t num = load_i32(&e->a_ts_num);
           trigger_click(e, e->click_free_beat == 0);
           store_i32(&e->a_current_beat,
                     num > 0 ? e->click_free_beat % num : 0);
+          /* After an external Start the beats are the clock's: the downbeat
+           * was this long ago. */
+          e->click_free_frame = e->click_free_lead % e->click_free_fpb;
+          if (num > 0) {
+            e->click_free_beat = (e->click_free_beat +
+                                  e->click_free_lead / e->click_free_fpb) % num;
+          }
+          e->click_free_lead = 0;
         } else {
           e->click_free_fpb = 0; /* no tempo: nothing to click against */
         }
@@ -12116,9 +12135,9 @@ static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns) {
     /* No phase is carried across a gap (D4). A Start is no gap: its pulses
      * are counted from the downbeat while the follower still acquires. */
     if (events & (LE_CLOCK_EVENT_LOST | LE_CLOCK_EVENT_WAITING)) {
-      e->clock_bar_n = -1;
+      e->clock_follow.mark = 0u;
     }
-    if (e->clock_bar_n < 0) le_clock_lock_drop(e);
+    if (e->clock_follow.mark == 0u) le_clock_lock_drop(e);
   }
   if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_REACQUIRED)) {
     e->clock_tempo_pulses = f->pulses; /* the first write is a beat on */
@@ -12549,7 +12568,7 @@ static void le_clock_lock_step(le_engine* e, uint64_t frame) {
   const le_clock_follow* f = &e->clock_follow;
   le_clock_transport_step(e, t_ns, frame);
   if (f->state != LE_CLOCK_FOLLOW_SYNCED) {
-    if (e->clock_bar_n < 0) le_clock_lock_drop(e);
+    if (f->mark == 0u) le_clock_lock_drop(e);
     return;
   }
   const int32_t mode = load_i32(&e->a_looper_mode);

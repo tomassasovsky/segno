@@ -10,6 +10,10 @@
  * would be had they started on the downbeat, plus the output's latency, so
  * that what leaves the output is on the master's beat (D4).
  *
+ * A take begun meanwhile (a press, an arm, the end of a count-in) waits in
+ * the launch table and begins with them. Without a pulse for a quarter of a
+ * second it waits no longer.
+ *
  * No capture is cut or dropped: a take ends as a Stop press would end it, but
  * in Sync and Band it keeps the length that holds all of it. */
 
@@ -26,12 +30,13 @@ static void le_clock_set_resume(le_engine* e, uint32_t mask) {
 
 /* Commands that start something, or replace the rig's loops. Made while a
  * Stop's place is held, they forget it and act on a rig stopped as usual. */
-static int le_clock_press_releases(int32_t code) {
+static int le_clock_press_releases(const le_engine* e, int32_t code) {
   switch (code) {
     case LE_CMD_RECORD:
     case LE_CMD_RECORD_IMAGE:
     case LE_CMD_ARM:
     case LE_CMD_PLAY:
+      return !e->clock_wait; /* else it begins with the loops */
     case LE_CMD_REDO_FROM_EMPTY:
     case LE_CMD_RESTORE_CLEAR:
     case LE_CMD_COMMIT_SESSION:
@@ -55,11 +60,20 @@ static void le_clock_hold_release(le_engine* e, uint64_t frame) {
   }
 }
 
+/* The downbeat came, or is not waited for any more: takes held for it begin. */
+static void le_clock_wait_end(le_engine* e, uint64_t frame) {
+  e->clock_wait = 0;
+  if (e->count_in_total != LE_CLOCK_HELD_TAKES) return;
+  le_clock_hold_release(e, frame);
+  le_count_in_commit(e, frame);
+}
+
 /* The source changed, or Follow Play/Stop went off. */
 static void le_clock_transport_reset(le_engine* e, uint64_t frame) {
   e->clock_action = 0;
   e->clock_launch = 0;
-  e->clock_bar_n = -1;
+  e->clock_follow.mark = 0u;
+  le_clock_wait_end(e, frame);
   le_clock_hold_release(e, frame);
 }
 
@@ -81,10 +95,8 @@ static uint32_t le_clock_pulse(le_engine* e, uint64_t t_ns) {
     e->clock_launch = e->clock_action;
     e->clock_action = 0;
     e->clock_bar_ns = t_ns;
-    e->clock_bar_n = 0;
     e->clock_bar_k = (int64_t)f->pulses - 1;
-  } else if (e->clock_bar_n >= 0) {
-    e->clock_bar_n++;
+    f->mark = f->pulses;
   }
   return events;
 }
@@ -107,6 +119,8 @@ static void le_clock_close_captures(le_engine* e, uint64_t frame) {
       le_consume_pending_mutes(e, t, LE_TRACK_PLAYING, 1, frame);
     } else if (e->clock.length > 0) {
       finalize_new_track(e, t, LE_TRACK_PLAYING, frame, 1);
+    } else if (t->bar_end_state > 0) {
+      t->bar_end_state = LE_TRACK_PLAYING + 1; /* its bar line is set */
     } else if (!le_take_snap_press(e, t, c, LE_TRACK_PLAYING)) {
       request_master_finalize(e, t, LE_TRACK_PLAYING, frame);
     }
@@ -117,7 +131,8 @@ static void le_clock_close_captures(le_engine* e, uint64_t frame) {
 static void le_clock_stop(le_engine* e, uint64_t frame) {
   e->clock_action = 0;
   e->clock_launch = 0;
-  e->clock_bar_n = -1;
+  e->clock_wait = 0;
+  e->clock_follow.mark = 0u;
   le_clock_lock_drop(e);
   if (e->count_in_total > 0) le_count_in_reset(e);
   le_song_cancel(e);
@@ -142,6 +157,11 @@ static void le_clock_stop(le_engine* e, uint64_t frame) {
     /* A take already closing into playback ends stopped too. */
     t->xfade_end_state = LE_TRACK_STOPPED;
     t->snap_end_state = LE_TRACK_STOPPED;
+    if (st == LE_TRACK_RECORDING && t->bar_end_state > 0) {
+      /* It already runs to its bar line, whatever became of the clock. */
+      t->bar_end_state = LE_TRACK_STOPPED + 1;
+      continue;
+    }
     le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = c});
     handle_stop(e, c, frame);
   }
@@ -158,6 +178,8 @@ static void le_clock_transport_byte(le_engine* e, uint8_t status,
   }
   e->clock_action = status;
   e->clock_launch = 0;
+  e->clock_wait = 1;
+  e->clock_wait_ns = e->clock_now_ns;
   le_clock_close_captures(e, frame);
 }
 
@@ -280,10 +302,29 @@ static int32_t le_clock_start_section(le_engine* e) {
   return section;
 }
 
+/* A track the mixer last heard playing was moved: its old head fades out from
+ * where it was. A Stop in this very block has not reached the mixer. */
+static void le_clock_fade_move(le_engine* e, int32_t c, uint64_t frame) {
+  le_track* t = &e->tracks[c];
+  int32_t len;
+  const int64_t pos = le_track_song_position(e, t, &len);
+  const le_read_head head = t->head;
+  const double index =
+      le_head_wrap(e->trk_head_index[c] +
+                       (head.reversed ? -head.rate : head.rate), len);
+  const int32_t turn = le_turn_begin(e, t, len);
+  t->prev_head.origin = le_head_origin(&t->prev_head, index, pos, len);
+  if (!le_head_is_identity(&head)) le_track_disengage_prints(t);
+  le_span_log(e, t, frame, t->log_play_len, le_head_index(&head, pos, len),
+              turn);
+}
+
 static void le_clock_play(le_engine* e, int32_t c, uint64_t frame) {
-  store_i32(&e->tracks[c].a_state, LE_TRACK_PLAYING);
-  le_track_gate_mutes(&e->tracks[c]);
+  le_track* t = &e->tracks[c];
+  store_i32(&t->a_state, LE_TRACK_PLAYING);
+  le_track_gate_mutes(t);
   le_plog_push(e, frame, (le_command){.code = LE_CMD_PLAY, .arg_i = c});
+  if (e->trk_play_gain[c] > 0.0f) le_clock_fade_move(e, c, frame);
 }
 
 /* A defining take that begins `p` frames after its downbeat: its loop starts
@@ -307,7 +348,6 @@ static void le_clock_take_from_top(le_engine* e, le_track* t, int32_t p) {
   }
   t->record_pos = p;
   t->record_start = p;
-  e->click_free_lead = p;
 }
 
 /* Start: every recorded track plays from the top, `p` frames in, and what was
@@ -319,8 +359,7 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
   const int32_t primary = le_handoff_primary(e);
   const int32_t section = sections ? le_clock_start_section(e) : -1;
   le_song_cancel(e); /* a waiting Record keeps its arm, fired below */
-  uint32_t play = 0u, ran = 0u;
-  double index[LE_MAX_TRACKS] = {0};
+  uint32_t play = 0u;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int playing = load_i32(&t->a_state) == LE_TRACK_PLAYING;
@@ -331,32 +370,16 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
       }
       continue;
     }
-    if (!le_clock_playable(e, t)) continue;
-    play |= 1u << c;
-    if (playing) ran |= 1u << c;
-    index[c] = le_track_read_index(e, t);
+    if (le_clock_playable(e, t)) play |= 1u << c;
   }
-  le_read_head old[LE_MAX_TRACKS];
-  for (int32_t c = 0; c < e->track_count; ++c) old[c] = e->tracks[c].head;
   le_clock_place(e, p, play);
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (!(play & (1u << c))) continue;
-    if (!(ran & (1u << c))) {
+    if (load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING) {
+      le_clock_fade_move(e, c, frame);
+    } else {
       le_clock_play(e, c, frame);
-      continue;
     }
-    /* It played on until now: its old head fades out from where it was. */
-    le_track* t = &e->tracks[c];
-    int32_t len;
-    const int64_t pos = le_track_song_position(e, t, &len);
-    const le_read_head head = t->head;
-    t->head = old[c];
-    const int32_t turn = le_turn_begin(e, t, len);
-    t->prev_head.origin = le_head_origin(&t->prev_head, index[c], pos, len);
-    t->head = head;
-    if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
-    le_span_log(e, t, frame, t->log_play_len,
-                le_head_index(&t->head, pos, len), turn);
   }
   if (e->clock.length > 0) {
     /* The downbeat's click sounds unless it is a beat late already. */
@@ -381,6 +404,8 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
   }
   e->launch_committing = 0;
   if (e->clock.length <= 0) {
+    e->click_free_running = 0; /* the click's beats are the clock's */
+    e->click_free_lead = (int32_t)(p < INT32_MAX ? p : INT32_MAX);
     for (int32_t c = 0; c < e->track_count; ++c) {
       le_track* t = &e->tracks[c];
       if (load_i32(&t->a_state) == LE_TRACK_RECORDING) {
@@ -426,7 +451,7 @@ static uint32_t le_clock_continue_now(le_engine* e, int64_t p,
  * Continue is waiting to start. */
 static void le_clock_transport_step(le_engine* e, double t_ns,
                                     uint64_t frame) {
-  const le_clock_follow* f = &e->clock_follow;
+  le_clock_follow* f = &e->clock_follow;
   if (e->clock_resume != 0u) {
     /* A track emptied while stopped is not resumed; anything that plays by
      * another way ends the hold. */
@@ -447,27 +472,39 @@ static void le_clock_transport_step(le_engine* e, double t_ns,
   double k = 0.0;
   const int ready = t_ns > 0.0 &&
                     le_clock_follow_phase_at(f, (uint64_t)t_ns, &k);
-  if (e->clock_bar_n >= 0) {
-    /* While it acquires or re-fits, the follower may take back pulses it had
-     * counted as missed before the downbeat, so the downbeat is counted back
-     * from the latest pulse until the follower has settled. */
-    const int64_t bar = (int64_t)f->pulses - 1 - e->clock_bar_n;
+  if (f->mark != 0u) {
+    /* The follower may find that it missed pulses before the downbeat, or
+     * that it had not. Then the downbeat's index moves, and the anchor. */
+    const int64_t bar = (int64_t)f->mark - 1;
     if (e->lock_on) e->lock_k += (double)(bar - e->clock_bar_k);
     e->clock_bar_k = bar;
-    if ((ready && e->clock_bar_n >= LE_CLOCK_FOLLOW_PPQN) ||
+    if (f->state != LE_CLOCK_FOLLOW_SYNCED &&
         e->clock_now_ns > f->last_t + LE_CLOCK_BACKLOG_NS) {
-      e->clock_bar_n = -1;
+      f->mark = 0u;
     }
+  }
+  if (e->clock_wait && e->clock_launch == 0 &&
+      (e->clock_action == 0 ||
+       e->clock_now_ns > e->clock_wait_ns + LE_CLOCK_BACKLOG_NS)) {
+    le_clock_wait_end(e, frame);
   }
   if (e->clock_launch == 0) return;
 
   le_clock_close_captures(e, frame); /* one begun since, too */
   if (!le_clock_captures_closed(e)) return;
   const double ppf = le_clock_pulses_per_frame(e);
-  const double since =
-      ready && ppf > 0.0
-          ? (k - (double)e->clock_bar_k) / ppf
-          : (t_ns - (double)e->clock_bar_ns) * 1e-9 * (double)e->sample_rate;
+  const double arrived =
+      (t_ns - (double)e->clock_bar_ns) * 1e-9 * (double)e->sample_rate;
+  double since = arrived;
+  if (ready && ppf > 0.0) {
+    /* By the follower's line, which a pulse's jitter does not move. Whole
+     * pulses between the two are ones missed just before the downbeat, which
+     * the follower counts only once the next has come. */
+    const double pulses = k - (double)e->clock_bar_k;
+    const double missed = pulses - arrived * ppf;
+    const double whole = floor(missed + 0.5);
+    since = (pulses - (fabs(missed - whole) < 0.25 ? whole : 0.0)) / ppf;
+  }
   int64_t p = llround(since + (double)e->output_latency_frames);
   if (p < 0) p = 0;
   const int32_t action = e->clock_launch;
@@ -475,6 +512,7 @@ static void le_clock_transport_step(le_engine* e, double t_ns,
   const uint32_t started = action == 0xFA ? le_clock_start_now(e, p, frame)
                                           : le_clock_continue_now(e, p, frame);
   le_clock_set_resume(e, 0u);
+  le_clock_wait_end(e, frame);
   if (started == 0u || e->clock.length <= 0 || !(ppf > 0.0)) return;
   /* The loops stay with this downbeat, whatever they were anchored to. */
   le_clock_lock_drop(e);

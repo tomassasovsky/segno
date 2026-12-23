@@ -38,8 +38,8 @@ typedef struct le_device_open_result {
   int32_t input_channels;   /* negotiated capture channels, clamped to LE_MAX_CHANNELS */
   int32_t output_channels;  /* negotiated playback channels, clamped to LE_MAX_CHANNELS */
   int32_t buffer_frames;    /* internal device period size in frames */
-  int32_t output_latency_frames; /* the whole playback buffer (period times
-                                  * periods), in frames at sample_rate */
+  int32_t output_latency_frames; /* what the playback buffer holds ahead of
+                                  * the output, in frames at sample_rate */
   char    device_name[256]; /* human-readable name of the active playback device */
 } le_device_open_result;
 
