@@ -51,7 +51,7 @@ Below, "the switch is on" means When armed or When recording, and "the live
 track" is the one the live input goes through.
 
 This is a plan only. The owner has made the decisions below. The drawing of the
-switch still needs approval, and one question about FX mode is open.
+switch still needs approval, and two questions are open.
 
 Line numbers are from `c7d7d6e89`. `E/` is `packages/segno_engine/src/core/`
 and `R/` is `packages/looper_repository/lib/src/`.
@@ -115,10 +115,8 @@ left to add this". A take is never refused. When a restored rig does not fit,
 While a track is the live track:
 
 1. The input's chain runs as today, once.
-2. The capture trim applies after the input's Pre effects and before its Post
-   effects, which is where playback has it (`le_heard_input`,
-   `E/engine_heard.c:813`). The chain's output then takes the lane's level and
-   pan (which already include the input setup's balance and pan) and joins the
+2. The chain's output takes the capture trim, then the lane's level and pan
+   (which already include the input setup's balance and pan), and joins the
    track's stereo pair, ahead of the track chain. These are the levels the take
    plays back at. The input's own live volume and pan do not apply.
 3. The input leaves its ordinary path for that time, so it is not heard twice.
@@ -141,6 +139,13 @@ selection or the mode, which live in the app. The app sends it one value, the
 from Record, and none otherwise. It sends it when the selection or the
 mode changes, not from the 16 ms poll. The engine applies the order above on
 every frame, so the start and end of a take need no message from the app.
+
+**One difference from playback.** Playback applies the trim before the input's
+Post effects (`le_heard_input`, `E/engine_heard.c:813`), and the live path after
+them. With a trim other than unity, a Post drive or compressor on the input
+therefore sounds a little different in the loop. Applying the trim inside the
+input's chain would change the input's "as heard" file, which stays as it is
+(decision 10), and would step the compressor when the live signal moves.
 
 The recording code does not change. The clean take and its image are captured
 before the track chain, so neither can contain the track's effects.
@@ -168,15 +173,20 @@ input's own effects. While recording: silent.
 
 **Record, then overdub.** The live signal stays in the track with both choices.
 
-**Record, then Stop.** Today Pre effects lose their tails at a Stop and Post
-effects ring out (from 10340). A first take has nothing sounding then, so the
-tails are cleared on the first stopped frame.
+**Record, then Stop.** Stop in Record mode also mutes the selected track
+(`_recStop`, `lib/control/cubit/control_cubit.dart:2462`). A muted track sends
+the input back to its normal sound (decision 5), so the live signal fades out of
+the track at a Stop, with When armed too. It comes back when Rec/Play unmutes the
+track. See open question 2.
 
-- If the live signal leaves the track, the clear waits for its fade, or it
-  clicks.
-- If the live signal stays, the tails cannot be cleared, because the loop and
-  the live playing share them. A Pre delay on the track then rings out after a
-  Stop. This happens only on the live track.
+At a Stop, Pre effects lose their tails and Post effects ring out (from 10340).
+A first take has nothing sounding then, so the tails are cleared on the first
+stopped frame. The clear has to wait for the live signal's fade, or it clicks.
+
+Some stops do not mute: Stop in FX mode, and the end of a track set to play once.
+The live signal then stays on When armed. The tails cannot be cleared, because
+the loop and the live playing share them, so a Pre delay rings out. This happens
+only on the live track.
 
 ### When the selection or the mode changes
 
@@ -215,7 +225,7 @@ does not change the mode, so it changes nothing here.
 **With the pedals as they come, no route goes straight from Record to FX.** MODE
 opens Mute, and its Hold opens Custom, where the first track pedal opens FX. The
 cycle goes Record, Mute, FX. On both routes the player comes from another mode,
-so FX mode has the normal sound. See "Open question".
+so FX mode has the normal sound. See open question 1.
 
 **Going back.** The MODE pedal returns to the mode FX mode was entered from. From
 FX to Record the armed selection stays the same, so the app sends nothing and the
@@ -243,8 +253,7 @@ follows the selection as in Record mode.
 switching it on brings the live signal back, each over 10 ms. The ordinary path
 has the input's own level, pan and outputs, so these can change with it.
 
-**Stop** stops every track in FX mode. The live signal stays, with the Stop rule
-above.
+**Stop** stops every track in FX mode and mutes none. The live signal stays.
 
 **A session load** does not change the mode or the selection. The effects stay on
 in FX mode if they were, with the loaded track's setting and effects.
@@ -252,19 +261,21 @@ in FX mode if they were, with the loaded track's setting and effects.
 ### An input on While recording
 
 Hear it live still decides whether an input is heard at all. While recording
-opens an input only for a track that is waiting on `pending` or recording. So
-with When armed the input stays silent while the track is only selected, and
-goes silent again when the take ends, even though the track is still armed. For
-such an input, When armed adds only the wait before a take. A player who chooses
-When armed may expect to hear the effects at once and hear nothing, so the screen
-says that Always is needed (decision 13).
+opens an input only for a track that is waiting on `pending` or recording, and
+not during a count-in. This plan keeps that meaning (decision 13). So with When
+armed the input stays silent while the track is only selected, and goes silent
+again when the take ends, even though the track is still armed. For such an
+input, When armed adds only the wait before a take. A player who chooses When
+armed may expect to hear the effects at once and hear nothing, so the screen says
+that Always is needed (decision 13).
 
 The app opens and closes such an input up to one poll (16 ms) after the engine
 starts or ends the take, and that gate has no fade. The first note would lose its
 attack, and the input would be heard for a moment after the take. The engine
-therefore needs to know that the input is on While recording. It opens the input
-itself when a track that records it starts to wait or to record, and closes it
-at the end, both with the 10 ms fade.
+therefore needs to know that the input is on While recording. For a track with
+the switch on, it opens the input itself on the frame the track starts to wait on
+`pending` or to record, and closes it when that ends, both with the 10 ms fade.
+Tracks with the switch off keep today's gate.
 
 ### During overdub
 
@@ -340,8 +351,17 @@ when a lane's input or the number of lanes changes.
 **When it does not fit.** Turning the switch on is refused, with the existing
 message. So is adding an effect that no longer fits because a switch is on.
 Changing a track's input is not checked against the budget today, and a loaded
-session cannot be refused. In both cases the switches are ignored until there is
-room, with a notice (decision 8).
+session cannot be refused. The same is true when the audio device starts with
+another rate, a smaller buffer or fewer workers, and when a control assignment
+adds to the charge. `_fitRig` handles all of these, so its first step, whatever
+called it, is to ignore the switches, with a notice, until there is room
+(decision 8). Only then does it switch chains off.
+
+**A take's own check.** When a take starts, the app checks whether the input's
+Post effects fit on the loop, and otherwise prints them into the take
+(`_takeChargeFits`, `R/looper_repository.dart:4315`). The switch's charge is left
+out of that check, or the switch would change what is recorded. If the take then
+leaves no room for the switch, the switch is ignored, with the notice.
 
 **No workers.** The input's job and then the track's run in order on the
 callback. This uses the job path, which today only a test can force there. The
@@ -360,7 +380,8 @@ on it has to add them. The console measurement includes this case.
 | One track records while another is selected | The live input stays with the recording track until its take ends, then goes to the selected one. |
 | A track that is Off records while a When armed track is selected | The recorded inputs keep their ordinary path until the take ends. |
 | A track waits to start and another is selected | The selected one, if it is on When armed. Otherwise the waiting one. |
-| The selected track is empty or stopped | The same as when it plays: its effects are heard on the live input. |
+| The selected track is empty, or stopped and not muted | The same as when it plays: its effects are heard on the live input. |
+| The selected track was stopped with Stop in Record mode | It is muted, so the input has its normal sound until Rec/Play unmutes the track. See open question 2. |
 | Inputs the live track does not record | They keep their ordinary path. |
 | Input effects and track effects | Input effects first, then track effects. This is the playback order. |
 | Input effects that are recorded | They are in the take's image as today, and are heard once. The track's effects are in neither the image nor the clean take. |
@@ -487,9 +508,9 @@ The owner made all of these on 2026-12-23.
 6. **All tracks effects.** They apply to the live input while it goes through the
    track.
 7. **Overdubs.** The loop and the live playing go through one chain together.
-8. **Not enough processing** after a session load or a change of a track's input.
-   The switches are ignored first, with a notice, and apply again when there is
-   room. Loops keep their effects.
+8. **Not enough processing** after a session load, a change of a track's input,
+   or anything else that cannot be refused. The switches are ignored first, with
+   a notice, and apply again when there is room. Loops keep their effects.
 9. **Storage.** Per track, in the session and the working setup.
 10. **The input's "as heard" performance file.** The input after its own effects,
     volume and pan, as today. The log says when the track's effects were heard on
@@ -506,12 +527,12 @@ The owner made all of these on 2026-12-23.
     other mode returns the live sound to normal, unless the track is still
     recording. Going back from FX to Record does not interrupt the sound.
 
-## Open question
+## Open questions
 
-**Should the effects also stay on in Custom mode, when the player came to it from
-Record mode?** With the pedals as they come, FX mode is reached through Custom
-mode, so decision 15 alone has no effect until the player assigns FX to MODE or
-to an external control.
+**1. Should the effects also stay on in Custom mode, when the player came to it
+from Record mode?** With the pedals as they come, FX mode is reached through
+Custom mode, so decision 15 alone has no effect until the player assigns FX to
+MODE or to an external control.
 
 - **A. Yes, and on from Custom to FX and back (recommended).** The effects stay
   on along the route the pedals have by default. It changes one rule in the app
@@ -524,6 +545,19 @@ to an external control.
 
 The plan is written for B. The mode cycle through Mute is not part of this
 question: Mute returns the sound to normal.
+
+**2. With When armed, should the effects stay on after a Stop in Record mode?**
+Stop mutes the selected track, so decision 5 gives the input its normal sound,
+while decision 2 says the sound stays as long as the track is armed.
+
+- **A. Yes: a mute made by Stop silences the loop and not the live playing
+  (recommended).** The live sound stays the same through record, play and stop.
+  The engine has to tell this mute from the player's own, and keep the track's
+  output open for the live signal.
+- B. No, as decided for muted tracks. One rule for every mute, but the live sound
+  changes at each Stop and again at the next Rec/Play.
+
+The plan is written for B.
 
 ## What the drawing must show
 
@@ -575,7 +609,8 @@ Acceptance:
 - With it on, the clean take and its image are bit-identical to a take made with
   it off.
 - A track with a steady effect and a constant input has the same output in the
-  last frames of a take as in the loop's playback of it, within rounding.
+  last frames of a take as in the loop's playback of it, within rounding, at
+  unity trim. With another trim this holds for input effects that are linear.
 - A delay started in the take repeats into the loop with no gap.
 - The input is never heard twice, and an input on While recording is not heard
   after the take ends.
@@ -588,8 +623,9 @@ Acceptance:
   the ordinary path before and after.
 - A new selection moves the live signal in 10 ms, and the old track's tail rings
   out in full.
-- An input on While recording is silent while the track is only selected, opens
-  on the frame the track starts to wait or record, and closes when the take ends.
+- With the switch on, an input on While recording is silent while the track is
+  only selected and during a count-in, opens on the frame the track starts to
+  wait on `pending` or to record, and closes when that ends.
 - During a take, a change of the armed selection changes nothing until it ends.
 - Sending the same armed selection again changes nothing.
 - Switching the live track's chain off and on, and muting, fading or soloing it
@@ -604,7 +640,7 @@ printed track, Pre and Post effects, a capture trim other than unity with a Post
 compressor, both choices through a count-in and a wait for the bar, a cancelled
 wait, every place in the live track order with mixed choices, a selection of an
 empty, a stopped and a playing track, a selection every few blocks, a selection
-during a take, Stop with the live signal staying, Clear on the live track, a
+during a take, Stop with and without a mute, Clear on the live track, a
 faded-out track, and a track without effects. The thread sanitizer runs the job
 tests.
 
@@ -622,7 +658,11 @@ Acceptance:
 - Switch on: the charge matches the formula for 1 to 3 workers, and with none it
   adds the track jobs. With workers it is unchanged when the track or the input
   has no effects, including a track that has only lane effects.
-- A change of a track's input that does not fit follows decision 8.
+- A change of a track's input that does not fit follows decision 8. So do a
+  device start with another rate, buffer or worker count, and a new control
+  assignment: no chain is switched off while ignoring the switches is enough.
+- On a nearly full rig, a take prints the same effects with the switch on and
+  off.
 - A switch or an effect that does not fit is refused and changes nothing.
 - A take is never refused.
 - When armed and When recording charge the same.
@@ -712,7 +752,8 @@ and on the drawing.
     loop.
 21. Leave Record mode for Mute, Custom, Mixer and Tuner, and return, both idle
     and during a take. The sound returns to normal, and comes back.
-22. Stop a take on When armed with a Pre delay, and listen to how it rings out.
+22. When armed with a Pre delay: Stop in Record mode, then Rec/Play. The normal
+    sound is heard in between. Then Stop in FX mode, and listen to the tail.
 23. Load a session and restart with When armed on the selected track.
 24. Assign FX to MODE. Hold a chord and go from Record to FX and back. The sound
     does not change. In FX mode, switch the track's effects while playing.
@@ -744,5 +785,5 @@ and on the drawing.
   loops, apart from the differences this plan names.
 - The recording is bit-identical with the switch on and off.
 - With every switch off, the app sounds and costs exactly what it does today.
-- The open question is answered before part 2, and the drawing is approved before
-  part 4.
+- Open question 2 is answered before part 1 and open question 1 before part 2.
+  The drawing is approved before part 4.
