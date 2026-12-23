@@ -166,6 +166,12 @@ typedef struct le_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
+              * from this frame. */
+      uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */
+      uint8_t in_mode, out_mode, type, rack; /* le_fx_type, LE_FX_RACK_* */
+      float placement, level;
+    } fx_entry_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

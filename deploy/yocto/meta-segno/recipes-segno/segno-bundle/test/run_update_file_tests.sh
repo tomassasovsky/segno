@@ -9,10 +9,12 @@
 #     bundle for another compatible, and a path outside staging are each
 #     refused with their JSON line and exit 4, with no markers and without
 #     `rauc install` ever running; a refused copy in staging is removed too;
-#   - a read-only /boot exits 3 before anything is checked or written.
+#   - a read-only /boot exits 3 before anything is checked or written;
+#   - a SIGTERM during the signature check stops at once and writes nothing.
 #
 # The appliance's /bin/sh is busybox ash; the script under test is run via
-# TEST_SHELL (default `sh`) so CI can prove it under bash AND dash.
+# TEST_SHELL (default `sh`) so CI can prove it under bash,
+# dash AND busybox ash.
 set -uo pipefail
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -37,6 +39,8 @@ setup() {
 case "\$1" in
     info)
         [ "\${RAUC_INFO:-ok}" = fail ] && { echo "signature invalid" >&2; exit 1; }
+        [ "\${RAUC_INFO:-ok}" = hang ] &&
+            { echo \$\$ > "$work/hung"; exec sleep 30; }
         cat "$work/info.json" ;;
     install)
         echo "\$2" > "$work/rauc-installed"
@@ -112,6 +116,29 @@ check "stages the version" "0.7.0" "$(cat "$work/state/ota-staged-version" 2>/de
 check "records the boot id" "boot-a" "$(cat "$work/state/ota-staged-boot-id" 2>/dev/null)"
 check "sets the pending flag" yes "$(exists "$work/state/update-pending")"
 check "removes the attempt marker" no "$(exists "$work/state/segno/update-attempt")"
+check "removes the staging copy" no "$(exists "$work/staging/segno-0.7.0.raucb")"
+check "removes its work dir" 0 "$(work_dirs)"
+teardown
+
+echo "SIGTERM during the signature check stops it at once"
+setup
+( ctl_env; export RAUC_INFO=hang
+  exec "$SHELL_UNDER_TEST" "$CTL" install-file "$work/staging/segno-0.7.0.raucb" ) \
+    >/dev/null 2>"$work/stderr" &
+helper=$!
+for _ in $(seq 1 100); do
+    [ -s "$work/hung" ] && break
+    sleep 0.05
+done
+check "the check started" yes "$([ -s "$work/hung" ] && echo yes || echo no)"
+started=$(date +%s)
+kill -TERM "$helper"
+wait "$helper"; rc=$?
+elapsed=$(( $(date +%s) - started ))
+check "exits 143" 143 "$rc"
+check "stops at once, not after the check" yes \
+    "$([ "$elapsed" -lt 10 ] && echo yes || echo no)"
+nothing_written
 check "removes the staging copy" no "$(exists "$work/staging/segno-0.7.0.raucb")"
 check "removes its work dir" 0 "$(work_dirs)"
 teardown

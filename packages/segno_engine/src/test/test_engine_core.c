@@ -11770,7 +11770,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 21
+#define LE_TEST_EVENTS_VERSION 22
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -40326,6 +40326,26 @@ static void test_unroute_burst_reclaims_all_trailing_on_drain(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-27: the host polls the snapshot at frame rate, and every poll drains
+ * events. Polls that land after the burst was accepted but before the block
+ * that applies it see the lanes still routed: they must leave the reclaim
+ * pending, so the first drain after that block frees the whole run. */
+static void test_unroute_burst_reclaims_after_polls_before_the_block(void) {
+  printf("test_unroute_burst_reclaims_after_polls_before_the_block\n");
+  le_engine* e = make_reclaim_engine(4);
+  for (int lane = 1; lane <= 3; ++lane) {
+    CHECK(le_engine_set_lane_input(e, 0, lane, -1) == LE_OK);
+    CHECK(reclaim_lane_count(e) == 4); /* a poll: le_engine_get_snapshot */
+  }
+  drain(e); /* the block applies the un-routes */
+  le_engine_drain_events(e);
+  CHECK(e->tracks[0].pending_lane_trim == 0); /* spent once it has acted */
+  drain(e); /* publish the deferred structural trim */
+  CHECK(reclaim_lane_count(e) == 1);
+  CHECK(reclaim_lane_input(e, 0) == 0);
+  le_engine_destroy(e);
+}
+
 /* A recoverable trailing lane fences the DEFERRED burst trim exactly as it
  * fences the immediate one (#594): the drain pass judges by the engine-owned
  * recoverable flag, so a burst that un-routes onto a still-restorable lane
@@ -41555,6 +41575,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_heard_edits.h"
 #include "test_engine_heard_perf.h"
 #include "test_engine_lane_stems.h"
+#include "test_engine_recipe_stems.h"
 #include "test_engine_perf_autostop.h"
 #include "test_engine_perf_raw.h"
 #include "test_engine_perf_render_memory.h"
@@ -41669,6 +41690,9 @@ int main(void) {
     SHARD(test_dc_edits_printed);
     SHARD(test_dc_edits_monitor);
     SHARD(test_dc_edits_heard_source);
+    SHARD(test_dc_edits_take_source);
+    SHARD(test_dc_edits_take_source_kinds);
+    SHARD(test_dc_edits_take_source_jobs);
     SHARD(test_dc_edits_rendered);
     SHARD(test_dc_edits_first_effect);
     SHARD(test_dc_edits_third_switch);
@@ -41769,6 +41793,7 @@ int main(void) {
   SHARD(run_history_replay_tests);
   SHARD(run_overdub_replay_tests);
   SHARD(run_lane_stems_tests);
+  SHARD(run_recipe_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_peel_tests);
   SHARD(run_history_seq_tests);
@@ -42715,6 +42740,7 @@ int main(void) {
   SHARD(test_recoverable_undo_to_empty_redo_lifecycle);
   SHARD(test_unroute_trims_trailing_lanes_only);
   SHARD(test_unroute_burst_reclaims_all_trailing_on_drain);
+  SHARD(test_unroute_burst_reclaims_after_polls_before_the_block);
   SHARD(test_unroute_burst_recoverable_lane_fences_drain_trim);
   SHARD(test_unroute_never_trims_recoverable_lane);
   SHARD(test_unroute_trim_declines_while_capturing);
