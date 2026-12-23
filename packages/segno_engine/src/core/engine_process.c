@@ -4197,14 +4197,21 @@ static int32_t le_handoff_source(le_engine* e, int32_t except) {
 /* Whether a section other than [source] is capturing: the
  * rig already has the one section it may hold, so no request waits. Nor does
  * a Record ([record]) beside a rhythm track's first take, which it would cut
- * short when it lands: one track records at a time. */
+ * short when it lands: one track records at a time. A take whose finish is
+ * armed on the grid is no such take: every grid arm fires by the loop's top,
+ * before the handoff lands there (advance_transport_frame). */
 static int le_handoff_capture_elsewhere(le_engine* e, int32_t source,
                                         int record) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (c == source) continue;
-    const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_RECORDING && (record || le_section(e, c))) return 1;
-    if (st == LE_TRACK_OVERDUBBING && le_section(e, c)) return 1;
+    const le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if (le_section(e, c)) {
+      if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    } else if (record && st == LE_TRACK_RECORDING &&
+               !(t->pending_record && t->pending_trigger == 0)) {
+      return 1;
+    }
   }
   return 0;
 }

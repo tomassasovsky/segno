@@ -274,6 +274,59 @@ static void test_band_rhythm_take_beside_a_waiting_record(void) {
   le_engine_destroy(e);
 }
 
+/* A section's Record pressed during a rhythm track's take is refused at the
+ * press, so the take undone on that section can still be redone. */
+static void test_band_section_record_refused_during_a_rhythm_take(void) {
+  printf("test_band_section_record_refused_during_a_rhythm_take\n");
+  le_engine* e = br_engine(0x3u);
+  br_first_take(e, 0, 1.0f);
+  br_take(e, 3, SB_BASE, 4.0f);
+  CHECK(le_engine_undo(e, 3) == LE_OK);
+  drain(e);
+  CHECK(br_state(e, 3) == LE_TRACK_EMPTY);
+  br_take(e, 2, SB_BASE, 3.0f);
+  sb_arm_and_start(e, 1);
+  drain(e);
+  CHECK(br_state(e, 1) == LE_TRACK_RECORDING);
+  CHECK(le_engine_record(e, 3) == LE_ERR_INVALID);
+  drain(e);
+  CHECK(br_state(e, 1) == LE_TRACK_RECORDING);
+  CHECK(le_engine_redo(e, 3) == LE_OK);
+  drain(e);
+  CHECK(load_i32(&e->tracks[3].lanes[0].a_len) == SB_BASE);
+  le_engine_destroy(e);
+}
+
+/* With Record timing on the loop, a rhythm take whose finish is armed ends
+ * at the top, and the section asked for in the same gesture still records. */
+static void test_band_section_record_after_an_armed_rhythm_finish(void) {
+  printf("test_band_section_record_after_an_armed_rhythm_finish\n");
+  for (int same_block = 0; same_block < 2; ++same_block) {
+    le_engine* e = br_engine(0x3u);
+    float out[64];
+    br_first_take(e, 0, 1.0f);
+    br_take(e, 2, SB_BASE, 3.0f);
+    le_record_timing_settings timing = timing_vector(e);
+    timing.default_timing = 1; /* loop start */
+    CHECK(le_engine_set_record_timing_settings(e, &timing) == LE_OK);
+    drain(e);
+    sb_arm_and_start(e, 1);
+    process_const(e, 2.0f, SB_BASE / 2, out);
+    CHECK(br_state(e, 1) == LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    if (!same_block) drain(e);
+    CHECK(le_engine_record(e, 3) == LE_OK);
+    drain(e);
+    CHECK(br_state(e, 1) == LE_TRACK_RECORDING);
+    CHECK(e->song_target == 3);
+    br_until(e, 3, LE_TRACK_RECORDING);
+    CHECK(br_state(e, 1) == LE_TRACK_PLAYING);
+    CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == SB_BASE);
+    CHECK(br_state(e, 2) == LE_TRACK_STOPPED);
+    le_engine_destroy(e);
+  }
+}
+
 /* With the section that set the loop cleared, the next section's first take
  * still starts on the loop's top. */
 static void test_band_section_starts_at_the_top_without_its_timing_take(void) {
@@ -424,6 +477,8 @@ static void run_band_rhythm_tests(void) {
   test_band_section_sets_the_loop();
   test_band_section_waits_for_the_opening_take();
   test_band_rhythm_take_beside_a_waiting_record();
+  test_band_section_record_refused_during_a_rhythm_take();
+  test_band_section_record_after_an_armed_rhythm_finish();
   test_band_section_starts_at_the_top_without_its_timing_take();
   test_band_rhythm_marks_change_live();
   test_band_rhythm_count_in();

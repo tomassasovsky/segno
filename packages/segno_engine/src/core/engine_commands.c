@@ -1698,12 +1698,30 @@ static int le_transport_active(le_engine* engine) {
   return 0;
 }
 
+/* Whether rhythm track [c] records a first take that no posted press ends: a
+ * finish is a grid arm still pending, or a command the callback has not
+ * applied yet (le_ticket_emptying). */
+static int le_rhythm_take_open(le_engine* engine, int32_t c) {
+  le_track* t = &engine->tracks[c];
+  if (le_section(engine, c) || le_sounding_state(t) != LE_TRACK_RECORDING) {
+    return 0;
+  }
+  if (engine->armed[c] && engine->armed_trigger[c] == 0 &&
+      load_i32(&t->a_pending)) {
+    return 0;
+  }
+  return t->empty_command <=
+         atomic_load_explicit(&engine->a_commands_published,
+                              memory_order_acquire);
+}
+
 /* Whether a Record on [channel] waits for the sounding section's end
  * (#1323): a Song section, or a Band section, that is empty or stopped with
  * a take while another section plays, overdubs or records. A Band rhythm
  * track is never the section it waits for. -1 when it would wait but another
- * section than the one it waits for is capturing: the callback refuses that
- * request (le_handoff_capture_elsewhere), so the press is refused here. */
+ * section than the one it waits for is capturing, or a rhythm track records
+ * its first take: the callback refuses that request
+ * (le_handoff_capture_elsewhere), so the press is refused here. */
 static int le_handoff_waits(le_engine* engine, int32_t channel) {
   if (!le_section(engine, channel)) return 0;
   le_track* t = &engine->tracks[channel];
@@ -1720,6 +1738,9 @@ static int le_handoff_waits(le_engine* engine, int32_t channel) {
         other == LE_TRACK_OVERDUBBING || other == LE_TRACK_RECORDING;
     if (waits && capturing) return -1; /* the lowest sounding is the source */
     if (capturing || other == LE_TRACK_PLAYING) waits = 1;
+  }
+  for (int32_t c = 0; waits && c < engine->track_count; ++c) {
+    if (le_rhythm_take_open(engine, c)) return -1;
   }
   return waits;
 }
