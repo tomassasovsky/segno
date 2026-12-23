@@ -14,6 +14,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 
@@ -176,7 +177,11 @@ class _PowerHostState extends State<PowerHost> {
     switch (state.phase) {
       case PowerPhase.refuse:
       case PowerPhase.options:
+        unawaited(_openDialog());
       case PowerPhase.saveFailed:
+        // Internal's space is read on occasions only, so the panel asks for
+        // a reading now: it says when Internal is nearly full (SEG-174).
+        unawaited(context.read<StorageCubit>().refresh());
         unawaited(_openDialog());
       case PowerPhase.saveAs:
         unawaited(_openSaveAs());

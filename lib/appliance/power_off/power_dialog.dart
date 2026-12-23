@@ -7,6 +7,7 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/common/system_glyphs.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Navigator name for the Power options / refuse / save-failed dialog. The
@@ -30,8 +31,11 @@ Future<bool?> showPowerDialog(
     context,
     overStage: true,
     routeSettings: const RouteSettings(name: powerDialogRoute),
-    builder: (dialogContext) => BlocProvider<PowerCubit>.value(
-      value: context.read<PowerCubit>(),
+    builder: (dialogContext) => MultiBlocProvider(
+      providers: [
+        BlocProvider<PowerCubit>.value(value: context.read<PowerCubit>()),
+        BlocProvider<StorageCubit>.value(value: context.read<StorageCubit>()),
+      ],
       child: PowerDialog(
         snapshot: snapshot,
         save: save,
@@ -128,9 +132,7 @@ class PowerDialog extends StatelessWidget {
                     onPressed: cubit.dismiss,
                   ),
                 ],
-                child: _Lines(
-                  lines: [l10n.powerSaveFailedBody, l10n.powerSaveFailedNote],
-                ),
+                child: const _SaveFailedLines(),
               );
             // The other phases reach the body only when the sheet is first
             // built after the phase has moved on.
@@ -286,6 +288,29 @@ class _PowerOptionsBody extends StatelessWidget {
             style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// What a failed save left: nothing switched off, the loops still there, and
+/// that Internal is nearly full while Storage reads it so (SEG-174).
+class _SaveFailedLines extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final lowSpace = context.select<StorageCubit, bool>(
+      (c) => c.state.lowInternalSpace,
+    );
+    return _Lines(
+      lines: [
+        if (lowSpace)
+          '${l10n.powerSaveFailedBody} ${l10n.storageLowInternal}'
+        else
+          l10n.powerSaveFailedBody,
+        l10n.powerSaveFailedNote,
       ],
     );
   }
