@@ -261,6 +261,11 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.sessionLoadUnconvertible,
   ),
   _copy(
+    'session audio damaged',
+    (l) => l.sessionLoadFailed,
+    body: (l) => l.sessionLoadAudioDamaged,
+  ),
+  _copy(
     'session mode mismatch',
     (l) => l.sessionLoadFailed,
     body: (l) => l.sessionLoadModeMismatch,

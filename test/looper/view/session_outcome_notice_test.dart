@@ -96,6 +96,25 @@ void main() {
     });
   });
 
+  test('missing audio names the session and points to the Library', () {
+    expect(
+      said(
+        const SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.audioDamaged,
+          audioToRepair: repairRecordings,
+          failedSessionId: 's-a',
+          sessions: [SessionSummary(id: 's-a', name: 'Evening loop')],
+        ),
+      ),
+      (
+        title: 'Could not open Evening loop',
+        body: l10n.sessionLoadAudioDamaged,
+        tone: NoticeTone.warning,
+      ),
+    );
+  });
+
   test('an opened session is a confirmation that names it (#1910)', () {
     expect(
       said(

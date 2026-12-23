@@ -12211,5 +12211,131 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "sessionLoadAudioDamaged": "Audio is missing or damaged. Open it in the Library.",
+    "@sessionLoadAudioDamaged": {
+        "description": "Why a session did not load: recordings are missing or damaged. The Library helps to find copies (SEG-58)."
+    },
+    "sessionErrorAudioDamaged": "Couldn't load the session: some of its audio is missing or damaged. Load it again to find a copy. The session is unchanged.",
+    "sessionRepairTitle": "Open session",
+    "@sessionRepairTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title, and the button that opens it."
+    },
+    "sessionRepairToFind": "{count, plural, =1{1 audio file to find} other{{count} audio files to find}}",
+    "@sessionRepairToFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): how many recordings still need a copy.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairReady": "Audio ready",
+    "@sessionRepairReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): every recording has a copy."
+    },
+    "sessionRepairStays": "Your current session stays open until everything is ready.",
+    "@sessionRepairStays": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairCopyGone": "A copy is no longer there. Find it again. Nothing was changed.",
+    "@sessionRepairCopyGone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a chosen copy left with its drive."
+    },
+    "sessionRepairFailed": "The copies could not be saved. Nothing was opened.",
+    "@sessionRepairFailed": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): Internal could not be written."
+    },
+    "sessionRepairMissing": "The recording is missing",
+    "@sessionRepairMissing": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairDamaged": "The recording is damaged",
+    "@sessionRepairDamaged": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairUnverified": "Missing. It was saved before Segno could check copies.",
+    "@sessionRepairUnverified": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording no copy can be checked against. One line."
+    },
+    "sessionRepairFind": "Find audio",
+    "@sessionRepairFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording's button."
+    },
+    "sessionRepairRowReady": "Ready",
+    "@sessionRepairRowReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording that has a copy."
+    },
+    "sessionRepairCopying": "Copying…",
+    "@sessionRepairCopying": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button while the copies are put in place."
+    },
+    "sessionRepairFindTitle": "Find original recording",
+    "@sessionRepairFindTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title over the copies."
+    },
+    "sessionRepairSearching": "Looking in Internal and in the backups on USB…",
+    "@sessionRepairSearching": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairNone": "No intact copy was found. Connect the USB drive that has a backup of this session.",
+    "@sessionRepairNone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): no copy found."
+    },
+    "sessionRepairChoose": "Choose an intact copy of this recording. Loop length stays the same.",
+    "@sessionRepairChoose": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): over the copies."
+    },
+    "sessionRepairUnfinished": "Unfinished save",
+    "@sessionRepairUnfinished": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy found in a save that never finished."
+    },
+    "sessionRepairOnUsb": "USB backup · {length}",
+    "@sessionRepairOnUsb": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairOnInternal": "Internal · {length}",
+    "@sessionRepairOnInternal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairUse": "Use",
+    "@sessionRepairUse": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy's button."
+    },
+    "sessionRepairOriginal": "Original",
+    "@sessionRepairOriginal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a track's first recording."
+    },
+    "sessionRepairLayer": "Layer {number}",
+    "@sessionRepairLayer": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): an overdub.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairLane": "Lane {number}",
+    "@sessionRepairLane": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a lane past the first.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairHeard": "with effects",
+    "@sessionRepairHeard": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the recording as heard through its effects."
     }
 }

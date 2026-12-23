@@ -118,6 +118,18 @@ save writes its identity. Nothing guesses one. The schema version did not
 change for these keys, as it did not for `name`: a bundle without them reads
 as before, and an older build ignores them.
 
+**Missing or damaged audio.** An open checks every file with an identity,
+those only Undo, Redo or a heard image play included, before it reads any into
+the rig. One that is missing or does not match refuses the open and names every
+place that plays it; so does an unverified file that is missing. Nothing is
+opened in part, so no save can drop the reference. A repair searches the
+bundles on Internal and the backups on the connected drives for files that
+match the identity, whatever their name, and puts them under the names the
+manifest already holds: the manifest is not written. Each copy is written to
+`audio/.<n>.part`, flushed and checked before the first is renamed. A damaged
+file is moved to `<name>.damaged` in the bundle's own directory, which later
+saves and backups carry along.
+
 **Mixdown.** `mixdown.wav` is written when the saved mix has any audible
 content and deleted when it has none (every track empty or muted), so a
 re-save of an emptied rig never leaves audio the session no longer holds. A

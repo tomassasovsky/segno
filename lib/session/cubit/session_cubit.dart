@@ -1399,6 +1399,9 @@ class SessionCubit({
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
           failedSessionId: subject,
+          audioToRepair: error is SessionAudioDamaged
+              ? error.recordings
+              : const [],
           error: _classify(error),
           errorMessage: '$error',
         ),
@@ -1449,6 +1452,9 @@ class SessionCubit({
     SessionCorruptLayers() => SessionError.corruptLayers,
     SessionModeMismatch() => SessionError.modeMismatch,
     SessionFolderNotEmpty() => SessionError.folderNotEmpty,
+    SessionAudioDamaged() => SessionError.audioDamaged,
+    // Only a repair throws it, and answers it in its own sheet.
+    SessionCopyLost() => SessionError.unknown,
   };
 }
 

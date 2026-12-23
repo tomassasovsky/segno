@@ -34,6 +34,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../helpers/audio_repairs.dart';
 import '../../helpers/backing_fixture.dart';
 import '../../helpers/test_log.dart';
 
@@ -596,6 +597,21 @@ void main() {
             .having((s) => s.status, 'status', SessionStatus.failure)
             .having((s) => s.error, 'error', SessionError.modeMismatch)
             .having((s) => s.failedSessionId, 'failed', 'X'),
+      ],
+      verify: (_) => verifyNever(() => looper.applySession(any())),
+    );
+
+    blocTest<SessionCubit, SessionState>(
+      'open with recordings to find applies nothing and lists them (SEG-58)',
+      setUp: () => stubRead(const SessionAudioDamaged(repairRecordings)),
+      build: build,
+      act: (cubit) => cubit.open('X'),
+      expect: () => [
+        const SessionState(status: SessionStatus.working),
+        isA<SessionState>()
+            .having((s) => s.error, 'error', SessionError.audioDamaged)
+            .having((s) => s.failedSessionId, 'failed', 'X')
+            .having((s) => s.audioToRepair, 'recordings', repairRecordings),
       ],
       verify: (_) => verifyNever(() => looper.applySession(any())),
     );

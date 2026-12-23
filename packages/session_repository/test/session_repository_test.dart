@@ -1133,6 +1133,7 @@ void main() {
             channels: bad.length == 4 ? 1 : 2,
           ),
         );
+        dropIdentities(dir);
 
         await expectLater(
           repoFor(FakeSessionEngine()).read(dir),
@@ -1318,6 +1319,7 @@ void main() {
       await File(layerPath(dir)!).writeAsBytes(
         WavCodec.encodeFloat32(samples: half, sampleRate: 48000, channels: 1),
       );
+      dropIdentities(dir);
       await expectLater(
         repoFor(FakeSessionEngine()).read(dir),
         throwsA(

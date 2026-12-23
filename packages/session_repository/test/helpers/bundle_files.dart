@@ -30,3 +30,22 @@ List<String> audioFiles(String dir) => [
   ).listSync())
     file.uri.pathSegments.last,
 ]..sort();
+
+/// Takes the identities out of the manifest of the bundle [dir]: a session
+/// saved before they were (SEG-58), whose audio cannot be checked.
+void dropIdentities(String dir) {
+  final file = File('$dir/${Session.manifestName}');
+  final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  final tracks = (json['tracks'] as List).cast<Map<String, dynamic>>();
+  for (final track in tracks) {
+    for (final lane in (track['lanes'] as List).cast<Map<String, dynamic>>()) {
+      for (final layer
+          in (lane['layers'] as List).cast<Map<String, dynamic>>()) {
+        layer
+          ..remove('audioId')
+          ..remove('heardAudio');
+      }
+    }
+  }
+  file.writeAsStringSync(jsonEncode(json));
+}

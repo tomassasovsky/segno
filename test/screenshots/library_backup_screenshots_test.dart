@@ -274,6 +274,63 @@ void main() {
     await shot('restored');
   }, skip: !rendersScreenshots);
 
+  // A session whose recordings are missing or damaged (SEG-58): what to
+  // find, the copies of one, all found, and none found.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    testWidgets('Missing audio, $locale', (tester) async {
+      registerFallbackValue(repairRecordings.first);
+      var copies = const [
+        internalCopy,
+        AudioCopy(
+          path: '/usb/Segno/Sessions/s-cur/audio/a.wav',
+          sessionName: 'Evening loop',
+          onDrive: true,
+        ),
+      ];
+      when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
+          .thenAnswer((_) async => copies);
+      await openLibrary(tester, locale: locale);
+      Future<void> fail(List<AudioToRepair> recordings, int count) async {
+        sessionStates.add(
+          SessionState(
+            status: SessionStatus.failure,
+            failureCount: count,
+            error: SessionError.audioDamaged,
+            audioToRepair: recordings,
+            failedSessionId: _id,
+            sessions: [_current],
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(String key) async {
+        await tester.tap(find.byKey(Key('session_repair_$key')));
+        await tester.pumpAndSettle();
+      }
+
+      final code = locale.languageCode;
+      await fail([...repairRecordings, unverifiedRecording], 1);
+      await shot('missing_audio_$code');
+      await tap('find_0');
+      await shot('missing_audio_copies_$code');
+      await tap('back');
+      await tap('cancel');
+      await shot('missing_audio_cancelled_$code');
+      await fail(repairRecordings, 2);
+      copies = const [];
+      await tap('find_1');
+      await shot('missing_audio_none_$code');
+      await tap('back');
+      copies = const [internalCopy];
+      await tap('find_0');
+      await tap('use_0');
+      await tap('find_1');
+      await tap('use_0');
+      await shot('missing_audio_ready_$code');
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Retry an interrupted copy', (tester) async {
     drive
       ..failOnCopy = 2

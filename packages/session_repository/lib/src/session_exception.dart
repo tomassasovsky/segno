@@ -88,6 +88,38 @@ class SessionCorruptLayers extends SessionException {
       'session track $channel lane $lane has a corrupt layer stack: $reason';
 }
 
+/// Recordings the session names are missing from its bundle, or are not what
+/// was recorded (SEG-58). Nothing was opened or changed; an intact copy of
+/// each lets it open ([SessionRepository.repairAudio]).
+class SessionAudioDamaged extends SessionException {
+  /// Creates a [SessionAudioDamaged].
+  const new(this.recordings);
+
+  /// Each recording, with the places that play it.
+  final List<AudioToRepair> recordings;
+
+  @override
+  String toString() {
+    final files = [
+      for (final r in recordings) '${r.files.first} ${r.problem.name}',
+    ];
+    return 'recordings missing or damaged: ${files.join(', ')}';
+  }
+}
+
+/// The copy chosen for [recording] is gone or no longer intact. The session
+/// was left as it was.
+class SessionCopyLost extends SessionException {
+  /// Creates a [SessionCopyLost].
+  const new(this.recording);
+
+  /// The recording that still needs a copy.
+  final AudioToRepair recording;
+
+  @override
+  String toString() => 'the copy of ${recording.files.first} is gone';
+}
+
 /// A track's saved length does not fit the session's looper mode: a quarter
 /// of the base in Sync or Band, which the engine no longer records
 /// (SEG-200). The bundle is left exactly as it was.

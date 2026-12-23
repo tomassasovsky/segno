@@ -94,6 +94,10 @@ enum SessionError {
   /// session is refused as it is, not rewritten.
   modeMismatch,
 
+  /// Recordings the session names are missing or damaged (SEG-58);
+  /// [SessionState.audioToRepair] lists them.
+  audioDamaged,
+
   /// Any other failure (I/O, engine, etc.); see [SessionState.errorMessage].
   unknown,
 
@@ -150,6 +154,7 @@ class SessionState extends Equatable {
     this.error,
     this.errorMessage,
     this.failedSessionId,
+    this.audioToRepair = const [],
     this.currentSessionId,
     this.currentSessionName,
     this.sessions = const [],
@@ -180,6 +185,10 @@ class SessionState extends Equatable {
   /// The session a failed action addressed (an Open's target), or null when
   /// the failure concerns no one session. A per-action result, like [error].
   final SessionId? failedSessionId;
+
+  /// For [SessionError.audioDamaged]: the recordings to find before the
+  /// session can open. A per-transition result, like [error].
+  final List<AudioToRepair> audioToRepair;
 
   /// The bundle id of the session currently open (the document model), or
   /// `null` when none is loaded. A runtime pointer — never persisted. The id
@@ -244,7 +253,8 @@ class SessionState extends Equatable {
   /// Returns a copy for the next emit.
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
-  /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
+  /// [failedSessionId] / [audioToRepair] / [conversion] /
+  /// [trackNamesNotSaved] /
   /// [keptSessionName] / [droppedAudio] /
   /// [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
@@ -257,6 +267,7 @@ class SessionState extends Equatable {
     SessionError? error,
     String? errorMessage,
     SessionId? failedSessionId,
+    List<AudioToRepair> audioToRepair = const [],
     SessionId? currentSessionId,
     String? currentSessionName,
     List<SessionSummary>? sessions,
@@ -276,6 +287,7 @@ class SessionState extends Equatable {
     error: error,
     errorMessage: errorMessage,
     failedSessionId: failedSessionId,
+    audioToRepair: audioToRepair,
     currentSessionId: currentSessionId ?? this.currentSessionId,
     currentSessionName: currentSessionName ?? this.currentSessionName,
     sessions: sessions ?? this.sessions,
@@ -298,6 +310,7 @@ class SessionState extends Equatable {
     error,
     errorMessage,
     failedSessionId,
+    audioToRepair,
     currentSessionId,
     currentSessionName,
     sessions,

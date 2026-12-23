@@ -296,6 +296,7 @@ class LibraryPreviewRefusals extends StatelessWidget {
               l10n.sessionErrorUnsupportedVersion,
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
             SessionError.modeMismatch => l10n.sessionErrorModeMismatch,
+            SessionError.audioDamaged => l10n.sessionErrorAudioDamaged,
             // Saving the outgoing rig failed: the page's line says so.
             SessionError.bootPersistence ||
             SessionError.saveFailed ||

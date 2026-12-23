@@ -21,6 +21,7 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/session_repair_sheet.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -573,6 +574,35 @@ void main() {
       await tester.tap(row('s-new'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_open_refused')), findsNothing);
+    });
+
+    testWidgets('an Open stopped by missing audio asks for copies of it, and '
+        'Cancel leaves its reason on that session (SEG-58)', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: repairRecordings,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('session_repair_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsNothing);
+      expect(find.text(l10n.sessionErrorAudioDamaged), findsOneWidget);
+      verifyNever(() => session.open(any()));
     });
 
     testWidgets('an Open refused for any other reason says why in the '
