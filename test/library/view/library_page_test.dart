@@ -181,6 +181,7 @@ void main() {
     Stream<LooperState> looperStates = const Stream.empty(),
     List<String>? trackNames,
     AssetBundle? assets,
+    bool lowInternalSpace = false,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: looperState);
@@ -228,6 +229,9 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider(
+              create: (_) => testStorageCubit(low: lowInternalSpace),
+            ),
             BlocProvider(
               create: (_) => FxPresetsCubit(
                 settings: SettingsRepository(store: FakeKeyValueStore()),
@@ -1001,8 +1005,16 @@ void main() {
       folders: const ['Gigs'],
     );
 
-    Future<void> open(WidgetTester tester, {SessionState? state}) =>
-        openLibrary(tester, state: state ?? current(), states: states.stream);
+    Future<void> open(
+      WidgetTester tester, {
+      SessionState? state,
+      bool lowInternalSpace = false,
+    }) => openLibrary(
+      tester,
+      state: state ?? current(),
+      states: states.stream,
+      lowInternalSpace: lowInternalSpace,
+    );
 
     /// Moves the mocked cubit to [next] the way a real action settles.
     Future<void> settle(SessionState next) async {
@@ -1113,6 +1125,32 @@ void main() {
 
       expect(find.text(l10n.sessionNameDuplicate('Raced')), findsOneWidget);
       expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
+    });
+
+    testWidgets('a Save as that fails to write says so in the sheet, and '
+        'that Internal is nearly full', (tester) async {
+      when(() => session.saveAs(any())).thenAnswer(
+        (_) => settle(
+          current(
+            status: SessionStatus.failure,
+            error: SessionError.saveFailed,
+          ),
+        ),
+      );
+      await open(tester, lowInternalSpace: true);
+      await manage(tester);
+      await choose(tester, 'saveAs');
+      await type(tester, 'Bridge');
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('console_rename_sheet')),
+          matching: find.text(
+            '${l10n.librarySaveFailed} ${l10n.storageLowInternal}',
+          ),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Duplicate copies the selected session under a new name', (
@@ -1465,6 +1503,27 @@ void main() {
               .dy,
         ),
       );
+    });
+
+    testWidgets('a failed save says when Internal is nearly full, though '
+        'nothing had read it before', (tester) async {
+      await openLibrary(tester, states: states.stream, lowInternalSpace: true);
+      states.add(failed(SessionError.saveFailed));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('${l10n.librarySaveFailed} ${l10n.storageLowInternal}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('another failure never names the storage', (tester) async {
+      await openLibrary(tester, states: states.stream, lowInternalSpace: true);
+      states.add(failed(SessionError.unknown));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('library_failure')), findsOneWidget);
+      expect(find.textContaining(l10n.storageLowInternal), findsNothing);
     });
 
     testWidgets('the line shows with no session shown too', (tester) async {
