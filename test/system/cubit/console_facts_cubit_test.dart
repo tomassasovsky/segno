@@ -24,6 +24,9 @@ class _FailingWriteClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() => _inner.facts();
 
   @override
+  bool get canRemoveCaptures => true;
+
+  @override
   Future<int> removeCaptures(int days) async => throw StateError('read-only');
 }
 
@@ -40,6 +43,9 @@ class _FailingClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
+
+  @override
+  bool get canRemoveCaptures => true;
 
   @override
   Future<int> removeCaptures(int days) async => throw StateError('no disk');
@@ -67,6 +73,7 @@ void main() {
       );
       addTearDown(cubit.close);
       expect(cubit.state.supported, isFalse);
+      expect(cubit.state.canDeleteCaptures, isFalse);
       expect(cubit.state.hasStorage, isFalse);
     });
 
@@ -76,6 +83,7 @@ void main() {
       act: (cubit) => cubit.load(),
       verify: (cubit) {
         expect(cubit.state.status, ConsoleFactsStatus.ready);
+        expect(cubit.state.canDeleteCaptures, isTrue);
         expect(cubit.state.hasStorage, isTrue);
         expect(cubit.state.facts.serial, 'VMP-16-0042');
       },

@@ -176,6 +176,9 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     return (firmware: firmware, protocol: protocol);
   }
 
+  @override
+  bool get canRemoveCaptures => false;
+
   /// Capture retention is unimplemented on the appliance side. It fails
   /// rather than return 0, which would say that no capture is that old.
   @override

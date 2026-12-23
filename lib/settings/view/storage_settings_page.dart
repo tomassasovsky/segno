@@ -727,8 +727,8 @@ class _SaveTo extends StatelessWidget {
   }
 }
 
-/// Free up space: what captures take, the button that deletes the old ones,
-/// and the way to the Library for sessions.
+/// Free up space: what captures take, the button that deletes the old ones
+/// where the build can, and the way to the Library for sessions.
 class _FreeUpBlock extends StatelessWidget {
   const new();
 
@@ -770,19 +770,21 @@ class _FreeUpBlock extends StatelessWidget {
           key: const Key('storage_captures_sentence'),
           style: _sentence(context),
         ),
-        Row(
-          children: [
-            SetupButton(
-              key: const Key('storage_delete_captures'),
-              label: l10n.setupStorageDeleteCaptures(
-                StorageSettingsPage.retentionDays,
+        // Only where there is a delete: a console cannot remove captures.
+        if (state.canDeleteCaptures)
+          Row(
+            children: [
+              SetupButton(
+                key: const Key('storage_delete_captures'),
+                label: l10n.setupStorageDeleteCaptures(
+                  StorageSettingsPage.retentionDays,
+                ),
+                onTap: state.hasStorage && !state.busy
+                    ? () => unawaited(_deleteCaptures(context))
+                    : null,
               ),
-              onTap: state.hasStorage && !state.busy
-                  ? () => unawaited(_deleteCaptures(context))
-                  : null,
-            ),
-          ],
-        ),
+            ],
+          ),
         // What the delete did says so under its button: a refused write, how
         // many went, or that none was old enough. The figures stay.
         if (state.actionFailed)

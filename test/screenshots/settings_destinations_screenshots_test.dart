@@ -91,6 +91,20 @@ void main() {
     }
   }, skip: !rendersScreenshots);
 
+  // Storage on the console, which cannot delete captures: no button.
+  testWidgets('storage_no_delete', (tester) async {
+    await DestinationHarness().pump(
+      tester,
+      factsClient: _NoDeleteFactsClient(),
+    );
+    unawaited(openStorageSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_storage_no_delete.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // The Setup home with the SetupHome board's values on its tiles.
   testWidgets('home', (tester) async {
     final link = FakePedalLink();
@@ -286,6 +300,13 @@ class _BoardFactsClient extends FakeConsoleFactsClient {
     freeBytes: 36000000000,
     pluginCount: 0,
   );
+}
+
+class _NoDeleteFactsClient extends FakeConsoleFactsClient {
+  new() : super(latency: Duration.zero);
+
+  @override
+  bool get canRemoveCaptures => false;
 }
 
 class _LinkedReadout extends NoopMainScreenLink {

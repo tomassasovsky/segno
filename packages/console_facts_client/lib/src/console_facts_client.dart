@@ -18,6 +18,10 @@ abstract interface class ConsoleFactsClient {
   /// The identity files this source can read, or [unknownFacts].
   Future<ConsoleFactsReading> facts();
 
+  /// Whether [removeCaptures] can delete anything on this build. A face
+  /// offers the delete only where it is true.
+  bool get canRemoveCaptures;
+
   /// Drops captures the source has kept longer than [days], returning how
   /// many it removed. A source that holds captures but cannot remove them
   /// throws.

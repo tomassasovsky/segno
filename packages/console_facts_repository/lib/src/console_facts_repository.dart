@@ -47,6 +47,9 @@ class ConsoleFactsRepository {
     );
   }
 
+  /// Whether this build can delete captures ([deleteCapturesOlderThan]).
+  bool get canDeleteCaptures => _client.canRemoveCaptures;
+
   /// Deletes captures older than [days], returning how many went.
   ///
   /// The only write. It does not return the new usage: the caller re-reads

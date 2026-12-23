@@ -51,7 +51,10 @@ Widget setupHomeBuilder(BuildContext context, Widget? child) {
   whenListen(
     facts,
     const Stream<ConsoleFactsState>.empty(),
-    initialState: const ConsoleFactsState(supported: false),
+    initialState: const ConsoleFactsState(
+      supported: false,
+      canDeleteCaptures: false,
+    ),
   );
   when(facts.load).thenAnswer((_) async {});
   final brightness = _MockDisplayBrightnessCubit();

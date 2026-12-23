@@ -17,7 +17,13 @@ class ConsoleFactsCubit({
   required final SettingsRepository _settings,
 }) extends Cubit<ConsoleFactsState> {
   /// Creates a [ConsoleFactsCubit].
-  this : super(ConsoleFactsState(supported: facts.isSupported));
+  this
+    : super(
+        ConsoleFactsState(
+          supported: facts.isSupported,
+          canDeleteCaptures: facts.canDeleteCaptures,
+        ),
+      );
 
   final ConsoleFactsRepository _facts = facts;
 

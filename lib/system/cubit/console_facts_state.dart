@@ -21,6 +21,7 @@ class ConsoleFactsState extends Equatable {
   /// Creates a [ConsoleFactsState].
   const new({
     required this.supported,
+    required this.canDeleteCaptures,
     this.status = ConsoleFactsStatus.initial,
     this.storage = const StorageUsage.unknown(),
     this.facts = ConsoleFacts.unknown,
@@ -32,6 +33,10 @@ class ConsoleFactsState extends Equatable {
 
   /// Whether this build can read any of it.
   final bool supported;
+
+  /// Whether this build can delete captures. The Storage face draws the
+  /// button only where it can.
+  final bool canDeleteCaptures;
 
   /// Where the last read got to.
   final ConsoleFactsStatus status;
@@ -94,6 +99,7 @@ class ConsoleFactsState extends Equatable {
     bool clearDeletedCaptures = false,
   }) => ConsoleFactsState(
     supported: supported ?? this.supported,
+    canDeleteCaptures: canDeleteCaptures,
     status: status ?? this.status,
     storage: storage ?? this.storage,
     facts: facts ?? this.facts,
@@ -108,6 +114,7 @@ class ConsoleFactsState extends Equatable {
   @override
   List<Object?> get props => [
     supported,
+    canDeleteCaptures,
     status,
     storage,
     facts,

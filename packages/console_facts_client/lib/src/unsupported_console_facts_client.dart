@@ -20,6 +20,9 @@ class UnsupportedConsoleFactsClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() async => unknownFacts;
 
   @override
+  bool get canRemoveCaptures => false;
+
+  @override
   Future<int> removeCaptures(int days) async => 0;
 
   @override

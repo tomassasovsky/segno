@@ -13,6 +13,7 @@ void main() {
       expect(client.isSupported, isFalse);
       expect((await client.storage()).known, isFalse);
       expect(await client.facts(), unknownFacts);
+      expect(client.canRemoveCaptures, isFalse);
       expect(await client.removeCaptures(30), 0);
       expect(await client.retiredBluetoothPairings(), 0);
     });
@@ -60,6 +61,7 @@ void main() {
         final client = FakeConsoleFactsClient(latency: Duration.zero);
         final before = await client.storage();
 
+        expect(client.canRemoveCaptures, isTrue);
         final removed = await client.removeCaptures(30);
         expect(removed, greaterThan(0));
 
@@ -212,6 +214,7 @@ void main() {
     test('retention fails rather than claim nothing was old enough', () async {
       final client = build();
       expect(client.isSupported, isTrue);
+      expect(client.canRemoveCaptures, isFalse);
       await expectLater(client.removeCaptures(30), throwsUnsupportedError);
     });
   });

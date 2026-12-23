@@ -45,7 +45,18 @@ class _FailingDeleteFactsClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() => _inner.facts();
 
   @override
+  bool get canRemoveCaptures => true;
+
+  @override
   Future<int> removeCaptures(int days) async => throw StateError('read-only');
+}
+
+/// The console: it reads its disk and cannot delete captures.
+class _NoDeleteFactsClient extends FakeConsoleFactsClient {
+  new() : super(latency: Duration.zero);
+
+  @override
+  bool get canRemoveCaptures => false;
 }
 
 /// A client whose reads hang until [release] is called.
@@ -74,6 +85,9 @@ class _SlowFactsClient implements ConsoleFactsClient {
   }
 
   @override
+  bool get canRemoveCaptures => true;
+
+  @override
   Future<int> removeCaptures(int days) async => 0;
 }
 
@@ -90,6 +104,9 @@ class _FailingFactsClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
+
+  @override
+  bool get canRemoveCaptures => true;
 
   @override
   Future<int> removeCaptures(int days) async => 0;
@@ -828,6 +845,18 @@ void main() {
         expect(find.text(l10n.storageUnknown), findsNothing);
         expect(facts.state.hasStorage, isTrue);
         expect(facts.state.busy, isFalse);
+      });
+
+      testWidgets('a build that cannot delete captures draws no button, and '
+          'keeps the size and the way to the Library', (tester) async {
+        final l10n = await pump(tester, client: _NoDeleteFactsClient());
+
+        expect(find.byKey(const Key('storage_delete_captures')), findsNothing);
+        expect(
+          find.text(l10n.setupStorageCaptures(l10n.storageGigabytes(6.2))),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('storage_open_library')), findsOneWidget);
       });
 
       testWidgets('nothing is claimed while the read is in flight', (
