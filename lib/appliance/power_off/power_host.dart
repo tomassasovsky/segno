@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,13 @@ PowerSnapshot powerSnapshotOf({
   required BackingState? backing,
   bool updateInFlight = false,
 }) {
+  // An unknown backing (no player mounted) counts as content: the save is
+  // kept rather than a setup dropped unseen.
+  final hasContent =
+      looper.hasContent ||
+      backing == null ||
+      backing.prepared.isNotEmpty ||
+      backing.loaded != null;
   return PowerSnapshot(
     takeInFlight:
         looper.tracks.any(
@@ -54,13 +62,10 @@ PowerSnapshot powerSnapshotOf({
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
     automaticName: session.nextAutomaticName,
-    // An unknown backing (no player mounted) counts as content: the save
-    // is kept rather than a setup dropped unseen.
-    sessionHasContent:
-        looper.hasContent ||
-        backing == null ||
-        backing.prepared.isNotEmpty ||
-        backing.loaded != null,
+    sessionHasContent: hasContent,
+    unsaved: session.currentSessionName == null
+        ? hasContent
+        : session.unsavedChanges,
   );
 }
 
@@ -147,6 +152,12 @@ class _PowerHostState extends State<PowerHost> {
           listenWhen: (previous, current) => previous.phase != current.phase,
           listener: _onPhase,
         ),
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) =>
+              cubit.state.phase == PowerPhase.options &&
+              !listEquals(previous.tracks, current.tracks),
+          listener: (_, _) => unawaited(_followSession()),
+        ),
         if (_maybeRead<UpdateCubit>(context) != null)
           // The refusal that waits for an install ends with it (SEG-182).
           BlocListener<UpdateCubit, UpdateState>(
@@ -181,7 +192,7 @@ class _PowerHostState extends State<PowerHost> {
     if (cubit.state.refusal != PowerRefusal.update) return;
     await context.read<UpdateCubit>().recheckRaucInstall();
     if (!mounted) return;
-    await _listSessions();
+    await _readSession();
     if (mounted) cubit.updateEnded(_snapshot());
   }
 
@@ -208,6 +219,9 @@ class _PowerHostState extends State<PowerHost> {
         }
       case PowerPhase.options:
         unawaited(_openOptions());
+      // Asked in the open panel.
+      case PowerPhase.confirmDiscard:
+        break;
       case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
@@ -226,29 +240,51 @@ class _PowerHostState extends State<PowerHost> {
   }
 
   Future<void> _openOptions() async {
-    // Turned from the refusal, which listed the sessions before it did.
+    // Turned from the refusal, which read the session before it did.
     if (_dialogOpen) return;
-    await _listSessions();
+    await _readSession();
     if (!mounted) return;
     if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
     await _openDialog();
   }
 
-  /// Lists the catalog before Power options show. An unnamed session's line
-  /// names the session it will be saved as, and a wrong number must not show,
-  /// not even for a moment. A catalog that cannot be listed soon holds
-  /// nothing up: the name is then the one after the last listing.
-  Future<void> _listSessions() async {
+  /// Reads what Power options say of the session before they show: for an
+  /// unnamed one, the catalog, whose next name the line gives, and for a named
+  /// one, whether it has changes to lose. Neither may show wrong first and
+  /// change. A reading that fails or takes long holds nothing up: the last one
+  /// then stands.
+  Future<void> _readSession() async {
     final session = context.read<SessionCubit>();
-    if (session.state.currentSessionName != null) return;
     try {
-      await session.refreshSessions().timeout(_listLimit);
+      await (session.state.currentSessionName == null
+              ? session.refreshSessions()
+              : session.checkUnsavedChanges())
+          .timeout(_readLimit);
     } on Object {
       return;
     }
   }
 
-  static const Duration _listLimit = Duration(seconds: 1);
+  static const Duration _readLimit = Duration(seconds: 1);
+
+  bool _following = false;
+  bool _followAgain = false;
+
+  /// Reads the session again after the tracks changed under the open Power
+  /// options, so Shut down without saving comes with the take that ended. One
+  /// reading at a time, and one more for what changed during it.
+  Future<void> _followSession() async {
+    if (_following) {
+      _followAgain = true;
+      return;
+    }
+    _following = true;
+    do {
+      _followAgain = false;
+      await _readSession();
+    } while (mounted && _dialogOpen && _followAgain);
+    _following = false;
+  }
 
   Future<void> _openDialog() async {
     if (_dialogOpen || !mounted) return;

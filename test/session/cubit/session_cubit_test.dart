@@ -1659,6 +1659,28 @@ void main() {
         expect(cubit.state.currentSessionId, 'B');
       });
 
+      test('checkUnsavedChanges follows the rig, saves nothing and keeps '
+          "the last action's result", () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        cubit.emit(
+          const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+        );
+        await cubit.save();
+        clearInteractions(repository);
+
+        await cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isFalse);
+        final before = cubit.state;
+        liveFingerprint = 'edited';
+        await cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+        expect(cubit.state.status, before.status);
+        expect(cubit.state.outcome, SessionOutcome.saved);
+        verifyNoSave();
+      });
+
       test('an unchanged named rig is not saved again', () async {
         stubOpen();
         final cubit = build();

@@ -31,6 +31,7 @@ void main() {
         PowerState(),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.update),
         PowerState(phase: PowerPhase.options),
+        PowerState(phase: PowerPhase.confirmDiscard),
         PowerState(phase: PowerPhase.saving, step: PowerStep.stopPlayback),
         PowerState(phase: PowerPhase.saveFailed),
         PowerState(phase: PowerPhase.goodbye),
@@ -44,6 +45,7 @@ void main() {
         [
           PowerPhase.refuse,
           PowerPhase.options,
+          PowerPhase.confirmDiscard,
           PowerPhase.saveFailed,
           PowerPhase.resetFailed,
         ],

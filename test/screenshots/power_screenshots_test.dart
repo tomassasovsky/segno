@@ -131,6 +131,46 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  for (final (name, snapshot, stagedUpdate) in [
+    (
+      'named',
+      const PowerSnapshot(currentSessionName: 'friday-set', unsaved: true),
+      null,
+    ),
+    (
+      'unnamed',
+      const PowerSnapshot(automaticName: 'New session 5', unsaved: true),
+      '1.1.0',
+    ),
+  ]) {
+    testWidgets('Shut down without saving, $name', (tester) async {
+      final power = cubit()..press(snapshot);
+      addTearDown(power.close);
+      await openSheet(
+        tester,
+        power,
+        snapshot: snapshot,
+        stagedUpdate: stagedUpdate,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/power_unsaved_$name.png'),
+      );
+      // Measured here, with the app's own font: the panel keeps its size.
+      final sheet = find.byKey(const Key('power_dialog'));
+      final size = tester.getSize(sheet);
+      power.askToDiscard();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sheet), size);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/power_discard_$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Power options, with a staged update', (tester) async {
     final power = cubit()..press(_snapshot);
     addTearDown(power.close);

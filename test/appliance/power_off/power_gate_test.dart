@@ -211,6 +211,30 @@ void main() {
       expect(const PowerSnapshot().sessionHasContent, isTrue);
     });
 
+    test('unsaved: an unnamed session with content, or a named one with '
+        'changes', () {
+      bool unsaved({bool loops = false, String? name, bool changes = false}) =>
+          powerSnapshotOf(
+            looper: LooperState(
+              tracks: [
+                if (loops)
+                  const Track(state: TrackState.playing, lengthFrames: 48000),
+              ],
+            ),
+            recorder: const PerformanceRecorderIdle(),
+            session: SessionState(
+              currentSessionName: name,
+              unsavedChanges: changes,
+            ),
+            backing: const BackingState(),
+          ).unsaved;
+      expect(unsaved(), isFalse);
+      expect(unsaved(loops: true), isTrue);
+      expect(unsaved(loops: true, name: 'set'), isFalse);
+      expect(unsaved(name: 'set', changes: true), isTrue);
+      expect(const PowerSnapshot().unsaved, isFalse);
+    });
+
     test('a cleared or zero-length track is not content', () {
       PowerSnapshot read(Track track) => powerSnapshotOf(
         looper: LooperState(tracks: [track]),

@@ -279,6 +279,53 @@ void main() {
       );
     });
 
+    for (final (name, lost) in [
+      ('set', 'Changes to set since it was last saved are lost.'),
+      (null, 'This session was never saved, and it will be lost.'),
+    ]) {
+      testWidgets('Shut down without saving asks first '
+          '(${name ?? 'unnamed'})', (tester) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log);
+        addTearDown(cubit.close);
+        await _pump(
+          tester,
+          cubit,
+          snapshot: PowerSnapshot(currentSessionName: name, unsaved: true),
+          save: () async => log.add('save'),
+          stagedUpdate: '1.1.0',
+        );
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump();
+
+        expect(find.text('Shut down without saving?'), findsOneWidget);
+        expect(find.text(lost), findsOneWidget);
+        expect(find.text('This cannot be undone.'), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('power_discard_back')));
+        await tester.pump();
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_discard_confirm')));
+        await tester.pump();
+        await tester.pump();
+        expect(log, ['powerOff']);
+        expect(cubit.state.session, isNull);
+      });
+    }
+
+    testWidgets('no Shut down without saving while nothing is unsaved', (
+      tester,
+    ) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      await _pump(tester, cubit);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
+    });
+
     testWidgets('an empty unnamed session says nothing will be saved, and '
         'Restart reboots without saving', (tester) async {
       final log = <String>[];

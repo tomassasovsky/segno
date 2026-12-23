@@ -255,6 +255,7 @@ class SystemSheet extends StatelessWidget {
     required this.title,
     required this.child,
     required this.actions,
+    this.foot,
     this.width = 1080,
     super.key,
   });
@@ -267,6 +268,9 @@ class SystemSheet extends StatelessWidget {
 
   /// The foot row, 14 px apart; a [Spacer] pushes the rest to the right.
   final List<Widget> actions;
+
+  /// A full-width row under [actions], for a lesser choice.
+  final Widget? foot;
 
   /// The sheet's width.
   final double width;
@@ -312,6 +316,7 @@ class SystemSheet extends StatelessWidget {
               child,
               const SizedBox(height: 28),
               Row(spacing: 14, children: actions),
+              if (foot case final foot?) ...[const SizedBox(height: 14), foot],
             ],
           ),
         ),
@@ -322,7 +327,7 @@ class SystemSheet extends StatelessWidget {
 
 /// A button on a sheet or a system screen: 64 px high (or [height]), the
 /// [primary] one filled in ink, the [destructive] one in red, the others
-/// outlined.
+/// outlined, with a red label when [warning].
 class SystemButton extends StatelessWidget {
   /// Creates a [SystemButton].
   const new({
@@ -330,11 +335,13 @@ class SystemButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.destructive = false,
+    this.warning = false,
     this.height = 64,
     this.padding = 28,
     this.autofocus = false,
     super.key,
-  }) : assert(!(primary && destructive), 'A button has one fill.');
+  }) : assert(!(primary && destructive), 'A button has one fill.'),
+       assert(!warning || !(primary || destructive), 'A warning is outlined.');
 
   /// The caption, and the announced label.
   final String label;
@@ -347,6 +354,9 @@ class SystemButton extends StatelessWidget {
 
   /// Filled in red: the answer that deletes something.
   final bool destructive;
+
+  /// Outlined with a red label: asks before it deletes something.
+  final bool warning;
 
   /// The button's height.
   final double height;
@@ -370,6 +380,8 @@ class SystemButton extends StatelessWidget {
         ? context.systemPalette.ground
         : destructive
         ? context.systemPalette.onDestructive
+        : warning
+        ? context.systemPalette.destructive
         : context.systemPalette.buttonInk;
     final button = Container(
       height: height,

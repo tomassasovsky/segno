@@ -163,6 +163,7 @@ class SessionState extends Equatable {
     this.keptSessionName,
     this.droppedAudio,
     this.unavailableInstruments = const [],
+    this.unsavedChanges = false,
   });
 
   /// The current action status.
@@ -243,6 +244,11 @@ class SessionState extends Equatable {
   /// result, like [conversion].
   final List<String> unavailableInstruments;
 
+  /// Whether the live rig had changed since its last save or open, when
+  /// [SessionCubit.checkUnsavedChanges] last looked. Durable, and as old as
+  /// that look.
+  final bool unsavedChanges;
+
   /// How many actions have failed so far. Durable: a later emit that only
   /// re-lists the catalog keeps it, so a view can tell a failure it has
   /// already seen from a new one.
@@ -257,7 +263,7 @@ class SessionState extends Equatable {
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
   /// ([currentSessionId] / [currentSessionName] / [sessions] / [folders] /
-  /// [hiddenFromFace]) are preserved unless overridden.
+  /// [hiddenFromFace] / [unsavedChanges]) are preserved unless overridden.
   SessionState copyWith({
     SessionStatus? status,
     SessionOutcome? outcome,
@@ -277,6 +283,7 @@ class SessionState extends Equatable {
     String? keptSessionName,
     DroppedAudio? droppedAudio,
     List<String> unavailableInstruments = const [],
+    bool? unsavedChanges,
   }) => SessionState(
     status: status ?? this.status,
     outcome: outcome,
@@ -296,6 +303,7 @@ class SessionState extends Equatable {
     keptSessionName: keptSessionName,
     droppedAudio: droppedAudio,
     unavailableInstruments: unavailableInstruments,
+    unsavedChanges: unsavedChanges ?? this.unsavedChanges,
   );
 
   @override
@@ -318,6 +326,7 @@ class SessionState extends Equatable {
     keptSessionName,
     droppedAudio,
     unavailableInstruments,
+    unsavedChanges,
   ];
 }
 

@@ -117,6 +117,7 @@ void main() {
       );
       when(() => session.save()).thenAnswer((_) async {});
       when(() => session.refreshSessions()).thenAnswer((_) async {});
+      when(() => session.checkUnsavedChanges()).thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
 
@@ -928,6 +929,47 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsOneWidget);
       expect(find.text('Segno is staying on'), findsOneWidget);
       expect(log, ['stop', 'flush']);
+    });
+
+    testWidgets('Shut down without saving comes with a take that ends while '
+        'Power options are open, and halts with no session save (SEG-176)', (
+      tester,
+    ) async {
+      final takes = StreamController<LooperState>.broadcast();
+      final sessions = StreamController<SessionState>.broadcast();
+      addTearDown(takes.close);
+      addTearDown(sessions.close);
+      whenListen(looper, takes.stream, initialState: const LooperState());
+      const set = SessionState(
+        currentSessionId: 'set',
+        currentSessionName: 'set',
+      );
+      whenListen(session, sessions.stream, initialState: set);
+      when(() => session.checkUnsavedChanges()).thenAnswer((_) async {
+        final state = set.copyWith(unsavedChanges: looper.state.hasContent);
+        when(() => session.state).thenReturn(state);
+        sessions.add(state);
+      });
+      await openOptions(tester);
+      expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
+
+      takes.add(_loops);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('power_discard')));
+      await tester.pump(PowerCubit.turnedHold);
+      expect(
+        find.text('Changes to set since it was last saved are lost.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('power_discard_confirm')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.savedAt, isNull);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
+      verifyNever(() => session.save());
     });
 
     group('unnamed session', () {
