@@ -89,8 +89,7 @@ class PerformanceRecorderCubit({
   /// on a USB drive holds a `recording` lease on it from the arm until it is
   /// finalized, so the drive cannot be ejected under it; the lease failing
   /// (the drive pulled) ends the take as [PerformanceStopReason.volumeLost].
-  /// Without [_storage] every take goes to Internal. A pedal arm reaches the
-  /// repository directly and records to Internal.
+  /// Without [_storage] every take goes to Internal.
   this : super(const PerformanceRecorderIdle()) {
     _statusSubscription = _performance.captureStatus.listen(_onStatus);
     _refusalSubscription = _performance.armRefusals.listen(_onArmRefused);
@@ -288,9 +287,8 @@ class PerformanceRecorderCubit({
   /// Arms or disarms depending on the current state; refused, with the
   /// reason, while a take finalizes, recovers or renders (no queue, #1633).
   /// That refusal is enforced authoritatively by [PerformanceRepository.arm]
-  /// itself (#671) — that gate also covers the pedal and MIDI controls,
-  /// which never pass through this cubit, and the boot-time background
-  /// salvage (which runs entirely inside the repository) — but refusing here
+  /// itself (#671) — that gate also covers the boot-time background salvage
+  /// (which runs entirely inside the repository) — but refusing here
   /// first is not redundant: falling through to the arm branch would run the
   /// free-space probe and could emit a `lowDiskBlocked` idle state over the
   /// on-screen render progress or the recovering flag. A settled
@@ -301,11 +299,15 @@ class PerformanceRecorderCubit({
   /// route back through an explicit idle state first. The double-press guard
   /// (a disarm within 1s of arming is ignored — the arm and disarm gestures
   /// are easy to fat-finger back to back on the same control) lives in
-  /// [PerformanceRepository.disarm] itself (D-GUARD), shared by every
-  /// caller — this cubit's toolbar path and `ControlCubit`'s pedal
-  /// MODE-long-press path alike — rather than duplicated here.
-  Future<void> toggleArm() async {
-    if (_takeLocked()) return;
+  /// [PerformanceRepository.disarm] itself (D-GUARD), rather than here.
+  ///
+  /// Every control toggles through here, the pedals and MIDI by way of the
+  /// app (SEG-147). The answer tells them whether the press took, and
+  /// whether this cubit's state already says why it did not.
+  // ignore: prefer_void_public_cubit_methods
+  Future<PerformanceToggleOutcome> toggleArm() async {
+    const announced = (accepted: false, announced: true);
+    if (_takeLocked()) return (accepted: false, announced: false);
     switch (state) {
       // Refused before the free-space probe, same reasoning as the
       // finalizing/rendering case. The salvage may be between its finalize
@@ -316,6 +318,7 @@ class PerformanceRecorderCubit({
             _performance.armBusy ?? PerformanceArmBusy.finalizing,
           ),
         );
+        return announced;
       case PerformanceRecorderIdle():
       case PerformanceRecorderCompleted():
         // Busy work the repository would refuse anyway (a re-render, a
@@ -324,7 +327,7 @@ class PerformanceRecorderCubit({
         final busy = _performance.armBusy;
         if (busy != null) {
           _onArmRefused(PerformanceArmBusyRefusal(busy));
-          return;
+          return announced;
         }
         final target = _armTarget();
         if (target == null) {
@@ -334,17 +337,18 @@ class PerformanceRecorderCubit({
               refusal: ++_refusals,
             ),
           );
-          return;
+          return announced;
         }
         if (await _volumeTooFullToArm(target.root)) {
           _releaseLease();
           _emit(
             PerformanceRecorderIdle(lowDiskBlocked: true, refusal: ++_refusals),
           );
-          return;
+          return announced;
         }
+        final EngineResult result;
         try {
-          await _performance.arm(
+          result = await _performance.arm(
             chains: _currentChains(),
             names: _currentNames(),
             root: target.root,
@@ -359,7 +363,7 @@ class PerformanceRecorderCubit({
             if (_lease?.isLost ?? false) {
               unawaited(_stopEarly(PerformanceStopReason.volumeLost));
             }
-            return;
+            return (accepted: true, announced: false);
           }
           // The bundle could not be created on the drive (full, read-only
           // on error, gone): give the drive back and say so, rather than
@@ -372,7 +376,7 @@ class PerformanceRecorderCubit({
               refusal: ++_refusals,
             ),
           );
-          return;
+          return announced;
         }
         if (_performance.armedDirectory == null) {
           // Refused (a guard, a render in flight) or failed: no take holds
@@ -382,13 +386,21 @@ class PerformanceRecorderCubit({
           // The drive went during the arm's own awaits.
           unawaited(_stopEarly(PerformanceStopReason.volumeLost));
         }
+        // A refusal by the repository is published with its reason
+        // ([PerformanceRepository.armRefusals]); one by the engine is not.
+        return (
+          accepted: result.isOk,
+          announced: result == EngineResult.notReady,
+        );
       case PerformanceRecorderArmed():
         try {
-          await _performance.disarm();
+          final result = await _performance.disarm();
+          return (accepted: result.isOk, announced: false);
         } on Object catch (error, stackTrace) {
           // The status stream settles the recorder (#1639); the error is
           // only logged here.
           addError(error, stackTrace);
+          return announced;
         }
       // The repository names the work: a finalize, the render, or this
       // cubit's own delivery hold while the DAW project is written (#1638).
@@ -398,12 +410,14 @@ class PerformanceRecorderCubit({
             _performance.armBusy ?? PerformanceArmBusy.finalizing,
           ),
         );
+        return announced;
       case PerformanceRecorderRendering():
         _onArmRefused(
           PerformanceArmBusyRefusal(
             _performance.armBusy ?? PerformanceArmBusy.rendering,
           ),
         );
+        return announced;
     }
   }
 
@@ -453,9 +467,8 @@ class PerformanceRecorderCubit({
     _leaseLabel = null;
   }
 
-  /// A refused arm, from this cubit's toggle or a pedal's or MIDI control's
-  /// direct call alike: say why on the state the press found, so the refusal
-  /// is visible rather than a dead control (#1633). Idle keeps its
+  /// A refused arm: say why on the state the press found, so the refusal is
+  /// visible rather than a dead control (#1633). Idle keeps its
   /// recovering flag; a finishing take keeps its face and counts the press.
   void _onArmRefused(PerformanceArmRefusal refusal) {
     final current = state;
