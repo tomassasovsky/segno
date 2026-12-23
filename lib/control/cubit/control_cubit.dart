@@ -2246,12 +2246,14 @@ class ControlCubit({
       );
 
   /// Rec mode: advance the cursor track through record / overdub / play. A
-  /// muted track is first unmuted and brought back: overdub if its loop still
-  /// runs, plain resume if it was parked (the engine unparks the rest of the
-  /// loop with it — starting anything resumes everything). In Song and Band
-  /// the engine holds the start of a stopped or empty section while another
-  /// section sounds, until that section's end (#1323): a Record or an
-  /// overdub, or, for a muted section that is brought back, a Play.
+  /// muted loop is only brought back (SEG-141): unmuted while it runs, with
+  /// an overdub still queued on it called off, and resumed if it was parked
+  /// (the engine unparks the rest of the loop with it — starting anything
+  /// resumes everything). The next press overdubs. A muted empty track is
+  /// unmuted and records. In Song and Band the engine holds the start of a
+  /// stopped or empty section while another section sounds, until that
+  /// section's end (#1323): a Record or an overdub, or, for a muted section
+  /// that is brought back, a Play.
   bool _recAdvance(int channel) {
     final track = _trackAt(channel);
     if (track != null && track.muted) {
@@ -2265,10 +2267,16 @@ class ControlCubit({
       // A section already waiting to start only needed its mute: a Play
       // would cancel its request (#1323).
       if (channel == _l.songWaitingSection) return true;
+      if (track.state == TrackState.playing) {
+        if (!track.pending) return true;
+        // The queued overdub may have fired since the last poll: the cancel
+        // then finds nothing, and the stop ends that pass where Record timing
+        // ends any overdub.
+        return _looper.cancelArm(channel: channel).isOk &&
+            _looper.stopRecordControl(channel: channel).isOk;
+      }
       if (track.state == TrackState.stopped) {
         return _looper.play(channel: channel).isOk; // parked -> resume
-      } else {
-        return _recordAccepted(channel);
       }
     }
     // The engine's cycling record() walks empty -> record, capturing -> play
@@ -3598,7 +3606,15 @@ class ControlCubit({
       case PedalButton.recPlay:
         // FX keeps Record's Rec/Play (FxPedals).
         if ((state.mode == InteractionMode.record || fx) && !_takeLocked()) {
+          final track = _trackAt(state.cursor);
           _recAdvance(state.cursor);
+          // A press that only brings a running loop back started no take, so
+          // its Hold has none to undo and leaves the loop alone (SEG-141).
+          if (track != null &&
+              track.muted &&
+              track.state == TrackState.playing) {
+            return;
+          }
         } else if (state.mode == InteractionMode.mute && !_takeLocked()) {
           _muteRecPlay();
         }

@@ -1372,6 +1372,24 @@ void main() {
         },
       );
 
+      test('a Record Hold that began by bringing a muted running track back '
+          'leaves its audio alone (SEG-141)', () async {
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, muted: true, lengthFrames: 48000),
+          ]),
+        );
+        await pumpEventQueue();
+        transport.press(PedalButton.recPlay, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.recPlay, down: false);
+        await pumpEventQueue();
+        verifyNever(() => looper.record());
+        verifyNever(() => looper.undo(channel: any(named: 'channel')));
+        verifyNever(() => looper.undo());
+      });
+
       test('Record Hold follows the new selection before it fires', () async {
         transport.press(PedalButton.recPlay, down: true);
         await pumpEventQueue();
@@ -3399,7 +3417,8 @@ void main() {
         },
       );
 
-      test('unmutes and overdubs a muted, still-running track', () {
+      test('unmutes a muted, still-running track without recording, and a '
+          'second press overdubs', () {
         setEngine(
           _tracksWith(const [
             Track(state: TrackState.playing, muted: true, lengthFrames: 48000),
@@ -3407,8 +3426,56 @@ void main() {
         );
         cubit.recPlay();
         verify(() => looper.setMute(muted: false)).called(1);
+        verifyNever(() => looper.record(channel: any(named: 'channel')));
+        verifyNever(() => looper.play(channel: any(named: 'channel')));
+
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
+        cubit.recPlay();
         verify(() => looper.record()).called(1);
       });
+
+      test('unmuting a running track calls off its queued overdub', () {
+        setEngine(
+          _tracksWith(const [
+            Track(
+              state: TrackState.playing,
+              muted: true,
+              pending: true,
+              lengthFrames: 48000,
+            ),
+          ]),
+        );
+        cubit.recPlay();
+        verify(() => looper.setMute(muted: false)).called(1);
+        // The stop ends a pass the arm started since the last poll.
+        verifyInOrder([
+          () => looper.cancelArm(channel: 0),
+          () => looper.stopRecordControl(channel: 0),
+        ]);
+        verifyNever(() => looper.record(channel: any(named: 'channel')));
+      });
+
+      test('a press on a muted empty track unmutes it and records', () {
+        setEngine(_tracksWith(const [Track(muted: true)]));
+        cubit.recPlay();
+        verify(() => looper.setMute(muted: false)).called(1);
+        verify(() => looper.record()).called(1);
+      });
+
+      // A capturing track is never muted (`capturing-never-muted`).
+      for (final capturing in [TrackState.recording, TrackState.overdubbing]) {
+        test('a press while ${capturing.name} closes the pass', () {
+          setEngine(
+            _tracksWith([Track(state: capturing, lengthFrames: 48000)]),
+          );
+          cubit.recPlay();
+          verify(() => looper.record()).called(1);
+        });
+      }
 
       test('resumes a muted, parked track without overdub', () {
         setEngine(
