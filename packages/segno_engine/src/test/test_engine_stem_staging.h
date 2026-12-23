@@ -291,6 +291,17 @@ static void test_stem_of_an_unfinished_pass(void) {
   sst_expect("the punch-out still fades", sst_finish(e, dir, 0), SST_FAILED);
   le_engine_destroy(e);
 
+  /* It settles after the disarm snapshot deferred it, before the disarm. */
+  e = sst_armed("sst-settles-late", &dir);
+  sst_dub(e, 7, SST_LEN + 2000);
+  sst_run(e, 0, 0.0f, 64, 1);
+  sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
+  CHECK(strstr(sst_disarm_json, "\"deferred\":true") != NULL);
+  sst_run(e, 0, 0.0f, SST_LEN, 1);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  sst_expect("the last pass settles late", sst_render(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+
   e = sst_armed("sst-clear-in-pass", &dir);
   CHECK(le_engine_record(e, 0) == LE_OK);
   sst_run(e, 7, 0.2f, SST_LEN + 2000, 1);
@@ -417,6 +428,46 @@ static void test_stem_ignores_a_retire_before_the_arm(void) {
   le_engine_destroy(e);
 }
 
+/* The arm snapshot is read before the arm applies, so a pass or a take it
+ * found running may finish in between, unlogged. The image is staged when it
+ * is replaced, and the stem plays it from the start. */
+static void test_stem_of_a_track_that_settles_before_the_arm(void) {
+  printf("test_stem_of_a_track_that_settles_before_the_arm\n");
+  for (int take = 0; take < 2; ++take) {
+    for (int clear = 0; clear < 2; ++clear) {
+      le_engine* e = sst_engine();
+      const char* dir = render_test_dir("sst-settles-before-arm");
+      if (take) {
+        sst_at = 0;
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        sst_run(e, 3, 0.3f, SST_LEN, 1);
+      } else {
+        sst_take(e);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        sst_run(e, 7, 0.2f, SST_LEN / 2, 1);
+      }
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      sst_run(e, 3, take ? 0.3f : 0.0f, 480, 1);
+      sst_run(e, 0, 0.0f, 3 * SST_LEN - 480, 1);
+      snprintf(sst_arm_json, sizeof(sst_arm_json),
+               "\"tracks\":[{\"channel\":0,\"state\":\"%s\",\"lanes\":[{"
+               "\"lane\":0,\"deferred\":true}]}]",
+               take ? "recording" : "overdubbing");
+      CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+      drain(e);
+      sst_at = 0;
+      sst_run(e, 0, 0.0f, SST_LEN + 500, 1);
+      if (clear) CHECK(le_engine_clear(e, 0) == LE_OK);
+      sst_run(e, 0, 0.0f, 1000, 1);
+      char what[48];
+      snprintf(what, sizeof(what), "%s settles, %s", take ? "a take" : "a pass",
+               clear ? "Clear" : "disarm");
+      sst_expect(what, sst_finish(e, dir, 0), SST_EXACT);
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* A device change that takes the material away leaves no disarm image: what
  * the track played is staged as the capture ends. */
 static void test_stem_outlives_a_device_change(void) {
@@ -459,6 +510,7 @@ static void run_stem_staging_tests(void) {
   test_stem_survives_a_dropped_take();
   test_stem_keeps_a_pass_under_a_waiting_record();
   test_stem_ignores_a_retire_before_the_arm();
+  test_stem_of_a_track_that_settles_before_the_arm();
   test_stem_outlives_a_device_change();
   test_stem_fails_after_a_lost_fact();
 }

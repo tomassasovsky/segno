@@ -1137,6 +1137,8 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
   t->queued_undo = 0;
 }
 
+static int le_live_image_settled(le_track* t);
+
 /* Retired-layer persistence (part 5, D-LAYER): copies a retiring layer's PCM
  * into a fresh heap buffer per active lane and hands it to the drain thread
  * via layer_staging_ring — BEFORE any pool-reclaim path (eviction, clear,
@@ -1178,6 +1180,8 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   if (frame_count <= 0) return 0; /* nothing recorded into this slot */
   const int32_t lane_count = le_lanes_active(t);
 
+  const uint32_t rev =
+      atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   le_staged_layer entry = {0};
   entry.channel = channel;
   entry.kind = kind;
@@ -1227,6 +1231,17 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
     entry.heard_mask |= 1u << l;
   }
 
+  /* A played image is copied from the slot the callback may write to: a pass
+   * that began meanwhile (a waiting Record that fired) tears the copy. */
+  if (kind == 2) {
+    atomic_thread_fence(memory_order_acquire);
+    if (!le_live_image_settled(t) ||
+        atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev) {
+      le_staged_layer_free(&entry);
+      return 0;
+    }
+  }
+
   if (!le_layer_staging_ring_push(&engine->perf.layer_staging_ring, entry)) {
     le_staged_layer_free(&entry);
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1270,7 +1285,9 @@ static void le_stage_played_image(le_engine* engine, int32_t channel) {
       !le_live_image_settled(t)) {
     return;
   }
-  if (le_stage_layer(engine, channel, 2, live, 0,
+  if (le_stage_layer(engine, channel, 2, live,
+                     atomic_load_explicit(&engine->perf.a_results[channel],
+                                          memory_order_acquire),
                      load_i32(&t->lanes[0].a_len), 0,
                      le_perf_now(engine))) {
     engine->perf.played_slot[channel] = live;
@@ -6537,10 +6554,13 @@ int32_t le_perf_arm(le_engine* engine, const le_perf_target* target) {
    * same reason the ring resets above are. */
   for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
     le_forget_slot_images(engine, c);
-    /* What a track holds now is the arm snapshot's (le_stage_played_image). */
-    engine->perf.played_slot[c] = load_i32(&engine->tracks[c].lanes[0].a_live);
-    engine->perf.played_rev[c] = atomic_load_explicit(
-        &engine->tracks[c].a_audio_rev, memory_order_acquire);
+    /* The arm snapshot holds what was exported for it. A track it deferred,
+     * still being written then, has its image staged when it is replaced
+     * (le_stage_played_image). */
+    engine->perf.played_slot[c] = engine->perf.exported_slot[c];
+    engine->perf.played_rev[c] = engine->perf.exported_rev[c];
+    atomic_store_explicit(&engine->perf.a_results[c], 0u,
+                          memory_order_relaxed);
   }
   /* Spawn the drain thread before publishing to the audio thread: it only
    * ever reads through le_audio_ring_pop (never allocates/frees the ring
@@ -6631,6 +6651,20 @@ int32_t le_perf_disarm(le_engine* engine) {
   if (!atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
       engine->perf.drain == NULL) {
     return LE_OK; /* already disarmed: idempotent */
+  }
+  /* A track whose last pass settled after the disarm snapshot deferred it was
+   * not exported: its image is staged instead (SEG-50). */
+  if (atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
+      engine->perf.drain != NULL) {
+    le_engine_drain_events(engine);
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      le_track* t = &engine->tracks[c];
+      if (engine->perf.exported_slot[c] != load_i32(&t->lanes[0].a_live) ||
+          engine->perf.exported_rev[c] !=
+              atomic_load_explicit(&t->a_audio_rev, memory_order_acquire)) {
+        le_stage_played_image(engine, c);
+      }
+    }
   }
   const int32_t rc = le_push(engine, LE_CMD_PERF_DISARM, 0, 0.0f);
   if (rc != LE_OK) return rc; /* ring full: caller retries; still armed */

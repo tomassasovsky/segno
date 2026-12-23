@@ -1546,22 +1546,56 @@ static int le_pr_find_layer(const le_pr_manifest* m, int32_t channel,
   return -1;
 }
 
-/* The kind-2 entry staged while [channel] played what it had played since
- * capture frame `since` and before an operation replaced it at `until`
- * (SEG-50), or -1. Entries are staged with the track settled, so any one in
- * that window holds the same image. */
+/* The last kind-2 entry of [channel] copied after `results` of its takes and
+ * passes had finished in the capture (SEG-50): what the last of them left
+ * playing. -1 when none was. */
 static int le_pr_find_played(const le_pr_manifest* m, int32_t channel,
-                             uint64_t since, uint64_t until) {
+                             uint32_t results) {
   for (int i = le_json_length(m->layers) - 1; i >= 0; --i) {
     const le_json_value* v = le_json_at(m->layers, i);
-    if (le_json_number(le_json_get(v, "kind"), 0) != 2 ||
-        le_json_number(le_json_get(v, "channel"), -1) != channel) {
-      continue;
+    if (le_json_number(le_json_get(v, "kind"), 0) == 2 &&
+        le_json_number(le_json_get(v, "channel"), -1) == channel &&
+        le_json_number(le_json_get(v, "generation"), -1) == results) {
+      return i;
     }
-    const double frame = le_json_number(le_json_get(v, "frame"), -1);
-    if (frame >= (double)since && frame <= (double)until) return i;
   }
   return -1;
+}
+
+/* Whether a track the arm snapshot deferred played nothing as the capture
+ * began: it was empty, or recorded a take. A take that recorded as the
+ * snapshot was read may have finished before the arm applied, unlogged: it
+ * was still recording only if its end, or a Clear that dropped it, is the
+ * first thing the log has of the track, or if the disarm found it recording
+ * still. */
+static int le_pr_arm_played_nothing(const le_pr_manifest* m,
+                                    const le_pr_log_entry* log, int log_count,
+                                    const le_json_value* arm_track,
+                                    int32_t channel) {
+  char state[16];
+  if (!le_json_string(le_json_get(arm_track, "state"), state, sizeof(state))) {
+    return 0;
+  }
+  if (strcmp(state, "empty") == 0) return 1;
+  if (strcmp(state, "recording") != 0) return 0;
+  for (int i = 0; i < log_count; ++i) {
+    const int32_t code = log[i].cmd.code;
+    if (code == LE_PLOG_RECORD_END && log[i].cmd.take.channel == channel) {
+      return 1;
+    }
+    if ((code == LE_CMD_CLEAR || code == LE_CMD_UNDO_TO_EMPTY) &&
+        log[i].cmd.arg_i == channel) {
+      /* A finished take was staged as the Clear replaced it. */
+      return le_pr_find_played(m, channel, 0) < 0;
+    }
+    if (code == LE_PLOG_LAYER_RETIRED && log[i].cmd.evt.channel == channel) {
+      return 0;
+    }
+  }
+  return le_json_string(
+             le_json_get(le_pr_find_track(m->disarm_tracks, channel), "state"),
+             state, sizeof(state)) &&
+         strcmp(state, "recording") == 0;
 }
 
 /* Lane [lane]'s image of `layers` entry [index] for [plane], its length in
@@ -1645,10 +1679,10 @@ typedef struct le_pr_dub_plan {
 typedef struct le_pr_dub_walk {
   /* The take the passes are laid on: open from a RECORD_END (take_log, its
    * log index) or from the arm (take_log -1), closed by anything that
-   * replaces the material. since: the frame its content last changed (the
-   * finalize, then each retire). */
+   * replaces the material. results: the takes and passes finished so far, as
+   * the engine counts them (le_pr_find_played). */
   int open, take_log;
-  int64_t since;
+  uint32_t results;
   int retires;    /* passes retired on it so far */
   int first_edge; /* its first switch, an index into the plan's edges */
   int last_edge;  /* the switch whose image the next retire names */
@@ -1728,7 +1762,7 @@ static void le_pr_dub_replaced(const le_pr_manifest* m, int32_t channel,
                                le_pr_dub_plan* p, le_pr_dub_walk* w,
                                uint64_t frame) {
   le_pr_dub_close(p, w, frame,
-                  le_pr_find_played(m, channel, (uint64_t)w->since, frame));
+                  le_pr_find_played(m, channel, w->results));
 }
 
 /* The frame of the first write of the pass that retired at `r`, `len` frames
@@ -1810,10 +1844,10 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       le_pr_dub_replaced(m, channel, p, &w, e->frame);
     } else if (code == LE_PLOG_RECORD_END && e->cmd.take.channel == channel) {
       le_pr_dub_replaced(m, channel, p, &w, e->frame);
+      w.results++;
       if (le_pr_take_dropped(log, log_count, i, channel)) continue;
       w.open = 1;
       w.take_log = i;
-      w.since = (int64_t)e->frame;
       w.retires = 0;
       w.first_edge = p->edge_count;
       w.state = LE_PR_DUB_TAKE;
@@ -1850,6 +1884,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         p->failed = 1;
         return 1;
       }
+      w.results++;
       if (!w.open) continue;
       const int32_t len = (int32_t)le_json_number(
           le_json_get(le_json_at(m->layers, layer), "frame_count"), 0);
@@ -1859,7 +1894,6 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       } else if (w.retires == 0 && w.take_log >= 0) {
         p->take_image[w.take_log] = layer;
       }
-      w.since = (int64_t)e->frame;
       w.retires++;
       w.last_edge = -1;
       if (len <= 0) { /* no length to place this pass by */
@@ -1899,7 +1933,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
   const int32_t take =
       w.take_log >= 0 ? log[w.take_log].cmd.take.take_id : 0;
   const int32_t played =
-      le_pr_find_played(m, channel, (uint64_t)w.since, m->capture_frames);
+      le_pr_find_played(m, channel, w.results);
   le_pr_dub_close(p, &w, m->capture_frames,
                   played >= 0 ? played
                   : le_json_get(last, "pcmRef") != NULL &&
@@ -2063,11 +2097,7 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
   int arm_take = 0;
   if (arm_lane != NULL &&
       le_json_bool(le_json_get(arm_lane, "deferred"), 0) != 0) {
-    /* A track the arm found empty or recording its take played nothing. */
-    char state[16];
-    if (!le_json_string(le_json_get(arm_track, "state"), state,
-                        sizeof(state)) ||
-        (strcmp(state, "empty") != 0 && strcmp(state, "recording") != 0)) {
+    if (!le_pr_arm_played_nothing(m, log, log_count, arm_track, channel)) {
       arm_take = 2;
     }
   } else if (arm_lane != NULL) {

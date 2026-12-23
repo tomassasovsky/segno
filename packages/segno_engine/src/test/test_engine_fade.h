@@ -945,6 +945,7 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
       le_engine_process(e, &output, &input, 1);
       CHECK(output == .125f);
     }
+    export_settled_tracks_for_test(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     char path[700]; snprintf(path, sizeof(path), "%s/performance.json", dir);

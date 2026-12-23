@@ -59,7 +59,8 @@ typedef struct le_staged_layer {
   float* lane_pcm[LE_MAX_LANES];
   int32_t frame_count;
   int32_t slot;
-  uint32_t generation;
+  uint32_t generation; /* kind 2: the takes and passes the track had
+                        * finished in the capture (perf.a_results) */
   /* The lanes whose heard image follows their clean take in lane_pcm
    * (#1713). In what was padding, so the staging storage inside le_engine
    * keeps its size. */

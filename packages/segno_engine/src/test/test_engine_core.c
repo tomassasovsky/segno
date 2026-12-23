@@ -11450,11 +11450,29 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
+/* The exports performance_repository makes of every settled track for the arm
+ * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
+static void export_settled_tracks_for_test(le_engine* e) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    const int32_t state = load_i32(&t->a_state);
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    if ((state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
+        load_i32(&t->a_layer_in_flight) || len <= 0) {
+      continue;
+    }
+    float* pcm = malloc((size_t)len * sizeof(float));
+    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
+    free(pcm);
+  }
+}
+
 /* Arms a take into `dir` with every other target field at its default (an
  * Internal take: the live sidecar in `dir`, 2 GB parts, the default ring, a
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
+  export_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;

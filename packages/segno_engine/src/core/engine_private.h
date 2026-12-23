@@ -2262,10 +2262,18 @@ typedef struct le_perf_capture {
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
   /* The live slot and content revision each track had when the bundle last
-   * got its image: at the arm, or staged before it was replaced (SEG-50,
-   * le_stage_played_image). Control thread only. */
+   * got its image: exported for the arm snapshot, or staged before it was
+   * replaced (SEG-50, le_stage_played_image). exported_*: the same at the
+   * track's last export, for whichever caller, which is how the arm and the
+   * disarm know what their snapshot holds. Control thread only. */
   int32_t played_slot[LE_MAX_TRACKS];
   uint32_t played_rev[LE_MAX_TRACKS];
+  int32_t exported_slot[LE_MAX_TRACKS];
+  uint32_t exported_rev[LE_MAX_TRACKS];
+  /* How many takes and passes the log says each track finished in this
+   * capture: a played image carries the count it was copied at, which tells
+   * the renderer what it is the result of. Written by the callback. */
+  _Atomic uint32_t a_results[LE_MAX_TRACKS];
   le_layer_staging_ring layer_staging_ring;
   le_staged_layer layer_staging_storage[LE_LAYER_STAGING_RING_CAPACITY];
 

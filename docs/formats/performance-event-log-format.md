@@ -403,7 +403,7 @@ A played image is staged on the control thread before a Clear, an Undo or Redo,
 a Peel, a length edit or a Bounce into the track, when the bundle does not hold
 the live content yet: a take or a last pass finished in this capture. A device
 change that ends the capture stages the same images before the material is
-freed. A track
+freed, and a disarm stages those the disarm snapshot could not export yet. A track
 still being written has no finished image, so none is staged. A stem that needs
 an image no file holds fails: the last finished pass was heard, and the capture
 ended or the track was cleared while the next pass was being written.

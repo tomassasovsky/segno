@@ -110,7 +110,7 @@ What a standalone tool should conclude from each combination:
 | `parts` | array | The take's audio parts in playback order — see "Audio parts" below. |
 | `stopped_early` | string? | Why the take stopped before a normal disarm; absent otherwise. `"disk_full"`: a write failed (a full disk, a quota, a read-only remount, an I/O error). `"device_changed"`: the audio device changed. `"reserve_reached"` (#1198): the destination reached its reserve, and every stream ends at the last whole frame it could hold above it. `"slow_storage"` (#1198): a capture ring overflowed because the storage fell behind, and every stream ends at the first frame that could not be kept, with nothing filled in after it. `"idle"` (#1767): nothing happened for the arm's idle period (20 minutes): no logged event a player's action leaves (the facts the engine logs on its own, a loop top's tempo anchor or a retired overdub pass, do not count) and no captured input above -40 dBFS through the sound trigger's 100 Hz high-pass; the take ends that long after the last thing that happened. `"length_limit"` (#1767): the take reached its longest length (3 hours, and never past what a 32-bit WAV of the rendered master holds). For the last four, `capture_frames` is the frame the take ends at, and everything up to it is kept. |
 | `armSnapshot` | object? | See below. `null`/absent only if the app crashed before arm's own crash-survival file (`arm-snapshot.json`, deleted at finalize) could even be written. |
-| `disarmSnapshot` | object? | See below. Absent for a capture recovered from a crash — there is no live engine left for a second pass. |
+| `disarmSnapshot` | object? | See below. Absent for a capture recovered from a crash — there is no live engine left for a second pass. The last result a track played is then in no file, so the stem of a track recorded or overdubbed in the capture fails, unless that result was replaced before the crash (`kind: 2`). The audio parts are complete. |
 | `finalized` | bool | `true` once finalize completed. The salvage *trigger* (D-SALVAGE): `false`/absent is what routes a bundle to crash recovery — but since the silent boot salvage (#679) it is no longer the sole salvage marker; the `.boot-recovery` / `.recovered-at` sibling files carry the move half of the story (see "Salvage sibling files" above). |
 
 ## Audio parts (#1198)
@@ -191,7 +191,10 @@ For a retired layer (`kind: 0`) `frame` is the exact frame of its
 `LE_PLOG_LAYER_RETIRED` entry in `events.log`, and `channel`, `slot`,
 `generation` and `frame` together name that entry: a capture with more passes
 than pool slots repeats the first three. For the other kinds `frame` is the
-buffer in which the control thread copied the image. These raw files
+buffer in which the control thread copied the image, and a `kind: 2` entry's
+`generation` counts the track's `LE_PLOG_RECORD_END` and
+`LE_PLOG_LAYER_RETIRED` entries before the copy, which says what it is the
+result of. These raw files
 are **not** copied into `loops/` — they exist for the offline renderer (parts
 7-8) to reconstruct overdub-pass-by-pass audibility, not as a directly
 playable deliverable of this part.

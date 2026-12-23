@@ -92,6 +92,11 @@ void le_plog_push(le_engine* e, uint64_t frame, le_command cmd) {
   if (!e->perf.armed) return;
   le_perf_log_entry entry = {.frame = frame};
   if (!le_log_extract(&cmd, &entry.cmd)) return;
+  /* take and evt both start with the channel. */
+  if (cmd.code == LE_PLOG_RECORD_END || cmd.code == LE_PLOG_LAYER_RETIRED) {
+    atomic_fetch_add_explicit(&e->perf.a_results[cmd.take.channel], 1u,
+                              memory_order_release);
+  }
   if (!le_perf_log_ring_push(&e->perf.log_ring, entry)) {
     atomic_fetch_add_explicit(&e->a_perf_log_overruns, 1u,
                               memory_order_relaxed);
