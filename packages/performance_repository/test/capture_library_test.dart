@@ -401,6 +401,27 @@ void main() {
       expect(guards.active, isEmpty);
     });
 
+    test('only the case of the name can change', () async {
+      take('my take', files: {'master.wav': 1});
+      final capture = (await repo.listCaptures()).single;
+
+      final renamed = await repo.renameCapture(capture, 'My Take');
+
+      expect(renamed.name, 'My Take');
+      expect((await repo.listCaptures()).single.name, 'My Take');
+    });
+
+    test('a very long name is cut, so the take can still be deleted', () async {
+      take('perf-20261006-201500');
+      final capture = (await repo.listCaptures()).single;
+
+      final renamed = await repo.renameCapture(capture, 'x' * 250);
+
+      expect(renamed.name, 'x' * performanceCaptureSlugLength);
+      await repo.deleteCapture(renamed);
+      expect(await repo.listCaptures(), isEmpty);
+    });
+
     test('a recovered take stays in the recovered area', () async {
       take('perf-20261005-090000', under: 'recovered');
       final capture = (await repo.listCaptures()).single;

@@ -1493,8 +1493,10 @@ class PerformanceRepository {
     _checkFinishedAndIdle(root, dir);
     if (slug == _basename(dir)) return capture;
     for (final parent in [root, '$root/$recoveredDirName']) {
-      if (FileSystemEntity.typeSync('$parent/$slug') !=
-          FileSystemEntityType.notFound) {
+      final taken = '$parent/$slug';
+      // Where the volume ignores case, a change of case finds the take itself.
+      if (FileSystemEntity.typeSync(taken) != FileSystemEntityType.notFound &&
+          !FileSystemEntity.identicalSync(taken, dir)) {
         throw PerformanceNameCollision(slug: slug);
       }
     }

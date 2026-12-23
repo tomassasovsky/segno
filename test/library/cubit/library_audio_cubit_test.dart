@@ -1447,6 +1447,40 @@ void main() {
       expect(cubit.state.renameProblem, isNull);
     });
 
+    test('a search the new name does not match is cleared', () async {
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecording(take('perf-a'))
+        ..search('perf');
+
+      await cubit.renameRecording('Encore');
+
+      expect(cubit.state.query, isEmpty);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+    });
+
+    test('a waveform still being read is read again under the new '
+        'name', () async {
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final capture = take('perf-a');
+      final cubit = await withRecording(capture);
+      final old = Completer<Float32List?>();
+      when(() => performance.readPeaks(capture, buckets: any(named: 'buckets')))
+          .thenAnswer((_) => old.future);
+      when(() => performance.readPeaks(renamed, buckets: any(named: 'buckets')))
+          .thenAnswer((_) async => Float32List.fromList([0.5]));
+      unawaited(cubit.select(LibraryRecording(capture)));
+
+      await cubit.renameRecording('Encore');
+      old.complete(null);
+      await pumpEventQueue();
+
+      expect(cubit.state.peaks, [0.5]);
+    });
+
     for (final (refusal, problem) in <(Object, LibraryRenameProblem)>[
       (ArgumentError('x'), LibraryRenameProblem.invalid),
       (

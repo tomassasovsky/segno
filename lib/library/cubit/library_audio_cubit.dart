@@ -797,7 +797,8 @@ class LibraryAudioCubit({
     await load();
   }
 
-  /// Renames the selected recording to [name]; it stays selected. A rename
+  /// Renames the selected recording to [name]; it stays selected, and a
+  /// search its new name does not match is cleared to keep it listed. A rename
   /// that does not go through leaves it as it was and says why in
   /// [LibraryAudioState.renameProblem].
   Future<void> renameRecording(String name) async {
@@ -824,21 +825,27 @@ class LibraryAudioCubit({
       return;
     }
     if (isClosed) return;
-    emit(
-      state.copyWith(
-        recordings: [
-          for (final recording in state.recordings)
-            if (recording.key == item.key)
-              LibraryRecording(renamed)
-            else
-              recording,
-        ],
-        selectedKey: state.selectedKey == item.key ? renamed.path : null,
-        clearExport: state.export?.key == item.key,
-        clearError: true,
-        dawProjectWritten: false,
-      ),
+    final wasSelected = state.selectedKey == item.key;
+    final next = state.copyWith(
+      recordings: [
+        for (final recording in state.recordings)
+          if (recording.key == item.key)
+            LibraryRecording(renamed)
+          else
+            recording,
+      ],
+      selectedKey: wasSelected ? renamed.path : null,
+      clearExport: state.export?.key == item.key,
+      clearError: true,
+      dawProjectWritten: false,
     );
+    emit(
+      wasSelected && next.selected == null ? next.copyWith(query: '') : next,
+    );
+    // A waveform still being read was read under the old name.
+    if (wasSelected && next.peaks == null) {
+      unawaited(select(LibraryRecording(renamed)));
+    }
   }
 
   @override
