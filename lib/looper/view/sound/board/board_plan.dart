@@ -25,12 +25,14 @@ class BoardPlan {
   /// [open] is the input whose pedals show in a [BoardShape.box], and
   /// [sharedOpen] whether they are folded there and the shared ones stand.
   /// With no runs the cable goes straight through. [keep] is the shape the
-  /// board already has while a pedal is carried over it.
+  /// board already has while a pedal is carried over it. [near] is the pedal
+  /// whose row is large when there are too many for every row to be.
   factory(
     List<List<BoardPedalSize>> runs, {
     int open = 0,
     bool sharedOpen = false,
     BoardShape? keep,
+    String? near,
   }) {
     if (runs.isEmpty) {
       return const BoardPlan._(BoardShape.line, [], [], 0);
@@ -46,8 +48,8 @@ class BoardPlan {
             right: 1540,
             centre: middle,
             largest: 0.68,
-            smallest: 0.28,
             wrapAfter: 5,
+            near: near,
           ),
         ],
         const [0],
@@ -89,7 +91,6 @@ class BoardPlan {
               right: junction - 50,
               centre: _upperRow + i * _rowsApart,
               largest: largest,
-              smallest: 0.2,
               gap: gap,
             ),
           BoardSection.lay(
@@ -98,7 +99,6 @@ class BoardPlan {
             right: 1530,
             centre: middle,
             largest: 0.6,
-            smallest: 0.2,
             gap: gap,
           ),
         ],
@@ -118,8 +118,10 @@ class BoardPlan {
           right: b,
           centre: middle,
           largest: 0.6,
-          smallest: 0.1,
           wrapAfter: 5,
+          near: near,
+          // The thick cable passes under an input's own pedals.
+          floor: sharedOpen ? 824 : 772,
           mostRows: 3,
           gap: switch (run.length) {
             <= 3 => 64,
@@ -191,10 +193,6 @@ class BoardPlan {
 
   /// Where the inputs meet, unless the board is one [BoardShape.line].
   final double junction;
-
-  /// How far the board slides.
-  double get over =>
-      shape == BoardShape.line ? sections.firstOrNull?.over ?? 0 : 0;
 }
 
 /// What stands at the two ends of a board.
@@ -327,16 +325,20 @@ void layBoard(
   cables.padPlug(const Offset(1577, 532));
 }
 
-/// Where the label on the thick cable goes, a little past its middle.
+/// Where the middle of the label on the thick cable goes: under the case of
+/// the shared pedals while an input's own stand, and in the free corner under
+/// that input's case while the shared ones do.
 Offset loomLabel(BoardMotion motion, double junction) {
-  const t = 0.6;
-  const m = 1 - t;
+  final own = ((junction - 660) / 630).clamp(0.0, 1.0);
+  final t = 0.6 + 0.27 * own;
+  final m = 1 - t;
   const from = Offset(206, 790);
   final to = Offset(junction, 516);
   final a = Offset(from.dx + (junction - from.dx) * 0.36, 850);
   final b = Offset(junction, 890);
-  return from * (m * m * m) +
-      a * (3 * m * m * t) +
-      b * (3 * m * t * t) +
-      to * (t * t * t);
+  return (from * (m * m * m) +
+          a * (3 * m * m * t) +
+          b * (3 * m * t * t) +
+          to * (t * t * t))
+      .translate(110 * own, 0);
 }

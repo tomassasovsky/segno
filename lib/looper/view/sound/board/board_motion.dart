@@ -126,9 +126,6 @@ class BoardMotion extends ChangeNotifier {
 
   final Map<String, _Slack> _slack = {};
 
-  /// How far the row is slid.
-  double slide = 0;
-
   final Map<String, ({double now, double to})> _eased = {};
 
   /// Sends the value [key] to [to], or puts it there when it is new or
@@ -158,7 +155,7 @@ class BoardMotion extends ChangeNotifier {
 
   /// Where the left end of the button that adds to section [index] is now.
   Offset addAt(int index, BoardSection section) => Offset(
-    value('add x$index', or: section.addX) - slide,
+    value('add x$index', or: section.addX),
     value('add y$index', or: section.addY),
   );
 

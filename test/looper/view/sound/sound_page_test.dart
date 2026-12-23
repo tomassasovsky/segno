@@ -587,6 +587,158 @@ void main() {
       expect(sound.shared(0), hasLength(1));
     });
 
+    group('with as many pedals as a chain holds', () {
+      const names = ['Compressor', 'Overdrive', 'Chorus', 'Delay'];
+
+      /// Fills the chain of the first track, whose own pedals come before it.
+      Future<List<String>> fill(
+        WidgetTester tester,
+        LiveSound sound, [
+        int count = kTrackEffectMax,
+      ]) async {
+        final effects = [
+          for (var i = 0; i < count; i++) soundPedal('many $i', names[i % 4]),
+        ];
+        sound.repository.setTrackEffects(channel: 0, effects: effects);
+        await sound.settle(tester);
+        return [for (final fx in effects) fx.slotId!];
+      }
+
+      List<String> ids(LiveSound sound) => [
+        for (final fx in sound.repository.trackEffects(0)) fx.slotId!,
+      ];
+      double high(WidgetTester tester, String id) =>
+          tester.getRect(soundPedalArt(id)).height;
+
+      testLive('a tap in a small row opens the row, and the next one its '
+          'pedal', (tester, sound) async {
+        await fill(tester, sound);
+        const id = 'many 40';
+        final small = high(tester, id);
+        await tester.tapAt(tester.getCenter(soundPedalArt(id)));
+        await sound.settle(tester);
+        expect(high(tester, id), greaterThan(small * 1.8));
+        expect(key('board_swap').hitTestable(), findsNothing);
+        expect(
+          sound.repository
+              .trackEffects(0)
+              .every((fx) => (fx as BuiltInEffect).enabled),
+          isTrue,
+        );
+        await tester.tapAt(
+          tester.getRect(soundPedalArt(id)).topCenter + const Offset(0, 20),
+        );
+        await sound.settle(tester);
+        expect(key('board_swap').hitTestable(), findsOneWidget);
+        // Its small picture, far along the row, is on the page.
+        final thumb = find.byKey(const ValueKey(('board_thumb', id)));
+        expect(tester.getCenter(thumb).dx, inInclusiveRange(0, 1920));
+        expect(tester.takeException(), isNull);
+      });
+
+      testLive('a tap between small pedals opens those nearest', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound);
+        final a = tester.getRect(soundPedalArt('many 40'));
+        await tester.tapAt(a.centerRight + const Offset(4, 0));
+        await sound.settle(tester);
+        expect(high(tester, 'many 40'), greaterThan(a.height * 1.8));
+      });
+
+      testLive('a pedal goes from the large row into a small one, whose row '
+          'opens; undo puts it back', (tester, sound) async {
+        final before = await fill(tester, sound);
+        final to = tester.getCenter(soundPedalArt('many 50'));
+        await carry(tester, sound, 'many 1', to);
+        final after = ids(sound);
+        expect(after, unorderedEquals(before));
+        expect(after.indexOf('many 1'), inInclusiveRange(48, 51));
+        expect(high(tester, 'many 1'), greaterThan(110));
+        await undo(tester, sound);
+        expect(ids(sound), before);
+      });
+
+      testLive('the large row stays put while a pedal is carried', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound);
+        await tester.tapAt(tester.getCenter(soundPedalArt('many 20')));
+        await sound.settle(tester);
+        final finger = await tester.startGesture(
+          tester.getRect(soundPedalArt('many 20')).topCenter +
+              const Offset(0, 20),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        double top() => [
+          for (final id in ['many 19', 'many 21'])
+            if (high(tester, id) > 110)
+              tester.getRect(soundPedalArt(id)).center.dy,
+        ].first;
+        final row = top();
+        for (final id in ['many 2', 'many 60', 'many 45']) {
+          await finger.moveTo(tester.getCenter(soundPedalArt(id)));
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(top(), moreOrLessEquals(row, epsilon: 6));
+        }
+        await finger.cancel();
+        await sound.settle(tester);
+      });
+
+      testLive('the shelf says the chain is full, and offers a swap', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound);
+        final shelf = find.byKey(const ValueKey(('board_pedal', 'Delay')));
+        await tap(tester, find.byKey(const ValueKey(('board_add', 0))));
+        expect(find.text('This chain is full'), findsOneWidget);
+        await tester.tap(shelf, warnIfMissed: false);
+        await sound.settle(tester);
+        expect(ids(sound), hasLength(kTrackEffectMax));
+        await tap(tester, key('board_shelf_close'));
+        await tester.tapAt(faceOf(tester, 't0-0 Overdrive'));
+        await sound.settle(tester);
+        await tap(
+          tester,
+          find.byKey(const ValueKey(('board_thumb', 'many 0'))),
+        );
+        await tap(tester, key('board_swap'));
+        expect(find.text('This chain is full'), findsNothing);
+        await tester.tap(shelf);
+        await sound.settle(tester);
+        expect(sound.shared(0).first, isNot('compressor'));
+        expect(ids(sound), hasLength(kTrackEffectMax));
+      });
+
+      testLive('a pedal added to a long chain is in the large row', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound, 50);
+        await tap(tester, find.byKey(const ValueKey(('board_add', 0))));
+        await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+        await sound.settle(tester);
+        expect(ids(sound), hasLength(51));
+        expect(high(tester, ids(sound).last), greaterThan(110));
+      });
+
+      testLive('a pedal taken off leaves its row large', (tester, sound) async {
+        await fill(tester, sound);
+        await tester.tapAt(tester.getCenter(soundPedalArt('many 40')));
+        await sound.settle(tester);
+        await carry(tester, sound, 'many 40', const Offset(960, 60));
+        expect(ids(sound), hasLength(kTrackEffectMax - 1));
+        expect(high(tester, 'many 41'), greaterThan(110));
+        await undo(tester, sound);
+        expect(ids(sound), hasLength(kTrackEffectMax));
+      });
+    });
+
     testLive('a sound just picked is of its own board, whatever is tapped '
         'next', (tester, sound) async {
       final before = sound.shared(0);

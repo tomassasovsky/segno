@@ -655,7 +655,7 @@ class BoardAddButton extends StatelessWidget {
   /// That section.
   final BoardSection section;
 
-  /// What slides it.
+  /// What moves it.
   final BoardMotion motion;
 
   /// Whether it is all there is on the board.
@@ -674,24 +674,18 @@ class BoardAddButton extends StatelessWidget {
       animation: motion,
       builder: (context, child) {
         final at = motion.addAt(index, section);
-        final left = alone
-            ? (section.left + section.right) / 2 - 150 - motion.slide
-            : at.dx;
-        final under = section.over > 0 && left > 1500;
+        final left = alone ? (section.left + section.right) / 2 - 150 : at.dx;
         return Positioned(
           left: left,
-          top: at.dy - (alone ? 220 : 52),
-          child: IgnorePointer(
-            ignoring: under || _folded,
-            child: Opacity(opacity: under ? 0 : 1, child: child),
-          ),
+          top: at.dy - (alone ? 220 : section.addSize / 2),
+          child: IgnorePointer(ignoring: _folded, child: child),
         );
       },
       child: _Faded(
         out: _folded,
         child: BoardTap(
           semanticLabel: label,
-          borderRadius: alone ? 26 : 52,
+          borderRadius: alone ? 26 : section.addSize / 2,
           color: alone
               ? context.soundBoardPalette.pad
               : context.soundBoardPalette.button,
@@ -710,12 +704,12 @@ class BoardAddButton extends StatelessWidget {
           pressedChild: alone
               ? null
               : SizedBox.square(
-                  dimension: 104,
+                  dimension: section.addSize,
                   child: Center(
                     child: BoardGlyphView(
                       glyph: BoardGlyph.plus,
                       color: context.soundBoardPalette.ink,
-                      size: 44,
+                      size: section.addSize * 0.42,
                     ),
                   ),
                 ),
@@ -752,12 +746,12 @@ class BoardAddButton extends StatelessWidget {
                   ),
                 )
               : SizedBox.square(
-                  dimension: 104,
+                  dimension: section.addSize,
                   child: Center(
                     child: BoardGlyphView(
                       glyph: BoardGlyph.plus,
                       color: context.soundBoardPalette.label,
-                      size: 44,
+                      size: section.addSize * 0.42,
                     ),
                   ),
                 ),
@@ -1339,20 +1333,24 @@ class BoardLoomLabel extends StatelessWidget {
         translation: const Offset(-0.5, -0.5),
         child: Container(
           height: 42,
+          constraints: const BoxConstraints(maxWidth: 270),
           padding: const EdgeInsets.symmetric(horizontal: 22),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: context.soundBoardPalette.loom,
             borderRadius: BorderRadius.circular(21),
             border: Border.all(color: context.soundBoardPalette.shadow),
           ),
-          child: AppText(
-            text,
-            maxLines: 1,
-            style: TextStyle(
-              color: context.soundBoardPalette.caption,
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
+          child: Center(
+            widthFactor: 1,
+            child: AppText(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.soundBoardPalette.caption,
+                fontSize: 24,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),

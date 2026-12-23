@@ -89,29 +89,21 @@ typedef _ShelfFor = ({
 
 /// A finger on the board.
 class _Press {
-  new({
-    required this.pointer,
-    required this.pedal,
-    required this.at,
-    required this.slide,
-  }) : now = at;
+  new({required this.pointer, required this.pedal, required this.at})
+    : now = at;
 
   final int pointer;
 
-  /// The pedal it is on, or null for the floor.
-  final BoardPedal? pedal;
+  /// The pedal it is on.
+  final BoardPedal pedal;
 
   /// Where it went down.
   final Offset at;
-
-  /// How far the row was slid then.
-  final double slide;
 
   /// Where it is.
   Offset now;
 
   Timer? hold;
-  bool panning = false;
   bool lifted = false;
 
   /// Where in the picture it holds the pedal, and the size it had there.
@@ -167,6 +159,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   /// it has none and there are shared ones.
   bool? _shared;
   double _scroll = 0;
+
+  /// The pedal whose row is large on a board of more than fit well.
+  String? _near;
+
+  /// Where that pedal stood when the one in the hand was lifted: the large row
+  /// stays put while others make room.
+  ({int run, int at})? _nearAt;
   bool _levels = false;
   String? _zoomed;
   bool _swapping = false;
@@ -187,7 +186,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   // A finger on the board.
   _Press? _press;
   BoardPedal? _downOn;
-  bool _downOnFloor = false;
   String? _pressed;
 
   /// Where a pedal in the hand would stand: its section and its place there.
@@ -196,13 +194,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   /// The pedal just let go, until its move has landed.
   String? _landing;
   ChainSpot? _overTile;
-  int? _overInput;
-  bool _overRemove = false;
 
   /// Where new pedals come from and where those that leave go, once.
   Offset Function(int index)? _enter;
   Offset? _exit;
-  bool _toEnd = false;
+  int? _overInput;
+  bool _overRemove = false;
 
   // The board as it was last laid out.
   int _board = 0;
@@ -235,7 +232,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   double? _turned;
 
   bool get _reduced => _motion.reduced;
-  String? get _held => _press?.lifted ?? false ? _press?.pedal?.id : null;
+  String? get _held => _press?.lifted ?? false ? _press?.pedal.id : null;
 
   @override
   void initState() {
@@ -356,7 +353,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   /// Sends every pedal to its place in the board as it is now.
   void _settle(BoardPedal? zoomed) {
-    final over = _plan.over;
     final held = _held;
     final shown = <String>{};
     final fresh = <BoardPlace>[];
@@ -369,20 +365,9 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         }
       }
     }
-    if (_fresh) _motion.slide = 0;
-    if (_toEnd && fresh.isNotEmpty) {
-      _motion.slide = over;
-      _toEnd = false;
-    }
-    _motion.slide = _motion.slide.clamp(0.0, over);
     BoardPose pose(BoardPlace place) {
       if (place.id != zoomed?.id) {
-        return (
-          x: place.x - _motion.slide,
-          y: place.y,
-          scale: place.scale,
-          opacity: 1,
-        );
+        return (x: place.x, y: place.y, scale: place.scale, opacity: 1);
       }
       return boardClosePose(place.kind.size);
     }
@@ -552,12 +537,37 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (_find(id) case final pedal?) _touched(pedal.home);
     setState(() {
       if (_zoomed != id) _control = 0;
-      _zoomed = id;
+      _zoomed = _near = id;
       _returning = null;
       _copying = false;
       _menuOpen = false;
     });
     _lightUp();
+  }
+
+  /// Makes the small pedals nearest to [at] the large ones.
+  void _openRow(Offset at) {
+    if (_zoomed != null || _levels || _shelfOpen || _menuShut != null) return;
+    for (final section in _plan.sections) {
+      final near = section.smallAt(at.dx, at.dy);
+      if (near != null) setState(() => _near = near.id);
+    }
+  }
+
+  /// Whether [id] is in a small row, which opens before its pedals do.
+  bool _isSmall(String id) => _plan.sections.any(
+    (section) =>
+        section.places.any((place) => place.id == id && section.isSmall(place)),
+  );
+
+  /// Keeps the large row where it is as [id] leaves it.
+  void _leaves(String id) {
+    for (final BoardSection(:places) in _plan.sections) {
+      final at = places.indexWhere((each) => each.id == id);
+      if (at < 0) continue;
+      final beside = at + 1 < places.length ? at + 1 : at - 1;
+      if (beside >= 0) _near = places[beside].id;
+    }
   }
 
   void _leaveCloseUp() {
@@ -707,9 +717,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     }
     _shows(shelf.slot.destination);
     _enter = (_) => const Offset(140, 0);
-    _toEnd =
-        shelf.slot.at >=
-        readFxChain(context, shelf.slot.destination.address!).length;
     unawaited(_arrives(_edits.insert(shelf.slot, choice)));
   }
 
@@ -724,6 +731,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         _zoomed = result.groupId;
         _control = 0;
       }
+      if (result.committed) _near = result.groupId;
     });
   }
 
@@ -753,13 +761,17 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   /// Waits for [edit]. When it is refused no pedal comes or goes, and the way
   /// this one was to is not the next one's.
-  Future<void> _arrives(Future<FxEditResult> edit) async {
+  Future<void> _arrives(Future<FxEditResult> edit, {bool gone = false}) async {
     final (enter, exit) = (_enter, _exit);
     final result = await edit;
-    if (result.committed || !mounted) return;
+    if (!mounted) return;
+    if (result.committed) {
+      // Its row is the large one.
+      if (result.groupId case final id? when !gone) setState(() => _near = id);
+      return;
+    }
     if (_enter == enter) _enter = null;
     if (_exit == exit) _exit = null;
-    setState(() => _toEnd = false);
   }
 
   Future<void> _save(FxDestination home, String suggested) async {
@@ -843,27 +855,20 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _loadNow();
     _endTurn();
     final pedal = _downOn;
-    final floor = _downOnFloor;
     final onMenu = _onMenu;
     _downOn = null;
-    _downOnFloor = false;
     _onMenu = false;
     _menuShut = null;
     if (_menuOpen && !onMenu) {
       _menuShut = _menu;
       _shutMenu();
     }
-    if (_press != null || (pedal == null && !floor)) return;
+    if (_press != null || pedal == null) return;
     final press = _press = _Press(
       pointer: event.pointer,
       pedal: pedal,
       at: event.localPosition,
-      slide: _motion.slide,
     );
-    if (pedal == null) {
-      press.panning = true;
-      return;
-    }
     setState(() => _pressed = pedal.id);
     if (_zoomed == null) {
       press.hold = Timer(const Duration(milliseconds: 280), () => _lift(press));
@@ -871,8 +876,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _lift(_Press press) {
-    final mote = _motion.motes[press.pedal?.id];
+    final mote = _motion.motes[press.pedal.id];
     if (!mounted || _press != press || mote == null) return;
+    _nearAt = null;
+    for (final (run, pedals) in _pedals.indexed) {
+      final at = pedals.indexWhere((each) => each.id == _near);
+      if (at >= 0) _nearAt = (run: run, at: at);
+    }
     press
       ..hold?.cancel()
       ..lifted = true
@@ -884,7 +894,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   /// Keeps the pedal in the hand under the finger.
   void _carry(_Press press) {
-    final mote = _motion.motes[press.pedal!.id];
+    final mote = _motion.motes[press.pedal.id];
     if (mote == null) return;
     final at = press.now;
     final small = _overBox(at) || at.dy > 850;
@@ -914,30 +924,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     press.now = event.localPosition;
     final moved = press.now - press.at;
     if (press.lifted) return _over(press);
-    if (press.panning) {
-      final over = _plan.over;
-      if (over == 0) return;
-      _motion.slide = (press.slide - moved.dx).clamp(0.0, over);
-      for (final place in _plan.sections.first.places) {
-        _motion.motes[place.id]?.place(place.x - _motion.slide, place.y);
-      }
-      _kick();
-      return;
-    }
     if (_zoomed != null || moved.distance <= 18) return;
     press.hold?.cancel();
-    if (_plan.over == 0 || moved.dy.abs() > moved.dx.abs()) {
-      _lift(press);
-    } else {
-      press.panning = true;
-      setState(() => _pressed = null);
-    }
+    _lift(press);
   }
 
   /// Works out what is under a pedal in the hand.
   void _over(_Press press) {
     final at = press.now;
-    final id = press.pedal!.id;
+    final id = press.pedal.id;
     ChainSpot? tile;
     int? input;
     var preview = _preview;
@@ -962,11 +957,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       }
       preview = (
         run: _plan.runs[near],
-        at: _plan.sections[near].indexAt(
-          at.dx + _motion.slide,
-          at.dy,
-          lifted: id,
-        ),
+        at: _plan.sections[near].indexAt(at.dx, at.dy, lifted: id),
       );
     }
     if (tile == _overTile &&
@@ -993,12 +984,14 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _press = null;
       _pressed = null;
     });
-    if (pedal == null || press.panning || event is! PointerUpEvent) return;
+    if (event is! PointerUpEvent) return;
     final mote = _motion.motes[pedal.id];
     final now = _find(pedal.id);
     if (mote == null || now == null) return;
     final down = (press.at.dy - mote.y) / mote.rect.height;
-    if (down > boardSwitchTop(mote.kind)) {
+    if (_zoomed == null && _isSmall(pedal.id)) {
+      setState(() => _near = pedal.id);
+    } else if (down > boardSwitchTop(mote.kind)) {
       _touched(now.home);
       _edits.toggle(now.home, now.fx, shownOn: now.on);
     } else if (_zoomed == null) {
@@ -1007,7 +1000,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _letGo(_Press press, {required bool let}) {
-    final pedal = _find(press.pedal!.id);
+    final pedal = _find(press.pedal.id);
     final preview = _preview;
     final tile = _overTile;
     final input = _overInput;
@@ -1026,7 +1019,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (remove) {
       _touched(pedal.home);
       _exit = const Offset(0, -200);
-      unawaited(_arrives(_edits.remove(pedal.home, pedal.id)));
+      _leaves(pedal.id);
+      unawaited(_arrives(_edits.remove(pedal.home, pedal.id), gone: true));
     } else if (tile != null) {
       _copy(pedal, tile);
     } else if (input != null) {
@@ -1060,6 +1054,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _preview = null;
       // The pedal is still where it was: nothing took its place.
       if (id == null) _landing = null;
+      if (id != null) _near = id;
     });
     if (id != null && open != null) _openInput(open);
   }
@@ -1095,7 +1090,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   };
 
   List<List<BoardPedal>> _previewed() {
-    final held = _find(_press?.pedal?.id ?? _landing) ?? _find(_landing);
+    final held = _find(_press?.pedal.id ?? _landing) ?? _find(_landing);
     final preview = _preview;
     final moving = held ?? _previewPedal;
     if (preview == null || moving == null || preview.run >= _pedals.length) {
@@ -1179,6 +1174,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         for (final run in laid) [for (final pedal in run) pedal.size],
       ],
       open: _open,
+      near: switch (_nearAt) {
+        (:final run, :final at)
+            when held != null && run < laid.length && laid[run].isNotEmpty =>
+          laid[run][math.min(at, laid[run].length - 1)].id,
+        _ => _near,
+      },
       sharedOpen: held != null
           ? _plan.sharedOpen
           : _shared ??
@@ -1258,7 +1259,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final hand = (
       motion: _motion,
       pressed: _pressed,
-      slides: _plan.over > 0,
       onDown: (BoardPedal pedal) => _downOn = pedal,
       onOpen: _zoom,
     );
@@ -1424,9 +1424,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                       ),
                     ),
                     Positioned.fill(
-                      child: Listener(
+                      child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onPointerDown: (_) => _downOnFloor = !behind,
+                        excludeFromSemantics: true,
+                        onTapUp: (details) => _openRow(details.localPosition),
                         child: const SoundFloor(),
                       ),
                     ),
@@ -1521,6 +1522,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             ),
                             onRemove: () {
                               _leaveCloseUp();
+                              _leaves(closeUp.id);
                               unawaited(
                                 _edits.remove(closeUp.home, closeUp.id),
                               );
@@ -1715,6 +1717,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             fits: context.select<FxCubit, Map<String, bool>>(
                               (c) => c.state.fitsRoom,
                             ),
+                            chainFull:
+                                shelf.swapping == null &&
+                                chainOf(shelf.slot.destination).length >=
+                                    kTrackEffectMax,
                             canSave: chainOf(shelf.slot.destination).isNotEmpty,
                             onPedal: (pedal) => _put(pedal.choice, shelf),
                             onSpare: (preset, pedal) => _put(pedal.choice, (
@@ -1772,7 +1778,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 typedef _Hand = ({
   BoardMotion motion,
   String? pressed,
-  bool slides,
   ValueChanged<BoardPedal> onDown,
   ValueChanged<String> onOpen,
 });
@@ -1806,7 +1811,6 @@ class _HandledPedal extends StatelessWidget {
     pressed: hand.pressed == pedal.id,
     close: close,
     lifted: lifted,
-    slides: hand.slides,
     folded: folded,
   );
 }

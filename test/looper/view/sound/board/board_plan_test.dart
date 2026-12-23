@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_plan.dart';
@@ -71,9 +72,9 @@ void main() {
             for (final place in section.places) _rect(place),
             Rect.fromLTWH(
               section.addX,
-              section.addY - BoardSection.addSize / 2,
-              BoardSection.addSize,
-              BoardSection.addSize,
+              section.addY - section.addSize / 2,
+              section.addSize,
+              section.addSize,
             ),
           ],
         ];
@@ -83,7 +84,6 @@ void main() {
             expect(one.overlaps(other), isFalse, reason: reason);
           }
         }
-        expect(plan.sections.every((s) => s.over == 0), isTrue, reason: reason);
       }
     }
   });
@@ -118,7 +118,7 @@ void main() {
       'touches another', () {
     for (final kind in FxStompFaceKind.values) {
       for (final sharedOpen in [false, true]) {
-        for (var count = 1; count <= 26; count++) {
+        for (var count = 1; count <= kTrackEffectMax; count++) {
           final plan = BoardPlan([
             _run('a', count, kind),
             _run('b', 4, kind),
@@ -127,16 +127,15 @@ void main() {
           if (plan.shape != BoardShape.box) continue;
           for (final section in plan.sections) {
             final reason = '$kind $count $sharedOpen ${section.fold}';
-            expect(section.over, 0, reason: reason);
             expect(section.places, hasLength(count), reason: reason);
             final things = [
               for (final place in section.places) _rect(place).deflate(0.01),
               if (section.fold == null)
                 Rect.fromLTWH(
                   section.addX,
-                  section.addY - BoardSection.addSize / 2,
-                  BoardSection.addSize,
-                  BoardSection.addSize,
+                  section.addY - section.addSize / 2,
+                  section.addSize,
+                  section.addSize,
                 ),
             ];
             for (final (i, one) in things.indexed) {
@@ -146,6 +145,64 @@ void main() {
             }
           }
         }
+      }
+    }
+  });
+
+  test('one input shows two full chains, and none touches another', () {
+    for (final kind in FxStompFaceKind.values) {
+      for (var count = 1; count <= 2 * kTrackEffectMax; count++) {
+        final section = BoardPlan([
+          _run('a', count, kind),
+        ], near: 'a${count ~/ 3 * (count % 4)}').sections.single;
+        final reason = '$kind $count';
+        expect(section.places, hasLength(count), reason: reason);
+        final things = [
+          for (final place in section.places) _rect(place).deflate(0.01),
+          Rect.fromLTWH(
+            section.addX,
+            section.addY - section.addSize / 2,
+            section.addSize,
+            section.addSize,
+          ),
+        ];
+        // Clear of the input, the speaker, the page's top and the bottom row.
+        const board = Rect.fromLTRB(300, 100, 1560, 880);
+        for (final (i, one) in things.indexed) {
+          expect(board.expandToInclude(one), board, reason: '$reason $one');
+          for (final other in things.skip(i + 1)) {
+            expect(one.overlaps(other), isFalse, reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  test('more pedals than three rows show well stand in short rows, the one '
+      'with the pedal asked for large', () {
+    final runs = [_run('a', 60)];
+    expect(BoardPlan([_run('a', 16)]).sections.single.open, isNull);
+    expect(BoardPlan(runs).sections.single.open, 0);
+    final section = BoardPlan(runs, near: 'a30').sections.single;
+    final open = section.places.firstWhere((each) => each.id == 'a30').row;
+    expect(section.open, open);
+    for (final place in section.places) {
+      expect(section.isSmall(place), place.row != open);
+      expect(place.scale, place.row == open ? greaterThan(0.3) : lessThan(0.2));
+    }
+  });
+
+  test('a pedal let go in any of many rows finds its place', () {
+    for (final near in ['a0', 'a50', 'a99']) {
+      final section = BoardPlan([_run('a', 100)], near: near).sections.single;
+      for (final (i, place) in section.places.indexed) {
+        final at = _rect(place).center;
+        expect(section.indexAt(at.dx + 1, at.dy, lifted: place.id), i);
+        expect(section.rowAt(at.dy), place.row);
+        expect(
+          section.smallAt(at.dx, at.dy)?.id,
+          section.isSmall(place) ? place.id : null,
+        );
       }
     }
   });

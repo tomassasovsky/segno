@@ -14,8 +14,8 @@ typedef CableGap = ({int section, int at, Rect area});
 
 /// The cables of a board and the metal on their ends, for one frame.
 class BoardCables {
-  /// The cables, end to end.
-  final Path path = Path();
+  /// The cables, end to end, by how thick they are in eighths.
+  final Map<int, Path> paths = {};
 
   /// The thick cable from the box of inputs, or empty.
   final Path loom = Path();
@@ -28,17 +28,21 @@ class BoardCables {
 
   /// Empties it for the next frame.
   void clear() {
-    path.reset();
+    paths.clear();
     loom.reset();
     _metal.clear();
     gaps.clear();
   }
 
-  /// Runs a cable from [a] to [b], its middle hanging by [slack].
-  void run(CableEnd a, CableEnd b, Offset slack) {
+  Path _of(double weight) =>
+      paths.putIfAbsent((weight * 8).round().clamp(1, 8), Path.new);
+
+  /// Runs a cable from [a] to [b], its middle hanging by [slack]. [weight] is
+  /// how thick it is, where 1 is its own size.
+  void run(CableEnd a, CableEnd b, Offset slack, {double weight = 1}) {
     final from = a.toward + slack;
     final to = b.toward + slack;
-    path
+    _of(weight)
       ..moveTo(a.at.dx, a.at.dy)
       ..cubicTo(from.dx, from.dy, to.dx, to.dy, b.at.dx, b.at.dy);
   }
@@ -46,11 +50,18 @@ class BoardCables {
   /// Runs a cable from the end of an upper row at [from] round to the start
   /// of the lower one, up into the plug at [to]. It crosses at [floor], between
   /// the two.
-  void wrap(Offset from, Offset to, Offset slack, {required double floor}) {
-    const bend = 34.0;
+  void wrap(
+    Offset from,
+    Offset to,
+    Offset slack, {
+    required double floor,
+    required double weight,
+  }) {
+    final bend = 34.0 * weight;
+    final turn = 50.0 * weight;
     final fall = floor - from.dy;
-    final sag = (slack.dy * 0.3).clamp(-9.0, 9.0);
-    path
+    final sag = (slack.dy * 0.3).clamp(-9.0, 9.0) * weight;
+    _of(weight)
       ..moveTo(from.dx, from.dy)
       ..cubicTo(
         from.dx,
@@ -58,10 +69,10 @@ class BoardCables {
         from.dx + slack.dx.clamp(-4.0, 30.0),
         floor - math.min(130, fall * 0.55),
         from.dx,
-        floor - 50 + sag,
+        floor - turn + sag,
       )
-      ..quadraticBezierTo(from.dx, floor + sag, from.dx - 50, floor + sag)
-      ..lineTo(to.dx + bend + 20, floor + sag)
+      ..quadraticBezierTo(from.dx, floor + sag, from.dx - turn, floor + sag)
+      ..lineTo(to.dx + bend + 20 * weight, floor + sag)
       ..quadraticBezierTo(to.dx, floor + sag, to.dx, to.dy);
   }
 
@@ -379,10 +390,18 @@ class BoardCablePainter extends CustomPainter {
     stroke(cables.loom, soundBoardPalette.cableShadow, 32, under);
     stroke(cables.loom, soundBoardPalette.cableEdge, 30);
     stroke(cables.loom, soundBoardPalette.loom, 25);
-    stroke(cables.path, soundBoardPalette.cableShadow, 20, under);
-    stroke(cables.path, soundBoardPalette.cableEdge, 17);
-    stroke(cables.path, soundBoardPalette.cable, 13);
-    stroke(cables.path, soundBoardPalette.cableShine, 3, const Offset(0, -2.5));
+    for (final MapEntry(key: eighths, value: path) in cables.paths.entries) {
+      final weight = eighths / 8;
+      stroke(path, soundBoardPalette.cableShadow, 20 * weight, under * weight);
+      stroke(path, soundBoardPalette.cableEdge, 17 * weight);
+      stroke(path, soundBoardPalette.cable, 13 * weight);
+      stroke(
+        path,
+        soundBoardPalette.cableShine,
+        3 * weight,
+        const Offset(0, -2.5) * weight,
+      );
+    }
   }
 
   @override
@@ -420,7 +439,7 @@ class BoardSignalPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    void light(Path path, Color color) {
+    void light(Path path, Color color, double width) {
       final dashes = Path();
       for (final metric in path.computeMetrics()) {
         for (
@@ -439,13 +458,15 @@ class BoardSignalPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
-          ..strokeWidth = 4
+          ..strokeWidth = width
           ..color = color,
       );
     }
 
-    light(cables.loom, soundBoardPalette.signal.withValues(alpha: 0.45));
-    light(cables.path, soundBoardPalette.signal.withValues(alpha: 0.8));
+    light(cables.loom, soundBoardPalette.signal.withValues(alpha: 0.45), 4);
+    for (final MapEntry(key: eighths, value: path) in cables.paths.entries) {
+      light(path, soundBoardPalette.signal.withValues(alpha: 0.8), eighths / 2);
+    }
   }
 
   @override
@@ -503,21 +524,26 @@ Offset laySection(
   required bool firstAlone,
 }) {
   CableEnd down(Offset at, double by) => (at: at, toward: at.translate(0, by));
-  final slides = section.over > 0;
+  // The cable of a row is as thick as its pedals are large, also on the way.
+  // Between small pedals it is thin and straight, with no plugs.
+  double grow(BoardMote mote) =>
+      section.grown(mote.scale / boardFaceScale(mote.kind));
   var out = source;
   BoardMote? before;
+  var grown = 1.0;
+  var weight = 1.0;
   var row = 0;
   for (final (i, place) in section.places.indexed) {
     final mote = motion.motes[place.id];
     if (mote == null || mote.leaving || place.id == lifted) continue;
     final into = mote.jackIn;
     final from = mote.jackOut;
-    // A pedal slid under an edge has let go of the cable there.
-    if (slides && (into.dx < 215 || from.dx > 1625)) continue;
-    final k = (place.scale / boardFaceScale(place.kind) / 0.52).clamp(
-      0.72,
-      1.1,
-    );
+    final above = weight;
+    grown = grow(mote);
+    weight = 0.4 + 0.6 * grown;
+    final k =
+        (place.scale / boardFaceScale(place.kind) / 0.52).clamp(0.72, 1.1) *
+        grown;
     final id = '$key:$index';
     if (before != null && place.row != row) {
       final at = cables.plug(into, right: false, scale: k, up: true);
@@ -527,6 +553,7 @@ Offset laySection(
         // One swing for each turn: three rows have two.
         motion.swing('$id:w${place.row}', out, at),
         floor: section.crossing(place.row),
+        weight: math.min(above, weight),
       );
     } else {
       final at = cables.plug(into, right: false, scale: k);
@@ -541,16 +568,18 @@ Offset laySection(
           ),
           down(at, math.max(40, (out.dy - at.dy) * 0.62)),
           motion.swing('$id:s', out, at),
+          weight: weight,
         );
       } else {
-        final hang = math.min(110, 40 + (at.dx - out.dx).abs() * 0.42);
-        cables
-          ..run(
-            down(out, hang.toDouble()),
-            down(at, hang.toDouble()),
-            motion.swing('$id:p$i', out, at),
-          )
-          ..gaps.add((
+        final hang = math.min(110, 40 + (at.dx - out.dx).abs() * 0.42) * grown;
+        cables.run(
+          down(out, hang),
+          down(at, hang),
+          motion.swing('$id:p$i', out, at) * grown,
+          weight: weight,
+        );
+        if (!section.isSmall(place)) {
+          cables.gaps.add((
             section: index,
             at: i,
             area: Rect.fromLTWH(
@@ -560,25 +589,30 @@ Offset laySection(
               170,
             ),
           ));
+        }
       }
     }
     out = cables.plug(from, right: true, scale: k);
     before = mote;
     row = place.row;
   }
-  final width = firstAlone ? 300.0 : BoardSection.addSize;
+  final width = firstAlone ? 300.0 : section.addSize;
   final add = motion.addAt(index, section);
   final left = firstAlone
       ? (section.left + section.right) / 2 - width / 2
       : add.dx;
-  if (left > 1500) return out;
   final into = Offset(left + 4, add.dy);
   final swing = motion.swing('$key:$index:e', out, into);
   if (before != null) {
-    cables.run(down(out, math.max(30, (into.dy - out.dy) * 0.8)), (
-      at: into,
-      toward: Offset(left - math.max(26, (left - out.dx) * 0.6), into.dy + 6),
-    ), swing);
+    cables.run(
+      down(out, math.max(30, (into.dy - out.dy) * 0.8) * grown),
+      (
+        at: into,
+        toward: Offset(left - math.max(26, (left - out.dx) * 0.6), into.dy + 6),
+      ),
+      swing,
+      weight: weight,
+    );
   } else {
     final reach = math.min(120, (left - out.dx) * 0.45);
     cables.run(
