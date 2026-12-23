@@ -54,5 +54,14 @@ void main() {
     expect(reported, hasLength(1));
     await poll([1, 1]);
     expect(reported.last, [0]);
+    // A fault met before a reopen is not the new device's.
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      outputFaultCounts: [2, 1],
+    );
+    expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+    await poll([2, 1]);
+    expect(reported, hasLength(2));
+    await poll([3, 1]);
+    expect(reported, hasLength(3));
   });
 }

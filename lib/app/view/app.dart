@@ -1571,6 +1571,21 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
+  /// The outputs' names the damaged signal warning last used.
+  Map<int, String> _outputFaultNames = const {};
+
+  /// Says that outputs met a damaged signal, by the names they have now.
+  void _showOutputFault(OutputFaultNotice notice) {
+    _outputFaultNames = context.read<OutputsCubit>().state.names;
+    _notices.show(
+      outputFaultNotice(
+        notice.outputs,
+        names: _outputFaultNames,
+        channels: context.read<LooperRepository>().state.status.outputChannels,
+      ),
+    );
+  }
+
   /// The console now always starts in Record; said once to an install whose
   /// retired boot default was Mute.
   void _showBootModeRetired() {
@@ -1797,30 +1812,34 @@ class _AppViewState extends State<_AppView> {
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<LooperNoticesCubit, LooperNotice?>(
-          listener: (context, notice) {
-            if (notice is! OutputFaultNotice) return;
-            _notices.show(
-              outputFaultNotice(
-                notice.outputs,
-                names: context.read<OutputsCubit>().state.names,
-                channels: context
-                    .read<LooperRepository>()
-                    .state
-                    .status
-                    .outputChannels,
-              ),
-            );
+          listener: (_, notice) {
+            if (notice is OutputFaultNotice) _showOutputFault(notice);
+          },
+        ),
+        // Another device's outputs are not the ones that met the faults.
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.device != current.device,
+          listener: (context, _) {
+            context.read<LooperNoticesCubit>().endOutputFaultRuns();
+            _notices.clear(AppNoticeId.outputFault);
           },
         ),
         BlocListener<OutputsCubit, OutputsState>(
-          listenWhen: (previous, current) =>
-              previous.lifetime != current.lifetime,
-          listener: (context, _) =>
-              context.read<LooperNoticesCubit>().endOutputFaultRuns(),
-        ),
-        BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
-          listener: (_, _) => _updateDisplayContext(),
+          listener: (context, outputs) {
+            _updateDisplayContext();
+            // The names load after the device opens: a warning up by then
+            // is said again with them. They are empty until they load.
+            if (outputs.names.isEmpty ||
+                mapEquals(outputs.names, _outputFaultNames)) {
+              return;
+            }
+            final notice = context.read<LooperNoticesCubit>().state;
+            if (notice is OutputFaultNotice &&
+                _notices.state.message?.notice.id == AppNoticeId.outputFault) {
+              _showOutputFault(notice);
+            }
+          },
         ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),

@@ -2067,11 +2067,26 @@ void main() {
       expect(saidTitles.where((title) => title.startsWith('Damaged')), [
         'Damaged signal on Outputs 1–2 and Phones',
       ]);
-      // Another device ends the run, so its first fault is said.
+      // A name that loads late corrects the warning that is up.
+      unawaited(context.read<OutputsCubit>().rename(0, 'Main'));
+      await tester.pump();
+      expect(noticeTitles(tester), ['Damaged signal on Main and Phones']);
+      // The same device in a new engine lifetime: it is not said again.
+      final said = saidTitles.length;
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      ticks.add(null);
+      await tester.pump();
+      counts(4, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles, hasLength(said));
+      // Another device takes the warning down and ends the run, so its own
+      // first fault is said.
       engine.runningDeviceName = 'Other Device';
       ticks.add(null);
       await tester.pump();
-      counts(4, 3);
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      counts(5, 4);
       ticks.add(null);
       await tester.pump();
       expect(saidTitles.last, 'Damaged signal on Outputs 1–2');

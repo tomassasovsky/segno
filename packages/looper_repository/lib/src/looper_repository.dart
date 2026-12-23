@@ -1102,6 +1102,9 @@ class LooperRepository {
     _mixGeneration++;
     if (_pendingImages.isNotEmpty) _snapshotAndSettleImages();
     _pendingImages.clear();
+    // The next read is a new baseline: a fault met before the reopen is not
+    // the new device's.
+    _outputFaultCounts.clear();
     // A refused Record press belongs to the lifetime that refused it: never
     // start a take on a restarted engine or a loaded session for it.
     _recordRetry = null;
@@ -1381,8 +1384,8 @@ class LooperRepository {
   }
 
   /// Reports the outputs whose engine count of damaged signals rose since the
-  /// last snapshot, together (SEG-73). The first read is the baseline, and a
-  /// lower count (a new engine) only resets it.
+  /// last snapshot, together (SEG-73). The first read of an engine lifetime is
+  /// the baseline, and a lower count only resets it.
   void _noticeOutputFaults(EngineSnapshot snapshot) {
     final risen = <int>[];
     for (final (bus, count) in snapshot.outputFaultCounts.indexed) {
