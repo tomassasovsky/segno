@@ -3423,6 +3423,19 @@
             }
         }
     },
+    "outputFaultTitle": "Damaged signal on {outputs}",
+    "@outputFaultTitle": {
+        "description": "Top bar warning when an output met samples that are not numbers, which were played as silence.",
+        "placeholders": {
+            "outputs": {
+                "type": "String"
+            }
+        }
+    },
+    "outputFaultBody": "The bad part was silenced. Check the plugins and inputs that play there.",
+    "@outputFaultBody": {
+        "description": "What happened to the damaged signal and where to look for its source."
+    },
     "outputFxWaitingTitle": "Effects kept for a missing output",
     "@outputFxWaitingTitle": {
         "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."

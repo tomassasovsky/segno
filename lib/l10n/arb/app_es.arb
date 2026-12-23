@@ -1198,6 +1198,8 @@
     "fxTakePrintedBody": "No había lugar para procesarlos en vivo. La toma suena como la escuchaste, pero se cortan con ella al detenerla.",
     "fxBindOverBudget": "No queda procesamiento para lo que este interruptor puede encender",
     "fxHeldBanner": "{count, plural, =1{Apagado} other{Apagados}}: {chains}",
+    "outputFaultTitle": "Señal dañada en {outputs}",
+    "outputFaultBody": "La parte dañada se silenció. Revisa los plugins y las entradas que suenan ahí.",
     "outputFxWaitingTitle": "Efectos guardados para una salida que falta",
     "outputFxWaitingBody": "{outputs} no {count, plural, =1{está} other{están}} en esta interfaz. Sus efectos se guardan y se aplican al conectar una interfaz que {count, plural, =1{la tenga} other{las tenga}}.",
     "fxHeldTitle": "Hay efectos apagados",

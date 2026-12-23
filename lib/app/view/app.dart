@@ -27,6 +27,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
@@ -468,6 +469,8 @@ class _AppState extends State<App> {
     switch (notice) {
       case null:
         return;
+      case OutputFaultNotice():
+        return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
       case TrackLooperNotice(:final kind, :final channel):
@@ -676,6 +679,7 @@ class _AppState extends State<App> {
           // Remote and console controls are interpreted by ControlCubit.
           BlocProvider<NoticesCubit>.value(value: _notices),
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
+          BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
@@ -1791,6 +1795,22 @@ class _AppViewState extends State<_AppView> {
         BlocListener<InputsCubit, InputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<LooperNoticesCubit, LooperNotice?>(
+          listener: (context, notice) {
+            if (notice is! OutputFaultNotice) return;
+            _notices.show(
+              outputFaultNotice(
+                notice.outputs,
+                names: context.read<OutputsCubit>().state.names,
+                channels: context
+                    .read<LooperRepository>()
+                    .state
+                    .status
+                    .outputChannels,
+              ),
+            );
+          },
         ),
         BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,

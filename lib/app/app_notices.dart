@@ -49,6 +49,7 @@ abstract final class AppNoticeId {
   static const fxBindOverBudget = 'fxBindOverBudget';
   static const saveToFellBack = 'saveToFellBack';
   static const bluetoothRetired = 'bluetoothRetired';
+  static const outputFault = 'outputFault';
   static const recoveryRefused = 'recoveryRefused';
   static const undoClearAll = 'undoClearAll';
   static const undoClearAllAction = 'undoClearAll_undo';

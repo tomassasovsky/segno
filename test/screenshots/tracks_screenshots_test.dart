@@ -25,6 +25,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
@@ -3314,6 +3315,20 @@ void main() {
       );
       await shoot(tester, 'warning');
     }, skip: !rendersScreenshots);
+
+    for (final (name, outputs, locale) in [
+      ('one_output', [0], null),
+      ('two_outputs', [0, 1], null),
+      ('two_outputs_es', [0, 1], const Locale('es')),
+    ]) {
+      testWidgets('a damaged signal: $name', (tester) async {
+        await stage(tester, locale: locale);
+        notices.show(
+          outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 4),
+        );
+        await shoot(tester, 'output_fault_$name');
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('critical must-act: the whole bar', (tester) async {
       await stage(tester);
