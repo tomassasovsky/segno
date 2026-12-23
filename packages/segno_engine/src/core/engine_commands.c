@@ -6189,7 +6189,40 @@ int32_t le_engine_set_lane_mute(le_engine* engine, int32_t channel, int32_t lane
   return le_push_cmd(engine,
                      (le_command){.code = LE_CMD_SET_LANE_MUTE,
                                   .lanef = {channel, lane,
-                                            muted ? 1.0f : 0.0f}});
+                                            muted == LE_LANE_MUTE_STOP
+                                                ? (float)LE_LANE_MUTE_STOP
+                                            : muted ? 1.0f
+                                                    : 0.0f}});
+}
+
+/* ---- the live input through a track's chain (SEG-125) ----
+ * Direct stores, like the enable flags: the callback reads each once, at its
+ * start, and they hold while the engine is stopped. */
+int32_t le_engine_set_track_monitor_through(le_engine* engine, int32_t channel,
+                                            int32_t mode) {
+  if (engine == NULL || channel < 0 || channel >= engine->track_count ||
+      mode < LE_MONITOR_THROUGH_OFF || mode > LE_MONITOR_THROUGH_RECORDING) {
+    return LE_ERR_INVALID;
+  }
+  store_i32(&engine->live.a_mode[channel], mode);
+  return LE_OK;
+}
+
+int32_t le_engine_set_armed_track(le_engine* engine, int32_t channel) {
+  if (engine == NULL || channel < -1 || channel >= engine->track_count) {
+    return LE_ERR_INVALID;
+  }
+  store_i32(&engine->live.a_armed, channel + 1);
+  return LE_OK;
+}
+
+int32_t le_engine_set_monitor_while_recording(le_engine* engine, int32_t input,
+                                              int32_t on) {
+  if (engine == NULL || input < 0 || input >= LE_MAX_MONITORED_INPUTS) {
+    return LE_ERR_INVALID;
+  }
+  store_i32(&engine->live.a_auto[input], on ? 1 : 0);
+  return LE_OK;
 }
 
 /* ---- performance recording (arm/disarm the RT capture taps) ----

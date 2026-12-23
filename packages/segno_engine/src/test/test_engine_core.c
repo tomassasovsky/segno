@@ -41748,6 +41748,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
 #include "test_engine_bus_fault.h"
+#include "test_engine_live_track.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -41860,6 +41861,7 @@ int main(void) {
   SHARD(run_post_tail_stopped_tests);
   SHARD(run_lane_chain_sleep_tests);
   SHARD(run_overdub_stop_park_tests);
+  SHARD(run_live_track_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();

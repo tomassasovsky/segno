@@ -30,6 +30,7 @@
 #include "engine_core.h"     /* valid_channel, le_track_set_len, le_mask_to_channel */
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_entry_reset */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_live.h"     /* the live input through a track (SEG-125) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_prof.h"     /* LE_PROF_MARK, measuring builds only (#1914) */
 #include "engine_instruments.h" /* le_instruments_block / _cut (#1197) */
@@ -254,6 +255,7 @@ static void le_restart_once(le_engine* e, le_track* t) {
 /* Stores lane [l]'s mute, and the gate the mixer reads with it: every
  * mute gates, except the Rec-mode Stop's spared one (le_apply_mute_cmd). */
 static void le_lane_store_muted(le_track* t, int32_t l, int32_t muted) {
+  t->stop_muted &= ~(1u << l); /* le_apply_mute_cmd marks a Stop's again */
   store_i32(&t->lanes[l].a_muted, muted);
   store_i32(&t->lanes[l].a_gate_muted, muted);
 }
@@ -694,6 +696,7 @@ static int32_t le_consume_pending_mutes(le_engine* e, le_track* t,
   int any = 0;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (!t->lanes[l].pending_mute) continue;
+    const int stop = t->lanes[l].pending_mute == LE_LANE_MUTE_STOP;
     t->lanes[l].pending_mute = 0;
     any = 1;
     if (!apply) continue;
@@ -707,6 +710,7 @@ static int32_t le_consume_pending_mutes(le_engine* e, le_track* t,
     } else {
       le_lane_store_muted(t, l, 1);
     }
+    if (stop) t->stop_muted |= bit;
     t->tail_spare_next &= ~bit;
     le_plog_push(e, frame,
                  (le_command){.code = LE_CMD_SET_LANE_MUTE,
@@ -4549,7 +4553,10 @@ static void le_song_publish(le_engine* e) {
  * mute lands exactly when the capture ends (le_consume_pending_mutes),
  * including across a deferred master-finalize crossfade. The punch-out is
  * logged as the RECORD it is; the deferred mute logs when it lands. Unmutes
- * (and mutes on non-capturing tracks) apply immediately and log verbatim. */
+ * (and mutes on non-capturing tracks) apply immediately and log verbatim.
+ * [muting] is LE_LANE_MUTE_STOP for the Rec-mode Stop's mute, which is a mute
+ * in every way (the log's 1 too) and also marks a lane it turns from unmuted
+ * to muted (le_track::stop_muted). */
 static void le_apply_mute_cmd(le_engine* e, int32_t ch, int32_t lane,
                               int muting, const le_command* cmd,
                               uint64_t frame) {
@@ -4558,7 +4565,9 @@ static void le_apply_mute_cmd(le_engine* e, int32_t ch, int32_t lane,
   const int32_t st = load_i32(&t->a_state);
   if (muting &&
       (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING)) {
-    ln->pending_mute = 1;
+    /* A mute of the player's own that waits already stays an ordinary one: a
+     * Stop does not take one over (SEG-125). */
+    if (ln->pending_mute != 1) ln->pending_mute = muting;
     t->tail_spare_next &= ~(1u << lane);
     /* The Rec-mode Stop's own mute while its park waits for the overdub's
      * grid end (#1782): the pass runs to that end, and the mute lands with
@@ -4595,15 +4604,23 @@ static void le_apply_mute_cmd(le_engine* e, int32_t ch, int32_t lane,
   const int spare = (t->tail_spare_next & bit) && muting &&
                     st == LE_TRACK_STOPPED && !load_i32(&ln->a_muted);
   t->tail_spare_next &= ~bit;
-  if (spare) {
-    store_i32(&ln->a_muted, 1);
-    t->gate_spared = 1;
-  } else if (muting && load_i32(&ln->a_muted)) {
-    /* Already muted: nothing moves. */
+  const int stop = muting == LE_LANE_MUTE_STOP;
+  if (muting && load_i32(&ln->a_muted)) {
+    /* Already muted: nothing moves, but a mute of the player's own is an
+     * ordinary one from here, and a Stop does not take one over. */
+    if (!stop) t->stop_muted &= ~bit;
   } else {
-    le_lane_store_muted(t, lane, muting ? 1 : 0);
+    if (spare) {
+      store_i32(&ln->a_muted, 1);
+      t->gate_spared = 1;
+    } else {
+      le_lane_store_muted(t, lane, muting ? 1 : 0);
+    }
+    if (stop) t->stop_muted |= bit;
   }
-  le_plog_push(e, frame, *cmd);
+  le_command logged = *cmd;
+  if (stop) logged.lanef.value = 1.0f; /* only a lane command says Stop */
+  le_plog_push(e, frame, logged);
 }
 
 static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
@@ -7096,7 +7113,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int32_t ch = cmd->lanef.channel;
       const int32_t lane = cmd->lanef.lane;
       if (!valid_channel(e, ch) || lane < 0 || lane >= LE_MAX_LANES) break;
-      le_apply_mute_cmd(e, ch, lane, cmd->lanef.value != 0.0f, cmd, frame);
+      le_apply_mute_cmd(e, ch, lane, (int)cmd->lanef.value, cmd, frame);
       break;
     }
     case LE_CMD_SET_LANE_PAN: {
@@ -8858,7 +8875,7 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     /* the device's channels, then every instrument source (#1197) */
     if (c < LE_MAX_CHANNELS && c >= ch_in) continue;
     le_monitor_input* m = &e->monitors[c];
-    mon_on[c] = load_i32(&m->a_enabled) &&
+    mon_on[c] = le_live_monitor_on(e, c, load_i32(&m->a_enabled)) &&
                 !(c < LE_MAX_CHANNELS && (excluded & (1u << c)));
     mon_out[c] = atomic_load_explicit(&m->a_output_mask, memory_order_relaxed);
     mon_vol[c] = load_f32(&m->a_vol_bits);
@@ -9743,13 +9760,25 @@ static inline void mix_monitors_frame(
     }
     ml *= mon_vol[c] * mon_gl[c];
     mr *= mon_vol[c] * mon_gr[c];
+    /* An input a track with "monitor through track" on may take (SEG-125):
+     * its own gate, which the capture and the meter follow, and below what
+     * the track leaves on this path. */
+    const int shared = ((e->live.inputs >> c) & 1u) != 0u;
+    if (shared) {
+      ml *= e->live.gate[c][i];
+      mr *= e->live.gate[c][i];
+    }
     if (captured) perf_tap_monitor_frame(e, c, ml, mr);
     const uint32_t routed = mon_out[c] & out_enabled;
-    le_fx_route(out, f, ch_out, routed, ml, mr);
     if (routed) {
       const float ma = fabsf(ml) > fabsf(mr) ? fabsf(ml) : fabsf(mr);
       if (ma > mon_peak[c]) mon_peak[c] = ma;
     }
+    if (shared) {
+      ml *= e->live.ord[c][i];
+      mr *= e->live.ord[c][i];
+    }
+    le_fx_route(out, f, ch_out, routed, ml, mr);
   }
 }
 
@@ -10422,6 +10451,9 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
    *    let a writing one in. */
   int idle[LE_MAX_TRACKS];
   int32_t live_idx[LE_MAX_TRACKS];
+#ifdef LE_MIX_JOBS_TU
+  uint32_t clear_pre = 0u; /* tracks whose job clears its Pre tails here */
+#endif
   /* Whether this track's take is long enough to host the audibility fades
    * (#1400): two fades, as the overdub punch requires. */
   int gate_on[LE_MAX_TRACKS];
@@ -10495,13 +10527,35 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       }
       /* The track's own Pre run is part of the take in the same way, so its
        * tails stop with the recording too — printed or live. Its Post run is
-       * untouched and drains. */
+       * untouched and drains.
+       *
+       * A live input in the track's chain (SEG-125) still sounds through
+       * that Pre run. If it is leaving, the clear waits for its fade; if it
+       * stays, its own echoes are in there too, so nothing is cleared. */
+#ifdef LE_MIX_JOBS_TU
+      if (e->live.tracks & (1u << t)) {
+        if (!(e->live.want & (1u << t))) e->live.clear |= 1u << t;
+      } else
+#endif
       if (trk_fx_pre_count[t] > 0) {
+        e->live.hold &= ~(1u << t); /* nothing of a live input is left */
         le_fx_state_clear_tails_range(&e->tracks[t].bus.fx,
                                       e->tracks[t].bus.a_fx_type, 0,
                                       trk_fx_pre_count[t], fx_cap);
       }
     }
+#ifdef LE_MIX_JOBS_TU
+    if (e->live.clear & (1u << t)) {
+      const int stopped = st[t] == LE_TRACK_STOPPED || st[t] == LE_TRACK_EMPTY;
+      if (!stopped || (e->live.want & (1u << t))) {
+        e->live.clear &= ~(1u << t);
+      } else if (!(e->live.sounding & (1u << t))) {
+        e->live.clear &= ~(1u << t);
+        e->live.hold &= ~(1u << t);
+        clear_pre |= 1u << t;
+      }
+    }
+#endif
     e->tracks[t].proc_prev_state = st[t];
     /* trk_has_fx keeps a track with a TRACK-stage chain out of the skip. The
      * chain itself runs outside this loop either way, but bus_mask is built
@@ -11520,7 +11574,8 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
     /* The track chain, its gates and the routing are the job's and the
      * join's (le_trk_job_run, le_trk_jobs_end). */
     tj->flags[ji] = (uint8_t)((trk_has_fx[t] ? LE_TJ_TRK_FX : 0u) |
-                              (track_printed ? LE_TJ_TRK_PRINTED : 0u));
+                              (track_printed ? LE_TJ_TRK_PRINTED : 0u) |
+                              ((clear_pre >> t) & 1u ? LE_TJ_TRK_CLEAR : 0u));
     tj->print_l[ji] = bus_l;
     tj->print_r[ji] = bus_r;
     tj->bus_gain[ji] = load_f32(&tr->a_gain_bits) * tr->fade_sample;
@@ -11656,6 +11711,22 @@ static inline void le_trk_time_at(const le_fx_par* p, le_fx_time* time,
   atomic_store_explicit(&time->a_frame, p->clock + i, memory_order_relaxed);
 }
 
+/* Input [c]'s live signal at block frame [i]: what its chain made of it, or
+ * the input itself without one (mix_monitors_frame's choice). */
+static inline void le_trk_live_frame(const le_engine* e, int32_t c, uint32_t i,
+                                     float* l, float* r) {
+  const le_fx_par* p = &e->fx_par;
+  if (e->fx_snap.mon_has[c]) {
+    *l = p->mon_l[c][i];
+    *r = p->mon_r[c][i];
+  } else if (c >= LE_INSTRUMENT_SOURCE_BASE) {
+    le_instrument_source_frame(e, c, p->f0 + i, l, r);
+  } else {
+    *l = p->in[(p->f0 + i) * (uint32_t)p->ch_in + (uint32_t)c];
+    *r = *l;
+  }
+}
+
 void le_trk_job_run(le_engine* e, int t, uint32_t upto) {
   const le_fx_par* p = &e->fx_par;
   le_trk_job* j = &e->trk_job[t];
@@ -11709,6 +11780,25 @@ void le_trk_job_run(le_engine* e, int t, uint32_t upto) {
       bus_r = j->print_r[i];
     }
     if (trk_fx) {
+      if (tf & LE_TJ_TRK_CLEAR) {
+        le_fx_state_clear_tails_range(&tr->bus.fx, tr->bus.a_fx_type, 0,
+                                      sn->trk_pre_count[t], p->fx_cap);
+      }
+      /* The live input joins the lanes' sum (SEG-125), and holds the track's
+       * output open over a mute it is heard through. */
+      const uint8_t live = j->live_in != 0u ? j->live_on[i] : 0u;
+      if (live != 0u) {
+        for (int l = 0; l < LE_MAX_LANES; ++l) {
+          if (!((live >> l) & 1u)) continue;
+          const le_trk_job_lane* jl = &j->lane[l];
+          float ll, lr;
+          le_trk_live_frame(e, jl->live_src[i], i, &ll, &lr);
+          bus_l += ll * jl->live_l[i];
+          bus_r += lr * jl->live_r[i];
+        }
+        bus_mask |= j->live_mask[i];
+        if (j->live_mg[i] > bus_mg) bus_mg = j->live_mg[i];
+      }
       fx_apply_chain_with_gain(&tr->bus.fx, p->sr, p->fx_cap, &bus_l, &bus_r,
                                sn->trk_count[t], sn->trk_type[t],
                                sn->trk_params[t], sn->trk_enabled[t],
@@ -11724,18 +11814,14 @@ void le_trk_job_run(le_engine* e, int t, uint32_t upto) {
   if (upto > j->done) j->done = upto;
 }
 
-/* Runs lane [l]'s chain alone, for the frames of the block its track's job
- * has not run, up to the frame the mixer is at, before the callback runs it
- * or settles it there itself (a heard lane's crossfade, a lane print): the
- * track's other lanes and its own chain stay the job's. */
-void le_trk_lane_flush(le_engine* e, int t, int l) {
-  if (!(e->trk_jobs_live & (1u << t))) return;
+/* Runs lane [l]'s chain alone, for the frames of the block before [upto] its
+ * track's job has not run. */
+static void le_trk_lane_run(le_engine* e, int t, int l, uint32_t upto) {
   const le_fx_par* p = &e->fx_par;
   le_trk_job* j = &e->trk_job[t];
   le_trk_job_lane* jl = &j->lane[l];
   const le_fx_snapshot* sn = &e->fx_snap;
   le_fx_state* fx = &e->tracks[t].lanes[l].fx;
-  const uint32_t upto = e->trk_job_rec;
   uint32_t i = j->done > jl->chain_done ? j->done : jl->chain_done;
   le_fx_tempo tempo = p->tempo0;
   int32_t tev = 0;
@@ -11752,6 +11838,15 @@ void le_trk_lane_flush(le_engine* e, int t, int l) {
     jl->flags[i] = (uint8_t)(jl->flags[i] & ~LE_TJ_CHAIN);
   }
   if (upto > jl->chain_done) jl->chain_done = upto;
+}
+
+/* The same up to the frame the mixer is at, before the callback runs the
+ * chain or settles it there itself (a heard lane's crossfade, a lane print):
+ * the track's other lanes and its own chain stay the job's. */
+void le_trk_lane_flush(le_engine* e, int t, int l) {
+  if (!(e->trk_jobs_live & (1u << t))) return;
+  le_trk_job* j = &e->trk_job[t];
+  le_trk_lane_run(e, t, l, e->trk_job_rec);
   atomic_store_explicit(
       &j->time.a_frame,
       atomic_load_explicit(&e->a_fx_frame, memory_order_relaxed),
@@ -11759,11 +11854,20 @@ void le_trk_lane_flush(le_engine* e, int t, int l) {
   j->time.tempo = e->fx_tempo;
 }
 
+void le_trk_job_lanes(le_engine* e, int t) {
+  const int32_t n = e->trk_job[t].lane_n;
+  for (int32_t l = 0; l < n; ++l) le_trk_lane_run(e, t, l, e->fx_par.n);
+}
+
 void le_trk_jobs_flush(le_engine* e, uint32_t tracks) {
   tracks &= e->trk_jobs_live;
   for (int t = 0; tracks != 0u; ++t, tracks >>= 1) {
     if (!(tracks & 1u)) continue;
     le_trk_job* j = &e->trk_job[t];
+    if (e->live.tracks & (1u << t)) { /* its own chain waits (SEG-125) */
+      for (int32_t l = 0; l < j->lane_n; ++l) le_trk_lane_flush(e, t, l);
+      continue;
+    }
     le_trk_job_run(e, t, e->trk_job_rec);
     /* What runs next on the callback reads the frame and tempo the engine is
      * at, as it would have without the job; the job sets its own again. */
@@ -11791,6 +11895,9 @@ uint32_t le_trk_jobs_begin(le_engine* e, int tc, const int32_t* lane_n,
 #ifdef LE_NATIVE_TESTS
   force = le_test_trk_jobs_force;
 #endif
+  /* Only this path carries a live input (SEG-125). */
+  const uint32_t live = e->live.tracks;
+  if (live != 0u) force = 1;
   if (!force &&
       atomic_load_explicit(&p->a_workers, memory_order_relaxed) <= 0) {
     return 0u;
@@ -11805,11 +11912,22 @@ uint32_t le_trk_jobs_begin(le_engine* e, int tc, const int32_t* lane_n,
   }
   /* One job alone gains nothing: the callback would wait for it. */
   if (n == 0 || (!force && p->jobs + n < 2)) return 0u;
-  for (int t = 0; t < tc; ++t) {
-    if (chained & (1u << t)) {
+  /* The tracks that may wait for an input's chain go last. */
+  for (int last = 0; last < 2; ++last) {
+    for (int t = 0; t < tc; ++t) {
+      if (!((chained >> t) & 1u) || (int)((live >> t) & 1u) != last) continue;
       e->trk_job_t[p->jobs++ - e->trk_job_mon_n] = t;
     }
+  }
+  e->trk_job_mon_mask = 0u;
+  for (int k = 0; live != 0u && k < e->trk_job_mon_n; ++k) {
+    e->trk_job_mon_mask |= UINT64_C(1) << p->job_mon[k];
+    atomic_store_explicit(&e->a_mon_done[p->job_mon[k]], 0u,
+                          memory_order_relaxed);
+  }
+  for (int t = 0; t < tc; ++t) {
     le_trk_job* j = &e->trk_job[t];
+    j->live_in = 0u;
     j->lane_n = lane_n[t];
     j->done = 0u;
     j->tev = 0;
@@ -12972,7 +13090,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const le_wet_entry* track_cache_ent[LE_MAX_TRACKS];
   snapshot_track_cache(e, tc, track_cache_ent);
   le_transpose_select(e, tc, lane_n, perf_frame_base);
-
+  /* The live input through a track's chain (SEG-125): nothing unless a track
+   * is set to it. */
+  le_live_begin(e, tc, lane_n, track_cache_ent);
 
   /* Per-input live monitor chain, snapshotted once per buffer (see
    * snapshot_monitor_fx). mon_on gates the whole input (loopback exclusion +
@@ -13070,6 +13190,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     solo[t] = load_i32(&e->tracks[t].a_solo);
     if (solo[t]) any_solo = 1;
   }
+
+  le_live_inputs(e, tc, lane_n, mon_on, mon_mut, in != NULL, ch_in, in_trim,
+                 track_cache_ent);
 
   /* The block's jobs (#1515): every monitor input whose chain runs this
    * callback, in input order, which is the order the second loop mixes them
@@ -13191,6 +13314,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
             cache_ent[t][l] = NULL;
           }
           track_cache_ent[t] = NULL;
+          /* A track that may carry a live input has no print to restore from,
+           * and its chain still runs this block's earlier frames (SEG-125). */
+          if (e->live.tracks & (1u << t)) continue;
           /* Printed playback masks the track Pre bits in this block's view.
            * Restore them too when the image makes that print ineligible, so
            * the live fallback enters the same enable ramp as a split block. */
@@ -13199,6 +13325,10 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                           trk_fx_params[t], trk_fx_enabled[t], &trk_has_fx[t],
                           -1, 0);
         }
+      }
+
+      if (e->live.on) {
+        le_live_frame(e, i, tc, lane_n, solo, any_solo, out_enabled, od_step);
       }
 
       /* Per-lane capture + additive playback mix (see mix_tracks_frame). A
