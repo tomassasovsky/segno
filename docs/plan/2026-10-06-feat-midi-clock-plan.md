@@ -9,8 +9,9 @@ Status: revision 2, after the plan review of PR #1236
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
 (`69e18c403`). Parts 1, 2 and 3a are on master (#1246, #1295, #2120); Part 3b
-is on `feat/midi-clock-tempo-retime` (SEG-66). Pitch/time Part 4a, which 3b
-needs, is on master too.
+is on `feat/midi-clock-tempo-retime` (#2242, SEG-66) and Part 4 on
+`feat/midi-clock-follow-transport`, stacked on it. Pitch/time Part 4a, which
+3b needs, is on master too.
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -784,8 +785,8 @@ source is external:
   (UX doc), recorded as decision 9.
 - **Stop**: every capture ends as a Stop would; every playing track stops;
   the set that was playing becomes the resume set; the shared clock and
-  Free/Song private clocks keep their positions (the idle park at
-  `engine_process.c:4834-4841` is skipped while a resume position is held).
+  Free/Song private clocks keep their positions (the idle park,
+  `le_transport_park`, is put off while a resume position is held).
   Pending starts are cancelled (UX doc `:22-23`). A repeated Stop leaves the
   set as it is.
 - **Continue**: captures end first, as for Start; the resume set plays from
@@ -1252,7 +1253,42 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 D9 complete, with the units of D3 and the latency of D4.
 
-Tests (`test_clock_follow.h`): Multi, 8 bars at 120 BPM, sr 48000
+As built (SEG-66, stacked on #2242):
+
+- The transport is in `core/engine_clock_transport.inc`, which
+  `engine_process.c` includes; its tests are in `test_engine_clock.h`, beside
+  the other tests that run the engine under a clock.
+- Stop acts at the block that drains it. Start and Continue end the captures
+  in the block that drains them, and move the loops on their downbeat, the
+  first pulse after them. A capture that takes longer to close (a punch-out's
+  fade; a first take, which runs to its bar line as it does on a Stop press)
+  delays the loops, not their phase: they land at `d + L_out` whenever they
+  start.
+- A take the clock ends in Sync or Band already rounds up here (D5 step 3
+  planned it for Part 5), because a received Stop ends takes too. Part 5
+  reuses it, and `le_cancel_pending_gesture`, which Cut now shares.
+- The resume set holds the tracks that were playing or overdubbing. A track
+  that was recording its first take is kept, stopped and not in the set, as in
+  the loss oracle of Part 5. The rig holds its place while the set is not
+  empty, so there is no separate held flag: Song Position with nothing to
+  resume is ignored without being counted.
+- A count-in take begins at the Start's downbeat in place of its own count.
+  It is not dropped.
+- Song plays one section on Start, and Band its primary and one: a section
+  waiting to record, else one waiting to play, sounding, in the resume set or
+  heard last, else the first with content.
+- A Start whose downbeat comes while the follower still acquires (a master
+  that sends no clock while stopped) places the loops by arrival times, and
+  counts the downbeat's pulse so the phase lock holds to it once Synced.
+- A Continue while the loops run moves nothing; it only closes captures.
+- `L_out` is the negotiated playback period times the periods, at the
+  engine's rate, reported when the device opens. A retime (Part 3b) keeps it
+  as a time: it is another part of a lap at another tempo.
+- `events.log` version 23. The tracks a Start, Stop or Continue moves log
+  their own Play, Stop or 329; the renderer reads 348 for the shared clock's
+  place.
+
+Tests (`test_engine_clock.h`): Multi, 8 bars at 120 BPM, sr 48000
 (`clock.length = 768000`). Tracks 1 and 3 playing, 2 stopped by hand. Stop at
 position 300000: 1 and 3 STOPPED, resume mask `0b101`, held 300000 for any
 number of blocks; a second Stop keeps `0b101`. Continue: 1 and 3 play from

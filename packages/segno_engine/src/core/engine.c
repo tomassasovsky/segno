@@ -952,6 +952,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->click_free_frame = 0;
   engine->click_free_fpb = 0;
   engine->click_free_beat = 0;
+  engine->click_free_lead = 0;
   engine->count_in_total = 0;
   engine->count_in_elapsed = 0;
   engine->count_in_beats = 0;
@@ -979,6 +980,12 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     store_i32(&engine->a_clock_state, LE_CLOCK_STATE_WAITING);
   }
   le_clock_lock_reset(engine);
+  engine->clock_action = 0;
+  engine->clock_launch = 0;
+  engine->clock_bar_n = -1;
+  engine->clock_resume = 0u;
+  engine->clock_ending = 0;
+  atomic_store_explicit(&engine->a_clock_resume_mask, 0u, memory_order_relaxed);
   /* Callback telemetry + the flat dropout tally (#722), cleared together and
    * per session. Rate 0 = INERT on purpose: the device is not open yet at
    * configure time (le_engine_start calls le_engine_configure_callback_budget
@@ -1778,6 +1785,7 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
                                            const le_device_open_result* info_p) {
   const le_device_open_result info = *info_p;
   store_i32(&engine->a_buffer_frames, info.buffer_frames);
+  engine->output_latency_frames = info.output_latency_frames;
   /* Callback telemetry (#722): arm the instrument at the negotiated rate.
    * le_engine_configure above deliberately left it inert, so this is the single
    * point where a device session's measurement begins; it clears both windows

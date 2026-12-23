@@ -256,6 +256,14 @@ typedef enum le_perf_log_code {
                                 * chain, each followed by the settings that
                                 * moved (306), then one per slot that left it.
                                 * A new entry starts at its type's defaults. */
+  LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
+                             * Start, Stop or Continue applied (#1228 Part 4,
+                             * events.log version 23). After a Start or
+                             * Continue the shared clock goes on from
+                             * `position`. Each track that starts or stops
+                             * logs its own Play or Stop beside it; one that
+                             * already played and starts again logs
+                             * LE_PLOG_HEAD_SPAN. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -355,6 +363,14 @@ typedef struct le_log_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_CLOCK_TRANSPORT: the MIDI byte (0xFA, 0xFB, 0xFC),
+              * the tracks it started, or for a Stop the ones a Continue
+              * plays, and the shared clock's position and length (0 with
+              * none). */
+      int32_t status;
+      uint32_t tracks;
+      int32_t position, length;
+    } clock_transport_log;
     struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
               * from this frame. */
       uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */

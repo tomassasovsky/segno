@@ -2121,6 +2121,14 @@ typedef struct le_snapshot {
    * clock left a track with Follow tempo Off at its recorded speed, off the
    * song's tempo, since the source was selected. */
   uint32_t clock_detaches;
+  /* Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+   * which its Continue plays from where they stopped (bit t: track t). 0 with
+   * none; a local Play or Record forgets them. */
+  uint32_t clock_resume_mask;
+  /* Trailing (#1228 Part 4): how many Song Positions were ignored because
+   * the rig was playing, recording, armed, counting in or about to start,
+   * since the source was selected. */
+  uint32_t clock_spp_refused;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part

@@ -166,6 +166,11 @@ typedef struct le_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_CLOCK_TRANSPORT (perf_log_ring.h) */
+      int32_t status;
+      uint32_t tracks;
+      int32_t position, length;
+    } clock_transport_log;
     struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
               * from this frame. */
       uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */

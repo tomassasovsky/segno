@@ -315,7 +315,8 @@ static void test_fade_coherent_publication(void) {
 
 /* Preserve the actual native sidecar, including staged restoration identities,
  * while supplying only the Dart-owned arm/disarm fields in this native fixture. */
-static void fade_finalize_manifest(const char* dir, const char* arm) {
+static void fade_finalize_manifest_with(const char* dir, const char* arm,
+                                        const char* disarm_tracks) {
   char path[700]; snprintf(path, sizeof(path), "%s/performance.json", dir);
   char* json = malloc(1024 * 1024);
   CHECK(json != NULL);
@@ -327,11 +328,15 @@ static void fade_finalize_manifest(const char* dir, const char* arm) {
     FILE* f = fopen(path, "wb"); CHECK(f != NULL);
     if (f) {
       fwrite(json, 1, (size_t)(end - json), f);
-      fprintf(f, ",\"armSnapshot\":%s,\"disarmSnapshot\":{\"tracks\":[]}}", arm);
+      fprintf(f, ",\"armSnapshot\":%s,\"disarmSnapshot\":{\"tracks\":%s}}", arm,
+              disarm_tracks);
       CHECK(fclose(f) == 0);
     }
   }
   free(json);
+}
+static void fade_finalize_manifest(const char* dir, const char* arm) {
+  fade_finalize_manifest_with(dir, arm, "[]");
 }
 
 static void test_fade_actual_arm_render(void) {

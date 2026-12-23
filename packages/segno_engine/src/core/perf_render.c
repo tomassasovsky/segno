@@ -1365,6 +1365,14 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
       *out_base = log[i].cmd.clock_slip_log.length;
       *out_pos = log[i].cmd.clock_slip_log.position;
       found = 2;
+    } else if (log[i].cmd.code == LE_PLOG_CLOCK_TRANSPORT &&
+               log[i].cmd.clock_transport_log.status != 0xFC &&
+               log[i].cmd.clock_transport_log.length > 0) {
+      /* An external Start or Continue (#1228 Part 4) puts it somewhere. */
+      *out_frame = log[i].frame;
+      *out_base = log[i].cmd.clock_transport_log.length;
+      *out_pos = log[i].cmd.clock_transport_log.position;
+      found = 2;
     }
   }
   return found;
