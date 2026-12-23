@@ -4269,6 +4269,32 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a build that lands staged under another explanation waits '
+        'for it, and opening Updates settles it', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      noticesOf(tester)
+          .show(Notice(id: 'other', explains: true, title: (_) => 'Other'));
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      unawaited(openUpdateSettings());
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a build that lands staged behind a sheet is said once the '
         'sheet closes', (tester) async {
       await pumpAppWithUpdates(

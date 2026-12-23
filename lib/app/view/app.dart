@@ -1540,16 +1540,21 @@ class _AppViewState extends State<_AppView> {
   /// opening Updates settles it. Dismiss puts this version off, as Not now
   /// does.
   void _sayUpdateReady() {
+    if (isSegnoUpdatesSettingsOpen) {
+      _updateReadyWaiting = false;
+      _notices.clear(AppNoticeId.updateReady);
+    }
     if (!_updateReadyWaiting) return;
     final updates = context.read<UpdateCubit>();
     final manifest = updates.state.available;
-    if (isSegnoUpdatesSettingsOpen ||
-        manifest == null ||
-        stagedUpdateVersion(updates.state) == null) {
+    if (manifest == null || stagedUpdateVersion(updates.state) == null) {
       _updateReadyWaiting = false;
       return;
     }
     if (segnoRouteStack.coversMessageBar) return;
+    // Behind another explanation it would come up later, whatever covers the
+    // bar by then.
+    if (_notices.state.message?.notice.explains ?? false) return;
     _updateReadyWaiting = false;
     _notices.show(
       Notice(
@@ -1966,6 +1971,11 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) =>
+              previous.message != null && current.message == null,
+          listener: (_, _) => _sayUpdateReady(),
         ),
         // A build that lands staged is said. One an earlier run staged, which
         // the check finds, is said unless its version was put off.
