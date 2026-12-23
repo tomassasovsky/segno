@@ -1313,6 +1313,9 @@ void main() {
       expect(setup.pairOf(0), 0);
       expect(setup.pairOf(1), 0);
       expect(setup.pairOf(2), isNull);
+      expect(setup.membersOf(0), [0, 1]);
+      expect(setup.membersOf(1), [0, 1]);
+      expect(setup.membersOf(2), [2]);
       expect(setup.isPairLeft(0), isTrue);
       expect(setup.isPairRight(1), isTrue);
       expect(setup.effectivePanOf(0), -1);

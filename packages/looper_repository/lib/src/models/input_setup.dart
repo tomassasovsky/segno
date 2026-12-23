@@ -77,6 +77,13 @@ class InputSetup extends Equatable {
     return pairs.containsKey(lower) ? lower : null;
   }
 
+  /// [input], or both inputs of the pair it is in, the lower first: a pair is
+  /// one input to the player, and its lower one's settings are on show.
+  List<int> membersOf(int input) {
+    final lower = pairOf(input);
+    return lower == null ? [input] : [lower, lower + 1];
+  }
+
   /// Whether [input] is the Left (lower) member of a pair.
   bool isPairLeft(int input) => input.isEven && pairs.containsKey(input);
 

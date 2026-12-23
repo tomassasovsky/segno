@@ -536,27 +536,22 @@ class MonitorCubit({
         _settings,
       );
 
-  /// [input], or both inputs of the stereo pair it is in: a pair is one input
-  /// to the player. Its left input's settings are the ones on show.
-  List<InputMonitor> membersOf(int input) {
-    final left = _repository.inputSetup.pairOf(input);
-    return [
-      for (final member in left == null ? [input] : [left, left + 1])
-        state.forInput(member),
-    ];
-  }
+  List<InputMonitor> _membersOf(int input) => [
+    for (final member in _repository.inputSetup.membersOf(input))
+      state.forInput(member),
+  ];
 
   /// Sets when [input], or the pair it is in, is heard live, applying and
   /// persisting the change.
   Future<void> setMode(int input, MonitorMode mode) =>
-      setEach(modes: {for (final each in membersOf(input)) each.input: mode});
+      setEach(modes: {for (final each in _membersOf(input)) each.input: mode});
 
   /// Sets and persists the output bitmask of [input], or of the pair it is in.
   /// With [hear], for an output the player just chose, an input that was never
   /// heard is heard from then on, and both of a pair are heard as its left
   /// one is.
   Future<void> setOutputMask(int input, int mask, {bool hear = false}) {
-    final members = membersOf(input);
+    final members = _membersOf(input);
     final shown = members.first.mode;
     final heard = shown == MonitorMode.off ? MonitorMode.on : shown;
     return setEach(
@@ -596,7 +591,7 @@ class MonitorCubit({
   /// Sets and persists the output gain (silence to unity) of [input], or of
   /// the pair it is in.
   Future<void> setVolume(int input, double volume) =>
-      setVolumes({for (final each in membersOf(input)) each.input: volume});
+      setVolumes({for (final each in _membersOf(input)) each.input: volume});
 
   /// Sets and persists the output gain of each input of [volumes], by itself
   /// and not as a pair. All of them change, or none does.

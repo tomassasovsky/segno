@@ -312,8 +312,7 @@ class BoardEdits extends ChangeNotifier {
           case FxDestinationKind.liveInput:
             unawaited(
               _writeLive({
-                for (final each in _monitors.membersOf(index))
-                  each.input: value,
+                for (final each in _membersOf(index)) each.input: value,
               }),
             );
           case FxDestinationKind.recordedTrack:
@@ -326,13 +325,19 @@ class BoardEdits extends ChangeNotifier {
     }
   }
 
+  /// How [input], or each input of the pair it is in, is heard.
+  List<InputMonitor> _membersOf(int input) => [
+    for (final member in _looper.state.inputSetup.membersOf(input))
+      _monitors.state.forInput(member),
+  ];
+
   /// What the live input [spot] is, or each of its pair, plays at. Empty for
   /// any other spot.
   Map<int, double> _liveLevels(SoundSpot spot) => switch (spot) {
     ChainSpot(:final destination)
         when destination.kind == FxDestinationKind.liveInput =>
       {
-        for (final InputMonitor(:input, :volume) in _monitors.membersOf(
+        for (final InputMonitor(:input, :volume) in _membersOf(
           destination.index,
         ))
           input: _writing[input] ?? volume,
@@ -371,7 +376,7 @@ class BoardEdits extends ChangeNotifier {
     if (spot case ChainSpot(:final destination)
         when destination.kind == FxDestinationKind.liveInput) {
       final input = destination.index;
-      final shown = _monitors.membersOf(input).first;
+      final shown = _membersOf(input).first;
       final heard = shown.mode == MonitorMode.off ? 0 : shown.outputMask;
       // One taken away makes nothing heard that was not.
       final hear = mask & ~heard != 0;
@@ -408,7 +413,7 @@ class BoardEdits extends ChangeNotifier {
   /// Does [edit] to how [input], or the pair it is in, is heard. Undo gives
   /// each input back what it had.
   void _hear(int input, Future<void> Function() edit) {
-    final before = _monitors.membersOf(input);
+    final before = _membersOf(input);
     unawaited(edit());
     // Only what it changed goes back: nothing when it was not let through.
     final modes = <int, MonitorMode>{};
