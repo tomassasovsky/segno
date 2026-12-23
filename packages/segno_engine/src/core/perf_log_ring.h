@@ -69,7 +69,7 @@ typedef enum le_perf_log_code {
                                      * (events.log version 21, SEG-226; 0 in
                                      * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
-                                     * channel, slot, generation (mirrors
+                                     * channel, slot, generation, frames (mirrors
                                      * LE_EVT_LAYER_RETIRED's payload verbatim). */
   LE_PLOG_UNDO = 304, /* an undo succeeded (the common in-track swap; the
                        * to-EMPTY edge case logs via LE_CMD_UNDO_TO_EMPTY
@@ -324,7 +324,7 @@ typedef struct le_log_command {
     struct { int32_t channel, lane, count, pre_count; } fxcount;
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
-    struct { int32_t channel, slot; uint32_t generation; } evt;
+    struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
     struct { int32_t channel, take_id; } take;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;

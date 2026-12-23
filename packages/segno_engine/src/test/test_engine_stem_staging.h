@@ -1,0 +1,392 @@
+/* SEG-50 Part 2: every image a stem needs is written, whenever its pass
+ * retires, and a stem whose image or fact is missing fails instead of
+ * playing older audio. Each case records the live output of a real capture,
+ * finalizes the bundle by the rule performance_repository uses (a lane being
+ * written is `deferred`, any other is exported), renders, and
+ * compares track 0's dry stem with what was heard. Included by
+ * test_engine_core.c after test_engine_overdub_replay.h. */
+
+#define SST_LEN 4096
+#define SST_MAX 60000
+
+static float sst_live[SST_MAX], sst_stem[SST_MAX];
+static int sst_at;
+
+/* A loop whose every pass is a different whole-cycle sine. */
+static void sst_run(le_engine* e, int cycles, float amp, int frames,
+                    int poll) {
+  float in[ODR_BLOCK];
+  while (frames > 0) {
+    const int n = frames > ODR_BLOCK ? ODR_BLOCK : frames;
+    CHECK(sst_at + n <= SST_MAX);
+    if (sst_at + n > SST_MAX) return;
+    for (int i = 0; i < n; ++i) {
+      in[i] = amp * sinf((float)(2.0 * 3.14159265358979 * cycles *
+                                 ((sst_at + i) % SST_LEN) / SST_LEN));
+    }
+    le_engine_process(e, sst_live + sst_at, in, (uint32_t)n);
+    if (poll) le_engine_drain_events(e);
+    sst_at += n;
+    frames -= n;
+  }
+}
+
+static le_engine* sst_engine(void) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
+  CHECK(le_perf_set_follow_output(e, 0) == LE_OK);
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  return e;
+}
+
+/* A take of SST_LEN frames on track 0, playing, its first frame at the loop
+ * top; sst_at stays a whole number of loops ahead of the loop position. */
+static void sst_take(le_engine* e) {
+  sst_at = 0;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 3, 0.3f, SST_LEN, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 3, 0.3f, 480, 1);
+  sst_run(e, 0, 0.0f, SST_LEN - 480, 1);
+}
+
+/* The snapshot performance_repository takes of track 0 (its _captureSettled
+ * Lanes): `file` when it is settled, a deferred lane while it is written. */
+static void sst_snapshot(le_engine* e, const char* dir, const char* file,
+                         char* json, size_t cap) {
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  const le_track_snapshot* t = &s.tracks[0];
+  if (t->state == LE_TRACK_RECORDING || t->state == LE_TRACK_OVERDUBBING ||
+      t->layer_in_flight) {
+    snprintf(json, cap, "\"tracks\":[{\"channel\":0,\"lanes\":[{\"lane\":0,"
+                        "\"deferred\":true}]}]");
+    return;
+  }
+  static float pcm[48000];
+  const int32_t n = le_engine_export_track_lane(e, 0, 0, pcm, 48000);
+  if (n <= 0) {
+    snprintf(json, cap, "\"tracks\":[]");
+    return;
+  }
+  char path[700];
+  snprintf(path, sizeof(path), "%s/%s", dir, file);
+  test_write_wav_mono(path, pcm, n, 48000);
+  snprintf(json, cap, "\"tracks\":[{\"channel\":0,\"volume\":1,\"lanes\":[{"
+                      "\"lane\":0,\"deferred\":false,\"takeId\":%d,"
+                      "\"pcmRef\":\"%s\"}]}]", t->settled_take_id, file);
+}
+
+static char sst_arm_json[400], sst_disarm_json[400];
+
+static void sst_arm(le_engine* e, const char* dir) {
+  sst_snapshot(e, dir, "arm.wav", sst_arm_json, sizeof(sst_arm_json));
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+  sst_at = 0;
+}
+
+typedef enum sst_result { SST_EXACT, SST_FAILED, SST_WRONG } sst_result;
+
+/* Finalizes and renders the capture that has ended: track 0's stem equals
+ * the live output from `from` on, is reported failed, or neither. */
+static sst_result sst_render(le_engine* e, const char* dir, int from) {
+  char path[700];
+  snprintf(path, sizeof(path), "%s/performance.json", dir);
+  char* json = malloc(4 * 1024 * 1024);
+  CHECK(json != NULL);
+  if (json == NULL) return SST_WRONG;
+  const size_t n = read_file_for_test(path, json, 4 * 1024 * 1024 - 1);
+  CHECK(n > 0);
+  json[n] = '\0';
+  char* end = strrchr(json, '}');
+  FILE* f = fopen(path, "wb");
+  CHECK(end != NULL && f != NULL);
+  if (end != NULL && f != NULL) {
+    fwrite(json, 1, (size_t)(end - json), f);
+    fprintf(f, ",\"armSnapshot\":{\"followOutput\":false,\"captureMask\":1,%s}"
+               ",\"disarmSnapshot\":{%s}}", sst_arm_json, sst_disarm_json);
+  }
+  if (f != NULL) CHECK(fclose(f) == 0);
+  free(json);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 20000);
+  int32_t channel = -1, succeeded = -1;
+  CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
+  CHECK(channel == 0);
+  if (succeeded == 0) return SST_FAILED;
+  CHECK(test_read_stem(dir, 0, sst_stem, SST_MAX) == sst_at);
+  int bad = 0, first = -1;
+  for (int i = from; i < sst_at; ++i) {
+    if (fabsf(sst_stem[i] - sst_live[i]) < 1e-5f) continue;
+    if (first < 0) first = i;
+    ++bad;
+  }
+  if (bad == 0) return SST_EXACT;
+  printf("    %d frames differ, the first at %d (live %.5f, stem %.5f)\n",
+         bad, first, (double)sst_live[first], (double)sst_stem[first]);
+  return SST_WRONG;
+}
+
+static sst_result sst_finish(le_engine* e, const char* dir, int from) {
+  sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
+  CHECK(le_perf_disarm(e) == LE_OK);
+  return sst_render(e, dir, from);
+}
+
+/* An overdub of `frames` frames, then its punch-out. */
+static void sst_dub(le_engine* e, int cycles, int frames) {
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, cycles, 0.2f, frames, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+}
+
+/* A take that plays when the capture arms, 1000 frames into it. */
+static le_engine* sst_armed(const char* name, const char** dir) {
+  le_engine* e = sst_engine();
+  sst_take(e);
+  *dir = render_test_dir(name);
+  sst_arm(e, *dir);
+  sst_run(e, 0, 0.0f, 1000, 1);
+  return e;
+}
+
+static void sst_expect(const char* what, sst_result got, sst_result want) {
+  static const char* names[] = {"exact", "failed", "wrong"};
+  if (got == want) return;
+  printf("  FAIL: %s: %s, expected %s\n", what, names[got], names[want]);
+  g_failures++;
+}
+
+typedef enum sst_step {
+  SST_UNDO, SST_UNDO_TO_EMPTY, SST_CLEAR, SST_CLEAR_UNDOABLE, SST_CLEAR_UNDO,
+  SST_PEEL, SST_FIRST_HALF, SST_LAST_HALF, SST_DOUBLE, SST_STOP_CLEAR,
+  SST_UNDO_REDO, SST_STEPS
+} sst_step;
+
+/* The result of an overdub, heard for two loops, then replaced by each
+ * operation that can replace it: no snapshot and no retire holds it. */
+static void test_stem_keeps_a_replaced_pass(void) {
+  printf("test_stem_keeps_a_replaced_pass\n");
+  static const char* names[SST_STEPS] = {
+      "undo", "undo to empty", "clear", "undoable clear", "clear undo",
+      "peel", "first half", "last half", "double", "stop then clear",
+      "undo and redo"};
+  for (int k = 0; k < SST_STEPS; ++k) {
+    char name[32];
+    snprintf(name, sizeof(name), "sst-replaced-%d", k);
+    const char* dir;
+    le_engine* e = sst_armed(name, &dir);
+    sst_dub(e, 7, SST_LEN / 2);
+    sst_run(e, 0, 0.0f, 2 * SST_LEN + 100, 1);
+    uint64_t id = 0;
+    switch ((sst_step)k) {
+      case SST_UNDO:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+      case SST_UNDO_TO_EMPTY:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 500, 1);
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+      case SST_CLEAR:
+        CHECK(le_engine_clear(e, 0) == LE_OK);
+        break;
+      case SST_CLEAR_UNDOABLE:
+        CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+        break;
+      case SST_CLEAR_UNDO:
+        CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 500, 1);
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        break;
+      case SST_PEEL:
+        CHECK(le_engine_peel(e, 0) == LE_OK);
+        break;
+      case SST_FIRST_HALF:
+        CHECK(le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF, &id) == LE_OK);
+        break;
+      case SST_LAST_HALF:
+        CHECK(le_engine_edit_length(e, 0, LE_LENGTH_LAST_HALF, &id) == LE_OK);
+        break;
+      case SST_DOUBLE:
+        CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+        break;
+      case SST_STOP_CLEAR:
+        CHECK(le_engine_stop_track(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 1000, 1);
+        CHECK(le_engine_clear(e, 0) == LE_OK);
+        break;
+      case SST_UNDO_REDO:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 500, 1);
+        CHECK(le_engine_redo(e, 0) == LE_OK);
+        break;
+      default:
+        break;
+    }
+    sst_run(e, 0, 0.0f, SST_LEN + 300, 1);
+    sst_expect(names[k], sst_finish(e, dir, 0), SST_EXACT);
+    /* What the track played was staged once, Redo's own swap included. */
+    CHECK(history_manifest_count(dir, "\"kind\": 2") == 1);
+    le_engine_destroy(e);
+  }
+}
+
+/* A take recorded and cleared inside the capture sounds in its stem, with
+ * and without another take after it. The first heard frame after a take's
+ * end is SEG-259's and is not compared. */
+static void test_stem_keeps_a_cleared_take(void) {
+  printf("test_stem_keeps_a_cleared_take\n");
+  for (int again = 0; again < 2; ++again) {
+    le_engine* e = sst_engine();
+    const char* dir = render_test_dir(again ? "sst-retake" : "sst-cleared");
+    sst_arm(e, dir);
+    int ends[2] = {-1, -1};
+    for (int k = 0; k <= again; ++k) {
+      sst_run(e, 0, 0.0f, 300, 1);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      sst_run(e, 3 + k, 0.3f, SST_LEN, 1);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      ends[k] = sst_at + 480 - 1;
+      sst_run(e, 0, 0.0f, 2 * SST_LEN, 1);
+      if (k == 0) CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      sst_run(e, 0, 0.0f, 1000, 1);
+    }
+    sst_result got = sst_finish(e, dir, sst_at);
+    if (got == SST_EXACT) {
+      for (int i = 0; i < sst_at; ++i) {
+        if (i == ends[0] || i == ends[1]) continue;
+        if (fabsf(sst_stem[i] - sst_live[i]) >= 1e-5f) got = SST_WRONG;
+      }
+    }
+    sst_expect(again ? "a take, Clear, a take" : "a take, Clear", got,
+               SST_EXACT);
+    le_engine_destroy(e);
+  }
+}
+
+/* A capture that ends while a pass is written: the stem is exact while the
+ * loop before the pass is all that was heard, and fails once a finished pass
+ * was heard whose result the running one is changing. A Clear in the middle
+ * of a pass is the same. */
+static void test_stem_of_an_unfinished_pass(void) {
+  printf("test_stem_of_an_unfinished_pass\n");
+  const char* dir;
+  le_engine* e = sst_armed("sst-first-pass", &dir);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 7, 0.2f, 2000, 1);
+  sst_expect("the first pass runs", sst_finish(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+
+  e = sst_armed("sst-second-pass", &dir);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 7, 0.2f, SST_LEN + 2000, 1);
+  sst_expect("the second pass runs", sst_finish(e, dir, 0), SST_FAILED);
+  le_engine_destroy(e);
+
+  e = sst_armed("sst-punch-out", &dir);
+  sst_dub(e, 7, SST_LEN + 2000);
+  sst_run(e, 0, 0.0f, 64, 1);
+  sst_expect("the punch-out still fades", sst_finish(e, dir, 0), SST_FAILED);
+  le_engine_destroy(e);
+
+  e = sst_armed("sst-clear-in-pass", &dir);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 7, 0.2f, SST_LEN + 2000, 1);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 1000, 1);
+  sst_expect("Clear in the second pass", sst_finish(e, dir, 0), SST_FAILED);
+  le_engine_destroy(e);
+}
+
+/* A pass that retires after the last poll is staged by whatever ends the
+ * capture or empties the track first: the disarm, a Clear the callback
+ * applies before the control side reads the retire, a device change. */
+static void test_stem_keeps_an_unpolled_retire(void) {
+  printf("test_stem_keeps_an_unpolled_retire\n");
+  for (int k = 0; k < 3; ++k) {
+    static const char* names[] = {"disarm", "racing clear", "device change"};
+    const char* dir;
+    char name[32];
+    snprintf(name, sizeof(name), "sst-unpolled-%d", k);
+    le_engine* e = sst_armed(name, &dir);
+    sst_dub(e, 7, SST_LEN + 2000);
+    sst_snapshot(e, dir, "disarm.wav", sst_disarm_json,
+                 sizeof(sst_disarm_json));
+    sst_run(e, 0, 0.0f, 1024, 0); /* the second pass retires, unread */
+    if (k == 0) {
+      CHECK(le_perf_disarm(e) == LE_OK);
+    } else if (k == 1) {
+      CHECK(le_push(e, LE_CMD_CLEAR, 0, 0.0f) == LE_OK);
+      sst_run(e, 0, 0.0f, 64, 0);
+      CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == 0);
+      le_engine_drain_events(e);
+      CHECK(le_perf_disarm(e) == LE_OK);
+    } else {
+      CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
+      CHECK(history_manifest_count(dir, "device_changed") == 1);
+    }
+    CHECK(history_manifest_count(dir, "\"kind\": 0") == 2);
+    sst_expect(names[k], sst_render(e, dir, 0), SST_EXACT);
+    le_engine_destroy(e);
+  }
+}
+
+/* An overdub longer than the slot pool reuses its slots, so two of its
+ * passes retire with the same slot and generation. Each pass replaces the
+ * loop with its own level; every one plays in turn. */
+static void test_stem_of_more_passes_than_slots(void) {
+  printf("test_stem_of_more_passes_than_slots\n");
+  enum { LEN = 128, PASSES = LE_POOL_SLOTS + 20 };
+  le_engine* e = sst_engine();
+  CHECK(le_engine_set_overdub_feedback(e, 0.0f) == LE_OK);
+  float in[LEN];
+  for (int i = 0; i < LEN; ++i) in[i] = 0.3f;
+  sst_at = 0;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  le_engine_process(e, sst_live, in, LEN);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  const char* dir = render_test_dir("sst-many-passes");
+  sst_arm(e, dir);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int p = 0; p < PASSES; ++p) {
+    for (int i = 0; i < LEN; ++i) in[i] = 0.001f * (float)(p + 1);
+    le_engine_process(e, sst_live + sst_at, in, LEN);
+    le_engine_drain_events(e);
+    sst_at += LEN;
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 3 * LEN, 1);
+  settle_layers(e);
+  sst_expect("many passes", sst_finish(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+}
+
+/* Facts lost to a full log ring fail every stem; the master stays. */
+static void test_stem_fails_after_a_lost_fact(void) {
+  printf("test_stem_fails_after_a_lost_fact\n");
+  for (int ctrl = 0; ctrl < 2; ++ctrl) {
+    const char* dir;
+    le_engine* e =
+        sst_armed(ctrl ? "sst-lost-ctrl-fact" : "sst-lost-fact", &dir);
+    atomic_fetch_add(ctrl ? &e->a_perf_log_ctrl_overruns
+                          : &e->a_perf_log_overruns, 1u);
+    sst_expect("a lost fact", sst_finish(e, dir, 0), SST_FAILED);
+    CHECK(history_manifest_count(dir, "\"log_overruns\": 1,") == 1);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/master-001.wav", dir);
+    CHECK(file_size_for_test(path) == 84 + (long)sizeof(float) * sst_at);
+    le_engine_destroy(e);
+  }
+}
+
+static void run_stem_staging_tests(void) {
+  test_stem_keeps_a_replaced_pass();
+  test_stem_keeps_a_cleared_take();
+  test_stem_of_an_unfinished_pass();
+  test_stem_keeps_an_unpolled_retire();
+  test_stem_of_more_passes_than_slots();
+  test_stem_fails_after_a_lost_fact();
+}

@@ -2955,7 +2955,7 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
   if (t->dub_retire_slot < 0) return;
   const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                           .evt = {(int32_t)(t - e->tracks), t->dub_retire_slot,
-                                  t->dub_gen_audio}};
+                                  t->dub_gen_audio, t->dub_len}};
   if (le_ring_push(&e->evt_ring, evt)) {
     t->dub_retire_slot = -1;
     /* Same payload shape as the evt_ring push above (LE_EVT_LAYER_RETIRED's
@@ -3021,6 +3021,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
       e->heard_retire_frame[t - e->tracks] = frame;
       e->heard_retire_slot[t - e->tracks] = t->dub_retire_slot;
       e->heard_retire_gen[t - e->tracks] = t->dub_gen_audio;
+      e->heard_retire_len[t - e->tracks] = t->dub_len;
       e->heard_retire_mask |= 1u << (t - e->tracks);
     } else
 #endif
@@ -12373,7 +12374,8 @@ static LE_BRIDGE_NOINLINE void le_heard_block_end(
      * plain path would already have, at the boundary. */
     const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                             .evt = {t, e->heard_retire_slot[t],
-                                    e->heard_retire_gen[t]}};
+                                    e->heard_retire_gen[t],
+                                    e->heard_retire_len[t]}};
     if (le_ring_push(&e->evt_ring, evt)) {
       le_plog_push(e, e->heard_retire_frame[t],
                    (le_command){.code = LE_PLOG_LAYER_RETIRED,

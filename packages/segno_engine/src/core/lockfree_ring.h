@@ -79,6 +79,8 @@ typedef struct le_command {
     struct { /* LE_EVT_LAYER_RETIRED (audio -> control, on the evt_ring) */
       int32_t channel, slot;
       uint32_t generation;
+      int32_t frames; /* the retired image's length: the track's own may be
+                       * gone by the time the event is handled (a Clear) */
     } evt;
     struct { /* LE_PLOG_RECORD_END (#819): which take on this channel finalized.
               * `channel` aliases the generic arm's arg_i, so the per-channel

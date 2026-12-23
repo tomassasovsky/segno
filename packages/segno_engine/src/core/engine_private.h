@@ -2244,7 +2244,7 @@ typedef struct le_perf_capture {
    * pass's PCM, copied into a fresh heap buffer the moment it retires —
    * before pool eviction, a track clear, or redo-invalidation can reclaim
    * its slot and let a later write destroy it. Control-thread-producer
-   * (le_stage_retired_layer, engine_commands.c), drained by perf_drain.c
+   * (le_stage_layer, engine_commands.c), drained by perf_drain.c
    * into numbered layer files + sidecar manifest entries. Re-initialised on
    * every arm, same as the two rings above. */
   uint32_t next_image_id; /* sole control producer, reset after joined capture */
@@ -2257,6 +2257,11 @@ typedef struct le_perf_capture {
    * (le_track_publish_live) and the callback's acquire load of lane 0's
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
+  /* The live slot and content revision each track had when the bundle last
+   * got its image: at the arm, or staged before it was replaced (SEG-50,
+   * le_stage_played_image). Control thread only. */
+  int32_t played_slot[LE_MAX_TRACKS];
+  uint32_t played_rev[LE_MAX_TRACKS];
   le_layer_staging_ring layer_staging_ring;
   le_staged_layer layer_staging_storage[LE_LAYER_STAGING_RING_CAPACITY];
 
@@ -3292,9 +3297,8 @@ struct le_engine {
   /* Perf-log ring drops (part 3), tracked separately from a_perf_overruns
    * (the PCM-ring overrun count from part 1) — a dropped log entry and a
    * dropped audio sample are different failure modes worth telling apart in
-   * a native test. Not surfaced via le_snapshot: no Dart consumer needs this
-   * yet (native tests read the atomic directly); add it there if a later
-   * part does. */
+   * a native test. Their sum is performance.json's `log_overruns` (SEG-50); not
+   * surfaced via le_snapshot. */
   _Atomic uint32_t a_perf_log_overruns;
   _Atomic uint32_t a_perf_log_ctrl_overruns;
   /* Retired-layer staging drops (part 5) — the staging ring rejected a
@@ -3877,6 +3881,7 @@ struct le_engine {
   uint64_t heard_retire_frame[LE_MAX_TRACKS];
   int32_t heard_retire_slot[LE_MAX_TRACKS];
   uint32_t heard_retire_gen[LE_MAX_TRACKS];
+  int32_t heard_retire_len[LE_MAX_TRACKS];
   uint32_t heard_retire_mask;
   /* Control: le_record_impl's verdict that the fresh take it prepares zeroes
    * its live slots, for le_post_record_image. */

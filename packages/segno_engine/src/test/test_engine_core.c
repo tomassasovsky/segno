@@ -15974,9 +15974,11 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
   /* The undone layer and the fresh punch-in's completed pass both persisted,
    * in retire order — both retiring layers hold 1.0 (the pre-pass base):
    * the undo restored the track to exactly the same content the fresh
-   * punch-in then dubbed over again. The undo itself staged its target as a
-   * kind-1 source image between them (#1143), so the manifest lists three. */
-  CHECK(count_layer_entries_for_test(json) == 3);
+   * punch-in then dubbed over again. The undo itself staged what the track
+   * played until then (kind 2, SEG-50) and its target as a kind-1 source
+   * image (#1143) between them, so the manifest lists four. */
+  CHECK(count_layer_entries_for_test(json) == 4);
+  CHECK(strstr(json, "\"filename\": \"played-0-") != NULL);
   CHECK(strstr(json, "restore-0-1.pcm") != NULL);
 
   char filename[64];
@@ -15992,7 +15994,7 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
     for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.0f) < 1e-6f);
   }
 
-  CHECK(nth_layer_filename_for_test(json, 2, filename, sizeof(filename)));
+  CHECK(nth_layer_filename_for_test(json, 3, filename, sizeof(filename)));
   snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), filename);
   f = fopen(path, "rb");
   CHECK(f != NULL);
@@ -26062,9 +26064,9 @@ static void test_perf_render_stitching_mid_loop_arm(void) {
   run_perf_render_stitching_case("stitch_armphase", 4800, 4, 16, 8, 6, 2000);
 }
 
-/* A logged retire whose layer a full manifest dropped must fail the stem,
- * never keep playing the pre-retire image. Without drops, an unlisted retire
- * keeps the existing edge tolerance and the stem renders. */
+/* A logged retire the manifest does not list must fail the stem, never keep
+ * playing the pre-retire image, whether or not the bundle counts a drop
+ * (SEG-50). */
 static void test_perf_render_unlisted_retire_fails_stem(void) {
   printf("test_perf_render_unlisted_retire_fails_stem\n");
   const char* dir = render_test_dir("unlisted_retire");
@@ -26103,7 +26105,7 @@ static void test_perf_render_unlisted_retire_fails_stem(void) {
     test_wait_for_render(e, 2000);
     int32_t channel = -1, succeeded = -1;
     CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
-    CHECK(channel == 1 && succeeded == !dropped);
+    CHECK(channel == 1 && succeeded == 0);
     le_engine_destroy(e);
   }
 }
@@ -26217,6 +26219,9 @@ static void test_perf_render_disarm_anchors_by_take_identity(void) {
         lf, first_end,
         (le_command){.code = LE_PLOG_RECORD_END,
                      .take = {.channel = 1, .take_id = 1}});
+    /* It was cleared as it ended: it never played. */
+    test_write_log_entry(lf, first_end,
+                         (le_command){.code = LE_CMD_CLEAR, .arg_i = 1});
     test_write_log_entry(
         lf, settled_end,
         (le_command){.code = LE_PLOG_RECORD_END,
@@ -41596,6 +41601,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_reopen.h"
 #include "test_engine_history_replay.h"
 #include "test_engine_overdub_replay.h"
+#include "test_engine_stem_staging.h"
 #include "test_engine_read_head.h"
 #include "test_engine_stretch.h"
 #include "test_engine_reverse.h"
@@ -41941,6 +41947,7 @@ int main(void) {
   SHARD(test_fade_restore_overdub_source_end);
   SHARD(run_history_replay_tests);
   SHARD(run_overdub_replay_tests);
+  SHARD(run_stem_staging_tests);
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
   SHARD(run_stop_tail_stems_tests);

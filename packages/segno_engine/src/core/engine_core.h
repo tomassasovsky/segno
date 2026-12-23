@@ -566,6 +566,12 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel);
  * le_engine_reopen_settle. */
 void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
 
+/* Handles every event the audio thread has queued (SEG-50), for a capture
+ * about to stop its drain: a pass that retired since the last poll is copied
+ * while the drain can still write it. `replenish` as le_handle_event takes
+ * it: 0 when the command ring is about to be re-initialised. */
+void le_perf_stage_queued(le_engine* engine, int replenish);
+
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still
  * capturing (first recording, seam crossfade or trailing fold) and every
