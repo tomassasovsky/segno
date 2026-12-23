@@ -11,6 +11,10 @@ mixin SimulatedClockSync implements ClockSync {
   /// What [setClockSync] answers instead of applying the request, when set.
   EngineResult? clockSyncRefusal;
 
+  /// Whether requests are answered. An engine whose audio device is away takes
+  /// one and does not.
+  bool clockSyncAnswers = true;
+
   /// The output attached to each slot.
   final Map<int, MidiOutputHandle> simulatedOutputs = {};
 
@@ -22,6 +26,7 @@ mixin SimulatedClockSync implements ClockSync {
     final refusal = clockSyncRefusal;
     if (refusal != null) return (result: refusal, request: 0);
     final receipt = simulatedClock.receipt + 1;
+    if (!clockSyncAnswers) return (result: EngineResult.ok, request: receipt);
     simulatedClock = ClockSyncSnapshot(
       state: settings.sourcePort == null
           ? ClockState.internal

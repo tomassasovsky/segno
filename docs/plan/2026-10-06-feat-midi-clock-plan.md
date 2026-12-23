@@ -1644,6 +1644,10 @@ Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
   that a start could not send is asked for again by the poll.
 - `le_midi_out_connected` tells an output that was unplugged and plugged in
   again, which lists the same id but reaches nothing.
+- The tempo the clock set is the one a reopen or a start restores. An older
+  one would relabel the kept loops, and the clock would then retime them.
+- A source asked for while the audio device is away is kept for its return,
+  and a later choice replaces it.
 - The ALSA lists leave out this process's own clients. An open output would
   otherwise be listed as an input, and as a clock source.
 - `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.

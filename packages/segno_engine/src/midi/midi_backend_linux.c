@@ -31,6 +31,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h> /* SCHED_FIFO */
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,12 +69,28 @@ static uint64_t le_alsa_now_ns(void) {
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-/* Whether a client is not a device: the system's, or one of this process. Each
- * open capture and output is a client of its own, with a port the other
- * direction would list (an open output as an input, and a clock source). */
+/* The sequencer clients this process has open, by client id: one for each open
+ * capture and output. Not told by pid: the kernel keeps the id of the thread
+ * that opened the client. */
+static _Atomic uint8_t le_alsa_own_clients[256];
+
+static void le_alsa_set_own(snd_seq_t* seq, int own) {
+  const int client = snd_seq_client_id(seq);
+  if (client >= 0 && client < 256) {
+    atomic_store_explicit(&le_alsa_own_clients[client], (uint8_t)own,
+                          memory_order_relaxed);
+  }
+}
+
+/* Whether a client is not a device: the system's, or one of our own. An open
+ * output would otherwise be listed as an input and a clock source, and an open
+ * capture as an output. */
 static int le_alsa_skip_client(const snd_seq_client_info_t* cinfo) {
-  return snd_seq_client_info_get_client(cinfo) == SND_SEQ_CLIENT_SYSTEM ||
-         snd_seq_client_info_get_pid(cinfo) == (int)getpid();
+  const int client = snd_seq_client_info_get_client(cinfo);
+  return client == SND_SEQ_CLIENT_SYSTEM ||
+         (client >= 0 && client < 256 &&
+          atomic_load_explicit(&le_alsa_own_clients[client],
+                               memory_order_relaxed) != 0);
 }
 
 static int32_t le_alsa_midi_enumerate(le_midi_info* out, int32_t max,
@@ -284,6 +301,7 @@ static int32_t le_alsa_midi_close(le_midi* m) {
   if (st->stop_pipe[1] >= 0) close(st->stop_pipe[1]);
   if (st->seq != NULL) {
     if (st->my_port >= 0) snd_seq_delete_simple_port(st->seq, st->my_port);
+    le_alsa_set_own(st->seq, 0);
     snd_seq_close(st->seq);
   }
   free(st);
@@ -307,6 +325,7 @@ static int32_t le_alsa_midi_open(le_midi* m, const char* id) {
     le_alsa_midi_close(m);
     return LE_ERR_DEVICE;
   }
+  le_alsa_set_own(st->seq, 1);
   snd_seq_set_client_name(st->seq, "segno");
   snd_seq_nonblock(st->seq, 1);
 
@@ -454,6 +473,7 @@ static int32_t le_alsa_midi_out_close(le_midi_out* m) {
   if (st->encoder != NULL) snd_midi_event_free(st->encoder);
   if (st->seq != NULL) {
     if (st->my_port >= 0) snd_seq_delete_simple_port(st->seq, st->my_port);
+    le_alsa_set_own(st->seq, 0);
     snd_seq_close(st->seq);
   }
   free(st);
@@ -476,6 +496,7 @@ static int32_t le_alsa_midi_out_open(le_midi_out* m, const char* id) {
     le_alsa_midi_out_close(m);
     return LE_ERR_DEVICE;
   }
+  le_alsa_set_own(st->seq, 1);
   snd_seq_set_client_name(st->seq, "segno");
 
   st->my_port = snd_seq_create_simple_port(

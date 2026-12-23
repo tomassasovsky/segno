@@ -119,4 +119,36 @@ void main() {
     expect(await repository.settleClockSettings(), EngineResult.ok);
     expect(engine.simulatedClock.applied.sourcePort, 1);
   });
+
+  test('a reopen restores the tempo the clock set, also once Segno sets the '
+      'tempo again', () async {
+    const external = ClockSettings(sourcePort: 1);
+    expect(repository.setTempo(100), EngineResult.ok);
+    await repository.settleClockSettings();
+    expect(repository.setClockSettings(external), EngineResult.ok);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      tempoBpm: 120,
+      tempoSource: le.TempoSource.external,
+    );
+    expect(
+      repository.applyAudioConfig(const EngineConfig(bufferFrames: 256)).status,
+      AudioApplyStatus.applied,
+    );
+    expect(engine.tempoRestores.last.bpm, 120);
+    expect(engine.tempoRestores.last.source, le.TempoSource.manual);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(tempoBpm: 130);
+    expect(repository.setClockSettings(const ClockSettings()), EngineResult.ok);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      tempoSource: le.TempoSource.manual,
+    );
+    expect(
+      repository.applyAudioConfig(const EngineConfig()).status,
+      AudioApplyStatus.applied,
+    );
+    expect(engine.tempoRestores.last.bpm, 130);
+  });
 }
