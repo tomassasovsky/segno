@@ -1598,6 +1598,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return states;
   }
 
+  /// The Transpose render states this fake reports, keyed by channel;
+  /// anything unseeded reads as [LaneCacheState.live].
+  final Map<int, LaneCacheState> seededTransposeCacheStates = {};
+
+  @override
+  LaneCacheState transposeCacheState({required int channel}) =>
+      seededTransposeCacheStates[channel] ?? LaneCacheState.live;
+
   /// Per-output structural gate passed to [setOutputEnabled].
   final Map<int, bool> outputEnabled = {};
 

@@ -27,6 +27,9 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footTranspose = const FootTransposeSelection(),
+    this.footTransposeFailure = 0,
+    this.footTransposeRefusal = FootTransposeRefusal.busy,
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
@@ -169,6 +172,18 @@ class ControlState extends Equatable {
   /// Whether the latest [footSpeedFailure] was an assigned change with no
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
+
+  /// Transient Transpose selection, across both banks; the visible bank is
+  /// [activeBank].
+  final FootTransposeSelection footTranspose;
+
+  /// Each refused Transpose change, from the face or an assignment,
+  /// notifies the current flow once; the notice reads
+  /// [footTransposeRefusal].
+  final int footTransposeFailure;
+
+  /// Why the latest [footTransposeFailure] happened.
+  final FootTransposeRefusal footTransposeRefusal;
 
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
@@ -423,6 +438,9 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    FootTransposeSelection? footTranspose,
+    int? footTransposeFailure,
+    FootTransposeRefusal? footTransposeRefusal,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
@@ -486,6 +504,9 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footTranspose: footTranspose ?? this.footTranspose,
+    footTransposeFailure: footTransposeFailure ?? this.footTransposeFailure,
+    footTransposeRefusal: footTransposeRefusal ?? this.footTransposeRefusal,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
@@ -550,6 +571,9 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footTranspose,
+    footTransposeFailure,
+    footTransposeRefusal,
     footPeelFailure,
     footPeelRefusal,
     customLit,

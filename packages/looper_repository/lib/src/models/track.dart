@@ -42,6 +42,7 @@ class Track extends Equatable {
     this.fade = const FadeImage(),
     this.reversed = false,
     this.transpose = (stored: 0, effective: 0),
+    this.transposeRefused = false,
     this.followTempoOverride,
     this.pitchModeOverride,
     this.pitchEffectiveCents = 0,
@@ -99,6 +100,11 @@ class Track extends Equatable {
   /// with a stored pitch refuses punch-ins (`EngineResult.transformed`) unless
   /// Transpose is bypassed, its render pending or not.
   final TransposePitch transpose;
+
+  /// Whether the engine gave up on the [transpose] render (it does not fit
+  /// the render memory, or kept failing), so the recorded pitch stays;
+  /// false while the render is still on its way.
+  final bool transposeRefused;
 
   /// This track's Follow tempo override (#1179); null inherits
   /// `LooperState.defaultFollowTempo`. The repository's accepted setting.
@@ -315,6 +321,7 @@ class Track extends Equatable {
     fade,
     reversed,
     transpose,
+    transposeRefused,
     followTempoOverride,
     pitchModeOverride,
     pitchEffectiveCents,

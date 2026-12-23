@@ -1,0 +1,71 @@
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/control/model/foot_transpose.dart';
+
+/// Stateless Transpose semantics over the callback-owned pitches.
+/// Control owns contacts and selection; this component caches nothing.
+class FootTransposeActions {
+  /// Connects the shared repository without introducing a new lifetime.
+  const new({required this.repository});
+
+  /// Callback-owned pitches, their bypass and their receipts.
+  final LooperRepository repository;
+
+  /// Reads the same projection used by the screen, without retaining it.
+  FootTransposeProjection project(
+    FootTransposeSelection selection, {
+    required int bank,
+    LooperState? looper,
+  }) => projectFootTranspose(looper ?? repository.state, selection, bank: bank);
+
+  /// Moves every recorded track of [channels] by [delta] semitones (+1 or
+  /// -1), or none of them: the tracks keep their distance from each other, so
+  /// one at the limit or busy holds the rest. Null when they moved. Shared by
+  /// the Transpose surface and the assigned Transpose actions.
+  Future<FootTransposeRefusal?> step(Set<int> channels, int delta) async {
+    final projection = _targets(channels);
+    final targets = projection.selected;
+    if (targets.isEmpty) return FootTransposeRefusal.empty;
+    if (projection.atLimit(delta)) return FootTransposeRefusal.limit;
+    if (targets.any((track) => track.busy)) return FootTransposeRefusal.busy;
+    return _refusalOf(
+      await Future.wait([
+        for (final track in targets)
+          repository.transposeTrack(channel: track.channel, delta: delta),
+      ]),
+    );
+  }
+
+  /// Returns every recorded track of [channels] to its recorded pitch, or
+  /// none of them while one is busy. Null when they are there.
+  Future<FootTransposeRefusal?> reset(Set<int> channels) async {
+    final targets = [
+      for (final track in _targets(channels).selected)
+        if (track.stored != 0) track,
+    ];
+    if (targets.any((track) => track.busy)) return FootTransposeRefusal.busy;
+    return _refusalOf(
+      await Future.wait([
+        for (final track in targets)
+          repository.installTranspose(channel: track.channel, semitones: 0),
+      ]),
+    );
+  }
+
+  /// Turns every track's Transpose off, its pitch kept, or back on.
+  Future<FootTransposeRefusal?> toggleBypass() async => _refusalOf([
+    await repository.setTransposeBypass(
+      bypassed: !repository.state.transposeBypass,
+    ),
+  ]);
+
+  FootTransposeProjection _targets(Set<int> channels) =>
+      project(FootTransposeSelection(channels: channels), bank: 0);
+
+  /// The engine's own limit answers a step that raced an earlier one.
+  FootTransposeRefusal? _refusalOf(List<EngineResult> results) {
+    if (results.every((result) => result.isOk)) return null;
+    return results.contains(EngineResult.capacity)
+        ? FootTransposeRefusal.limit
+        : FootTransposeRefusal.busy;
+  }
+}

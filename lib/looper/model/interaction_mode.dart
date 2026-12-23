@@ -55,6 +55,12 @@ enum InteractionMode {
   /// Exit.
   speed,
 
+  /// Foot-controlled Transpose (#1179, Penpot page 11): the track pedals
+  /// select tracks across both banks, Undo and Clear move the selection a
+  /// semitone down and up (Hold resets it), and a held Rec/Play bypasses
+  /// every track's Transpose, its pitch kept. Everything stays on Exit.
+  transpose,
+
   /// Foot-controlled Peel: each track pedal removes its track's newest
   /// overdub layer, recoverable through Undo.
   peel,

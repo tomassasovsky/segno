@@ -8,6 +8,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -265,6 +266,17 @@ class TrackColumn extends StatelessWidget {
         : track.chainEnabled
         ? FxChip.active
         : FxChip.bypassed;
+    final transpose = track.hasContent && track.transpose.stored != 0
+        ? (
+            semitones: track.transpose.stored,
+            status: transposeStatusOf(
+              track,
+              bypassed: context.select<LooperBloc, bool>(
+                (bloc) => bloc.state.transposeBypass,
+              ),
+            ),
+          )
+        : null;
     final queued = track.pending || songQueued;
     final queueAction = track.pending
         ? queueActionOf(track, recDub: recDub)
@@ -348,6 +360,7 @@ class TrackColumn extends StatelessWidget {
                             name: name,
                             muted: meterState == LooperMeterState.muted,
                             fx: fx,
+                            transpose: transpose,
                             onToggleMute: () =>
                                 bloc.add(LooperMuteToggled(track.channel)),
                             // Rings leaves out a section's next action, but
@@ -395,6 +408,11 @@ class TrackColumn extends StatelessWidget {
                                   beats: beats,
                                 ).spoken,
                                 l10n.stageLayersFigure(track.layers),
+                              ),
+                            if (transpose != null)
+                              l10n.a11yTransposeMarker(
+                                transpose.status.name,
+                                transposeFigure(transpose.semitones),
                               ),
                           ].join(', '),
                           selected: selected,
@@ -602,7 +620,8 @@ class _DashedEdgePainter extends CustomPainter {
 /// number, the name (tap to rename) with all the room that is left, and the
 /// 44 px chips after it. In Mute, and in a Song or Band, the pedal's next
 /// action is a word chip (Mute, Record, Play next). A muted track wears the
-/// white speaker-off square, and a press on it unmutes. Then FX.
+/// white speaker-off square, and a press on it unmutes. Then the track's
+/// Transpose, and FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
   const new({
@@ -610,6 +629,7 @@ class TrackColumnHeader extends StatelessWidget {
     required this.name,
     required this.muted,
     required this.fx,
+    this.transpose,
     this.onToggleMute,
     this.pedalVerb,
     super.key,
@@ -627,6 +647,10 @@ class TrackColumnHeader extends StatelessWidget {
   /// The FX chip's reading.
   final FxChip fx;
 
+  /// The track's Transpose and what is heard of it, or null at its recorded
+  /// pitch.
+  final ({int semitones, TransposeStatus status})? transpose;
+
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
 
@@ -638,6 +662,10 @@ class TrackColumnHeader extends StatelessWidget {
 
   /// The FX chip's width.
   static const double fxWidth = 56;
+
+  /// The Transpose chip's width, the widest figure's (`−12 st`), so a step
+  /// moves nothing.
+  static const double transposeWidth = 88;
 
   @override
   Widget build(BuildContext context) {
@@ -706,7 +734,8 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
-        // The board's order: the pedal's word, the mute square, then FX.
+        // The board's order: the pedal's word, the mute square, then FX,
+        // with the Transpose it does not draw before FX.
         if (pedalVerb case final verb?)
           _PedalVerbChip(key: Key('tracks_verb_$channel'), verb: verb),
         if (muted)
@@ -714,6 +743,12 @@ class TrackColumnHeader extends StatelessWidget {
             key: Key('tracks_mute_$channel'),
             name: name,
             onTap: onToggleMute,
+          ),
+        if (transpose case final transpose?)
+          _TransposeChip(
+            key: Key('tracks_transpose_$channel'),
+            semitones: transpose.semitones,
+            status: transpose.status,
           ),
         if (fx != FxChip.absent)
           _FxChip(key: Key('tracks_fx_$channel'), fx: fx),
@@ -887,6 +922,68 @@ class _FxTouch extends StatelessWidget {
               openFx(destination: FxDestination.recordedTrack(channel)),
             ),
             child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Transpose chip (#1179), `+2 st` in the FX chip's look: lit while the
+/// pitch is heard and dimmed while Transpose is bypassed, as FX is. While the
+/// render is on its way `…` stands for the unit, and a pitch the engine gave
+/// up on reads in the warning colour. The column's own name speaks for it.
+class _TransposeChip extends StatelessWidget {
+  const new({required this.semitones, required this.status, super.key});
+
+  final int semitones;
+  final TransposeStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.stagePalette;
+    final (edge, ink) = switch (status) {
+      TransposeStatus.sounding => (palette.chipEdge, palette.inkSoft),
+      TransposeStatus.pending => (palette.line, palette.inkSoft),
+      TransposeStatus.bypassed => (palette.line, palette.empty),
+      TransposeStatus.refused => (
+        context.surface.warning,
+        context.surface.warning,
+      ),
+    };
+    final style = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
+      color: ink,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
+      height: 1,
+    );
+    return ExcludeSemantics(
+      child: Container(
+        width: TrackColumnHeader.transposeWidth,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: edge, width: 2),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 4,
+            children: [
+              AppText(transposeFigure(semitones), maxLines: 1, style: style),
+              AppText(
+                status == TransposeStatus.pending
+                    ? '…'
+                    : context.l10n.footTransposeUnit,
+                maxLines: 1,
+                style: style.copyWith(fontSize: 16),
+              ),
+            ],
           ),
         ),
       ),

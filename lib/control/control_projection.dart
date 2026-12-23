@@ -196,6 +196,14 @@ PedalTrackLed projectTrackLed(
       // The track switches pick a factor here, not a track: their light is
       // the switch light alone (`projectPedalLights`).
       return PedalTrackLed.off;
+    case InteractionMode.transpose:
+      // Lit while the recorded track is in the selection Undo and Clear
+      // move; an empty track is never selected.
+      return (track != null &&
+              track.hasContent &&
+              overlay.footTranspose.channels.contains(channel))
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
     case InteractionMode.tuner:
       // The track switches pick inputs here, not tracks: their light is the
       // switch light alone (`tunerStates`).
@@ -376,6 +384,7 @@ PedalStateFrame projectFrame(
       InteractionMode.fade ||
       InteractionMode.reverse ||
       InteractionMode.speed ||
+      InteractionMode.transpose ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||
@@ -486,6 +495,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.reverse => PedalLedState.reversed,
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
+      InteractionMode.transpose ||
       InteractionMode.multiply ||
       InteractionMode.divide ||
       InteractionMode.mixer ||
@@ -524,6 +534,10 @@ List<PedalLedState?> projectPedalLights(
               FootSpeedProjection.pedalRoles[button]!.factor == looper.speed
           ? PedalLedState.selected
           : null,
+    // The Transpose face's own light on Rec/Play: Transpose is on (Penpot 11,
+    // Transpose bypass). Undo, Clear and Stop light only while held.
+    PedalButton.recPlay when mode == InteractionMode.transpose =>
+      looper.transposeBypass ? null : PedalLedState.engaged,
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&
               overlay.footMixer.channel != null &&

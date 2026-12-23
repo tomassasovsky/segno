@@ -19,6 +19,7 @@ import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
+import 'package:segno/looper/view/foot_transpose_view.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -216,6 +217,18 @@ class _TracksBody extends StatelessWidget {
           },
         ),
         BlocListener<ControlCubit, ControlState>(
+          // The Transpose surface and an assigned Transpose in any mode.
+          listenWhen: (before, after) =>
+              before.footTransposeFailure != after.footTransposeFailure,
+          listener: (_, state) {
+            final refusal = state.footTransposeRefusal;
+            onRefused(
+              AppNoticeId.footTransposeRefused,
+              (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
           // Every refused Peel says why, whether the press came from the
           // Peel surface or from an assigned Peel in another mode.
           listenWhen: (before, after) =>
@@ -360,9 +373,12 @@ class _TracksBody extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
-                      // Speed has no stage board yet: its own face.
+                      // Speed and Transpose have no stage board yet: their
+                      // own faces.
                       child: mode == InteractionMode.speed
                           ? const FootSpeedView()
+                          : mode == InteractionMode.transpose
+                          ? const FootTransposeView()
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [

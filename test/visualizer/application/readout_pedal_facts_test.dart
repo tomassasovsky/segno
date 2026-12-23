@@ -136,6 +136,13 @@ void main() {
       expect(pedal(speed, 'track4').job, l10n.footSpeedEightfold);
     });
 
+    test('Transpose steps the picked tracks', () {
+      final transpose = of(InteractionMode.transpose)!;
+      expect(pedal(transpose, 'undo').job, l10n.footTransposeDown);
+      expect(pedal(transpose, 'clear').job, l10n.footTransposeUp);
+      expect(pedal(transpose, 'track1').job, startsWith('Select '));
+    });
+
     test('there are none in Tuner mode', () {
       expect(of(InteractionMode.tuner), isNull);
     });
@@ -161,6 +168,7 @@ void main() {
       InteractionMode.fade,
       InteractionMode.reverse,
       InteractionMode.speed,
+      InteractionMode.transpose,
       InteractionMode.peel,
       InteractionMode.tuner,
       InteractionMode.multiply,

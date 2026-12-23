@@ -574,6 +574,7 @@ class LooperRepository {
   final _recordRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
   final _speedRecordRefusals = StreamController<int>.broadcast();
+  final _transposeRecordRefusals = StreamController<int>.broadcast();
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
@@ -2471,6 +2472,27 @@ class LooperRepository {
     });
   }
 
+  /// The tracks whose Transpose render the engine gave up on, so the pitch is
+  /// stored and never heard. Refreshed by [_poll] alone, like
+  /// [_laneCacheStates].
+  final Set<int> _refusedTransposes = {};
+
+  /// Asks the engine only about tracks whose stored pitch is not the one
+  /// sounding: a rig with nothing transposed, or with every render landed,
+  /// costs no call.
+  void _refreshTransposeRefusals(EngineSnapshot snapshot) {
+    _refusedTransposes.clear();
+    if (snapshot.transposeBypass) return;
+    for (final (channel, track) in snapshot.tracks.indexed) {
+      final (:stored, :effective) = track.transpose;
+      if (stored != effective &&
+          _engine.transposeCacheState(channel: channel).toRepo ==
+              LaneCacheState.gaveUp) {
+        _refusedTransposes.add(channel);
+      }
+    }
+  }
+
   /// Turns per-lane wet-cache telemetry on or off (see [cacheTelemetryEnabled])
   /// and republishes immediately, so the glyph appears or clears on the toggle
   /// rather than at the next tick.
@@ -2655,6 +2677,7 @@ class LooperRepository {
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
+    _refreshTransposeRefusals(snapshot);
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
@@ -2903,6 +2926,7 @@ class LooperRepository {
               fade: s.tracks[i].fade.toRepo,
               reversed: s.tracks[i].reversed,
               transpose: s.tracks[i].transpose,
+              transposeRefused: _refusedTransposes.contains(i),
               followTempoOverride: _followTempo.live.overrides[i],
               pitchModeOverride: _pitchMode.live.overrides[i],
               pitchEffectiveCents: s.tracks[i].pitchEffectiveCents,
@@ -3978,18 +4002,22 @@ class LooperRepository {
   /// A punch-in the engine refuses because the track plays reversed
   /// ([EngineResult.reversed]) is also reported on [overdubRefusals], and a
   /// record or punch-in refused while Speed is not 1x
-  /// ([EngineResult.transformed]) on [speedRecordRefusals].
+  /// ([EngineResult.transformed]) on [speedRecordRefusals]; at 1x the same
+  /// refusal is the track's Transpose, on [transposeRecordRefusals].
   EngineResult record({int channel = 0}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
     }
-    if (result == EngineResult.transformed &&
-        state.speed != SpeedFactor.normal &&
-        !_speedRecordRefusals.isClosed) {
-      _refusalNotices++;
-      _speedRecordRefusals.add(channel);
+    if (result == EngineResult.transformed) {
+      final refusals = state.speed != SpeedFactor.normal
+          ? _speedRecordRefusals
+          : _transposeRecordRefusals;
+      if (!refusals.isClosed) {
+        _refusalNotices++;
+        refusals.add(channel);
+      }
     }
     return result;
   }
@@ -10410,6 +10438,11 @@ class LooperRepository {
   /// Speed (#1179): capture is unavailable until it is back at 1x.
   Stream<int> get speedRecordRefusals => _speedRecordRefusals.stream;
 
+  /// Record presses (the channel) refused because the track has a Transpose
+  /// pitch (#1179): overdub is unavailable until it is back at 0 or
+  /// Transpose is bypassed.
+  Stream<int> get transposeRecordRefusals => _transposeRecordRefusals.stream;
+
   /// Fresh takes (the channel) that record their input chain's Post entries
   /// into the take, since there was no room to run them live beside the rest
   /// of the rig (#1713): the take sounds as heard, but those effects stop
@@ -11180,6 +11213,7 @@ class LooperRepository {
     await _recordRefusals.close();
     await _overdubRefusals.close();
     await _speedRecordRefusals.close();
+    await _transposeRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
     await _takeSnaps.close();

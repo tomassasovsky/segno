@@ -1738,6 +1738,12 @@ void main() {
       }
     });
 
+    test('a track with nothing to transpose has no Transpose render given up '
+        'on, nor does a channel past the rig', () {
+      expect(engine.transposeCacheState(channel: 0), LaneCacheState.live);
+      expect(engine.transposeCacheState(channel: 99), LaneCacheState.live);
+    });
+
     test('polling it repeatedly is safe and stable', () {
       // Each call drains events and runs one scheduler pass; the repository
       // polls it every tick while the gate is open, so it has to survive

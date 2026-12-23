@@ -13,10 +13,12 @@ import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
 
 /// Whether [mode] draws its view inside the stage's columns, under the band:
-/// every foot mode but Speed, which has a face of its own. Record and Mute
-/// are the track columns themselves.
+/// every foot mode but Speed and Transpose, which have faces of their own.
+/// Record and Mute are the track columns themselves.
 bool footModeOnStage(InteractionMode mode) =>
-    !mode.isPlateState && mode != InteractionMode.speed;
+    !mode.isPlateState &&
+    mode != InteractionMode.speed &&
+    mode != InteractionMode.transpose;
 
 /// The stage under the band, filling the rest of its column: the [tracks]
 /// run in Record and Mute, or the foot mode's view inside the columns. A mode

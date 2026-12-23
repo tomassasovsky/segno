@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -91,27 +92,31 @@ void main() {
   });
 
   group(TrackColumnHeader, () {
-    Future<void> header(WidgetTester tester, {required bool muted}) =>
-        tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.neon,
-            localizationsDelegates: appLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Material(
-              child: Center(
-                child: SizedBox(
-                  width: 456,
-                  child: TrackColumnHeader(
-                    channel: 0,
-                    name: 'GUITAR',
-                    muted: muted,
-                    fx: FxChip.active,
-                  ),
-                ),
+    Future<void> header(
+      WidgetTester tester, {
+      required bool muted,
+      ({int semitones, TransposeStatus status})? transpose,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.neon,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 456,
+              child: TrackColumnHeader(
+                channel: 0,
+                name: 'GUITAR',
+                muted: muted,
+                fx: FxChip.active,
+                transpose: transpose,
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     double nameRoom(WidgetTester tester) => tester
         .getSize(
@@ -139,6 +144,31 @@ void main() {
       );
       expect(nameRoom(tester), lessThan(unmuted));
       expect(find.bySemanticsLabel('Unmute GUITAR'), findsOneWidget);
+    });
+
+    testWidgets('a transposed track wears its pitch, the unit giving way to '
+        'an ellipsis until it is heard, at one width', (tester) async {
+      const chip = Key('tracks_transpose_0');
+      Future<List<String?>> texts(int semitones, TransposeStatus status) async {
+        await header(
+          tester,
+          muted: false,
+          transpose: (semitones: semitones, status: status),
+        );
+        expect(tester.getSize(find.byKey(chip)), const Size(88, 44));
+        return [
+          for (final text in tester.widgetList<Text>(
+            find.descendant(of: find.byKey(chip), matching: find.byType(Text)),
+          ))
+            text.data,
+        ];
+      }
+
+      await header(tester, muted: false);
+      expect(find.byKey(chip), findsNothing);
+      expect(await texts(2, TransposeStatus.sounding), ['+2', 'st']);
+      expect(await texts(-12, TransposeStatus.pending), ['−12', '…']);
+      expect(await texts(3, TransposeStatus.refused), ['+3', 'st']);
     });
 
     testWidgets('the pedal word chip is 44 high like the other chips', (

@@ -28,6 +28,7 @@ class PerformancePedal extends StatefulWidget {
     required this.onActivate,
     this.onHold,
     this.level,
+    this.figure,
     this.detailIcon,
     this.detailHighlighted = false,
     this.titleMuted = false,
@@ -92,6 +93,10 @@ class PerformancePedal extends StatefulWidget {
 
   /// Optional 0–1 level bar under the title; null hides it.
   final double? level;
+
+  /// Optional large value under the title, with its small unit, drawn in
+  /// [detail]'s place: the Transpose face's pitch. [detail] speaks for it.
+  final ({String value, String unit})? figure;
 
   /// Optional glyph leading [detail].
   final IconData? detailIcon;
@@ -304,7 +309,15 @@ class _PerformancePedalState extends State<PerformancePedal>
                         ),
                       ),
                     ],
-                    if (widget.detail.isNotEmpty) ...[
+                    if (widget.figure case final figure?) ...[
+                      const SizedBox(height: 4),
+                      PedalFigure(
+                        value: figure.value,
+                        unit: figure.unit,
+                        size: 42,
+                        unitSize: 20,
+                      ),
+                    ] else if (widget.detail.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       SizedBox(
                         height: 32,
@@ -442,6 +455,48 @@ class _HoldProgress extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A value and its small unit on one baseline: `+2 st`.
+class PedalFigure extends StatelessWidget {
+  /// Creates a [PedalFigure].
+  const new({
+    required this.value,
+    required this.unit,
+    required this.size,
+    required this.unitSize,
+    super.key,
+  });
+
+  /// The value.
+  final String value;
+
+  /// Its unit.
+  final String unit;
+
+  /// The value's font size.
+  final double size;
+
+  /// The unit's font size.
+  final double unitSize;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    spacing: 8,
+    children: [
+      AppText(value, style: TextStyle(fontSize: size)),
+      AppText(
+        unit,
+        style: TextStyle(
+          fontSize: unitSize,
+          color: context.surface.textSecondary,
+        ),
+      ),
+    ],
+  );
 }
 
 /// The pedal's state line, with its optional leading glyph.
