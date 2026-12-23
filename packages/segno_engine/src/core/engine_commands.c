@@ -2499,11 +2499,14 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * (test_record_image_grid_clear_is_in_capture_batch). Cancellations (a
    * second press on a pending arm) prepare nothing and are exempt.
    *
-   * Residual: emptyings the audio thread decides on its own — a quantized
-   * finish arm firing on a take that captured nothing, a launch commit
-   * closing another channel's grace take (close_active_capture) — have no
-   * command of their own to ticket; the ticket then dates from the command
-   * that scheduled them, so the firing block itself is not fenced.
+   * Residual: emptyings the audio thread decides on its own have no command
+   * of their own to ticket; the ticket then dates from the command that
+   * scheduled them, so the firing block itself is not fenced. One is a
+   * quantized finish arm firing on a take that captured nothing. The other, a
+   * launch commit closing another channel's grace take
+   * (close_active_capture), needs no fence: the take starts and empties
+   * between two frames, so that block holds none of its PCM (SEG-52,
+   * test_record_after_launch_empties_sibling_leaves_block_alone).
    *
    * Behaviour note: starts are ticketed too (see the RECORD post), so with a
    * master present a second Record press inside the block that starts the
@@ -2552,13 +2555,19 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   int fresh_shadow = -1;
   uint32_t zeroed_live = 0; /* lanes whose live slot this press zeroed */
   int clear_first = 0;
-  if (image && st == LE_TRACK_EMPTY) {
+  if (st == LE_TRACK_EMPTY) {
     const int cancelling_arm = (sound_arm || quantized_arm || handoff_arm) &&
         engine->armed[channel] && load_i32(&t->a_pending);
-    const int prearm = !cancelling_arm &&
+    const int prearm = image && !cancelling_arm &&
         le_capture_may_overdub(engine, channel, capture_has_master);
     const int clear = redefine_grid && (has_master || t->cancel_pending);
-    if (!le_record_capacity(engine, 1u + clear + prearm)) return LE_ERR_INVALID;
+    /* A primitive start also posts one unmute a lane
+     * (le_begin_empty_capture); its shadow is optional. Checked before any
+     * history edit, so a press the ring cannot take changes nothing. */
+    const int unmutes = image || cancelling_arm ? 0 : le_lanes_active(t);
+    if (!le_record_capacity(engine, 1u + clear + prearm + unmutes)) {
+      return LE_ERR_INVALID;
+    }
     if (prearm) {
       fresh_shadow = le_prepare_image_capture(engine, channel, &zeroed_live);
       if (fresh_shadow < 0) return LE_ERR_INVALID;
@@ -2603,7 +2612,9 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
         le_finish_clear(engine, channel, 0, NULL);
         clear_first = 1;
         has_master = 0;
-      } else if (le_engine_clear(engine, channel) == LE_OK) {
+      } else {
+        const int32_t cleared = le_engine_clear(engine, channel);
+        if (cleared != LE_OK) return cleared;
         has_master = 0;
       }
     }
