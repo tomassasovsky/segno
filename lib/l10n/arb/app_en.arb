@@ -7080,13 +7080,9 @@
     "@consoleLedsNoteHolding": {
         "description": "Note while Automatic follows the last light reading because the console board has not reported one since it reconnected."
     },
-    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.7 or later and a sensor on J22.",
+    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.10 or later and a sensor on J22.",
     "@consoleLedsNoteNotReported": {
         "description": "Note when the console board says nothing about a light sensor: it is disconnected or its firmware predates the sensor."
-    },
-    "consoleLedsNoteAboveRange": "The light sensor is at the top of its range. Fit a smaller load resistor, then calibrate again.",
-    "@consoleLedsNoteAboveRange": {
-        "description": "Note when the light sensor reads at the top of its range."
     },
     "consoleLedsSensorPanel": "Light sensor",
     "@consoleLedsSensorPanel": {
@@ -7104,42 +7100,23 @@
     "@consoleLedsSensorNone": {
         "description": "No light sensor is fitted."
     },
-    "consoleLedsSensorAboveRange": "At the top of its range",
-    "@consoleLedsSensorAboveRange": {
-        "description": "The light sensor reads at the top of its range."
-    },
-    "consoleLedsReadingRow": "Reading",
+    "consoleLedsReadingRow": "Light at the console",
     "@consoleLedsReadingRow": {
-        "description": "Row: the light sensor's raw reading."
+        "description": "Row: the light the sensor sees, in lux."
     },
-    "consoleLedsReadingValue": "{counts} of 4095",
+    "consoleLedsReadingValue": "{lux} lux",
     "@consoleLedsReadingValue": {
-        "description": "The light sensor's raw ADC reading out of its full scale.",
+        "description": "An amount of light in lux, for example 0.4 lux or 120 lux.",
         "placeholders": {
-            "counts": {
-                "type": "int"
+            "lux": {
+                "type": "double",
+                "format": "decimalPattern"
             }
         }
-    },
-    "consoleLedsDarkRow": "Dark room",
-    "@consoleLedsDarkRow": {
-        "description": "Row and button: the light sensor reading captured in a dark room."
-    },
-    "consoleLedsBrightRow": "Bright room",
-    "@consoleLedsBrightRow": {
-        "description": "Row and button: the light sensor reading captured in a bright room."
     },
     "consoleLedsNowRow": "LEDs now",
     "@consoleLedsNowRow": {
         "description": "Row: the brightness the console LEDs show now."
-    },
-    "consoleLedsCalibrate": "Calibrate",
-    "@consoleLedsCalibrate": {
-        "description": "Heading of the light sensor calibration section."
-    },
-    "consoleLedsCalibrateNote": "In a dark room, with the lights as they are on stage, wait 10 seconds and tap Dark room. Then do the same in a bright room. Each takes the Reading on the right. Dark room needs half the Bright room reading or less, and Bright room twice the Dark room reading or more.",
-    "@consoleLedsCalibrateNote": {
-        "description": "How to calibrate the light sensor."
     },
     "loopTempoEdit": "Type a tempo",
     "@loopTempoEdit": {

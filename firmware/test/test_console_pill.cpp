@@ -5,6 +5,7 @@
 
 #include "../console_board/console_board.ino"
 #include "stusb4500_sim.h"
+#include "veml7700_sim.h"
 
 static void at(uint32_t now) {
   fake_arduino::now = now;
@@ -239,36 +240,36 @@ static void runFor(unsigned long duration) {
   while (fake_arduino::now < end) at(fake_arduino::now + 10);
 }
 
-// AMBIENT (#1564): nothing on J22 is reported as no sensor from the first
-// hello on; a sensor plugged in is found by two probes and reported once it
-// has a second of light. The probe's pulls never reach a sample.
+// AMBIENT (SEG-134): nothing on J22 is reported as no sensor within two
+// seconds; a sensor plugged in is set up, read over the sketch's own pins and
+// reported once it has a second of light.
+static Veml7700Sim lightSensor;
 static void ambientLight() {
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  fake_gpio::onDirection = [](unsigned pin, bool output) {
+    if (pin == PIN_ALS_SCL) lightSensor.setScl(!output);
+    if (pin == PIN_ALS_SDA) lightSensor.setSda(!output);
+  };
+  fake_gpio::lineLevel = [](unsigned pin) -> int {
+    return pin == PIN_ALS_SCL ? lightSensor.scl() : pin == PIN_ALS_SDA ? lightSensor.sda() : -1;
+  };
+  lightSensor.present = false;
   fake_arduino::now = 900000;
   setup();
   fake_arduino::sent.clear();
-  runFor(PEDAL_LINK_HELLO_MS + 20);
+  runFor(2 * PEDAL_LINK_HELLO_MS + 20);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  assert(!fake_arduino::pullUp[PIN_AMBIENT] || g_ambientPhase != AMBIENT_SAMPLING);
 
-  // A lead with the sensor reading 300 counts, and the 2.2 k holding the
-  // pull-up to about 170 counts above that.
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 300;
-  fake_arduino::loaded[PIN_AMBIENT] = 170;
-  runFor(2 * AMBIENT_PROBE_MS + 2 * PEDAL_LINK_HELLO_MS + 100);
-  const auto reading = lastAmbient();
-  assert(reading.first == PEDAL_AMBIENT_READING);
-  assert(std::abs(reading.second - 132) <= 1);  // 16 * log2(300)
+  lightSensor.present = true;
+  lightSensor.light = 1488;  // 100 lux
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
+  assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_READING, 170));  // 16 * log2(1600)
 
-  // Pulled out again: two probes later, no sensor.
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  lightSensor.present = false;
   fake_arduino::sent.clear();
-  runFor(2 * AMBIENT_PROBE_MS + PEDAL_LINK_HELLO_MS + 100);
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 0;
-  fake_arduino::loaded[PIN_AMBIENT] = 0;
+  fake_gpio::onDirection = nullptr;
+  fake_gpio::lineLevel = nullptr;
 }
 
 // A trigger that was not answering is asked again only every tenth hello,

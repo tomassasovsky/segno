@@ -23,8 +23,9 @@
 // the console profile (pd_trigger.h) and from then on reports the contract in
 // a PD_STATUS after every HELLO (#1352).
 //
-// Light sensor: an optional TEPT5600 on J22 (GP28, ADC2), read through
-// ambient_light.h and reported in an AMBIENT after every HELLO (#1564). With
+// Light sensor: an optional VEML7700 on J22 (GP28 SDA, GP15 SCL), read over a
+// software I2C (veml7700.h), smoothed by ambient_light.h and reported in an
+// AMBIENT after every HELLO (#1564, SEG-134). With
 // nothing on J22 the board says so, and nothing else changes. The app answers
 // with LED_LEVEL, which scales the pills and the ring.
 //
@@ -48,6 +49,7 @@
 #include "console_presence.h"
 #include "pd_trigger.h"
 #include "ambient_light.h"
+#include "veml7700.h"
 #include <SegnoRing.h>
 
 // A colour before gamma; the .ino auto-prototypes need the type declared first.
@@ -65,9 +67,10 @@ struct Rgb { uint8_t r, g, b; };
 // (AMBIENT), and shows the pills and the ring at the app's LED_LEVEL (#1564;
 // still protocol 12). 2.8: the pills have no current limit, so a press no
 // longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
-// again, where the built v3 board wires SW_MODE.
+// again, where the built v3 board wires SW_MODE. 2.10: the light sensor is a
+// VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 9;
+static const uint8_t FW_MINOR = 10;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -97,8 +100,8 @@ static const uint8_t CTRL_RING_PIN[PEDAL_CTRL_COUNT] = {20, 21};
 // (RP2350-E9).
 static const uint8_t CTRL_PRESENT_PIN[PEDAL_CTRL_COUNT] = {19, 22};
 static const uint8_t PIN_SMPS_PWM = 23;
-// J22 pin 5: the light sensor's emitter, with its load to ground (#1564).
-static const uint8_t PIN_AMBIENT = 28;
+// J22 pins 5 and 4: the light sensor's I2C lines (SEG-134).
+static const uint8_t PIN_ALS_SDA = 28, PIN_ALS_SCL = 15;
 
 // ---- LEDs --------------------------------------------------------------------
 // Ten eight-pixel pills on J24, in the owner-verified data-chain order.
@@ -560,7 +563,7 @@ static unsigned long g_ctrlLastSampleMs = 0;
 
 static uint16_t ctrlSample(uint8_t pin) {
   // The first conversion after another channel shares that channel's charge
-  // on the sample capacitor (the light sensor's GP28 is read between): drop it.
+  // on the sample capacitor: drop it.
   (void)analogRead(pin);
   uint32_t total = 0;
   for (uint8_t i = 0; i < 8; i++) total += analogRead(pin);
@@ -765,69 +768,43 @@ static void pollCtrl() {
 }
 
 // ---- light sensor (J22) ---------------------------------------------------------
-// A reading about every 10 ms, at random intervals so mains flicker is seen at
-// every phase (ambient_light.h), with the pad's pulls off; ambient_light.h
-// smooths them. Every AMBIENT_PROBE_MS the pad's pull-up, then its pull-down,
-// is switched on for one sample slot each, and the readings say whether
-// anything is on the pin (ambient_light_probe). Each step waits one slot,
-// 7 ms or more, for the node to settle: the load and its 100 nF settle in
-// about 1 ms with 2.2 k and 1.5 ms with 22 k. The probe's slots are not
-// samples, so the pulls never shift a reading.
+// A read every VEML7700_INTERVAL_MS, about 1 ms of it on the bus. The pads'
+// pull-ups hold the lines while J22 is empty, so nothing answers and the board
+// reports no sensor; the breakout's own are stronger.
 //
-// The LEDs stay lit while it reads. The sensor is flush in the plate, looking
-// straight up; every pill, the ring and both screens are flush with or below
-// the plate surface, 76 mm or more away, so they sit about 90 degrees off its
-// axis and the console's own light reaches it only by reflection off hands,
-// the player and the knob. The median, the slow average and the hysteresis
-// take that up, and the auto curve has a ceiling. If a bench shows the
-// console's light moving the reading past the hysteresis, blank the pills for
-// a sample slot here.
-enum { AMBIENT_SAMPLING = 0, AMBIENT_PROBE_UP, AMBIENT_PROBE_DOWN, AMBIENT_SETTLE };
-static ambient_light g_ambient;
-static uint8_t g_ambientPhase = AMBIENT_SAMPLING;
-static uint16_t g_ambientWithPullUp = 0;
-static unsigned long g_ambientLastMs = 0;
-static unsigned long g_ambientIntervalMs = 10;
-static uint32_t g_ambientSeed = 0x5E6A0C17u;
-static unsigned long g_ambientProbedMs = 0;
+// The LEDs stay lit while it reads. The sensor looks straight up through the
+// plate; every pill, the ring and both screens are flush with or below the
+// plate surface, 76 mm or more away, so the console's own light reaches it
+// only by reflection off hands, the player and the knob. The median, the slow
+// average and the hysteresis take that up, and the auto curve has a ceiling.
+static void alsScl(int released) { gpio_set_dir(PIN_ALS_SCL, released ? GPIO_IN : GPIO_OUT); }
+static void alsSda(int released) { gpio_set_dir(PIN_ALS_SDA, released ? GPIO_IN : GPIO_OUT); }
+static int alsReadScl() { return gpio_get(PIN_ALS_SCL); }
+static int alsReadSda() { return gpio_get(PIN_ALS_SDA); }
+static void alsWait() { delayMicroseconds(5); }  // 100 kHz at most
 
-static uint16_t ambientRead() {
-  // The first conversion after the CTRL jacks' shares its sample capacitor's
-  // charge with GP28: drop it.
-  (void)analogRead(PIN_AMBIENT);
-  uint32_t total = 0;
-  for (uint8_t i = 0; i < 8; i++) total += analogRead(PIN_AMBIENT);
-  return (uint16_t)(total / 8);
+static const veml7700_bus ALS_BUS = {alsScl, alsSda, alsReadScl, alsReadSda, alsWait};
+static ambient_light g_ambient;
+static unsigned long g_ambientLastMs = 0;
+
+static void initAmbient() {
+  ambient_light_init(&g_ambient);
+  const uint8_t pins[] = {PIN_ALS_SDA, PIN_ALS_SCL};
+  for (const uint8_t pin : pins) {
+    gpio_init(pin);  // an input whose output, once enabled, is low
+    gpio_pull_up(pin);
+  }
 }
 
 static void pollAmbient() {
   const unsigned long now = millis();
-  if (now - g_ambientLastMs < g_ambientIntervalMs) return;
+  if (now - g_ambientLastMs < VEML7700_INTERVAL_MS) return;
   g_ambientLastMs = now;
-  g_ambientIntervalMs = ambient_light_next_interval(&g_ambientSeed);
-  switch (g_ambientPhase) {
-    case AMBIENT_SAMPLING:
-      if (!g_ambient.probed || now - g_ambientProbedMs >= AMBIENT_PROBE_MS) {
-        gpio_pull_up(PIN_AMBIENT);
-        g_ambientPhase = AMBIENT_PROBE_UP;
-        return;
-      }
-      ambient_light_sample(&g_ambient, ambientRead());
-      return;
-    case AMBIENT_PROBE_UP:
-      g_ambientWithPullUp = ambientRead();
-      gpio_pull_down(PIN_AMBIENT);
-      g_ambientPhase = AMBIENT_PROBE_DOWN;
-      return;
-    case AMBIENT_PROBE_DOWN:
-      ambient_light_probe(&g_ambient, g_ambientWithPullUp, ambientRead());
-      gpio_disable_pulls(PIN_AMBIENT);
-      g_ambientProbedMs = now;
-      g_ambientPhase = AMBIENT_SETTLE;
-      return;
-    default:
-      g_ambientPhase = AMBIENT_SAMPLING;
-      return;
+  uint16_t counts;
+  if (veml7700_read(&ALS_BUS, &counts)) {
+    ambient_light_missed(&g_ambient);
+  } else {
+    ambient_light_reading(&g_ambient, counts * VEML7700_LUX_PER_COUNT);
   }
 }
 
@@ -1026,11 +1003,7 @@ void setup() {
     }
   }
   analogReadResolution(12);
-  // The first read hands the pad to the ADC (input buffer off, pulls off);
-  // the probe's pulls go on after it.
-  ambient_light_init(&g_ambient);
-  g_ambientPhase = AMBIENT_SAMPLING;
-  (void)analogRead(PIN_AMBIENT);
+  initAmbient();
 
   // Before the link: an NVM write takes about a second, once per trigger.
   Wire.setSDA(PIN_PD_SDA);
