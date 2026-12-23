@@ -614,6 +614,58 @@ void main() {
     },
   );
 
+  group('a Bounce', () {
+    Future<BounceOutcome> bounce() => repository
+        .bounce(
+          const SelectedRender(sources: {0}, tails: RenderTailRule.cut),
+          destination: 2,
+          keepSources: true,
+        )
+        .run!
+        .outcome;
+
+    setUp(() async {
+      await coordinator.setTrackVolume(.5, channel: 2);
+      persistence.candidates.clear();
+    });
+
+    test('has its mix saved', () async {
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      final saved = persistence.candidates.single;
+      expect(saved.trackLevels[2] ?? 1, 1);
+      expect(saved.laneCounts[2], 2);
+    });
+
+    test('that lands while another track is written keeps its mix', () async {
+      final gate = persistence.writeGate = Completer<void>();
+      final edit = coordinator.setTrackVolume(.25, channel: 4);
+      await _turn();
+      expect(persistence.candidates, hasLength(1));
+      expect((await bounce()).landed, isTrue);
+      persistence.writeGate = null;
+      gate.complete();
+      expect((await edit).isOk, isTrue);
+      await coordinator.flush();
+      final live = repository.mixSettingsSnapshot;
+      expect(live.trackLevels[2] ?? 1, 1);
+      expect(live.laneCounts[2], 2);
+      expect(live.trackLevels[4], .25);
+      expect(persistence.candidates.last, live);
+    });
+
+    test('that cannot be saved says so', () async {
+      final failures = <MixSettingsOutcome>[];
+      final sub = coordinator.failures.listen(failures.add);
+      addTearDown(sub.cancel);
+      persistence.refuseWrite = true;
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      await _turn();
+      expect(failures.single.status, MixSettingsStatus.storageFailed);
+    });
+  });
+
   test('compound output edits publish one confirmed mix value', () async {
     final level = coordinator.setOutputLevel(bus: 0, level: .4);
     final muted = coordinator.setOutputMute(bus: 0, muted: true);

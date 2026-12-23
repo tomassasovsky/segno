@@ -199,10 +199,21 @@ class LooperRepository {
   /// The tracks of the Bounce, or Bounce Undo or Redo, on its way to the
   /// engine: the destination first, then the sources it clears. Until the
   /// engine answers they take no edit, Record press or history step.
-  Set<int> _bounceTracks = const {};
+  Set<int> get _bounceTracks => _bounceHeld;
+  set _bounceTracks(Set<int> tracks) {
+    _bounceHeld = tracks;
+    if (tracks.isNotEmpty) {
+      _bounceDone ??= Completer<void>();
+    } else {
+      _bounceDone?.complete();
+      _bounceDone = null;
+    }
+  }
 
-  /// Completes when the motion last sent to the engine has been answered.
-  Future<void>? _bounceAnswered;
+  Set<int> _bounceHeld = const {};
+
+  /// Completes when those tracks are let go.
+  Completer<void>? _bounceDone;
 
   /// What each destination held before its Bounces, newest last, and what it
   /// held before their Undos: the part the engine does not give back.
@@ -362,6 +373,11 @@ class LooperRepository {
   /// Fired when a Bounce, or its Undo or Redo, changed a track's own chain,
   /// for the same listener and the same reason as [onLaneChainChanged].
   void Function(int channel)? onTrackChainChanged;
+
+  /// Fired when a Bounce, or its Undo or Redo, gave its track another level,
+  /// pan, lanes and routes. The owner of the saved mix saves it, and rebuilds
+  /// an edit it made from the mix before.
+  void Function()? onMixAdopted;
 
   /// The plugin scan catalog over this repository's engine (lazily created so
   /// the scan thread only spins up when something asks for plugins). The
@@ -905,8 +921,9 @@ class LooperRepository {
   /// shows ([trackPans], [inputSetup]) from the getters.
   Stream<void> get mixChanges => _mixChanges.stream;
 
-  /// Whether the last accepted edit has a published result.
-  bool get mixSettingsSettled => _mix.settled;
+  /// Whether the last accepted edit has a published result, and no Bounce is
+  /// on its way to change the mix.
+  bool get mixSettingsSettled => _mix.settled && _bounceTracks.isEmpty;
 
   /// An uncertain mix receipt owes its vector until Retry or a restart lands
   /// it. Audio keeps running.
@@ -1081,9 +1098,9 @@ class LooperRepository {
     if (!next.input.isValid || !next.output.isValid) {
       return _mixFailure(EngineResult.invalid);
     }
-    if (!replay &&
-        _bounceTracks.isNotEmpty &&
-        !next.sameTrack(_mixIntent(), _bounceTracks.first)) {
+    // A mix request carries every track. Landing after a Bounce, it would put
+    // back what the Bounce replaced.
+    if (!replay && _bounceTracks.isNotEmpty) {
       return _mixFailure(EngineResult.notReady);
     }
     _mixReplay = replay;
@@ -1150,11 +1167,19 @@ class LooperRepository {
   }
 
   /// Waits for callback publication independently of UI polling. A timeout
-  /// leaves the vector owed ([mixRecoveryRequired]) and audio running.
+  /// leaves the vector owed ([mixRecoveryRequired]) and audio running. A
+  /// Bounce on its way in is waited for first.
   Future<EngineResult> settleMixSettings({
     Duration pollInterval = const Duration(milliseconds: 10),
     int attempts = 50,
-  }) => _mix.settle(pollInterval: pollInterval, attempts: attempts);
+  }) {
+    Future<EngineResult> settle() =>
+        _mix.settle(pollInterval: pollInterval, attempts: attempts);
+    final done = _bounceDone;
+    if (done == null) return settle();
+    // With no edit pending, the last result is of an older one.
+    return done.future.then((_) => _mix.settled ? EngineResult.ok : settle());
+  }
 
   /// Whether every admitted structural recipe is callback-confirmed.
   /// Reading readiness never submits queued Clear/Undo work; explicit
@@ -2077,19 +2102,7 @@ class LooperRepository {
   /// `channel -> lane -> (chain, chain flag, provenance, mute)`. Written by
   /// [clear], consumed by [undo] only when the engine confirms the restore
   /// point survived.
-  final Map<
-    int,
-    Map<
-      int,
-      ({
-        List<TrackEffect> effects,
-        bool chainEnabled,
-        List<int> inheritedFrom,
-        bool muted,
-      })
-    >
-  >
-  _clearRestore = {};
+  final Map<int, _ClearedChains> _clearRestore = {};
 
   /// Per-hardware-input live monitor mode (absent => [MonitorMode.off]). The
   /// input-level gate; per-lane routing / mix / effects live in the maps below.
@@ -4987,6 +5000,9 @@ class LooperRepository {
   }
 
   EngineResult _undoClearGroup(Set<int> group) {
+    if (group.any(_bounceTracks.contains)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: false);
+    }
     if (group.any((channel) => _engine.clearRestorePending(channel: channel))) {
       _pendingClearGroupUndo = group;
       return EngineResult.ok;
@@ -5023,6 +5039,9 @@ class LooperRepository {
   /// come back with the take; a capture that held nothing is then forgotten
   /// instead of being restored onto an empty track.
   EngineResult _undoTrack(int channel) {
+    if (_bounceTracks.contains(channel)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: false);
+    }
     if (_engine.clearRestorePending(channel: channel)) {
       _pendingClearUndo.add(channel);
       return EngineResult.ok;
@@ -5508,7 +5527,7 @@ class LooperRepository {
     required int clearPollAttempts,
   }) async {
     // A Bounce already sent lands or is refused first; none starts meanwhile.
-    if (_bounceTracks.isNotEmpty) await _bounceAnswered;
+    if (_bounceDone case final done?) await done.future;
     _retireEngineLifetime();
     _bounceUndo.clear();
     _bounceRedo.clear();
@@ -11525,18 +11544,6 @@ class _MixIntent {
   final Map<int, int> counts;
   InputSetup input;
   OutputSetup output;
-
-  /// Whether track [channel]'s lanes, routing and mix are [other]'s.
-  bool sameTrack(_MixIntent other, int channel) =>
-      (counts[channel] ?? 1) == (other.counts[channel] ?? 1) &&
-      (trackLevels[channel] ?? 1) == (other.trackLevels[channel] ?? 1) &&
-      Iterable<int>.generate(kMaxLanes).every((lane) {
-        final key = (channel, lane);
-        return laneMix(key) == other.laneMix(key) &&
-            laneImage(key) == other.laneImage(key) &&
-            (inputs[key] ?? lane) == (other.inputs[key] ?? lane) &&
-            (routes[key] ?? 3) == (other.routes[key] ?? 3);
-      });
   StereoMix laneMix((int, int) key) =>
       (gain: levels[key] ?? 1, pan: pans[key.$1] ?? 0);
   StereoMix laneImage((int, int) key) =>

@@ -180,6 +180,39 @@ class MixSettingsCoordinator {
       _syncControllerTopology();
     });
     _owedSub = repository.mixSettingsFailures.listen((_) => _reportOwed());
+    repository.onMixAdopted = _adoptMix;
+  }
+
+  /// Counts the mixes a Bounce, its Undo or its Redo gave a track. A
+  /// candidate built before one is stale: it holds what the Bounce replaced.
+  int _adoptions = 0;
+
+  /// Whether storage still holds the mix from before the last one.
+  bool _adoptionUnsaved = false;
+
+  void _adoptMix() {
+    _adoptions++;
+    _adoptionUnsaved = true;
+    if (_closed) return;
+    // An exclusive action owns storage until it ends.
+    unawaited(
+      _exclusiveCount == 0
+          ? _startDrain()
+          : _exclusiveTail.then((_) => _startDrain()),
+    );
+  }
+
+  /// Saves the mix a Bounce left, so the next start brings back what plays.
+  Future<MixSettingsOutcome> _saveAdoption() async {
+    _adoptionUnsaved = false;
+    final device = _device();
+    if (device.isEmpty) return _applied;
+    try {
+      await _persistence.write(device, durableSnapshot);
+      return _applied;
+    } on Object catch (error) {
+      return MixSettingsOutcome(MixSettingsStatus.storageFailed, error: error);
+    }
   }
 
   late final StreamSubscription<EngineResult> _owedSub;
@@ -333,25 +366,27 @@ class MixSettingsCoordinator {
           )) {
         return await _reject();
       }
-      final current = durableSnapshot;
-      final released = Map<MixValueTarget, double>.of(_releasedValues);
-      var candidate = _repository.mixSettingsSnapshot;
-      for (final entry in normalized.entries) {
-        released.remove(entry.key);
-        if (lows[entry.key] case final low?) {
-          released[entry.key] = low.clamp(0.0, 1.0);
+      MixSettingsOutcome result;
+      do {
+        final current = durableSnapshot;
+        final released = Map<MixValueTarget, double>.of(_releasedValues);
+        var candidate = _repository.mixSettingsSnapshot;
+        for (final entry in normalized.entries) {
+          released.remove(entry.key);
+          if (lows[entry.key] case final low?) {
+            released[entry.key] = low.clamp(0.0, 1.0);
+          }
+          candidate = _withValue(candidate, entry.key, entry.value);
         }
-        candidate = _withValue(candidate, entry.key, entry.value);
-      }
-      return _report(
-        await _commit(
+        result = await _commit(
           candidate,
           generation,
           device,
           releasedProjection: released,
           priorDurable: current,
-        ),
-      );
+        );
+      } while (identical(result, _stale));
+      return _report(result);
     });
   }
 
@@ -460,6 +495,13 @@ class MixSettingsCoordinator {
 
   static const _applied = MixSettingsOutcome(MixSettingsStatus.applied);
 
+  /// A Bounce changed the mix after the candidate was built from it: nothing
+  /// was applied, and the edit is built again.
+  static const _stale = MixSettingsOutcome(
+    MixSettingsStatus.superseded,
+    engineResult: EngineResult.tracksChanged,
+  );
+
   /// Shared user-visible failures, including failed durable rollback.
   Stream<MixSettingsOutcome> get failures => _failures.stream;
 
@@ -565,7 +607,12 @@ class MixSettingsCoordinator {
 
   Future<MixSettingsOutcome> _drain() async {
     var outcome = _applied;
-    while (_pending.isNotEmpty) {
+    while (_pending.isNotEmpty || _adoptionUnsaved) {
+      if (_adoptionUnsaved) {
+        final saved = _report(await _saveAdoption());
+        if (!saved.isOk) outcome = saved;
+        continue;
+      }
       // Temporary audibility never joins a durable write that can fail.
       // Keep each contiguous group ordered within this same publication owner.
       final temporary = _temporaryControl(_pending.keys.first.$1);
@@ -575,49 +622,51 @@ class MixSettingsCoordinator {
       final edits = [for (final target in targets) _pending.remove(target)!];
       final generation = _queuedGeneration!;
       final device = _queuedDevice!;
-      final settled = _repository.mixSettingsSettled
-          ? EngineResult.ok
-          : await _repository.settleMixSettings();
       MixSettingsOutcome result;
       MixSettingsSnapshot? panRequest;
       var ordinary = <MixValueTarget>{};
-      if (!_current(generation, device)) {
-        result = const MixSettingsOutcome(MixSettingsStatus.superseded);
-      } else if (!settled.isOk) {
-        result = MixSettingsOutcome(
-          MixSettingsStatus.rejected,
-          engineResult: settled,
-        );
-      } else {
-        MixSettingsSnapshot? candidate = _repository.mixSettingsSnapshot;
-        final ordinaryEdits = <_Target>[];
-        for (var index = 0; index < edits.length; index++) {
-          final edit = edits[index];
-          if (edit.gain?.moves(candidate!) ?? true) {
-            ordinaryEdits.add(targets[index]);
+      do {
+        final settled = _repository.mixSettingsSettled
+            ? EngineResult.ok
+            : await _repository.settleMixSettings();
+        if (!_current(generation, device)) {
+          result = const MixSettingsOutcome(MixSettingsStatus.superseded);
+        } else if (!settled.isOk) {
+          result = MixSettingsOutcome(
+            MixSettingsStatus.rejected,
+            engineResult: settled,
+          );
+        } else {
+          MixSettingsSnapshot? candidate = _repository.mixSettingsSnapshot;
+          final ordinaryEdits = <_Target>[];
+          for (var index = 0; index < edits.length; index++) {
+            final edit = edits[index];
+            if (edit.gain?.moves(candidate!) ?? true) {
+              ordinaryEdits.add(targets[index]);
+            }
+            candidate = edit.apply(candidate!);
+            if (candidate == null) break;
           }
-          candidate = edit.apply(candidate!);
-          if (candidate == null) break;
+          if (candidate != null) {
+            panRequest = candidate;
+            ordinary = _ordinaryTargets(ordinaryEdits);
+          }
+          result = candidate == null
+              ? const MixSettingsOutcome(
+                  MixSettingsStatus.rejected,
+                  engineResult: EngineResult.invalid,
+                )
+              : ordinaryEdits.isEmpty
+              ? _applied
+              : await _commit(
+                  candidate,
+                  generation,
+                  device,
+                  releasedProjection: {..._releasedValues}
+                    ..removeWhere((target, _) => ordinary.contains(target)),
+                );
         }
-        if (candidate != null) {
-          panRequest = candidate;
-          ordinary = _ordinaryTargets(ordinaryEdits);
-        }
-        result = candidate == null
-            ? const MixSettingsOutcome(
-                MixSettingsStatus.rejected,
-                engineResult: EngineResult.invalid,
-              )
-            : ordinaryEdits.isEmpty
-            ? _applied
-            : await _commit(
-                candidate,
-                generation,
-                device,
-                releasedProjection: {..._releasedValues}
-                  ..removeWhere((target, _) => ordinary.contains(target)),
-              );
-      }
+      } while (identical(result, _stale));
       if (result.isOk) {
         final confirmed = _repository.mixSettingsSnapshot;
         _syncControllerTopology();
@@ -737,6 +786,7 @@ class MixSettingsCoordinator {
         engineResult: EngineResult.notReady,
       );
     }
+    final adoptions = _adoptions;
     final valid = _repository.validateMixSettings(candidate);
     if (!valid.isOk) {
       return MixSettingsOutcome(
@@ -771,12 +821,17 @@ class MixSettingsCoordinator {
         );
       }
     }
+    if (!_repository.mixSettingsSettled) {
+      await _repository.settleMixSettings();
+    }
     if (!_current(generation, device)) {
-      return await _rollback(
-        device,
-        checkpoint,
-        const MixSettingsOutcome(MixSettingsStatus.superseded),
-      );
+      const superseded = MixSettingsOutcome(MixSettingsStatus.superseded);
+      return persistent
+          ? await _rollback(device, checkpoint, superseded)
+          : superseded;
+    }
+    if (adoptions != _adoptions) {
+      return persistent ? await _rollback(device, checkpoint, _stale) : _stale;
     }
     final admitted = _repository.applyMixSettings(candidate);
     final settled = admitted.isOk
@@ -931,6 +986,7 @@ class MixSettingsCoordinator {
     _closed = true;
     await flush();
     await _exclusiveTail;
+    if (_repository.onMixAdopted == _adoptMix) _repository.onMixAdopted = null;
     await _topologySub.cancel();
     await _owedSub.cancel();
     await _failures.close();

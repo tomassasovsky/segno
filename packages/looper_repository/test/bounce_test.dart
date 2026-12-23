@@ -283,11 +283,15 @@ void main() {
       repo.setLaneEffects(effects: [drive], channel: 2, lane: 0),
       EngineResult.notReady,
     );
-    // Other tracks do.
-    expect(repo.setVolume(0.5, channel: 4), EngineResult.ok);
+    // A mix edit of another track carries this one's old mix: it waits.
+    expect(repo.setVolume(0.5, channel: 4), EngineResult.notReady);
+    expect(repo.mixSettingsSettled, isFalse);
+    final settled = repo.settleMixSettings();
     engine.answerWithheld();
     expect((await outcome).landed, isTrue);
-    expect(repo.mixSettingsSnapshot.trackLevels[4], 0.5);
+    expect(await settled, EngineResult.ok);
+    expect(repo.setVolume(0.5, channel: 4), EngineResult.ok);
+    await repo.settleMixSettings();
     expect(repo.setVolume(0.5, channel: 2), EngineResult.ok);
   });
 
@@ -306,5 +310,46 @@ void main() {
     expect((await outcome).landed, isFalse);
     expect(repo.laneCount(2), 1);
     expect(repo.bounceRevision, 0);
+  });
+
+  test('a second Bounce after an Undo keeps its right channel', () async {
+    await bounce();
+    engine.bounceGroups[(2, redo: false)] = const BounceGroup(
+      destination: 2,
+      sources: {0, 1},
+      whole: true,
+    );
+    expect(await repo.undoBounce(channel: 2), EngineResult.ok);
+    await bounce();
+    final topology = engine.bounces.last.topology!;
+    expect(topology.laneOutputs, {(2, 0): 3, (2, 1): 3});
+    expect(topology.laneInputs, {(2, 0): 0, (2, 1): 0});
+  });
+
+  test('says when the mix is another, once per motion', () async {
+    var adopted = 0;
+    repo.onMixAdopted = () => adopted++;
+    await bounce();
+    expect(adopted, 1);
+    engine.bounceResult = le.EngineResult.notReady;
+    await bounce();
+    expect(adopted, 1);
+  });
+
+  test('an Undo elsewhere cannot restore a Clear under it', () async {
+    repo.setLaneEffects(channel: 2, lane: 0, effects: [drive]);
+    await repo.settleFxRecipes();
+    engine.undoRestoresClearChannels = {2};
+    expect(repo.clear(channel: 2), EngineResult.ok);
+    await repo.settleFxRecipes();
+    final (:outcome) = await parked();
+    expect(repo.undoClearAll(), isNotNull);
+    repo.undo(channel: 5);
+    expect(engine.undoChannels, isNot(contains(2)));
+    engine.answerWithheld();
+    expect((await outcome).landed, isTrue);
+    await repo.settleFxRecipes();
+    expect(repo.laneEffects(2, 0), isEmpty);
+    expect(repo.record(channel: 2), EngineResult.ok);
   });
 }

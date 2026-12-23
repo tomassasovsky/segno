@@ -1,5 +1,17 @@
 part of 'looper_repository.dart';
 
+/// What a cleared track's Undo puts back, by lane.
+typedef _ClearedChains =
+    Map<
+      int,
+      ({
+        List<TrackEffect> effects,
+        bool chainEnabled,
+        List<int> inheritedFrom,
+        bool muted,
+      })
+    >;
+
 /// What the repository remembers of one track that a Bounce replaces and the
 /// engine does not give back: its lanes, routes, mix, mutes and chains.
 class _BounceSide {
@@ -20,6 +32,7 @@ class _BounceSide {
     required this.printed,
     required this.trackChain,
     required this.trackChainOn,
+    required this.clearRestore,
   });
 
   final int lanes;
@@ -39,6 +52,13 @@ class _BounceSide {
   final List<TrackEffect> trackChain;
   final bool trackChainOn;
 
+  /// The chains and mutes of the take an earlier Clear left under this one.
+  final _ClearedChains? clearRestore;
+
+  /// Whether lane 1 is missing, or is the silent one an Undo leaves for its
+  /// Redo ([onLanes]).
+  bool get _oneLane => lanes < 2 || (inputs[1] == -1 && routes[1] == 0);
+
   /// The bounced side of this track: a stereo pair at unity, centred, with
   /// no chains and no mutes. Recording keeps its inputs: a track that had one
   /// lane records that same input on both, so an overdub plays centred.
@@ -51,8 +71,8 @@ class _BounceSide {
       levels: {for (var lane = 0; lane < count; lane++) lane: 1},
       images: {...images, 0: -1, 1: 1},
       balances: {for (var lane = 0; lane < count; lane++) lane: 1},
-      inputs: {...inputs, if (lanes < 2) 1: inputs[0] ?? 0},
-      routes: {...routes, if (lanes < 2) 1: routes[0] ?? 3},
+      inputs: {...inputs, if (_oneLane) 1: inputs[0] ?? 0},
+      routes: {...routes, if (_oneLane) 1: routes[0] ?? 3},
       recordedFrom: const {},
       mutes: const {},
       chains: const {},
@@ -61,6 +81,7 @@ class _BounceSide {
       printed: const {},
       trackChain: const [],
       trackChainOn: true,
+      clearRestore: null,
     );
   }
 
@@ -86,6 +107,7 @@ class _BounceSide {
           printed: printed,
           trackChain: trackChain,
           trackChainOn: trackChainOn,
+          clearRestore: clearRestore,
         );
 
   /// The lane count, routing and mix, as the engine takes them with a Bounce.
@@ -168,6 +190,7 @@ extension _Bounce on LooperRepository {
     printed: _laneRows(_lanePrinted, channel),
     trackChain: _trackEffects[channel] ?? const [],
     trackChainOn: trackChainEnabled(channel),
+    clearRestore: _clearRestore[channel],
   );
 
   /// Remembers [side] as what track [channel] is now: the engine has just
@@ -233,11 +256,23 @@ extension _Bounce on LooperRepository {
         if (handle != null) _laneSlots[(channel, lane, index)] = handle;
       }
     }
+    // The Bounce installed the chains itself, without a recipe revision.
+    _fxPending.removeWhere(
+      (key, _) =>
+          key.$2 == channel &&
+          (key.$1 == FxOwner.lane || key.$1 == FxOwner.track),
+    );
+    if (side.clearRestore case final chains?) {
+      _clearRestore[channel] = chains;
+    } else {
+      _clearRestore.remove(channel);
+    }
     _waveforms.remove(channel);
     for (final lane in touched) {
       onLaneChainChanged?.call(channel, lane);
     }
     onTrackChainChanged?.call(channel);
+    onMixAdopted?.call();
   }
 
   /// Track [channel] was cleared as a Bounce's source: the bookkeeping of a
@@ -304,12 +339,21 @@ extension _Bounce on LooperRepository {
     if (_transportReserved || _bounceTracks.isNotEmpty) {
       return EngineResult.notReady;
     }
+    _settlePendingClearUndos();
+    // A Clear's Undo still waiting would land its chains on the result.
+    if (tracks.any(
+      (track) =>
+          _pendingClearUndo.contains(track) ||
+          _pendingClearGroupUndo.contains(track),
+    )) {
+      return EngineResult.notReady;
+    }
     _bounceTracks = tracks;
     // A Record press the engine refused as busy is owed one retry: on a track
     // this clears, that would record over the cleared take unasked.
     if (tracks.contains(_recordRetry?.channel)) _recordRetry = null;
     final generation = _mixGeneration;
-    await settleMixSettings();
+    await _mix.settle();
     final chains = await settleFxRecipes();
     if (generation != _mixGeneration) return EngineResult.notReady;
     if (_transportReserved ||
@@ -354,7 +398,6 @@ extension _Bounce on LooperRepository {
       settled: settle,
     );
     if (!admission.result.isOk) settle(admission.result.toRepo);
-    _bounceAnswered = outcome;
     return outcome;
   }
 

@@ -65,6 +65,13 @@ void main() {
     }
   }
 
+  Future<void> polls() async {
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      ticks.add(null);
+    }
+  }
+
   void expectBounced() {
     final tracks = engine.snapshot().tracks;
     expect(tracks[0].state, le.TrackState.empty);
@@ -122,5 +129,65 @@ void main() {
     expectSamples(0, 0, (f) => a[f], 16);
     expectSamples(1, 0, (f) => b[f], 24);
     expect(engine.snapshot().tracks[0].volume, 0.5);
+  });
+
+  test('the track takes edits, Undo and Record after a Bounce', () async {
+    final drive = BuiltInEffect(type: TrackEffectType.drive);
+    expect(
+      repository.setLaneEffects(channel: 2, lane: 0, effects: [drive]),
+      EngineResult.ok,
+    );
+    expect(await repository.settleFxRecipes(), EngineResult.ok);
+    final run = repository
+        .bounce(
+          const SelectedRender(sources: {0, 1}, tails: RenderTailRule.cut),
+          destination: 2,
+          keepSources: false,
+        )
+        .run!;
+    expect((await run.outcome).landed, isTrue);
+    expect(repository.fxRecipesSettled, isTrue);
+    expect(
+      repository.setLaneEffects(channel: 2, lane: 0, effects: [drive]),
+      EngineResult.ok,
+    );
+    expect(await repository.settleFxRecipes(), EngineResult.ok);
+    expect(await repository.undoBounce(channel: 2), EngineResult.ok);
+    expect(repository.laneEffects(2, 0), hasLength(1));
+    expect(repository.fxRecipesSettled, isTrue);
+    expect(await repository.redoBounce(channel: 2), EngineResult.ok);
+    expectBounced();
+  });
+
+  test('a take cleared before the Bounce comes back with its chain', () async {
+    // The app's listener: a poll finishes an Undo that waits for its chain.
+    final sub = repository.looperState.listen((_) {});
+    addTearDown(sub.cancel);
+    final drive = BuiltInEffect(type: TrackEffectType.drive);
+    expect(
+      repository.setLaneEffects(channel: 0, lane: 0, effects: [drive]),
+      EngineResult.ok,
+    );
+    expect(await repository.settleFxRecipes(), EngineResult.ok);
+    expect(repository.clear(), EngineResult.ok);
+    final run = repository
+        .bounce(
+          const SelectedRender(sources: {1}, tails: RenderTailRule.cut),
+          destination: 0,
+          keepSources: true,
+        )
+        .run!;
+    expect((await run.outcome).landed, isTrue);
+    expect(repository.laneEffects(0, 0), isEmpty);
+
+    // The result is cleared too, then all three steps are undone.
+    expect(repository.clear(), EngineResult.ok);
+    for (var step = 0; step < 3; step++) {
+      await polls();
+      expect(repository.undo(), EngineResult.ok, reason: 'step $step');
+    }
+    await polls();
+    expectSamples(0, 0, (f) => a[f], 16);
+    expect(repository.laneEffects(0, 0), hasLength(1));
   });
 }
