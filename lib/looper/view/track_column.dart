@@ -587,13 +587,14 @@ class _DashedEdgePainter extends CustomPainter {
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final dash = width * 3;
+    // One path of every dash: a draw for each made hundreds a frame.
+    final dashes = Path();
     for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + dash), paint);
-        distance += dash * 2;
+      for (var at = 0.0; at < metric.length; at += dash * 2) {
+        dashes.addPath(metric.extractPath(at, at + dash), Offset.zero);
       }
     }
+    canvas.drawPath(dashes, paint);
   }
 
   @override

@@ -3456,6 +3456,7 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
        * slots (sized for the previous loop) are dropped; control reclaimed
        * them when it posted this command/arm. */
       le_start_capture_shadows(t);
+      e->heard_pass[ch].fresh = 1; /* its image starts on its own source */
       /* First record overall (no master yet) defines the master loop; otherwise
        * the new track records freely from the loop top. Both are RECORDING,
        * distinguished by clock.length. */
@@ -7308,6 +7309,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           tr->perf_source_state = LE_TRACK_PLAYING;
         }
       }
+      memset(e->perf.lane_fx_logged, 0, sizeof(e->perf.lane_fx_logged));
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
@@ -8646,9 +8648,9 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
         const int32_t w = le_fx_param_width(ty);
         /* A slot retyped by a granular command: the log carries that type
          * (apply_command), which perf_render answers with its defaults, so
-         * what differs from them is what moved. A lane recipe writes its
-         * own values into this view first (le_fx_recipe_apply), so it never
-         * reaches here retyped. */
+         * what differs from them is what moved. A lane recipe logs its own
+         * values and writes them into this view first (lane_recipe_log), so
+         * it never reaches here retyped. */
         float base[LE_FX_PARAMS];
         if (log && !same_type) le_fx_defaults(ty, base);
         for (int p = 0; p < w; ++p) {

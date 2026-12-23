@@ -70,6 +70,10 @@ final class PresetLibrary {
     'found.000',
   };
 
+  /// Whether the file named [name] is a preset.
+  static bool isPreset(String name) =>
+      const {'.adv', '.adg'}.contains(p.extension(name).toLowerCase());
+
   /// Walks [root] and reads every `.adv` and `.adg` under it, each file
   /// once. With [wavetablesInto], each of Live's wavetables found on the
   /// way ([LiveWavetables.nameOf]) is copied there ([LiveWavetables.keep]).
@@ -219,14 +223,13 @@ final class _Walk {
         // Shared by every entry in that folder, so no one can change it.
         await folder(child, List.unmodifiable([...folders, base]));
       } else if (child is File) {
-        final extension = p.extension(base).toLowerCase();
         if (_wavetablesInto case final into?
             when LiveWavetables.nameOf(base) != null) {
           _check();
           await into.keep(child);
           continue;
         }
-        if (extension != '.adv' && extension != '.adg') continue;
+        if (!PresetLibrary.isPreset(base)) continue;
         await _file(child, folders);
       }
     }

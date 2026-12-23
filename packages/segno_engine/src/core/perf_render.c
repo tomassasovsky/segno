@@ -2362,12 +2362,16 @@ typedef struct le_pr_fx_chain {
   float params[LE_FX_MAX][LE_FX_PARAMS];
   int32_t enabled[LE_FX_MAX];
   int32_t chain_enabled;
+  /* The frame after the last recipe's (0 none): a switch logged behind it on
+   * its own frame was pressed before it (LE_PLOG_FX_ENTRY_CHAIN_ON). */
+  uint64_t recipe_end;
 } le_pr_fx_chain;
 
 static void le_pr_fx_chain_init_empty(le_pr_fx_chain* c) {
   c->count = 0;
   c->pre = 0;
   c->chain_enabled = 1;
+  c->recipe_end = 0;
   for (int i = 0; i < LE_FX_MAX; ++i) {
     c->type[i] = LE_FX_NONE;
     c->enabled[i] = 1;
@@ -2429,6 +2433,57 @@ static int le_pr_renew_slot(le_fx_state* fx, int s, int32_t type,
                  le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
   le_fx_entry_renew(fx, s, type, sounding);
   return ok;
+}
+
+/* What a logged recipe entry (LE_PLOG_LANE_FX_ENTRY) does to its slot, as
+ * the callback did it (le_fx_recipe_apply): the entry's channel handling, its
+ * type and switch, and for a new entry the type's defaults, a reset and the
+ * enable ramp where the live one stood. An entry that stayed but is not the
+ * type this render holds landed between the arm snapshot and the arm: it
+ * starts here (its settings follow, le_perf_capture::lane_fx_logged). Returns
+ * 0 on an allocation failure. */
+static int le_pr_apply_entry(le_fx_state* fx, le_pr_fx_chain* chain,
+                             const le_log_command* cmd, int32_t sample_rate) {
+  const int s = cmd->fx_entry_log.index;
+  const int32_t type = cmd->fx_entry_log.type;
+  const int flags = cmd->fx_entry_log.flags;
+  if (s >= LE_FX_MAX) return 1;
+  le_fx_chan* const c = &fx->chan[s];
+  const int rack_moved = c->rack != cmd->fx_entry_log.rack;
+  c->in_mode = cmd->fx_entry_log.in_mode;
+  c->out_mode = cmd->fx_entry_log.out_mode;
+  c->rack = cmd->fx_entry_log.rack;
+  c->level = cmd->fx_entry_log.level;
+  le_pan_gains(cmd->fx_entry_log.placement, &c->gl, &c->gr);
+  const int renew = (flags & LE_PLOG_FX_ENTRY_RENEWED) ||
+                    (type != LE_FX_NONE && chain->type[s] != type);
+  chain->type[s] = type;
+  chain->enabled[s] = (flags & LE_PLOG_FX_ENTRY_ENABLED) != 0;
+  chain->chain_enabled = (flags & LE_PLOG_FX_ENTRY_CHAIN_ON) != 0;
+  int ok = 1;
+  if (renew) {
+    le_fx_defaults(type, chain->params[s]);
+    ok = le_pr_reset_slot(fx, s, type, sample_rate);
+    fx->steady &= ~((uint64_t)1 << s); /* it starts from power-on */
+    le_fx_enable_seed_at(fx, s, !(flags & LE_PLOG_FX_ENTRY_FROM_BYPASS));
+  }
+  if (rack_moved) le_fx_rack_reset(fx, s);
+  return ok;
+}
+
+/* Whether the running chain's channel handling does anything, by the live
+ * snapshot's rule (le_fx_chan_snapshot). */
+static void le_pr_chan_any(le_fx_state* fx, int32_t count) {
+  int32_t any = 0;
+  for (int32_t s = 0; s < count; ++s) {
+    const le_fx_chan* c = &fx->chan[s];
+    if (c->in_mode != LE_FX_CHAN_IN_STEREO ||
+        c->out_mode != LE_FX_CHAN_OUT_STEREO || c->gl != 1.0f ||
+        c->gr != 1.0f || c->level != 1.0f || c->rack != 0) {
+      any = 1;
+    }
+  }
+  fx->chan_any = any;
 }
 
 /* Puts arm-time slot [s] of [type] in the state the live owner's slot was in
@@ -2547,7 +2602,7 @@ static void le_pr_seed_channels(le_fx_state* fx, const le_json_value* effects,
  * output, and it is exactly L wherever the two sides are equal.
  *
  * Scope note: this reconstructs the lane's volume/mute/pan/route and its FX
- * chain from events.log (LE_CMD_SET_LANE_FX/_FX_COUNT,
+ * chain from events.log (LE_CMD_SET_LANE_FX/_FX_COUNT, LE_PLOG_LANE_FX_ENTRY,
  * LE_PLOG_SET_LANE_FX_PARAM, LE_CMD_SET_LANE_VOLUME/_MUTE/_PAN/_OUTPUT for
  * the lane, the track-addressed LE_CMD_SET_MUTE and LE_CMD_SET_OUTPUT_MASK,
  * which map to lane 0, and the track gain LE_CMD_SET_VOLUME, which scales
@@ -2726,9 +2781,8 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
    * it. EXACT for an octaver that lands during the capture through a logged
    * command (LE_CMD_SET_LANE_FX): the replay below runs le_fx_entry_reset at
    * the logged frame the audio thread ran it, so both chains start the counter
-   * from this lane's phase at the same instant. A lane chain published by
-   * recipe is not in events.log at all; logging it is the rack plan's
-   * applied-frame logging (#887, part 4).
+   * from this lane's phase at the same instant. An entry a recipe published
+   * (LE_PLOG_LANE_FX_ENTRY) does the same.
    * An octaver already in the chain at arm keeps the live hop schedule (its
    * heavy ticks follow the clock set below); its signal history is
    * approximated, like every arm-time slot here (an empty delay ring, a cold
@@ -2870,6 +2924,19 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[s] = 1;
             }
             chain->count = count;
+            const int32_t pre = cmd->fxcount.pre_count;
+            chain->pre = pre < 0 ? 0 : pre > count ? count : pre;
+            le_pr_chan_any(fx, count);
+          }
+          break;
+        case LE_PLOG_LANE_FX_ENTRY:
+          if (cmd->fx_entry_log.channel == channel &&
+              cmd->fx_entry_log.lane == lane) {
+            if (!le_pr_apply_entry(fx, chain, cmd, m->sample_rate)) {
+              w->prepare_failed = 1;
+            }
+            chain->recipe_end = log[w->log_index].frame + 1;
+            le_pr_chan_any(fx, chain->count);
           }
           break;
         case LE_PLOG_SET_LANE_FX_PARAM:
@@ -2885,12 +2952,14 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
           break;
         case LE_PLOG_SET_LANE_FX_ENABLED:
           if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
+              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
+              log[w->log_index].frame >= chain->recipe_end) {
             chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
           }
           break;
         case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane) {
+          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
+              log[w->log_index].frame >= chain->recipe_end) {
             chain->chain_enabled = cmd->lanef.value != 0.0f;
           }
           break;
