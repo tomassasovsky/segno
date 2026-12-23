@@ -215,9 +215,18 @@ class LooperRepository {
   /// Completes when those tracks are let go.
   Completer<void>? _bounceDone;
 
+  /// Whether the Bounce holding [_bounceTracks] is with the engine.
+  bool _bounceSent = false;
+
+  /// What the player did to those tracks meanwhile, for when it has ended.
+  final List<void Function()> _afterBounce = [];
+
+  /// The mutes among them, by track and lane.
+  final Map<(int, int), bool> _mutesAfterBounce = {};
+
   /// Waits for a Bounce on its way in, but no longer than one may take: a
   /// device that stopped answering never lets it go.
-  Future<void> _bounceSettled() =>
+  Future<void> settleBounce() =>
       _bounceDone?.future.timeout(_bounceTimeout, onTimeout: () {}) ??
       Future.syncValue(null);
 
@@ -886,6 +895,10 @@ class LooperRepository {
   EngineResult applyMixSettings(MixSettingsSnapshot value) {
     final valid = validateMixSettings(value);
     if (!valid.isOk) return _mixFailure(valid);
+    return _requestMix(_mixIntentOf(value));
+  }
+
+  _MixIntent _mixIntentOf(MixSettingsSnapshot value) {
     final next = _mixIntent()
       ..input = value.inputSetup
       ..output = value.outputSetup;
@@ -923,7 +936,7 @@ class LooperRepository {
     next.solos
       ..clear()
       ..addAll(value.trackSolos);
-    return _requestMix(next);
+    return next;
   }
 
   final _mixSettingsFailures = StreamController<EngineResult>.broadcast();
@@ -939,9 +952,13 @@ class LooperRepository {
   /// shows ([trackPans], [inputSetup]) from the getters.
   Stream<void> get mixChanges => _mixChanges.stream;
 
-  /// Whether the last accepted edit has a published result, and no Bounce is
-  /// on its way to change the mix.
-  bool get mixSettingsSettled => _mix.settled && _bounceTracks.isEmpty;
+  /// Whether the last accepted edit has a published result.
+  bool get mixSettingsSettled => _mix.settled;
+
+  /// Whether applying [value] has to wait for a Bounce ([settleBounce]): it
+  /// changes the mix of a track one is on its way to, which it may replace.
+  bool mixWaitsForBounce(MixSettingsSnapshot value) =>
+      _bounceTracks.isNotEmpty && _changesBounced(_mixIntentOf(value));
 
   /// An uncertain mix receipt owes its vector until Retry or a restart lands
   /// it. Audio keeps running.
@@ -950,6 +967,8 @@ class LooperRepository {
   /// Retry: running, re-sends the owed vector in full; stopped, stages it.
   /// Never stops audio.
   EngineResult recoverMixSettings() {
+    // Retry sends every track's mix: after a Bounce, the one it replaced.
+    if (_bounceTracks.isNotEmpty) return _mixFailure(EngineResult.notReady);
     _mixReplay = true;
     final result = _mix.recover();
     _mixReplay = false;
@@ -1116,9 +1135,10 @@ class LooperRepository {
     if (!next.input.isValid || !next.output.isValid) {
       return _mixFailure(EngineResult.invalid);
     }
-    // A mix request carries every track. Landing after a Bounce, it would put
-    // back what the Bounce replaced.
-    if (!replay && _bounceTracks.isNotEmpty) {
+    // The engine takes only what changed, so an edit of another track, an
+    // input or an output passes a Bounce on its way in. One of the Bounce's
+    // own tracks would land on what it replaced, or on the result.
+    if (!replay && _bounceTracks.isNotEmpty && _changesBounced(next)) {
       return _mixFailure(EngineResult.notReady);
     }
     _mixReplay = replay;
@@ -1156,6 +1176,9 @@ class LooperRepository {
       _receiptEffects.remove(request)?.call(EngineResult.notReady);
     }
     _bounceTracks = const {};
+    _bounceSent = false;
+    _afterBounce.clear();
+    _mutesAfterBounce.clear();
     // Session replacement also retires callers without reconfiguring native
     // storage. Keep their IDs until a later poll/admission consumes the result
     // (or INVALID after configure), rather than leaking native receipt slots.
@@ -1185,23 +1208,11 @@ class LooperRepository {
   }
 
   /// Waits for callback publication independently of UI polling. A timeout
-  /// leaves the vector owed ([mixRecoveryRequired]) and audio running. A
-  /// Bounce on its way in is waited for first.
+  /// leaves the vector owed ([mixRecoveryRequired]) and audio running.
   Future<EngineResult> settleMixSettings({
     Duration pollInterval = const Duration(milliseconds: 10),
     int attempts = 50,
-  }) {
-    Future<EngineResult> settle() =>
-        _mix.settle(pollInterval: pollInterval, attempts: attempts);
-    final done = _bounceDone;
-    if (done == null) return settle();
-    return _bounceSettled().then(
-      // With no edit pending, the last result is of an older one.
-      (_) => _mix.settled
-          ? (_bounceTracks.isEmpty ? EngineResult.ok : EngineResult.notReady)
-          : settle(),
-    );
-  }
+  }) => _mix.settle(pollInterval: pollInterval, attempts: attempts);
 
   /// Whether every admitted structural recipe is callback-confirmed.
   /// Reading readiness never submits queued Clear/Undo work; explicit
@@ -4594,6 +4605,9 @@ class LooperRepository {
   /// the selection elsewhere comes back from the Undo pedal.
   EngineResult clear({int channel = 0}) {
     if (_transportReserved) return EngineResult.notReady;
+    if (_goesBeforeBounce({channel}, () => clear(channel: channel))) {
+      return EngineResult.ok;
+    }
     final result = _clearTrack(channel);
     // A refused native clear leaves the prior restore/group ownership, and
     // so does a clear with nothing to give back (an empty track): nothing
@@ -4604,7 +4618,6 @@ class LooperRepository {
   }
 
   EngineResult _clearTrack(int channel) {
-    if (_bounceTracks.contains(channel)) return EngineResult.notReady;
     final result = _engine.clearUndoable(channel: channel);
     if (!result.isOk) return result.toRepo;
     _pendingClearUndo.remove(channel);
@@ -4653,6 +4666,10 @@ class LooperRepository {
   /// tracks a looper mode cannot take ([clearLooperModeBlock]).
   EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
     if (_transportReserved) return EngineResult.notReady;
+    final tracks = channels.toSet();
+    if (_goesBeforeBounce(tracks, () => _clearTracks(tracks, all: all))) {
+      return EngineResult.ok;
+    }
     _pendingClearGroupUndo = const {};
     if (channels.isEmpty) return EngineResult.ok;
     final cleared = <int>[];
@@ -5549,7 +5566,7 @@ class LooperRepository {
     required int clearPollAttempts,
   }) async {
     // A Bounce already sent lands or is refused first; none starts meanwhile.
-    if (_bounceDone != null) await _bounceSettled();
+    if (_bounceDone != null) await settleBounce();
     _retireEngineLifetime();
     _bounceUndo.clear();
     _bounceRedo.clear();
@@ -7017,7 +7034,7 @@ class LooperRepository {
   /// window and re-apply the first flip instead of undoing it.
   bool trackMuted(int channel) {
     for (var lane = 0; lane < laneCount(channel); lane++) {
-      if (!(_laneMute[(channel, lane)] ?? false)) return false;
+      if (!laneMuted(channel, lane)) return false;
     }
     return true;
   }
@@ -7027,6 +7044,12 @@ class LooperRepository {
   /// restores) all its lanes, not just lane 0. Returns the last failing lane's
   /// result, or [EngineResult.ok] if all lanes succeed.
   EngineResult setMute({required bool muted, int channel = 0}) {
+    final lanes = [for (var l = 0; l < laneCount(channel); l++) l];
+    if (_muteGoesFirst(channel, lanes, muted: muted, () {
+      setMute(muted: muted, channel: channel);
+    })) {
+      return EngineResult.ok;
+    }
     var result = EngineResult.ok;
     for (var lane = 0; lane < laneCount(channel); lane++) {
       final r = setLaneMute(muted: muted, channel: channel, lane: lane);
@@ -7259,7 +7282,8 @@ class LooperRepository {
   }
 
   /// Last admitted mute intent, including writes not yet in a polled snapshot.
-  bool laneMuted(int channel, int lane) => _laneMute[(channel, lane)] ?? false;
+  bool laneMuted(int channel, int lane) =>
+      _mutesAfterBounce[(channel, lane)] ?? _laneMute[(channel, lane)] ?? false;
 
   /// Mutes or unmutes lane [lane] of track [channel]. Remembered and re-applied
   /// on every (re)start.
@@ -7271,7 +7295,11 @@ class LooperRepository {
     if (channel < 0 || channel >= 8 || lane < 0 || lane >= kMaxLanes) {
       return EngineResult.invalid;
     }
-    if (_bounceTracks.contains(channel)) return EngineResult.notReady;
+    if (_muteGoesFirst(channel, [lane], muted: muted, () {
+      setLaneMute(muted: muted, channel: channel, lane: lane);
+    })) {
+      return EngineResult.ok;
+    }
     if (_intendRunning) {
       final result = _engine.setLaneMute(
         muted: muted,

@@ -664,6 +664,97 @@ void main() {
       expect(persistence.candidates.last.trackLevels[2] ?? 1, 1);
     });
 
+    double level(int channel) =>
+        repository.mixSettingsSnapshot.trackLevels[channel] ?? 1;
+
+    Future<({Future<BounceOutcome> outcome})> parked() async {
+      audio.withholdReceipts = true;
+      final outcome = bounce();
+      while (audio.bounces.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      return (
+        outcome: outcome.whenComplete(() => audio.withholdReceipts = false),
+      );
+    }
+
+    test('on its way holds back only its own tracks', () async {
+      final (:outcome) = await parked();
+      expect((await coordinator.setTrackVolume(.3, channel: 2)).isOk, isTrue);
+      expect(
+        (await coordinator.setOutputLevel(bus: 0, level: .4)).isOk,
+        isTrue,
+      );
+      expect((await coordinator.setTrackVolume(.2, channel: 4)).isOk, isTrue);
+      expect((await applyTrackLevel(coordinator, .6, channel: 5)).isOk, isTrue);
+      var live = repository.mixSettingsSnapshot;
+      expect(live.outputSetup.of(0).level, .4);
+      expect(live.trackLevels[4], .2);
+      expect(live.trackLevels[5], closeTo(.6, 1e-9));
+      expect(live.trackLevels[2], .5);
+      expect(persistence.candidates.last.trackLevels[2], .5);
+
+      audio.answerWithheld();
+      expect((await outcome).landed, isTrue);
+      await coordinator.flush();
+      live = repository.mixSettingsSnapshot;
+      expect(live.laneCounts[2], 2);
+      expect(live.trackLevels[2], .3);
+      expect(live.trackLevels[4], .2);
+      expect(persistence.candidates.last, live);
+    });
+
+    test('dropped leaves the edits that waited, steps counted', () async {
+      final (:outcome) = await parked();
+      await coordinator.stepTrackPan(.1, channel: 2);
+      await coordinator.setOutputLevel(bus: 0, level: .4);
+      await coordinator.stepTrackPan(.1, channel: 2);
+      repository.setLaneMute(muted: true, channel: 2, lane: 0);
+      audio.answerWithheld();
+      expect((await outcome).result, EngineResult.tracksChanged);
+      await coordinator.flush();
+      expect(repository.trackPan(2), closeTo(.2, 1e-9));
+      expect(level(2), .5);
+    });
+
+    test('keeps an edit behind the Reset it would undo', () async {
+      final (:outcome) = await parked();
+      await coordinator.resetMixer();
+      await coordinator.setTrackVolume(.2, channel: 4);
+      await coordinator.setOutputLevel(bus: 0, level: .4);
+      expect(level(4), 1);
+      expect(repository.outputSetup.of(0).level, .4);
+      audio.answerWithheld();
+      await outcome;
+      await coordinator.flush();
+      expect(level(4), .2);
+    });
+
+    test('takes a controller moved meanwhile, not one let go', () async {
+      await applyTrackLevel(coordinator, .9, channel: 2, releasedValue: .3);
+      final (:outcome) = await parked();
+      // Letting go gives back the level of what the Bounce replaces.
+      await applyTrackLevel(coordinator, .3, channel: 2);
+      audio.answerWithheld();
+      expect((await outcome).landed, isTrue);
+      await coordinator.flush();
+      expect(level(2), 1);
+
+      audio.bounces.clear();
+      final (outcome: second) = await parked();
+      await applyTrackLevel(coordinator, .7, channel: 2);
+      const target = TrackVolumeTarget(2);
+      expect(
+        coordinator.waitingValue(target),
+        closeTo(target.fromDomain(.7), 1e-9),
+      );
+      audio.answerWithheld();
+      expect((await second).landed, isTrue);
+      await coordinator.flush();
+      expect(level(2), closeTo(.7, 1e-9));
+      expect(coordinator.waitingValue(target), isNull);
+    });
+
     test('that cannot be saved says so, and is saved later', () async {
       final failures = <MixSettingsOutcome>[];
       final sub = coordinator.failures.listen(failures.add);

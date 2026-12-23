@@ -2633,7 +2633,8 @@ class ControlCubit({
       selectTrack(channel);
       _switchSection(channel);
     } else if (capturing == channel) {
-      _looper.record(channel: channel); // finish the loop
+      // finish the loop
+      if (!_bounceTook(channel)) _looper.record(channel: channel);
     } else if (_l.songWaitingSection == channel) {
       // A press on the section waiting to follow the capture cancels its
       // request, as it does with nothing capturing, and leaves the capture
@@ -4555,6 +4556,7 @@ class ControlCubit({
                 track.hasContent &&
                 !track.pending &&
                 !track.isCapturing &&
+                !_bounceTook(track.channel) &&
                 _looper.record(channel: track.channel).isOk;
           case TrackHold.clearTrack:
             if (songCapture(fresh: true)) return false;

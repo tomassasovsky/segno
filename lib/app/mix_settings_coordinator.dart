@@ -152,7 +152,11 @@ class _GainEdit {
   }
 }
 
-typedef _PendingEdit = ({_Edit apply, _GainEdit? gain});
+typedef _PendingEdit = ({_Edit apply, _GainEdit? gain, bool relative});
+
+/// A controller value that waits for a Bounce. `claimed` when it lets go of a
+/// value held since before the Bounce, which goes with what that replaces.
+typedef _KeptValue = ({double value, double? low, bool claimed});
 
 bool _sameMap<K, V>(Map<K, V> a, Map<K, V> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
@@ -203,12 +207,14 @@ class MixSettingsCoordinator {
           LaneVolumeTarget(channel: final track) => track == channel,
           _ => false,
         })
-          target,
+          // Moved while the Bounce was on its way: that is for the result.
+          if (_kept[target]?.claimed ?? true) target,
     };
     ++_topologyRevision;
     for (final target in replaced) {
       _targetRevisions[target] = _topologyRevision;
       _releasedValues.remove(target);
+      _kept.remove(target);
     }
     onInvalidatedValues?.call(Set.unmodifiable(replaced));
     if (_closed) return;
@@ -258,6 +264,18 @@ class MixSettingsCoordinator {
   final String Function() _device;
   final _failures = StreamController<MixSettingsOutcome>.broadcast();
   final _pending = <_Target, _PendingEdit>{};
+
+  /// Edits of the tracks a Bounce is on its way to, older than [_pending].
+  /// They go in once it has ended ([_afterBounce]).
+  final _waiting = <_Target, _PendingEdit>{};
+
+  /// The controller values that wait for the same Bounce, newest only.
+  final _kept = <MixValueTarget, _KeptValue>{};
+  (int, int, String)? _keptIn;
+  bool _watchingBounce = false;
+
+  /// Whether what waited is going in now.
+  bool _puttingIn = false;
   Future<MixSettingsOutcome>? _draining;
   Future<void> _exclusiveTail = Future<void>.value();
   int _exclusiveCount = 0;
@@ -367,7 +385,7 @@ class MixSettingsCoordinator {
     final origins = controllerOrigins(values.keys);
     final normalized = Map<MixValueTarget, double>.unmodifiable(values);
     final lows = Map<MixValueTarget, double>.unmodifiable(releasedValues);
-    return runExclusive(() async {
+    return _exclusive(waitForBounce: false, () async {
       if (_closed ||
           !controllerOriginsCurrent(origins) ||
           !_current(generation, device) ||
@@ -385,31 +403,152 @@ class MixSettingsCoordinator {
           )) {
         return await _reject();
       }
-      MixSettingsOutcome result;
-      do {
-        if (!controllerOriginsCurrent(origins)) {
-          return const MixSettingsOutcome(MixSettingsStatus.superseded);
-        }
-        final current = durableSnapshot;
-        final released = Map<MixValueTarget, double>.of(_releasedValues);
-        var candidate = _repository.mixSettingsSnapshot;
-        for (final entry in normalized.entries) {
-          released.remove(entry.key);
-          if (lows[entry.key] case final low?) {
-            released[entry.key] = low.clamp(0.0, 1.0);
-          }
-          candidate = _withValue(candidate, entry.key, entry.value);
-        }
-        result = await _commit(
-          candidate,
+      return _report(
+        await _writeControllers(
+          normalized,
+          lows,
           generation,
           device,
-          releasedProjection: released,
-          priorDurable: current,
-        );
-      } while (identical(result, _stale));
-      return _report(result);
+          current: () => controllerOriginsCurrent(origins),
+        ),
+      );
     });
+  }
+
+  /// Writes [values] inside the exclusive boundary. The ones on a track a
+  /// Bounce is on its way to are kept for when it has ended.
+  Future<MixSettingsOutcome> _writeControllers(
+    Map<MixValueTarget, double> values,
+    Map<MixValueTarget, double> lows,
+    int generation,
+    String device, {
+    required bool Function() current,
+  }) async {
+    MixSettingsOutcome result;
+    do {
+      if (!current()) {
+        return const MixSettingsOutcome(MixSettingsStatus.superseded);
+      }
+      final durable = durableSnapshot;
+      final released = Map<MixValueTarget, double>.of(_releasedValues);
+      var candidate = _repository.mixSettingsSnapshot;
+      var writes = false;
+      for (final MapEntry(key: target, :value) in values.entries) {
+        final low = lows[target]?.clamp(0.0, 1.0);
+        final next = _withValue(candidate, target, value);
+        if (_repository.mixWaitsForBounce(next)) {
+          _kept[target] = (
+            value: value,
+            low: low,
+            claimed:
+                low == null &&
+                (_kept[target]?.claimed ?? _releasedValues.containsKey(target)),
+          );
+          _keptIn = (generation, _repository.sessionRevision, device);
+          _watchBounce();
+          continue;
+        }
+        _kept.remove(target);
+        released.remove(target);
+        if (low != null) released[target] = low;
+        candidate = next;
+        writes = true;
+      }
+      result = writes
+          ? await _commit(
+              candidate,
+              generation,
+              device,
+              releasedProjection: released,
+              priorDurable: durable,
+            )
+          : _applied;
+    } while (identical(result, _stale));
+    return result;
+  }
+
+  /// Where a controller left [target] while a Bounce is on its way to its
+  /// track, normalized; null when nothing waits.
+  double? waitingValue(MixValueTarget target) => _kept[target]?.value;
+
+  bool get _waitsForBounce => _waiting.isNotEmpty || _kept.isNotEmpty;
+
+  /// Puts what waits for a Bounce in once it has ended.
+  void _watchBounce() {
+    if (_watchingBounce) return;
+    _watchingBounce = true;
+    unawaited(
+      _repository.settleBounce().then((_) async {
+        _watchingBounce = false;
+        if (_closed || !_waitsForBounce) return;
+        _puttingIn = true;
+        await _exclusive(
+          _afterBounce,
+          recovery: true,
+          waitForBounce: false,
+        ).whenComplete(() => _puttingIn = false);
+      }),
+    );
+  }
+
+  /// Applies what waited, inside the exclusive boundary. What the next Bounce
+  /// is already on its way to waits again.
+  Future<void> _afterBounce() async {
+    if (_waiting.isNotEmpty) {
+      _requeueWaiting();
+      await _startDrain();
+    }
+    if (_kept.isEmpty) return;
+    final kept = Map.of(_kept);
+    final (generation, session, device) = _keptIn!;
+    _kept.clear();
+    if (_recovery != null) return;
+    // A Bounce leaves one lane: a lane that is gone has no level to set.
+    final present = _repository.availableMixValueTargets();
+    kept.removeWhere((target, _) => !present.contains(target));
+    if (kept.isEmpty) return;
+    _report(
+      await _writeControllers(
+        {for (final e in kept.entries) e.key: e.value.value},
+        {for (final e in kept.entries) e.key: ?e.value.low},
+        generation,
+        device,
+        current: () =>
+            _current(generation, device) &&
+            session == _repository.sessionRevision,
+      ),
+    );
+  }
+
+  /// Puts the waiting edits back in front of [_pending], each control's newer
+  /// edit building on its older one as when it was submitted.
+  void _requeueWaiting() {
+    if (_waiting.isEmpty) return;
+    final newer = Map.of(_pending);
+    _pending
+      ..clear()
+      ..addAll(_waiting);
+    _waiting.clear();
+    for (final MapEntry(key: target, value: edit) in newer.entries) {
+      _enqueue(target, edit.apply, gain: edit.gain, relative: edit.relative);
+    }
+  }
+
+  /// Whether [edit], which makes [next] of [value], has to wait: for the
+  /// Bounce, or behind an edit that waits and would undo it.
+  bool _waitsItsTurn(
+    _PendingEdit edit,
+    MixSettingsSnapshot value,
+    MixSettingsSnapshot? next,
+  ) {
+    if (next == null) return false;
+    if (_repository.mixWaitsForBounce(next)) return true;
+    if (_waiting.isEmpty) return false;
+    MixSettingsSnapshot late(MixSettingsSnapshot from) => _waiting.values.fold(
+      from,
+      (value, waiting) => waiting.apply(value) ?? value,
+    );
+    return late(next) != edit.apply(late(value));
   }
 
   MixSettingsSnapshot _withValue(
@@ -517,8 +656,8 @@ class MixSettingsCoordinator {
 
   static const _applied = MixSettingsOutcome(MixSettingsStatus.applied);
 
-  /// A Bounce changed the mix after the candidate was built from it: nothing
-  /// was applied, and the edit is built again.
+  /// A Bounce changed the mix after the candidate was built from it, or is on
+  /// its way to: nothing was applied, and the edit is built again.
   static const _stale = MixSettingsOutcome(
     MixSettingsStatus.superseded,
     engineResult: EngineResult.tracksChanged,
@@ -563,9 +702,27 @@ class MixSettingsCoordinator {
     final device = _device();
     if (_queuedGeneration != generation || _queuedDevice != device) {
       _pending.clear();
+      _waiting.clear();
       _queuedGeneration = generation;
       _queuedDevice = device;
     }
+    _requeueWaiting();
+    // The newest of a controller and an ordinary edit counts.
+    if (_kept.isNotEmpty) _ordinaryTargets([target]).forEach(_kept.remove);
+    if (!_enqueue(target, edit, gain: gain, relative: relative)) {
+      // Two unsubmitted presses cancel, without retaining a closure chain.
+      return _draining ?? Future.syncValue(_applied);
+    }
+    return drain ? _startDrain() : Future.syncValue(_applied);
+  }
+
+  /// Adds one edit to [_pending]. False when it cancelled the one there.
+  bool _enqueue(
+    _Target target,
+    _Edit edit, {
+    required _GainEdit? gain,
+    required bool relative,
+  }) {
     if (target.$1 == _Control.reset) {
       _pending.removeWhere((key, _) => key.$1 == _Control.trackLevel);
     }
@@ -598,8 +755,7 @@ class MixSettingsCoordinator {
       if (previous != null) _pending.remove(previous);
       if (target.$1 == _Control.soloToggle) {
         if (previous?.$1 == _Control.soloToggle) {
-          // Two unsubmitted presses cancel, without retaining a closure chain.
-          return _draining ?? Future.syncValue(_applied);
+          return false;
         }
         final control = switch (previous?.$1) {
           _Control.soloOn => _Control.soloOff,
@@ -617,8 +773,9 @@ class MixSettingsCoordinator {
       ..[queuedTarget] = (
         apply: queuedGain?.call ?? queuedEdit,
         gain: queuedGain,
+        relative: relative,
       );
-    return drain ? _startDrain() : Future.syncValue(_applied);
+    return true;
   }
 
   Future<MixSettingsOutcome> _startDrain() =>
@@ -640,6 +797,7 @@ class MixSettingsCoordinator {
         if (!saved.isOk) outcome = saved;
         continue;
       }
+      _requeueWaiting();
       // Temporary audibility never joins a durable write that can fail.
       // Keep each contiguous group ordered within this same publication owner.
       final temporary = _temporaryControl(_pending.keys.first.$1);
@@ -666,13 +824,20 @@ class MixSettingsCoordinator {
         } else {
           MixSettingsSnapshot? candidate = _repository.mixSettingsSnapshot;
           final ordinaryEdits = <_Target>[];
-          for (var index = 0; index < edits.length; index++) {
+          for (var index = 0; index < edits.length;) {
             final edit = edits[index];
-            if (edit.gain?.moves(candidate!) ?? true) {
+            final next = edit.apply(candidate!);
+            if (_waitsItsTurn(edit, candidate, next)) {
+              _waiting[targets.removeAt(index)] = edits.removeAt(index);
+              _watchBounce();
+              continue;
+            }
+            if (edit.gain?.moves(candidate) ?? true) {
               ordinaryEdits.add(targets[index]);
             }
-            candidate = edit.apply(candidate!);
+            candidate = next;
             if (candidate == null) break;
+            index++;
           }
           if (candidate != null) {
             panRequest = candidate;
@@ -857,7 +1022,8 @@ class MixSettingsCoordinator {
           ? await _rollback(device, checkpoint, superseded)
           : superseded;
     }
-    if (adoptions != _adoptions) {
+    // A Bounce landed, or set out for a track this edits, during the write.
+    if (adoptions != _adoptions || _repository.mixWaitsForBounce(candidate)) {
       return persistent ? await _rollback(device, checkpoint, _stale) : _stale;
     }
     final admitted = _repository.applyMixSettings(candidate);
@@ -937,11 +1103,21 @@ class MixSettingsCoordinator {
     );
   }
 
-  /// Waits for every currently queued final control value. Fails only while
+  /// Waits for every currently queued final control value, and for the Bounce
+  /// some of them wait for. Fails only while
   /// storage does not hold the value a start replays (a failed rollback): an
   /// owed vector or a refused edit leaves storage and the next start in
   /// agreement, as for every settings owner.
   Future<MixSettingsOutcome> flush() async {
+    final result = await _flushEdits();
+    // An exclusive action starts after them, and may ask from inside.
+    if (Zone.current[this] != null) return result;
+    if (!_waitsForBounce && !_puttingIn) return result;
+    await _exclusive(() async {}, recovery: true);
+    return _recovery ?? _applied;
+  }
+
+  Future<MixSettingsOutcome> _flushEdits() async {
     if (_draining case final draining?) await draining;
     if (_savedAdoption != _adoptions) await _startDrain();
     return _recovery ?? _applied;
@@ -956,14 +1132,19 @@ class MixSettingsCoordinator {
   Future<T> _exclusive<T>(
     Future<T> Function() action, {
     bool recovery = false,
+    bool waitForBounce = true,
   }) {
     _exclusiveCount++;
     final result = _exclusiveTail.then((_) async {
-      await flush();
+      await _flushEdits();
+      if (waitForBounce && _waitsForBounce) {
+        await _repository.settleBounce();
+        await _afterBounce();
+      }
       if (!recovery && _recovery != null) {
         throw MixSettingsRecoveryException(_recovery!);
       }
-      return await action();
+      return await runZoned(action, zoneValues: {this: true});
     });
     _exclusiveTail = result.then<void>(
       (_) => _exclusiveCount--,

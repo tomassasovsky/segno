@@ -1905,6 +1905,12 @@ abstract interface class EngineSelectedRender {
   /// The Bounce that owns [channel]'s next Undo step (or Redo step, with
   /// [redo]), or `null` when that step is an ordinary one.
   BounceGroup? bounceGroup({required int channel, required bool redo});
+
+  /// Asks the Bounce, or the Undo or Redo of one, still on its way to track
+  /// [channel] to end without changing any track. Its receipt then reads
+  /// [EngineResult.tracksChanged], or `ok` when it had already gone in.
+  /// [EngineResult.invalid] when none is on its way.
+  EngineResult withdrawBounce({required int channel});
 }
 
 /// Instrument slots (#1197): up to [kMaxInstruments] synthesized mono

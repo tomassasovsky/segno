@@ -131,6 +131,95 @@ void main() {
     expect(engine.snapshot().tracks[0].volume, 0.5);
   });
 
+  group('waiting for the tail of what it replaces', () {
+    late Future<BounceOutcome> outcome;
+
+    // The callback moves no playhead, so the wait lasts until frames pass.
+    setUp(() async {
+      Future<BounceOutcome> bounce({required bool keep}) => repository
+          .bounce(
+            const SelectedRender(sources: {0, 1}, tails: RenderTailRule.cut),
+            destination: 2,
+            keepSources: keep,
+          )
+          .run!
+          .outcome;
+      await repository.settleMixSettings();
+      expect((await bounce(keep: true)).landed, isTrue);
+      expect(repository.setVolume(0.5, channel: 2), EngineResult.ok);
+      expect(
+        repository.setLaneEffects(
+          channel: 2,
+          lane: 0,
+          effects: [BuiltInEffect(type: TrackEffectType.delay)],
+        ),
+        EngineResult.ok,
+      );
+      await repository.settleMixSettings();
+      expect(await repository.settleFxRecipes(), EngineResult.ok);
+      repository
+        ..play()
+        ..play(channel: 1)
+        ..play(channel: 2);
+      await polls();
+      expect(engine.snapshot().tracks[2].state, le.TrackState.playing);
+      outcome = bounce(keep: false);
+      while (engine.snapshot().tracks[2].state == le.TrackState.playing) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    });
+
+    test('an output and another track reach the engine at once', () async {
+      final mix = repository.mixSettingsSnapshot;
+      expect(
+        repository.applyMixSettings(
+          mix.copyWith(
+            trackLevels: {...mix.trackLevels, 4: 0.25},
+            outputSetup: mix.outputSetup.withBus(
+              0,
+              mix.outputSetup.of(0).copyWith(level: 0.4),
+            ),
+          ),
+        ),
+        EngineResult.ok,
+      );
+      expect(await repository.settleMixSettings(), EngineResult.ok);
+      expect(engine.snapshot().tracks[4].volume, 0.25);
+      expect(engine.snapshot().outputLevels.first, closeTo(0.4, 1e-6));
+      // Still on its way.
+      expect(repository.setVolume(0.3, channel: 2), EngineResult.notReady);
+
+      for (var s = 0; s < 9; s++) {
+        engine.pump(frames: 48000);
+      }
+      expect((await outcome).landed, isTrue);
+      final tracks = engine.snapshot().tracks;
+      expect(tracks[2].volume, 1);
+      expect(tracks[4].volume, 0.25);
+      expect(repository.mixSettingsSnapshot.trackLevels[2] ?? 1, 1);
+      expect(repository.laneCount(2), 2);
+    });
+
+    test('a mute and a Clear on its tracks go first', () async {
+      expect(
+        repository.setLaneMute(muted: true, channel: 1, lane: 0),
+        EngineResult.ok,
+      );
+      expect(repository.clear(), EngineResult.ok);
+      expect((await outcome).result, EngineResult.tracksChanged);
+      await polls();
+      final tracks = engine.snapshot().tracks;
+      expect(tracks[0].state, le.TrackState.empty);
+      expect(tracks[1].lanes.first.muted, isTrue);
+      expect(tracks[2].state, le.TrackState.playing);
+      expect(tracks[2].volume, 0.5);
+      expect(repository.undo(), EngineResult.ok);
+      await polls();
+      expectSamples(0, 0, (f) => a[f], 16);
+      expectSamples(1, 0, (f) => b[f], 24);
+    });
+  });
+
   test('the track takes edits, Undo and Record after a Bounce', () async {
     final drive = BuiltInEffect(type: TrackEffectType.drive);
     expect(

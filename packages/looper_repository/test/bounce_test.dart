@@ -273,27 +273,99 @@ void main() {
     final (:outcome) = await parked();
     expect(repo.undo(), EngineResult.notReady);
     expect(repo.redo(), EngineResult.notReady);
-    expect(repo.clear(), EngineResult.notReady);
     expect(repo.peel(), EngineResult.notReady);
     expect(repo.setVolume(0.5, channel: 2), EngineResult.notReady);
-    expect(
-      repo.setLaneMute(muted: true, channel: 2, lane: 0),
-      EngineResult.notReady,
-    );
     expect(
       repo.setLaneEffects(effects: [drive], channel: 2, lane: 0),
       EngineResult.notReady,
     );
-    // A mix edit of another track carries this one's old mix: it waits.
-    expect(repo.setVolume(0.5, channel: 4), EngineResult.notReady);
-    expect(repo.mixSettingsSettled, isFalse);
-    final settled = repo.settleMixSettings();
     engine.answerWithheld();
     expect((await outcome).landed, isTrue);
-    expect(await settled, EngineResult.ok);
-    expect(repo.setVolume(0.5, channel: 4), EngineResult.ok);
-    await repo.settleMixSettings();
     expect(repo.setVolume(0.5, channel: 2), EngineResult.ok);
+  });
+
+  test('a mix edit elsewhere goes in at once and leaves its rows', () async {
+    repo.setVolume(0.5, channel: 2);
+    await repo.settleMixSettings();
+    final (:outcome) = await parked();
+    engine
+      ..publishMixCommands = false
+      ..commandsAreSettled = false;
+    // Sent just before the Bounce lands, confirmed just after.
+    expect(repo.setVolume(0.25, channel: 4), EngineResult.ok);
+    expect(engine.calls.last, 'setMix');
+    engine.answerWithheld();
+    expect((await outcome).landed, isTrue);
+    engine
+      ..publishMixCommands = true
+      ..publishMix()
+      ..commandsAreSettled = true;
+    expect(await repo.settleMixSettings(), EngineResult.ok);
+    final mix = repo.mixSettingsSnapshot;
+    expect(mix.trackLevels[4], 0.25);
+    expect(mix.trackLevels[2] ?? 1, 1);
+    expect(mix.laneCounts[2], 2);
+  });
+
+  test('a mute on one of its tracks goes first', () async {
+    final (:outcome) = await parked();
+    // Nothing to change: the Bounce goes on.
+    expect(
+      repo.setLaneMute(muted: false, channel: 0, lane: 0),
+      EngineResult.ok,
+    );
+    expect(engine.withdrawals, isEmpty);
+    expect(repo.setLaneMute(muted: true, channel: 0, lane: 0), EngineResult.ok);
+    expect(engine.withdrawals, [0]);
+    expect(repo.laneMuted(0, 0), isTrue);
+    engine.answerWithheld();
+    expect((await outcome).result, EngineResult.tracksChanged);
+    expect(repo.laneMuted(0, 0), isTrue);
+    expect(repo.laneCount(2), 1);
+    expect(repo.bounceRevision, 0);
+  });
+
+  test('a Clear on one of its tracks goes first', () async {
+    final (:outcome) = await parked();
+    engine.calls.clear();
+    expect(repo.clear(), EngineResult.ok);
+    expect(engine.withdrawals, [0]);
+    expect(engine.calls.where((c) => c.startsWith('clear')), isEmpty);
+    engine.answerWithheld();
+    expect((await outcome).result, EngineResult.tracksChanged);
+    expect(engine.calls.where((c) => c.startsWith('clear')), hasLength(1));
+  });
+
+  test('a mute too late to go first applies to the result', () async {
+    final (:outcome) = await parked();
+    // The engine has applied it; only its answer is still to be read.
+    engine.answerWithheld();
+    expect(repo.setLaneMute(muted: true, channel: 2, lane: 0), EngineResult.ok);
+    expect((await outcome).landed, isTrue);
+    expect(repo.laneCount(2), 2);
+    expect(repo.laneMuted(2, 0), isTrue);
+  });
+
+  test('a mute before it is sent drops it', () async {
+    engine
+      ..publishMixCommands = false
+      ..commandsAreSettled = false;
+    repo.setVolume(0.5, channel: 4);
+    final outcome = bounce();
+    var refused = false;
+    // Held as soon as the render is done, behind the edit in flight.
+    while (!refused) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      refused = repo.peel() == EngineResult.notReady;
+    }
+    expect(repo.setLaneMute(muted: true, channel: 0, lane: 0), EngineResult.ok);
+    expect(repo.laneMuted(0, 0), isTrue);
+    engine
+      ..publishMixCommands = true
+      ..publishMix()
+      ..commandsAreSettled = true;
+    expect((await outcome).result, EngineResult.tracksChanged);
+    expect(engine.bounces, isEmpty);
   });
 
   test('one applied just before the engine stops is remembered', () async {

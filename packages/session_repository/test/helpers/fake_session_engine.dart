@@ -1208,6 +1208,9 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
   @override
   EngineResult scanBegin({bool rescan = false}) => EngineResult.ok;
   @override

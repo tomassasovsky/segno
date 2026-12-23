@@ -2162,6 +2162,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
 
   @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
+
+  @override
   EngineResult renderCancel() {
     _renderStarted = false;
     return EngineResult.ok;

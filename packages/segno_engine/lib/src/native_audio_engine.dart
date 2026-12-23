@@ -3055,6 +3055,12 @@ class NativeAudioEngine implements AudioEngine {
     }
   }
 
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_bounce_withdraw(_engine, channel));
+  }
+
   // ---- InstrumentHost (#1197) ----
 
   /// The catalogue never changes for a build, so it is read once.

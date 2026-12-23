@@ -2114,6 +2114,20 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   BounceGroup? bounceGroup({required int channel, required bool redo}) =>
       bounceGroups[(channel, redo: redo)];
 
+  /// Tracks named by [withdrawBounce], in order.
+  final List<int> withdrawals = [];
+
+  /// Ends every withheld Bounce unapplied; [answerWithheld] delivers it.
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    withdrawals.add(channel);
+    if (withheldRequests.isEmpty) return EngineResult.invalid;
+    for (final request in withheldRequests) {
+      _fadeResults[request] = EngineResult.tracksChanged;
+    }
+    return EngineResult.ok;
+  }
+
   @override
   void dispose() => calls.add('dispose');
 

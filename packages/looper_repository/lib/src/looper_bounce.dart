@@ -333,6 +333,84 @@ extension _Bounce on LooperRepository {
     }
   }
 
+  /// Whether [next] changes what a track in [_bounceTracks] plays through.
+  bool _changesBounced(_MixIntent next) {
+    final old = _mixIntent();
+    final paired = {...old.input.pairs.keys, ...next.input.pairs.keys}.where(
+      (lower) =>
+          old.input.pairs.containsKey(lower) !=
+          next.input.pairs.containsKey(lower),
+    );
+    return _bounceTracks.any((ch) {
+      final count = next.counts[ch] ?? 1;
+      if (count != (old.counts[ch] ?? 1) ||
+          (next.trackLevels[ch] ?? 1) != (old.trackLevels[ch] ?? 1) ||
+          (next.solos[ch] ?? false) != (old.solos[ch] ?? false)) {
+        return true;
+      }
+      for (var lane = 0; lane < kMaxLanes; lane++) {
+        final key = (ch, lane);
+        final input = next.inputs[key] ?? lane;
+        if (input != (old.inputs[key] ?? lane) ||
+            (next.routes[key] ?? 3) != (old.routes[key] ?? 3) ||
+            next.laneMix(key) != old.laneMix(key) ||
+            next.laneImage(key) != old.laneImage(key) ||
+            lane < count &&
+                paired.any((lower) => input == lower || input == lower + 1)) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  /// The player's Mute or Clear on one of [tracks] goes before a Bounce on
+  /// its way to it: the Bounce ends with [EngineResult.tracksChanged]. False
+  /// when nothing is in the way, and the caller acts now; true when the
+  /// engine has the Bounce, and [act] runs as soon as it answers.
+  bool _goesBeforeBounce(Set<int> tracks, void Function() act) {
+    final held = tracks.where(_bounceTracks.contains).firstOrNull;
+    if (held == null) return false;
+    if (!_bounceSent) {
+      _bounceTracks = const {};
+      return false;
+    }
+    // One that went in just before cannot be withdrawn; [act] then applies to
+    // what it left.
+    _engine.withdrawBounce(channel: held);
+    _afterBounce.add(act);
+    return true;
+  }
+
+  /// [_goesBeforeBounce] for a mute of [lanes], which reads as done at once.
+  /// One that changes nothing leaves the Bounce alone.
+  bool _muteGoesFirst(
+    int channel,
+    List<int> lanes,
+    void Function() act, {
+    required bool muted,
+  }) {
+    if (!_bounceTracks.contains(channel)) return false;
+    if (lanes.every((lane) => laneMuted(channel, lane) == muted)) return true;
+    if (!_goesBeforeBounce({channel}, act)) return false;
+    for (final lane in lanes) {
+      _mutesAfterBounce[(channel, lane)] = muted;
+    }
+    return true;
+  }
+
+  /// Lets the Bounce's tracks go, and does what the player asked meanwhile.
+  void _endBounce() {
+    _bounceSent = false;
+    _bounceTracks = const {};
+    final acts = _afterBounce.toList();
+    _afterBounce.clear();
+    _mutesAfterBounce.clear();
+    for (final act in acts) {
+      act();
+    }
+  }
+
   /// Holds [tracks] for a Bounce and waits for what is still on its way to
   /// them, so the engine and the remembered rig agree on what it replaces.
   Future<EngineResult> _reserveBounce(Set<int> tracks) async {
@@ -356,8 +434,10 @@ extension _Bounce on LooperRepository {
     await _mix.settle();
     final chains = await settleFxRecipes();
     if (generation != _mixGeneration) return EngineResult.notReady;
+    // The player muted or cleared one of them first.
+    if (!identical(_bounceTracks, tracks)) return EngineResult.tracksChanged;
+    // An edit made meanwhile leaves these tracks alone.
     if (_transportReserved ||
-        !_mix.settled ||
         _mix.recoveryRequired ||
         !chains.isOk ||
         _pendingImages.keys.any(tracks.contains)) {
@@ -383,11 +463,11 @@ extension _Bounce on LooperRepository {
     void settle(EngineResult result) {
       if (result.isOk) {
         landed();
-        _bounceTracks = const {};
+        _endBounce();
         _admitRig(release: true);
       } else {
-        _bounceTracks = const {};
         refused?.call();
+        _endBounce();
       }
     }
 
@@ -397,7 +477,11 @@ extension _Bounce on LooperRepository {
       timeout: LooperRepository._bounceTimeout,
       settled: settle,
     );
-    if (!admission.result.isOk) settle(admission.result.toRepo);
+    if (admission.result.isOk) {
+      _bounceSent = _bounceTracks.isNotEmpty;
+    } else {
+      settle(admission.result.toRepo);
+    }
     return outcome;
   }
 

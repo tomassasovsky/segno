@@ -1158,8 +1158,13 @@ extension MidiControlEditing on ControlCubit {
     _syncMidiDurableFx();
   }
 
-  double? _readControlValue(ControlValueTarget target) =>
-      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
+  double? _readControlValue(ControlValueTarget target) => switch (target) {
+    OwnedValueTarget() => _owned.read(target),
+    // A turn builds on the last one, also while a Bounce holds it back.
+    MixValueTarget() =>
+      _mixSettings.waitingValue(target) ?? _live.value(target),
+    _ => _live.value(target),
+  };
 
   bool _controlValueResolves(
     ControlValueTarget target, {
