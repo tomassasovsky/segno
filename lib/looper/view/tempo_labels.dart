@@ -19,3 +19,19 @@ String Function(AppLocalizations l10n)? tempoClearRefusalReason(
   EngineResult.notRunning => (l10n) => l10n.loopTempoClearStopped,
   _ => null,
 };
+
+/// Why the tempo can't move, or what moving it does to the recorded loops;
+/// null while it moves freely.
+String? tempoLockLine(
+  AppLocalizations l10n, {
+  required bool clockOwns,
+  required TempoFollowState follow,
+}) => clockOwns
+    ? l10n.readoutPanelClock
+    : switch (follow) {
+        TempoFollowState.free => null,
+        TempoFollowState.retimes => l10n.readoutPanelRetimes,
+        TempoFollowState.noGrid => l10n.readoutPanelNoGrid,
+        TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
+        TempoFollowState.busy => l10n.readoutPanelBusy,
+      };

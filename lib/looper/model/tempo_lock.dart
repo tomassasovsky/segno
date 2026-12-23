@@ -15,3 +15,10 @@ bool tempoLocked(LooperState state) {
     TempoFollowState.busy => true,
   };
 }
+
+/// Whether the time signature takes no change now: the engine drops one
+/// while a track holds a loop or a count-in runs, also when a new tempo would
+/// retime the loops. A MIDI clock sets only the tempo, so the signature stays
+/// free under it.
+bool signatureLocked(LooperState state) =>
+    state.tempoFollow != TempoFollowState.free;

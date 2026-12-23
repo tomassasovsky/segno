@@ -256,15 +256,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final note = refused != null
         ? tempoClearRefusalReason(refused)?.call(l10n) ??
               l10n.loopTempoClearRefused
-        : tempo.clockOwns
-        ? l10n.readoutPanelClock
-        : switch (tempo.follow) {
-            TempoFollowState.free => null,
-            TempoFollowState.retimes => l10n.readoutPanelRetimes,
-            TempoFollowState.noGrid => l10n.readoutPanelNoGrid,
-            TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
-            TempoFollowState.busy => l10n.readoutPanelBusy,
-          };
+        : tempoLockLine(l10n, clockOwns: tempo.clockOwns, follow: tempo.follow);
     final warns =
         refused != null ||
         (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
