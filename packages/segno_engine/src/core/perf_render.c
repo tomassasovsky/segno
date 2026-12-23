@@ -1904,6 +1904,8 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
                (code == LE_PLOG_REVERSE &&
                 e->cmd.reverse_log.channel == channel) ||
                (code == LE_PLOG_SPEED && e->cmd.speed_log.channel == channel) ||
+               (code == LE_PLOG_HEAD_SPAN &&
+                e->cmd.span_log.channel == channel) ||
                (code == LE_PLOG_CLOCK_SLIP && channel >= 0 && channel < 32 &&
                 (e->cmd.clock_slip_log.turned & (1u << channel)))) {
       w.jumped = 1;

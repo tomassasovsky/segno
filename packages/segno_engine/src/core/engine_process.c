@@ -338,6 +338,14 @@ static void le_perf_pass_unplaced(le_engine* e, le_track* t, uint64_t frame) {
   le_perf_source_lost(e, t, frame);
 }
 
+/* A head that sounds jumped, or took another rate. A stopped one is heard
+ * from its Play, which checks for itself, and a clock slip moves it by a few
+ * frames and is no jump. */
+static void le_perf_head_jumped(le_engine* e, le_track* t, uint64_t frame) {
+  if (load_i32(&t->a_state) != LE_TRACK_PLAYING) return;
+  le_perf_pass_unplaced(e, t, frame);
+}
+
 /* The direction fact (#1162, LE_PLOG_REVERSE): the exact dry index the
  * callback continues from at `frame` (-1 on a reset, which carries no
  * anchor) and the turn window still mixing the old head. */
@@ -537,6 +545,7 @@ static void le_head_follow(le_engine* e, le_track* t, uint64_t frame,
   store_i32(&t->a_head_rate_milli, (int32_t)(rate * 1000.0));
   if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
   le_span_log(e, t, frame, logged, le_head_index(&t->head, pos, len), turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Parks a take's head for a restart at its anchor (#854). Its lap count
@@ -5327,7 +5336,7 @@ static void le_head_set_rate(le_engine* e, le_track* t, double rate,
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_speed_log(e, t, frame, at, turn);
-  le_perf_pass_unplaced(e, t, frame);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* The deferred whole-sample landing (L-D1): a track whose integral-rate
@@ -5360,6 +5369,7 @@ static void le_head_refollow(le_engine* e, le_track* t, uint64_t frame) {
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_span_log(e, t, frame, logged, at, turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Whether a song-tempo change retimes the recorded tracks now (#1179 Part
@@ -5515,6 +5525,7 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
         /* The rate stands, but the index moved: logged all the same. */
         le_span_log(e, t, frame, t->log_play_len,
                     le_head_index(&t->head, pos, len), turn);
+        le_perf_head_jumped(e, t, frame);
       }
       le_head_follow(e, t, frame, turn);
     } else {
@@ -6607,7 +6618,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         /* the integral part: at rate 1 the index itself; at another rate
          * the renderer keeps its own exact fraction when the floors agree */
         le_reverse_log(e, t, frame, (int32_t)cur, turn);
-        if (turned) le_perf_pass_unplaced(e, t, frame);
+        if (turned) le_perf_head_jumped(e, t, frame);
       }
       atomic_store_explicit(&e->receipts[cmd->reverse.slot].result,
                              accepted ? LE_OK : LE_ERR_INVALID,
@@ -12416,7 +12427,6 @@ static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
       t->prev_head.origin = le_head_origin(&t->prev_head, idx[c], pos, len);
     }
     turned |= 1u << c;
-    le_perf_pass_unplaced(e, t, frame);
   }
   e->clock_slips++;
   e->clock_slip_total += s;
@@ -12530,6 +12540,7 @@ static void le_once_rejoin(le_engine* e, uint64_t frame) {
     t->head.origin = le_head_origin(&t->head, at, pos, len);
     if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
     le_span_log(e, t, frame, t->log_play_len, at, turn);
+    le_perf_head_jumped(e, t, frame);
   }
 }
 
