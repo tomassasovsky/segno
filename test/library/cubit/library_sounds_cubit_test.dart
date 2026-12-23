@@ -45,25 +45,48 @@ void main() {
         any(),
         extension: any(named: 'extension'),
       ),
-    ).thenAnswer((_) => onDrive);
+    ).thenAnswer((_) async => onDrive);
   });
 
   tearDown(() => volumes.close());
 
-  test('a file that is not a sound is skipped, the others still read', () {
-    onDrive = {
-      'Warm': jsonEncode(_sound('Warm').toJson()),
-      // A wrong type inside the chain: the parser casts it and throws.
-      'Bad': jsonEncode({
-        'id': 'b',
-        'name': 'Bad',
-        'isRack': false,
-        'chain': '[{"type":"x"}]',
-      }),
-      'Broken': '{not json',
-    };
-    final cubit = LibrarySoundsCubit(storage: storage)..readDrive();
-    expect(cubit.state.onDrive.map((s) => s.name), ['Warm']);
+  test(
+    'a file that is not a sound is skipped, the others still read',
+    () async {
+      onDrive = {
+        'Warm': jsonEncode(_sound('Warm').toJson()),
+        // A wrong type inside the chain: the parser casts it and throws.
+        'Bad': jsonEncode({
+          'id': 'b',
+          'name': 'Bad',
+          'isRack': false,
+          'chain': '[{"type":"x"}]',
+        }),
+        'Broken': '{not json',
+      };
+      final cubit = LibrarySoundsCubit(storage: storage);
+      await cubit.readDrive();
+      expect(cubit.state.onDrive.map((s) => s.name), ['Warm']);
+    },
+  );
+
+  test('a slow drive that is gone does not show its sounds on the next '
+      'one', () async {
+    final slow = Completer<Map<String, String>>();
+    when(
+      () =>
+          storage.readDriveTexts(1, any(), extension: any(named: 'extension')),
+    ).thenAnswer((_) => slow.future);
+    final cubit = LibrarySoundsCubit(storage: storage);
+    addTearDown(cubit.close);
+    final first = cubit.readDrive();
+    expect(cubit.state.drive, 1);
+    current = [_volume(2)];
+    await cubit.readDrive();
+    slow.complete({'Warm': jsonEncode(_sound('Warm').toJson())});
+    await first;
+    expect(cubit.state.drive, 2);
+    expect(cubit.state.onDrive, isEmpty);
   });
 
   test('counts the sounds the copy wrote', () async {
@@ -78,7 +101,8 @@ void main() {
     ).thenAnswer((call) async {
       written = call.positionalArguments[2] as Map<String, String>;
     });
-    final cubit = LibrarySoundsCubit(storage: storage)..readDrive();
+    final cubit = LibrarySoundsCubit(storage: storage);
+    await cubit.readDrive();
     await cubit.copyToDrive([_sound('A:B'), _sound('A/B'), _sound('.Lofi')]);
     expect(written!.keys, ['A-B', 'A-B (2)', '.Lofi']);
     expect(cubit.state.copy, LibrarySoundsCopy.copied);

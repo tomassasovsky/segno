@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/interface_inputs_cubit.dart';
+import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/audio_setup/view/input_meter.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/level_labels.dart';
@@ -116,14 +117,9 @@ class _InputDetailState extends State<InputDetail> {
           expectedLifetime: lifetime,
           onResult: (value) => result = value,
         );
-        return switch (result) {
-          AliasRenameResult.applied => null,
-          AliasRenameResult.refused => l10n.routingNameChangedDevice,
-          AliasRenameResult.storageFailed => l10n.routingNameSaveFailed,
-          AliasRenameResult.recoveryRequired =>
-            l10n.routingNameRecoveryRequired,
-          null => l10n.routingNameSaveFailed,
-        };
+        return l10n.aliasRenameProblem(
+          result ?? AliasRenameResult.storageFailed,
+        );
       },
     );
   }

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
@@ -46,9 +48,11 @@ class BoardEdits extends ChangeNotifier {
   final InputsCubit _inputs;
   final void Function(FxEditResult result) _report;
 
-  final List<({BoardPlaceShown at, FutureOr<void> Function() back})> _steps =
-      [];
+  final List<_Step> _steps = [];
   bool _gone = false;
+
+  /// Which run of steps is kept: [forget] starts another.
+  int _life = 0;
 
   /// The board the player is looking at, which an undo returns to.
   late BoardPlaceShown here;
@@ -59,24 +63,35 @@ class BoardEdits extends ChangeNotifier {
   /// The board the next undo is about.
   BoardPlaceShown? get undoAt => _steps.lastOrNull?.at;
 
-  /// Takes back the last edit.
+  /// Takes back the last edit. One that is refused stays to be tried again,
+  /// once: whatever it was about can be gone, and must not hold the ones
+  /// before it.
   Future<void> undo() async {
     if (_steps.isEmpty) return;
     final step = _steps.removeLast();
+    final (place, life) = (_steps.length, _life);
     notifyListeners();
-    await step.back();
+    if (await step.back() || step.refused || _gone || life != _life) return;
+    _steps.insert(math.min(place, _steps.length), (
+      at: step.at,
+      back: step.back,
+      refused: true,
+    ));
+    notifyListeners();
   }
 
   /// Forgets every step: another session or another engine is on.
   void forget() {
+    _life++;
     if (_steps.isEmpty) return;
     _steps.clear();
     notifyListeners();
   }
 
-  void _push(FutureOr<void> Function() back, {BoardPlaceShown? at}) {
+  /// Adds a step. [back] answers whether it was let through.
+  void _push(FutureOr<bool> Function() back, {BoardPlaceShown? at}) {
     if (_gone) return;
-    _steps.add((at: at ?? here, back: back));
+    _steps.add((at: at ?? here, back: back, refused: false));
     if (_steps.length > most) _steps.removeAt(0);
     notifyListeners();
   }
@@ -87,8 +102,11 @@ class BoardEdits extends ChangeNotifier {
     super.dispose();
   }
 
-  void _say(FxEditResult result) {
+  /// Tells the player about [result], and answers whether it was let through.
+  bool _say(FxEditResult result) {
     if (!_gone) _report(result);
+    return result.status != FxEditStatus.refused &&
+        result.status != FxEditStatus.overBudget;
   }
 
   Future<FxEditResult> _chain(
@@ -153,10 +171,10 @@ class BoardEdits extends ChangeNotifier {
     if (!into.committed || arrived == null) return null;
     final left = out?.before;
     _push(() async {
-      if (left != null) {
-        _say(await _fx.restoreChain(home.address!, left));
-      }
-      _say(await _fx.restoreChain(slot.destination.address!, arrived));
+      final back =
+          left == null || _say(await _fx.restoreChain(home.address!, left));
+      return _say(await _fx.restoreChain(slot.destination.address!, arrived)) &&
+          back;
     }, at: at);
     return into.groupId;
   }
@@ -208,12 +226,12 @@ class BoardEdits extends ChangeNotifier {
       );
     }
     if (back.isEmpty) return;
-    _push(() {
-      for (final undo in back) {
-        _say(undo());
-      }
-    });
+    _push(() => _all([for (final undo in back) () => _say(undo())]));
   }
+
+  /// Does every one of [undos], and answers whether all were let through.
+  static bool _all(List<bool Function()> undos) =>
+      undos.fold(true, (all, undo) => undo() && all);
 
   bool _chainOn(FxAddress address) => address.stage == FxStage.input
       ? _monitors.state.forInput(address.index).chainEnabled
@@ -230,18 +248,17 @@ class BoardEdits extends ChangeNotifier {
       if (result.committed) changed.add(address);
     }
     if (changed.isEmpty) return;
-    _push(() {
-      for (final address in changed) {
-        _say(_fx.setChainEnabled(address, enabled: !on));
-      }
-    });
+    _push(
+      () => _all([
+        for (final address in changed)
+          () => _say(_fx.setChainEnabled(address, enabled: !on)),
+      ]),
+    );
   }
 
   /// Sets control [param] of [slotId]. [keepParams] makes it a step.
-  void setParam(FxDestination home, String slotId, int param, double value) {
-    final result = _fx.setParameter(home.address!, slotId, param, value);
-    if (result.status != FxEditStatus.stale) _say(result);
-  }
+  void setParam(FxDestination home, String slotId, int param, double value) =>
+      _say(_fx.setParameter(home.address!, slotId, param, value));
 
   /// Puts pedal [slotId], now [pedal], back to how it comes, as one step.
   void reset(FxDestination home, String slotId, TrackEffect pedal) {
@@ -261,11 +278,13 @@ class BoardEdits extends ChangeNotifier {
     String slotId,
     Map<int, double> before, {
     BoardPlaceShown? at,
-  }) => _push(() {
-    for (final MapEntry(:key, :value) in before.entries) {
-      setParam(home, slotId, key, value);
-    }
-  }, at: at);
+  }) => _push(
+    () => _all([
+      for (final MapEntry(:key, :value) in before.entries)
+        () => _say(_fx.setParameter(home.address!, slotId, key, value)),
+    ]),
+    at: at,
+  );
 
   /// Sets the level of [spot], as the setting's own number.
   void setLevel(SoundSpot spot, double value) {
@@ -292,7 +311,10 @@ class BoardEdits extends ChangeNotifier {
   /// Keeps [before], the level of [spot] when a turn began, as one step, of
   /// the board [at] when that is no longer the one on show.
   void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) =>
-      _push(() => setLevel(spot, before), at: at);
+      _push(() {
+        setLevel(spot, before);
+        return true;
+      }, at: at);
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
   /// An input that was never heard is heard from then on.
@@ -305,19 +327,22 @@ class BoardEdits extends ChangeNotifier {
         destination.index,
       _ => null,
     };
-    _outputs(spot, mask);
-    if (silent != null) {
-      unawaited(_monitors.setMode(silent, MonitorMode.on));
+    _outputs(spot, mask, hear: true);
+    // Not let through: the inputs were not restored, and are not edited.
+    if (silent != null &&
+        _monitors.state.forInput(silent).mode == MonitorMode.off) {
+      return;
     }
     _push(() {
       _outputs(spot, before);
       if (silent != null) {
         unawaited(_monitors.setMode(silent, MonitorMode.off));
       }
+      return true;
     });
   }
 
-  void _outputs(SoundSpot spot, int mask) {
+  void _outputs(SoundSpot spot, int mask, {bool hear = false}) {
     switch (spot) {
       case PlayerSpot(player: SoundPlayer.backing):
         _backing.setOutput(mask);
@@ -326,7 +351,9 @@ class BoardEdits extends ChangeNotifier {
       case ChainSpot(:final destination):
         switch (destination.kind) {
           case FxDestinationKind.liveInput:
-            unawaited(_monitors.setOutputMask(destination.index, mask));
+            unawaited(
+              _monitors.setOutputMask(destination.index, mask, hear: hear),
+            );
           case FxDestinationKind.recordedTrack:
             _looper.add(LooperTrackOutputChanged(destination.index, mask));
           case FxDestinationKind.output:
@@ -340,7 +367,11 @@ class BoardEdits extends ChangeNotifier {
     final before = _monitors.state.forInput(input).mode;
     if (before == mode) return;
     unawaited(_monitors.setMode(input, mode));
-    _push(() => unawaited(_monitors.setMode(input, before)));
+    if (_monitors.state.forInput(input).mode != mode) return;
+    _push(() {
+      unawaited(_monitors.setMode(input, before));
+      return true;
+    });
   }
 
   /// Records [input] into [channel], or no longer.
@@ -349,14 +380,66 @@ class BoardEdits extends ChangeNotifier {
     void set({required bool to}) =>
         _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
     set(to: on);
-    _push(() => set(to: !on));
+    _push(() {
+      set(to: !on);
+      return true;
+    });
   }
 
-  /// Calls [input] [name].
-  void rename(int input, String name) {
+  /// Names [input] after what is plugged into it, one of the names on offer.
+  Future<void> plugged(int input, String name) async {
+    final lifetime = _inputs.state.lifetime;
+    final result = await rename(input, name, lifetime: lifetime);
+    if (result == AliasRenameResult.applied) return;
+    _say(const FxEditResult(FxEditStatus.refused));
+  }
+
+  /// Calls [input] [name], on the device of [lifetime], and answers how that
+  /// went. Only a name that was saved is a step.
+  Future<AliasRenameResult> rename(
+    int input,
+    String name, {
+    required int lifetime,
+  }) async {
+    final at = here;
     final before = _inputs.state.names[input] ?? '';
-    if (before == name) return;
-    unawaited(_inputs.rename(input, name));
-    _push(() => unawaited(_inputs.rename(input, before)));
+    if (before == name) return AliasRenameResult.applied;
+    final result = await _rename(input, name, lifetime);
+    if (result == AliasRenameResult.applied) {
+      _push(() async {
+        final back = await _rename(input, before, lifetime);
+        return _say(
+          FxEditResult(
+            back == AliasRenameResult.applied
+                ? FxEditStatus.applied
+                : FxEditStatus.refused,
+          ),
+        );
+      }, at: at);
+    }
+    return result;
+  }
+
+  Future<AliasRenameResult> _rename(
+    int input,
+    String name,
+    int lifetime,
+  ) async {
+    var result = AliasRenameResult.storageFailed;
+    await _inputs.rename(
+      input,
+      name,
+      expectedLifetime: lifetime,
+      onResult: (value) => result = value,
+    );
+    return result;
   }
 }
+
+/// One edit to take back: the board it was on, how, and whether it was
+/// refused once already.
+typedef _Step = ({
+  BoardPlaceShown at,
+  FutureOr<bool> Function() back,
+  bool refused,
+});

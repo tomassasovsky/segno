@@ -387,8 +387,9 @@ class InputMixTab extends StatelessWidget {
               child: _PlaysThrough(
                 key: const Key('edit_plays_through'),
                 mask: mask,
-                onMask: (next) =>
-                    unawaited(monitors.setOutputMask(input, next)),
+                onMask: (next) => unawaited(
+                  monitors.setOutputMask(input, next, hear: next & ~mask != 0),
+                ),
               ),
             ),
           ],
@@ -500,7 +501,13 @@ class OutputMixTab extends StatelessWidget {
                 ('input', input),
                 l10n.inputName(inputNames, input, sources: rig.sources),
                 liveMasks[i],
-                (mask) => unawaited(monitors.setOutputMask(input, mask)),
+                (mask) => unawaited(
+                  monitors.setOutputMask(
+                    input,
+                    mask,
+                    hear: mask & ~liveMasks[i] != 0,
+                  ),
+                ),
               ),
             for (final (i, channel) in rig.channels.indexed)
               sent(

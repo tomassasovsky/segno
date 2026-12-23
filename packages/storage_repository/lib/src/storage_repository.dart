@@ -994,7 +994,7 @@ class StorageRepository implements ActiveOperationSource {
 
   /// The text files in [folder] on the readable drive [generation] whose
   /// names end in [extension], by their name without it ([DriveTexts.read]).
-  Map<String, String> readDriveTexts(
+  Future<Map<String, String>> readDriveTexts(
     int generation,
     String folder, {
     required String extension,

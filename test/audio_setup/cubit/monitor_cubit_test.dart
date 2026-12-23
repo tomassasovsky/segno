@@ -1363,6 +1363,25 @@ void main() {
     );
 
     blocTest<MonitorCubit, MonitorState>(
+      'an output chosen for an input that was never heard is heard, and one '
+      'taken away is not',
+      build: build,
+      act: (cubit) async {
+        await cubit.setMode(0, MonitorMode.off);
+        await cubit.setMode(1, MonitorMode.off);
+        await cubit.setOutputMask(0, 0x2);
+        await cubit.setOutputMask(1, 0x2, hear: true);
+      },
+      verify: (cubit) async {
+        expect(cubit.state.forInput(0).mode, MonitorMode.off);
+        expect(cubit.state.forInput(1).mode, MonitorMode.on);
+        verify(
+          () => repository.setMonitorInputMode(input: 1, mode: MonitorMode.on),
+        ).called(1);
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
       'setVolume updates, applies, and persists the gain',
       build: build,
       act: (cubit) async {
