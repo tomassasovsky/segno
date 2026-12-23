@@ -4105,14 +4105,13 @@ class LooperRepository {
       // The Post entries this press's lanes would run live, lane by lane.
       final pressCharges = <FxAddress, List<TrackEffect>>{};
       // One take waits for a sound at a time (SEG-258): the engine drops the
-      // others' waits when it takes this press, so they charge nothing.
+      // other's wait when it takes this press, so that take charges nothing.
       final leaving = {
         if (_recordStart.live.soundStart)
-          for (final other in _pendingImages.keys)
+          for (final (other, track) in snapshot.tracks.indexed)
             if (other != channel &&
-                other < snapshot.tracks.length &&
-                snapshot.tracks[other].state == engine.TrackState.empty &&
-                snapshot.tracks[other].pendingLaunch == null)
+                track.state == engine.TrackState.empty &&
+                ArmTrigger.fromCode(track.pendingTrigger) == ArmTrigger.sound)
               other,
       };
       try {
