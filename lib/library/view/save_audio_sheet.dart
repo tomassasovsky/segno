@@ -79,6 +79,18 @@ class SaveAudioSheet extends StatelessWidget {
   /// The track names, by channel.
   final List<String> trackNames;
 
+  /// Closes this sheet with the saved [path], whatever stands over it. One
+  /// already on its way out closes nothing.
+  static void _close(BuildContext context, String? path) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.of(context).pop(path);
+    } else {
+      Navigator.of(context).removeRoute(route, path);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -90,48 +102,52 @@ class SaveAudioSheet extends StatelessWidget {
     return BlocListener<SaveAudioCubit, SaveAudioState>(
       listenWhen: (previous, current) =>
           previous.savedPath != current.savedPath,
-      listener: (context, state) => Navigator.of(context).pop(state.savedPath),
-      child: LibraryAudioSheet(
-        key: const Key('save_audio_sheet'),
-        title: l10n.librarySaveAudio,
-        foot: [
-          SetupButton(
-            key: const Key('save_audio_cancel'),
-            label: l10n.cancel,
-            // While it saves, Cancel stops the save and keeps the choices.
-            onTap: saving ? cubit.cancel : () => Navigator.of(context).pop(),
-          ),
-          const Spacer(),
-          SetupButton(
-            key: const Key('save_audio_start'),
-            primary: true,
-            label: l10n.librarySaveAudio,
-            onTap: ready
-                ? () => unawaited(
-                    cubit.save(purpose: l10n.librarySaveAudioPurpose(name)),
-                  )
-                : null,
-          ),
-        ],
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SaveAudioIntro(),
-            const SizedBox(height: 14),
-            SaveAudioTracks(trackNames: trackNames),
-            const SizedBox(height: 28),
-            const SaveAudioLength(),
-            const SizedBox(height: 14),
-            const SaveAudioEffects(),
-            const SizedBox(height: 14),
-            const SaveAudioName(),
-            const SizedBox(height: 28),
-            SizedBox(
-              key: const Key('save_audio_lines'),
-              height: 116,
-              child: SaveAudioLines(trackNames: trackNames),
+      listener: (context, state) => _close(context, state.savedPath),
+      // Leaving stops the save at once, not once the sheet has faded out.
+      child: PopScope(
+        onPopInvokedWithResult: (_, _) => cubit.cancel(),
+        child: LibraryAudioSheet(
+          key: const Key('save_audio_sheet'),
+          title: l10n.librarySaveAudio,
+          foot: [
+            SetupButton(
+              key: const Key('save_audio_cancel'),
+              label: l10n.cancel,
+              // While it saves, Cancel stops the save and keeps the choices.
+              onTap: saving ? cubit.cancel : () => Navigator.of(context).pop(),
+            ),
+            const Spacer(),
+            SetupButton(
+              key: const Key('save_audio_start'),
+              primary: true,
+              label: l10n.librarySaveAudio,
+              onTap: ready
+                  ? () => unawaited(
+                      cubit.save(purpose: l10n.librarySaveAudioPurpose(name)),
+                    )
+                  : null,
             ),
           ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SaveAudioIntro(),
+              const SizedBox(height: 14),
+              SaveAudioTracks(trackNames: trackNames),
+              const SizedBox(height: 28),
+              const SaveAudioLength(),
+              const SizedBox(height: 14),
+              const SaveAudioEffects(),
+              const SizedBox(height: 14),
+              const SaveAudioName(),
+              const SizedBox(height: 28),
+              SizedBox(
+                key: const Key('save_audio_lines'),
+                height: 116,
+                child: SaveAudioLines(trackNames: trackNames),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1267,9 +1267,19 @@ static void le_render_unit(le_render_job* j) {
   if (j->pass < j->passes) return;
   if (j->req.target == LE_RENDER_TARGET_FILE) {
     j->wav_open = 0;
-    if (!le_wav_seal(&j->wav, 1) || !le_wav_publish(j->part_path, j->path)) {
+    const int sealed = le_wav_seal(&j->wav, 1);
+    /* The seal and the publish each wait for the disk, so a cancel can land
+     * during either: it leaves no file, as one mid-render does. */
+    const int kept =
+        sealed && !atomic_load_explicit(&j->a_cancel, memory_order_acquire);
+    if (!kept || !le_wav_publish(j->part_path, j->path)) {
       remove(j->part_path);
       le_render_worker_fail(j, LE_ERR_DEVICE);
+      return;
+    }
+    if (atomic_load_explicit(&j->a_cancel, memory_order_acquire)) {
+      remove(j->path);
+      le_render_worker_fail(j, LE_ERR_INVALID);
       return;
     }
   }

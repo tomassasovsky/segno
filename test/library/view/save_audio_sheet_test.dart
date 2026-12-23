@@ -119,6 +119,26 @@ void main() {
     expect(sheet, findsNothing);
   });
 
+  testWidgets('a save that ends as the sheet is dismissed leaves the Library '
+      'open and no file', (tester) async {
+    final rig = SaveAudioRig();
+    when(rig.job.cancel).thenReturn(null);
+    await rig.pump(tester, storage: drive);
+    await pressKey(tester, 'library_save_audio');
+    await pressKey(tester, 'save_audio_start');
+
+    await tester.tapAt(const Offset(200, 900));
+    await tester.pump(const Duration(milliseconds: 20));
+    rig.outcome.complete(const RenderOutcome(result: EngineResult.ok));
+    await tester.pumpAndSettle();
+
+    verify(rig.job.cancel).called(greaterThan(0));
+    verify(() => rig.performance.deleteSavedAudio('/saved/Evening loop.wav'))
+        .called(1);
+    expect(sheet, findsNothing);
+    expect(find.byKey(const Key('library_page')), findsOneWidget);
+  });
+
   testWidgets('leaving the Library cancels the save', (tester) async {
     final rig = SaveAudioRig();
     await rig.pump(tester, storage: drive);
@@ -128,7 +148,7 @@ void main() {
     Navigator.of(tester.element(sheet)).popUntil((route) => route.isFirst);
     await tester.pumpAndSettle();
 
-    verify(rig.job.cancel).called(1);
+    verify(rig.job.cancel).called(greaterThan(0));
   });
 
   testWidgets('names what the file leaves out', (tester) async {
