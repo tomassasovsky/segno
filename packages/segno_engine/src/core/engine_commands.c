@@ -1482,16 +1482,21 @@ void le_engine_drain_events(le_engine* engine) {
     le_apply_queued_undo(engine, ch);
   }
   /* #595: post-drain trailing-lane reclaim. An un-route latched
-   * pending_lane_trim; now that this drain follows the audio thread applying
-   * the block's commands, every un-routed lane's routing is published, so one
+   * pending_lane_trim; once the audio thread has published the last posted
+   * routing command, every un-routed lane's routing is visible, so one
    * trim pass (unrouted_lane == -1, judging purely by published routing) frees
    * the whole trailing run a burst of un-routes left stranded — the immediate
    * trim in le_engine_set_lane_input could only reclaim the last of the burst.
-   * A refused structural admission remains pending for the next drain. */
-  for (int32_t ch = 0; ch < engine->track_count; ++ch) {
-    if (!engine->tracks[ch].pending_lane_trim) continue;
-    engine->tracks[ch].pending_lane_trim =
-        !le_trim_trailing_lanes(engine, ch, -1);
+   * A drain before that (the snapshot poll) leaves it pending (SEG-27), and so
+   * does a refused structural admission. */
+  if (engine->input_routing_command <=
+      atomic_load_explicit(&engine->a_commands_published,
+                           memory_order_acquire)) {
+    for (int32_t ch = 0; ch < engine->track_count; ++ch) {
+      if (!engine->tracks[ch].pending_lane_trim) continue;
+      engine->tracks[ch].pending_lane_trim =
+          !le_trim_trailing_lanes(engine, ch, -1);
+    }
   }
   /* Loop-stage wet cache (FX v3 part 2): one scheduler pass per drain —
    * collect finished renders, publish [B5], chunked enqueue copies,

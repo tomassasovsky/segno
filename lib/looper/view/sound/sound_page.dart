@@ -14,6 +14,7 @@ import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/still_picture.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -1725,7 +1726,9 @@ class _Floor extends StatelessWidget {
   const new();
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
+  Widget build(BuildContext context) => StillPicture(
+    look: context.soundBoardPalette,
+    soft: true,
     child: CustomPaint(
       painter: _FloorPainter(soundBoardPalette: context.soundBoardPalette),
     ),

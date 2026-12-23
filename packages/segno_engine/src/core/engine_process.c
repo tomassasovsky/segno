@@ -3477,6 +3477,7 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
        * slots (sized for the previous loop) are dropped; control reclaimed
        * them when it posted this command/arm. */
       le_start_capture_shadows(t);
+      e->heard_pass[ch].fresh = 1; /* its image starts on its own source */
       /* First record overall (no master yet) defines the master loop; otherwise
        * the new track records freely from the loop top. Both are RECORDING,
        * distinguished by clock.length. */
