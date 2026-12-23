@@ -580,19 +580,21 @@ writes `finalized: true`, on a background isolate:
 
 - **How much counts.** At a Stop (the drain has just stopped, in this boot)
   every whole frame the files hold. At recovery after a crash, the same only
-  when the trust rule above holds (recovery runs only for takes under the
-  Internal exports root and this build has no mirror, so: the newest slot's
+  when the trust rule above holds for a take on Internal (the newest slot's
   `boot_id` is this boot and its `volume_generation` is -1); otherwise only
-  the checkpoint's per-stream frames. A take recorded to a USB drive is not
-  recovered yet; that is Part 10, which also records the drive's
-  generation. A take with no valid slot (cut in its first five seconds) has
+  the checkpoint's per-stream frames. A take on a USB drive counts only
+  those, always (see "A take on a USB drive"). A take with no valid slot (cut in its first five seconds) has
   nothing better than its files, and they count. A part counts only while
   its header reads as this take's (`take_id`, stream, index, format); the
   first one that does not ends its stream, and it is never touched.
 - **Every stream ends together**, at the fewest frames any stream with a
   part holds, the raw inputs' included. A stream with no part of the take is left out rather than
   shortening the others to nothing.
-- **Sealing.** Parts past that frame are deleted. The last kept part of each
+- **Sealing.** At a Stop, parts past that frame are deleted. A recovery
+  deletes nothing: before it cuts anything, it copies the audio past that
+  frame, as playable parts, and the whole `events.log` when it is to be cut,
+  into the take's `after-checkpoint/` folder, and moves whole parts there. If
+  the volume has no room for the copy, the take is left as it is. The last kept part of each
   stream is truncated to its share, its RIFF and data sizes patched, and its
   `sha256` and `overs` computed from what it now holds. A part the drain
   sealed with exactly these contents (the sidecar's record at a Stop, the
@@ -621,5 +623,17 @@ writes `finalized: true`, on a background isolate:
   take, a stream the slot does not list when only the slot is trusted, or a
   sidecar with no `take_id` beside part files. A sidecar with no
   `take_id` and no part (a take that captured no audio) finalizes as it was.
+- **A take on a USB drive** (SEG-58). From its arm until its finalized
+  manifest is durable, Internal keeps `exports/.takes/<take_id>/`: the copy of
+  the checkpoint slots, and `drive.json` with the drive's `fingerprint`
+  (serial and filesystem id), its `label`, and the take's `path` on it. When a
+  drive with that fingerprint is mounted for writing, at a start or on a plug,
+  the take is finalized there without asking, from Internal's slots. Before
+  any file is changed, each part the checkpoint names must be there with this
+  take's id and hold its frames, and each sealed one must match its `sha256`.
+  Anything else (another take in its place, a missing or changed part) leaves
+  the drive as it is, and it is tried again the next time the drive is
+  mounted. The folder on Internal goes once the take is finalized. A take
+  pulled before its first checkpoint counts its files, as on Internal.
 - A capture converted from raw streams (`converted_from_raw: true`, below)
   is already sealed and is kept as converted.

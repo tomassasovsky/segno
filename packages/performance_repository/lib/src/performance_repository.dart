@@ -16,6 +16,7 @@ import 'package:daw_export/daw_export.dart'
         liveProjectInfoFolder;
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/src/drive_take.dart';
 import 'package:performance_repository/src/engine_contract.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
 import 'package:performance_repository/src/models/arm_refusal.dart';
@@ -463,12 +464,16 @@ class PerformanceRepository {
   /// [armedDirectory] stays the truth of where it went. [scope] is where the
   /// take's `capture` guard is held, so the guard table can refuse an eject
   /// or a copy on that volume while it records: a removable [root] must come
-  /// with that volume's scope.
+  /// with that volume's scope. [drive] is that volume: Internal remembers the
+  /// take until it is finalized there, so a take the drive is pulled under,
+  /// or that a power cut ends, is finished when the same drive comes back
+  /// ([recoverDriveTakes]).
   Future<EngineResult> arm({
     PerformanceChains chains = const PerformanceChains(),
     PerformanceNames names = const PerformanceNames(),
     String? root,
     GuardScope scope = const GuardScope.internal(),
+    RecordingDrive? drive,
   }) async {
     // A take being finalized still owns its directory until the finalize
     // returns: that is a take being saved, not the same press arriving
@@ -485,7 +490,13 @@ class PerformanceRepository {
     final finished = Completer<void>();
     _armFinished = finished;
     try {
-      return await _armGated(chains, names, root: root, scope: scope);
+      return await _armGated(
+        chains,
+        names,
+        root: root,
+        scope: scope,
+        drive: drive,
+      );
     } finally {
       _armInFlight = false;
       _armFinished = null;
@@ -505,6 +516,7 @@ class PerformanceRepository {
     PerformanceNames names, {
     required String? root,
     required GuardScope scope,
+    required RecordingDrive? drive,
   }) async {
     final under = root ?? await _exportsRoot();
     final base = performanceSlug(_now());
@@ -592,6 +604,9 @@ class PerformanceRepository {
     // The take's identity (#1198): random, minted before any audio exists,
     // and written into every part's `sgno` chunk by the drain.
     final takeId = _mintTakeId();
+    final driveTake = drive == null
+        ? null
+        : await _rememberDriveTake(drive, _hex(takeId), dir);
     // The reserve is Internal's (#1198); a removable volume keeps none
     // (#1177), so a take there stops only when its writes fail.
     final result = _engine
@@ -599,6 +614,7 @@ class PerformanceRepository {
           PerfTarget(
             captureDir: dir,
             takeId: takeId,
+            mirrorDir: driveTake?.directory,
             reserveBytes: root == null ? _reserveBytes : null,
             idleStopSeconds: idleStopAfter.inSeconds,
             maxSeconds: longestTake.inSeconds,
@@ -607,6 +623,7 @@ class PerformanceRepository {
         .toRepo;
     if (!result.isOk) {
       _releaseCaptureGuard();
+      driveTake?.forget();
       final created = Directory(dir);
       if (created.existsSync()) created.deleteSync(recursive: true);
       return result;
@@ -827,6 +844,20 @@ class PerformanceRepository {
         ),
       );
 
+  /// [_disarmSnapshot], or null when the take's directory is gone: the drive
+  /// was pulled. The loops then have nowhere to go, and the take must still
+  /// stop; what reached the drive is finished when it comes back.
+  PerformanceDisarmSnapshot? _disarmSnapshotUnlessGone(String dir) {
+    bool gone() => !Directory(dir).existsSync();
+    if (gone()) return null;
+    try {
+      return _disarmSnapshot(dir);
+    } on FileSystemException {
+      if (gone()) return null;
+      rethrow;
+    }
+  }
+
   Future<EngineResult> _finalizeArmed(
     String dir, {
     bool sessionChange = false,
@@ -834,10 +865,10 @@ class PerformanceRepository {
     // Set before the status is published: the recorder reads it there.
     _endedBySessionChange = sessionChange;
     _setStatus(PerformanceCaptureStatus.finalizing);
-    final PerformanceDisarmSnapshot disarmSnapshot;
+    final PerformanceDisarmSnapshot? disarmSnapshot;
     final EngineResult result;
     try {
-      disarmSnapshot = _disarmSnapshot(dir);
+      disarmSnapshot = _disarmSnapshotUnlessGone(dir);
       result = _engine.perfDisarm().toRepo;
     } on Object {
       // The lanes could not be exported, or the engine's disarm threw:
@@ -950,6 +981,94 @@ class PerformanceRepository {
     disarmSnapshot: null,
     live: false,
   );
+
+  // ---- takes on a USB drive (SEG-58) --------------------------------------
+
+  /// Remembers the take about to be recorded to [dir] on [drive]. Null when
+  /// Internal cannot hold the note (it is full): the take is recorded all the
+  /// same, and only a pull would leave it unfinished.
+  Future<DriveTake?> _rememberDriveTake(
+    RecordingDrive drive,
+    String takeId,
+    String dir,
+  ) async {
+    try {
+      return DriveTake.create(
+        await _exportsRoot(),
+        takeId: takeId,
+        drive: drive,
+        take: dir,
+        io: _io,
+      );
+    } on Exception catch (error) {
+      _warn(dir, 'cannot be recovered if its drive goes: $error');
+      return null;
+    }
+  }
+
+  Future<void> _forgetDriveTake(String takeId) async {
+    final takes = Directory('${await _exportsRoot()}/${DriveTake.folder}');
+    final note = Directory('${takes.path}/$takeId');
+    try {
+      if (note.existsSync()) note.deleteSync(recursive: true);
+    } on FileSystemException {
+      return; // forgotten when its drive is next seen
+    }
+  }
+
+  /// Whether a take is still to be finished on the drive [fingerprint].
+  Future<bool> hasDriveTakes(String fingerprint) async =>
+      DriveTake.on(await _exportsRoot(), fingerprint).isNotEmpty;
+
+  /// Finishes, where they are, the takes that were being recorded to [drive]
+  /// when it was pulled or the power was cut. [drive] must be mounted for
+  /// writing, and the caller holds it for the call.
+  ///
+  /// A take is known by the drive's fingerprint and by the id in every part,
+  /// and ends at the last checkpoint Internal holds. Audio past it is kept in
+  /// the take's `after-checkpoint` folder. A take that is not there, or whose
+  /// parts are not what was recorded, is left exactly as it is, and tried
+  /// again when the drive next comes back. Nothing on the drive is deleted.
+  ///
+  /// Returns false when a take, a finalize or a render has the engine: ask
+  /// again later.
+  Future<bool> recoverDriveTakes(RecordingDrive drive) async {
+    for (final take in DriveTake.on(await _exportsRoot(), drive.fingerprint)) {
+      if (_armedDir != null || _armInFlight || armBusy != null) return false;
+      final dir = '${drive.mountPoint}/${take.path}';
+      if (!Directory(dir).existsSync()) {
+        _warn(dir, 'not recovered: it is not on its drive');
+        continue;
+      }
+      try {
+        if (!_finishedOnDrive(dir, take.takeId)) {
+          await _finalize(
+            dir,
+            armSnapshot: null,
+            disarmSnapshot: null,
+            live: false,
+            onDrive: take,
+          );
+        }
+        if (_finishedOnDrive(dir, take.takeId)) take.forget();
+      } on Object catch (error) {
+        _warn(dir, 'not recovered, and left as it is: $error');
+      }
+    }
+    return true;
+  }
+
+  /// Whether [dir] holds the take [takeId], finalized.
+  bool _finishedOnDrive(String dir, String takeId) {
+    try {
+      final json = jsonDecode(File('$dir/$manifestName').readAsStringSync());
+      return json is Map<String, dynamic> &&
+          json['finalized'] == true &&
+          json['take_id'] == takeId;
+    } on Exception {
+      return false;
+    }
+  }
 
   /// Discards a crashed (unfinalized) capture at [directory] by deleting it
   /// outright — the counterpart to [recoverCapture] when the user chooses
@@ -1810,6 +1929,7 @@ class PerformanceRepository {
     required PerformanceArmSnapshot? armSnapshot,
     required PerformanceDisarmSnapshot? disarmSnapshot,
     required bool live,
+    DriveTake? onDrive,
   }) async {
     _finalizesInFlight++;
     try {
@@ -1832,6 +1952,7 @@ class PerformanceRepository {
       // wrote as parts always carries its id, so a stray raw file beside its
       // parts never sends it here.
       final rawCapture =
+          onDrive == null &&
           native != null &&
           (native['take_id'] == null || native[convertedFromRawKey] == true);
       if (rawCapture && _holdsRawPcm(dir)) {
@@ -1855,7 +1976,7 @@ class PerformanceRepository {
       // converted from raw streams is already sealed and is kept exactly as
       // it was recorded, stream lengths included.
       final sidecar = native;
-      if (sidecar?[convertedFromRawKey] == true) {
+      if (onDrive == null && sidecar?[convertedFromRawKey] == true) {
         return await _publishFinalized(
           dir,
           sidecar!,
@@ -1872,6 +1993,7 @@ class PerformanceRepository {
           live: live,
           bootId: bootId,
           storageIo: storageIo(),
+          onDrive: onDrive,
         ),
       );
       if (reconciled == null) {
@@ -1934,8 +2056,11 @@ class PerformanceRepository {
     // A failed directory sync does not undo the finalize: the manifest is
     // in place, and if a power cut takes it back the next start finalizes
     // the take again.
-    await _publishManifest(dir, manifest);
+    final durable = await _publishManifest(dir, manifest);
     if (armFile.existsSync()) armFile.deleteSync();
+    final takeId = native['take_id'];
+    // Finished on its drive for certain: Internal need not remember it.
+    if (durable && takeId is String) await _forgetDriveTake(takeId);
 
     // Kick off the offline render (dry stems, wet stems, master
     // reconstruction — parts 7-8, one render session covers all three):

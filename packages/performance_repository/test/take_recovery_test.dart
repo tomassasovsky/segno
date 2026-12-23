@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:performance_repository/src/take_recovery.dart'
+    show afterCheckpointFolder;
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 import 'helpers/fake_performance_engine.dart';
@@ -742,6 +744,257 @@ void main() {
 
       expect(unreadable.unrecoveredTakes, [dir]);
       expect(manifestOf(dir)['finalized'], isFalse);
+    });
+  });
+
+  group('a take on a USB drive', () {
+    const fingerprint = 'SanDisk_4C53-1A2B';
+    late String mount;
+
+    RecordingDrive drive({String id = fingerprint, String? at}) =>
+        RecordingDrive(
+          fingerprint: id,
+          label: 'SEGNO USB',
+          mountPoint: at ?? mount,
+        );
+
+    setUp(() {
+      mount = '${tempDir.path}/media/1-SEGNO';
+      Directory(mount).createSync(recursive: true);
+    });
+
+    /// Arms on the drive, records with [fill] and ends the app there: what a
+    /// pull or a power cut leaves. Returns the take's folder and Internal's.
+    Future<(String, String)> interrupted(
+      void Function(String dir, String mirror) fill,
+    ) async {
+      await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      final dir = repo.armedDirectory!;
+      final mirror = engine.lastPerfTarget!.mirrorDir!;
+      // The fixtures write the zero take id.
+      final zero = '${File(mirror).parent.path}/$zeroTakeId';
+      Directory(mirror).renameSync(zero);
+      fill(dir, zero);
+      repo.dispose();
+      engine = FakePerformanceEngine();
+      repo = PerformanceRepository(
+        storageIo: fakeStorageIo,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => '${tempDir.path}/exports',
+        now: () => clock,
+        bootId: () => bootId,
+      );
+      return (dir, zero);
+    }
+
+    Map<String, List<int>> filesOf(String dir) => {
+      for (final f in Directory(dir).listSync(recursive: true))
+        if (f is File) f.path.substring(dir.length): f.readAsBytesSync(),
+    };
+
+    Map<String, dynamic> sealedEntry(String dir, int index, int frames) => {
+      ...openEntry(index, frames),
+      'sha256': fakeDigest(payloadBytes('$dir/master-00$index.wav')),
+    };
+
+    /// Four frames in a sealed part and five in an open one, of which the
+    /// checkpoint counts two.
+    void twoParts(String dir, String mirror) {
+      writeSealedPart('$dir/master-001.wav', stereo(4));
+      writeOpenPart('$dir/master-002.wav', stereo(5, from: 4), index: 2);
+      writeNativeSidecar(dir);
+      File('$dir/events.log').writeAsBytesSync(List.filled(64, 7));
+      checkpoint(
+        mirror,
+        master: [sealedEntry(dir, 1, 4), openEntry(2, 2)],
+        eventsBytes: 40,
+      );
+    }
+
+    test('that ended at a Stop leaves nothing on Internal', () async {
+      await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+      final dir = repo.armedDirectory!;
+      final target = engine.lastPerfTarget!;
+      final mirror = target.mirrorDir!;
+      expect(jsonDecode(File('$mirror/drive.json').readAsStringSync()), {
+        'fingerprint': fingerprint,
+        'label': 'SEGNO USB',
+        'path': dir.substring(mount.length + 1),
+      });
+      expect(await repo.hasDriveTakes(fingerprint), isTrue);
+      writeNativeSidecar(dir, takeId: mirror.split('/').last);
+
+      await repo.disarm();
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(Directory(mirror).existsSync(), isFalse);
+    });
+
+    test('is finished on the drive when it comes back, wherever it is '
+        'mounted, and keeps the audio past the checkpoint', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      final log = File('$dir/events.log').readAsBytesSync();
+      final again = '${tempDir.path}/media/7-SEGNO';
+      Directory(mount).renameSync(again);
+      final now = dir.replaceFirst(mount, again);
+
+      expect(await repo.recoverDriveTakes(drive(at: again)), isTrue);
+
+      expect(manifestOf(now)['finalized'], isTrue);
+      expect(manifestOf(now)['capture_frames'], 6);
+      expect([for (final p in partsOf(now)) p.frames], [4, 2]);
+      expect(payload('$now/master-001.wav'), stereo(4));
+      expect(payload('$now/master-002.wav'), stereo(2, from: 4));
+      expect(
+        payload('$now/$afterCheckpointFolder/master-002.wav'),
+        stereo(3, from: 6),
+      );
+      expect(
+        File('$now/$afterCheckpointFolder/events.log').readAsBytesSync(),
+        log,
+      );
+      expect(File('$now/events.log').lengthSync(), 40);
+      expect(Directory(mirror).existsSync(), isFalse);
+      expect(await repo.hasDriveTakes(fingerprint), isFalse);
+    });
+
+    test('is finished by a second recovery when the first was cut after it '
+        'had ended a stream', () async {
+      final (dir, _) = await interrupted((dir, mirror) {
+        // The input was ahead of the master, and is already cut to it.
+        writeSealedPart('$dir/master-001.wav', stereo(2));
+        writeSealedPart('$dir/input-0-001.wav', stereo(2), stream: 1);
+        writeNativeSidecar(dir, capturedInputs: [0]);
+        writeCheckpointSlot(
+          mirror,
+          digest: fakeDigest,
+          streams: [
+            (stream: 0, channels: 2, parts: [openEntry(1, 2)]),
+            (stream: 1, channels: 1, parts: [openEntry(1, 3, channels: 1)]),
+          ],
+        );
+      });
+
+      await repo.recoverDriveTakes(drive());
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(manifestOf(dir)['capture_frames'], 2);
+    });
+
+    test(
+      'pulled before its first checkpoint keeps what its files hold',
+      () async {
+        final (dir, _) = await interrupted((dir, mirror) {
+          writeOpenPart('$dir/master-001.wav', stereo(3));
+          writeNativeSidecar(dir);
+        });
+
+        await repo.recoverDriveTakes(drive());
+
+        expect(manifestOf(dir)['finalized'], isTrue);
+        expect(payload('$dir/master-001.wav'), stereo(3));
+      },
+    );
+
+    test('is left alone on any other drive', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      final before = filesOf(dir);
+
+      expect(await repo.recoverDriveTakes(drive(id: 'other')), isTrue);
+      expect(await repo.recoverDriveTakes(drive(id: '')), isTrue);
+
+      expect(filesOf(dir), before);
+      expect(Directory(mirror).existsSync(), isTrue);
+    });
+
+    for (final (what, change) in <(String, void Function(String dir))>[
+      (
+        'a sealed part that is not what was recorded',
+        (dir) => writeSealedPart(
+          '$dir/master-001.wav',
+          Float32List.fromList(List.filled(8, 0.5)),
+        ),
+      ),
+      ('a missing part', (dir) => File('$dir/master-002.wav').deleteSync()),
+      (
+        'a part shorter than the checkpoint',
+        (dir) =>
+            writeOpenPart('$dir/master-002.wav', stereo(1, from: 4), index: 2),
+      ),
+      (
+        'another take in its place',
+        (dir) => writeNativeSidecar(dir, takeId: 'a' * 32),
+      ),
+      (
+        'a take from before take ids in its place',
+        (dir) {
+          writeNativeSidecar(dir, captureFrames: 2, takeId: null);
+          writeRawPcm('$dir/master.pcm', stereo(2));
+        },
+      ),
+    ]) {
+      test('with $what is left as it is, and tried again later', () async {
+        final (dir, mirror) = await interrupted(twoParts);
+        change(dir);
+        final before = filesOf(dir);
+
+        expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+        expect(filesOf(dir), before);
+        expect(Directory(mirror).existsSync(), isTrue);
+        expect(await repo.hasDriveTakes(fingerprint), isTrue);
+      });
+    }
+
+    test('waits while another take records', () async {
+      final (dir, _) = await interrupted(twoParts);
+      final before = filesOf(dir);
+      await repo.arm();
+
+      expect(await repo.recoverDriveTakes(drive()), isFalse);
+
+      expect(filesOf(dir), before);
+    });
+
+    test(
+      'whose note names a path outside its drive is not looked for',
+      () async {
+        final (_, mirror) = await interrupted(twoParts);
+        File('$mirror/drive.json').writeAsStringSync(
+          jsonEncode({'fingerprint': fingerprint, 'path': '../elsewhere'}),
+        );
+
+        expect(await repo.hasDriveTakes(fingerprint), isFalse);
+      },
+    );
+
+    test('still stops when the drive is gone', () async {
+      await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+      Directory(mount).deleteSync(recursive: true);
+
+      try {
+        await repo.disarm();
+      } on FileSystemException {
+        // The take's files are gone with the drive.
+      }
+
+      expect(repo.armedDirectory, isNull);
+      expect(await repo.hasDriveTakes(fingerprint), isTrue);
     });
   });
 }
