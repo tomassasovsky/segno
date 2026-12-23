@@ -3895,31 +3895,6 @@
             }
         }
     },
-    "soundTracks": "Tracks",
-    "@soundTracks": {
-        "description": "Sound section title over the eight track cards."
-    },
-    "soundFxOn": "FX",
-    "@soundFxOn": {
-        "description": "Badge on a Sound card whose effect chain is on."
-    },
-    "soundFxOff": "FX off",
-    "@soundFxOff": {
-        "description": "Badge on a Sound card whose effect chain is off."
-    },
-    "soundTrackNoInput": "no input",
-    "@soundTrackNoInput": {
-        "description": "Under a track's name on Sound when it records nothing."
-    },
-    "soundInputPhantom": "{jacks} · 48V",
-    "@soundInputPhantom": {
-        "description": "An input's jacks with phantom power on.",
-        "placeholders": {
-            "jacks": {
-                "type": "String"
-            }
-        }
-    },
     "soundOutputPair": "Out {first}–{second}",
     "@soundOutputPair": {
         "description": "An output's two jacks.",
@@ -11423,10 +11398,6 @@
     "@soundClose": {
         "description": "The Sound page close button, for a screen reader."
     },
-    "soundHint": "Tap anything to change it below.",
-    "@soundHint": {
-        "description": "Under the Sound title."
-    },
     "soundEffects": "Effects",
     "@soundEffects": {
         "description": "Sound table column head, and the edit panel tab."
@@ -11441,10 +11412,6 @@
     },
     "soundLiveInputs": "Live inputs",
     "@soundLiveInputs": {
-        "description": "Sound section title."
-    },
-    "soundBackingAndClick": "Backing and click",
-    "@soundBackingAndClick": {
         "description": "Sound section title."
     },
     "soundHearNever": "Never",
@@ -11480,15 +11447,6 @@
             }
         }
     },
-    "soundTrackFrom": "from {source}",
-    "@soundTrackFrom": {
-        "description": "Under a track name: what it records.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            }
-        }
-    },
     "soundClick": "Click",
     "@soundClick": {
         "description": "The click row."
@@ -11496,19 +11454,6 @@
     "soundBacking": "Backing track",
     "@soundBacking": {
         "description": "The backing row. A tap opens the backing panel over the stage."
-    },
-    "soundClickBpm": "{bpm} BPM",
-    "@soundClickBpm": {
-        "description": "Under Click.",
-        "placeholders": {
-            "bpm": {
-                "type": "int"
-            }
-        }
-    },
-    "soundBackingSub": "Song file",
-    "@soundBackingSub": {
-        "description": "Under Backing."
     },
     "soundOutputs": "Outputs",
     "@soundOutputs": {
@@ -12058,5 +12003,233 @@
     "midiWhatItChanges": "What it changes",
     "@midiWhatItChanges": {
         "description": "Title of the block that names one thing the control changes."
+    },
+    "boardAddPedal": "Add a pedal",
+    "@boardAddPedal": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardOwnSound": "Your own sound",
+    "@boardOwnSound": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardChooseSound": "Choose a sound",
+    "@boardChooseSound": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardSoundChanged": "{name} · changed",
+    "@boardSoundChanged": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "boardEffectsOff": "Effects off",
+    "@boardEffectsOff": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardEffectsAreOff": "Effects are off",
+    "@boardEffectsAreOff": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardLevels": "Levels",
+    "@boardLevels": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardUndo": "Undo",
+    "@boardUndo": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardBack": "Back",
+    "@boardBack": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardPreviousSound": "Previous sound",
+    "@boardPreviousSound": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardNextSound": "Next sound",
+    "@boardNextSound": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardRecordsTo": "Records to track",
+    "@boardRecordsTo": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardRecordsFrom": "Records from",
+    "@boardRecordsFrom": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardPluggedIn": "What is plugged in?",
+    "@boardPluggedIn": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardAnotherName": "Another name",
+    "@boardAnotherName": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardVocalMic": "Vocal mic",
+    "@boardVocalMic": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardGuitar": "Guitar",
+    "@boardGuitar": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardPiano": "Piano",
+    "@boardPiano": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardNotPlaying": "Not playing",
+    "@boardNotPlaying": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardOutputs": "{count} outputs",
+    "@boardOutputs": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "boardInputs": "{count} inputs",
+    "@boardInputs": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "boardOnly": "{name} only",
+    "@boardOnly": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "boardAllInputs": "All {count} inputs",
+    "@boardAllInputs": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "boardBothInputs": "Both inputs",
+    "@boardBothInputs": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardOtherInputs": "{count} other inputs",
+    "@boardOtherInputs": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "boardChooseRecord": "Choose what to record",
+    "@boardChooseRecord": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardEverything": "Everything",
+    "@boardEverything": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardAllTracks": "All tracks",
+    "@boardAllTracks": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardRemove": "Remove",
+    "@boardRemove": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardSwap": "Swap",
+    "@boardSwap": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardSwapName": "Swap {name}",
+    "@boardSwapName": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "boardCopyTo": "Copy to",
+    "@boardCopyTo": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardPedals": "Pedals",
+    "@boardPedals": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardReadySounds": "Ready-made sounds",
+    "@boardReadySounds": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardMine": "Mine",
+    "@boardMine": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardAlsoIn": "Also in {name}",
+    "@boardAlsoIn": {
+        "description": "Sound page, the pedalboard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "boardSaveSound": "Save this sound",
+    "@boardSaveSound": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardFull": "Not enough processing left for another pedal here",
+    "@boardFull": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardDrive": "Drive",
+    "@boardDrive": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardReverb": "Reverb",
+    "@boardReverb": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardDelay": "Delay",
+    "@boardDelay": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardMovement": "Movement",
+    "@boardMovement": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardPitch": "Pitch",
+    "@boardPitch": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardTone": "Tone",
+    "@boardTone": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardControl": "Control",
+    "@boardControl": {
+        "description": "Sound page, the pedalboard."
+    },
+    "boardTileBacking": "Backing",
+    "@boardTileBacking": {
+        "description": "The backing track on its small tile along the bottom of the Sound page. One short word."
+    },
+    "boardTileAll": "All tracks",
+    "@boardTileAll": {
+        "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
     }
 }

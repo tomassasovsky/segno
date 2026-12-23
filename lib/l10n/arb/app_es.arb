@@ -1270,31 +1270,6 @@
     "routingTrackFull": "Una pista graba como máximo {count} entradas. Libera una para añadir otra.",
     "mixerSolo": "Solo",
     "a11yMixerSolo": "Solo en la pista {number}",
-    "soundTracks": "Pistas",
-    "@soundTracks": {
-        "description": "Sound section title over the eight track cards."
-    },
-    "soundFxOn": "FX",
-    "@soundFxOn": {
-        "description": "Badge on a Sound card whose effect chain is on."
-    },
-    "soundFxOff": "FX no",
-    "@soundFxOff": {
-        "description": "Badge on a Sound card whose effect chain is off."
-    },
-    "soundTrackNoInput": "sin entrada",
-    "@soundTrackNoInput": {
-        "description": "Under a track's name on Sound when it records nothing."
-    },
-    "soundInputPhantom": "{jacks} · 48V",
-    "@soundInputPhantom": {
-        "description": "An input's jacks with phantom power on.",
-        "placeholders": {
-            "jacks": {
-                "type": "String"
-            }
-        }
-    },
     "soundOutputPair": "Sal. {first}–{second}",
     "@soundOutputPair": {
         "description": "An output's two jacks.",
@@ -2818,22 +2793,17 @@
     "librarySoundsClashReplaceLine": "Reemplazar pone la versión de la unidad en su lugar.",
     "librarySoundsClashKeepLine": "Conservar los míos deja los tuyos como están y agrega {count, plural, =1{el otro} other{los otros {count}}}.",
     "soundClose": "Cerrar Sonido",
-    "soundHint": "Toca lo que quieras para cambiarlo abajo.",
     "soundEffects": "Efectos",
     "soundRecordsInto": "Graba en",
     "soundHearLive": "Oírlo en vivo",
     "soundLiveInputs": "Entradas en vivo",
-    "soundBackingAndClick": "Acompañamiento y clic",
     "soundHearNever": "Nunca",
     "soundHearRecording": "Al grabar",
     "soundHearAlways": "Siempre",
     "soundInputPair": "Ent. {first}–{second}",
     "soundInputOne": "Ent. {number}",
-    "soundTrackFrom": "de {source}",
     "soundClick": "Clic",
     "soundBacking": "Acompañamiento",
-    "soundClickBpm": "{bpm} BPM",
-    "soundBackingSub": "Archivo de canción",
     "soundOutputs": "Salidas",
     "soundDb": "{value} dB",
     "soundCentre": "Centro",
@@ -2938,5 +2908,52 @@
     "midiAddValue": "+ Agregar un valor",
     "midiAddAnotherValue": "+ Agregar otro valor",
     "midiRangeTitle": "Rango",
-    "midiWhatItChanges": "Qué cambia"
+    "midiWhatItChanges": "Qué cambia",
+    "boardAddPedal": "Agregar un pedal",
+    "boardOwnSound": "Tu propio sonido",
+    "boardChooseSound": "Elegir un sonido",
+    "boardSoundChanged": "{name} · cambiado",
+    "boardEffectsOff": "Apagar efectos",
+    "boardEffectsAreOff": "Efectos apagados",
+    "boardLevels": "Niveles",
+    "boardUndo": "Deshacer",
+    "boardBack": "Volver",
+    "boardPreviousSound": "Sonido anterior",
+    "boardNextSound": "Sonido siguiente",
+    "boardRecordsTo": "Graba en la pista",
+    "boardRecordsFrom": "Graba desde",
+    "boardPluggedIn": "¿Qué está conectado?",
+    "boardAnotherName": "Otro nombre",
+    "boardVocalMic": "Micrófono de voz",
+    "boardGuitar": "Guitarra",
+    "boardPiano": "Piano",
+    "boardNotPlaying": "No suena",
+    "boardOutputs": "{count} salidas",
+    "boardInputs": "{count} entradas",
+    "boardOnly": "Solo {name}",
+    "boardAllInputs": "Las {count} entradas",
+    "boardBothInputs": "Las dos entradas",
+    "boardOtherInputs": "{count} entradas más",
+    "boardChooseRecord": "Elegí qué grabar",
+    "boardEverything": "Todo",
+    "boardAllTracks": "Todas las pistas",
+    "boardRemove": "Quitar",
+    "boardSwap": "Cambiar",
+    "boardSwapName": "Cambiar {name}",
+    "boardCopyTo": "Copiar a",
+    "boardPedals": "Pedales",
+    "boardReadySounds": "Sonidos listos",
+    "boardMine": "Míos",
+    "boardAlsoIn": "También en {name}",
+    "boardSaveSound": "Guardar este sonido",
+    "boardFull": "No queda procesamiento para otro pedal acá",
+    "boardDrive": "Distorsión",
+    "boardReverb": "Reverb",
+    "boardDelay": "Delay",
+    "boardMovement": "Movimiento",
+    "boardPitch": "Tono",
+    "boardTone": "Timbre",
+    "boardControl": "Control",
+    "boardTileBacking": "Base",
+    "boardTileAll": "Todas"
 }

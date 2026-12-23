@@ -1,0 +1,351 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
+import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/looper/cubit/fx_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
+import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+
+/// Which board is on show: the spot, and the input open in its box.
+typedef BoardPlaceShown = ({SoundSpot spot, int open});
+
+/// Everything the Sound page changes, and the way back from each change.
+///
+/// Every edit goes to the cubit that owns the setting, and leaves one undo
+/// step for the page's life, up to [most]. Notifies when a step is added or
+/// taken.
+class BoardEdits extends ChangeNotifier {
+  /// Creates [BoardEdits] over the cubits that own what it changes. `report`
+  /// tells the player about an edit that did not land.
+  new({
+    required this._fx,
+    required this._looper,
+    required this._monitors,
+    required this._tempo,
+    required this._backing,
+    required this._inputs,
+    required this._report,
+  });
+
+  /// The most steps kept.
+  static const int most = 30;
+
+  final FxCubit _fx;
+  final LooperBloc _looper;
+  final MonitorCubit _monitors;
+  final TempoCubit _tempo;
+  final BackingMixCubit _backing;
+  final InputsCubit _inputs;
+  final void Function(FxEditResult result) _report;
+
+  final List<({BoardPlaceShown at, FutureOr<void> Function() back})> _steps =
+      [];
+  bool _gone = false;
+
+  /// The board the player is looking at, which an undo returns to.
+  late BoardPlaceShown here;
+
+  /// Whether there is anything to undo.
+  bool get canUndo => _steps.isNotEmpty;
+
+  /// The board the next undo is about.
+  BoardPlaceShown? get undoAt => _steps.lastOrNull?.at;
+
+  /// Takes back the last edit.
+  Future<void> undo() async {
+    if (_steps.isEmpty) return;
+    final step = _steps.removeLast();
+    notifyListeners();
+    await step.back();
+  }
+
+  /// Forgets every step: another session or another engine is on.
+  void forget() {
+    if (_steps.isEmpty) return;
+    _steps.clear();
+    notifyListeners();
+  }
+
+  void _push(FutureOr<void> Function() back, {BoardPlaceShown? at}) {
+    if (_gone) return;
+    _steps.add((at: at ?? here, back: back));
+    if (_steps.length > most) _steps.removeAt(0);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+
+  void _say(FxEditResult result) {
+    if (!_gone) _report(result);
+  }
+
+  Future<FxEditResult> _chain(
+    FxAddress address,
+    Future<FxEditResult> edit,
+  ) async {
+    final at = here;
+    final result = await edit;
+    _say(result);
+    final before = result.before;
+    if (result.committed && before != null) {
+      _push(() async => _say(await _fx.restoreChain(address, before)), at: at);
+    }
+    return result;
+  }
+
+  /// Puts [choice] into [slot].
+  Future<FxEditResult> insert(BoardSlot slot, FxLibraryChoice choice) => _chain(
+    slot.destination.address!,
+    _fx.insertChoice(slot.destination, choice, at: slot.at),
+  );
+
+  /// Puts [choice] where [slotId] is.
+  Future<FxEditResult> swap(
+    FxDestination home,
+    String slotId,
+    FxLibraryChoice choice,
+  ) => _chain(home.address!, _fx.swapEntry(home.address!, slotId, choice));
+
+  /// Takes [slotId] off the board.
+  Future<FxEditResult> remove(FxDestination home, String slotId) =>
+      _chain(home.address!, _fx.removeEntry(home.address!, slotId));
+
+  /// Puts a copy of [entry] at the end of [home].
+  Future<FxEditResult> copy(FxDestination home, TrackEffect entry) =>
+      _chain(home.address!, _fx.copyEntry(home, entry));
+
+  /// Moves [slotId] from [home] to [slot], in the same chain or another, and
+  /// answers its slot id there, or null when it did not move.
+  Future<String?> move(
+    FxDestination home,
+    String slotId,
+    BoardSlot slot,
+  ) async {
+    if (slot.destination == home) {
+      final result = await _chain(
+        home.address!,
+        _fx.moveEntry(home.address!, slotId, slot.at),
+      );
+      return result.committed ? slotId : null;
+    }
+    final at = here;
+    final (:into, :out) = await _fx.carryEntry(
+      home,
+      slotId,
+      slot.destination,
+      at: slot.at,
+    );
+    _say(into);
+    if (out != null && !out.committed) _say(out);
+    final arrived = into.before;
+    if (!into.committed || arrived == null) return null;
+    final left = out?.before;
+    _push(() async {
+      if (left != null) {
+        _say(await _fx.restoreChain(home.address!, left));
+      }
+      _say(await _fx.restoreChain(slot.destination.address!, arrived));
+    }, at: at);
+    return into.groupId;
+  }
+
+  /// Makes [choice] all of [home].
+  Future<FxEditResult> load(FxDestination home, FxLibraryChoice choice) =>
+      _chain(home.address!, _fx.replaceSound(home, choice));
+
+  /// Calls [home] what it was just saved as.
+  Future<void> named(FxDestination home, String name, {String? art}) async =>
+      _say(await _fx.nameSound(home.address!, name, art: art));
+
+  /// Switches [entry] of [home] on or off. Switching one on also switches on
+  /// what holds it off: its rack or the whole board.
+  void toggle(FxDestination home, TrackEffect entry, {required bool shownOn}) {
+    final address = home.address!;
+    final slotId = entry.slotId;
+    if (slotId == null) return;
+    if (shownOn) {
+      final result = _fx.setEffectEnabled(address, slotId, enabled: false);
+      _say(result);
+      if (result.committed) {
+        _push(() => _say(_fx.setEffectEnabled(address, slotId, enabled: true)));
+      }
+      return;
+    }
+    final back = <FxEditResult Function()>[];
+    void on(FxEditResult result, FxEditResult Function() undo) {
+      _say(result);
+      if (result.committed) back.insert(0, undo);
+    }
+
+    if (!_chainOn(address)) {
+      on(
+        _fx.setChainEnabled(address, enabled: true),
+        () => _fx.setChainEnabled(address, enabled: false),
+      );
+    }
+    if (entry.rack case FxRack(:final id, bypassed: true)) {
+      on(
+        _fx.setGroupEnabled(address, id, enabled: true),
+        () => _fx.setGroupEnabled(address, id, enabled: false),
+      );
+    }
+    if (!entry.enabled) {
+      on(
+        _fx.setEffectEnabled(address, slotId, enabled: true),
+        () => _fx.setEffectEnabled(address, slotId, enabled: false),
+      );
+    }
+    if (back.isEmpty) return;
+    _push(() {
+      for (final undo in back) {
+        _say(undo());
+      }
+    });
+  }
+
+  bool _chainOn(FxAddress address) => address.stage == FxStage.input
+      ? _monitors.state.forInput(address.index).chainEnabled
+      : fxChainOnAt(_looper.state, address);
+
+  /// Switches every chain of [homes] on or off together.
+  void allEffects(Iterable<FxDestination> homes, {required bool on}) {
+    final changed = <FxAddress>[];
+    for (final home in homes) {
+      final address = home.address!;
+      if (_chainOn(address) == on) continue;
+      final result = _fx.setChainEnabled(address, enabled: on);
+      _say(result);
+      if (result.committed) changed.add(address);
+    }
+    if (changed.isEmpty) return;
+    _push(() {
+      for (final address in changed) {
+        _say(_fx.setChainEnabled(address, enabled: !on));
+      }
+    });
+  }
+
+  /// Sets control [param] of [slotId]. [keepParams] makes it a step.
+  void setParam(FxDestination home, String slotId, int param, double value) {
+    final result = _fx.setParameter(home.address!, slotId, param, value);
+    if (result.status != FxEditStatus.stale) _say(result);
+  }
+
+  /// Keeps what the controls in [before] were as one step, of the board [at]
+  /// when that is no longer the one on show.
+  void keepParams(
+    FxDestination home,
+    String slotId,
+    Map<int, double> before, {
+    BoardPlaceShown? at,
+  }) => _push(() {
+    for (final MapEntry(:key, :value) in before.entries) {
+      setParam(home, slotId, key, value);
+    }
+  }, at: at);
+
+  /// Sets the level of [spot], as the setting's own number.
+  void setLevel(SoundSpot spot, double value) {
+    switch (spot) {
+      case PlayerSpot(player: SoundPlayer.backing):
+        _backing.setLevel(value);
+      case PlayerSpot(player: SoundPlayer.click):
+        unawaited(_tempo.setClickVolume(value));
+      case ChainSpot(:final destination):
+        final index = destination.index;
+        switch (destination.kind) {
+          case FxDestinationKind.liveInput:
+            unawaited(_monitors.setVolume(index, value));
+          case FxDestinationKind.recordedTrack:
+            if (!destination.isAllTracks) {
+              _looper.add(LooperVolumeChanged(index, value));
+            }
+          case FxDestinationKind.output:
+            _looper.add(LooperOutputLevelChanged(index, level: value));
+        }
+    }
+  }
+
+  /// Keeps [before], the level of [spot] when a turn began, as one step, of
+  /// the board [at] when that is no longer the one on show.
+  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) =>
+      _push(() => setLevel(spot, before), at: at);
+
+  /// Plays [spot] through the outputs of [mask], instead of through [before].
+  /// An input that was never heard is heard from then on.
+  void setOutputs(SoundSpot spot, int mask, {required int before}) {
+    final silent = switch (spot) {
+      ChainSpot(:final destination)
+          when destination.kind == FxDestinationKind.liveInput &&
+              _monitors.state.forInput(destination.index).mode ==
+                  MonitorMode.off =>
+        destination.index,
+      _ => null,
+    };
+    _outputs(spot, mask);
+    if (silent != null) {
+      unawaited(_monitors.setMode(silent, MonitorMode.on));
+    }
+    _push(() {
+      _outputs(spot, before);
+      if (silent != null) {
+        unawaited(_monitors.setMode(silent, MonitorMode.off));
+      }
+    });
+  }
+
+  void _outputs(SoundSpot spot, int mask) {
+    switch (spot) {
+      case PlayerSpot(player: SoundPlayer.backing):
+        _backing.setOutput(mask);
+      case PlayerSpot(player: SoundPlayer.click):
+        unawaited(_tempo.setClickOutput(mask));
+      case ChainSpot(:final destination):
+        switch (destination.kind) {
+          case FxDestinationKind.liveInput:
+            unawaited(_monitors.setOutputMask(destination.index, mask));
+          case FxDestinationKind.recordedTrack:
+            _looper.add(LooperTrackOutputChanged(destination.index, mask));
+          case FxDestinationKind.output:
+            break;
+        }
+    }
+  }
+
+  /// Hears [input] live as [mode] says.
+  void setHeard(int input, MonitorMode mode) {
+    final before = _monitors.state.forInput(input).mode;
+    if (before == mode) return;
+    unawaited(_monitors.setMode(input, mode));
+    _push(() => unawaited(_monitors.setMode(input, before)));
+  }
+
+  /// Records [input] into [channel], or no longer.
+  void setRecords(int channel, int input, {required bool on}) {
+    if (!TrackRoute.of(_looper.state, channel).canSwitch(input)) return;
+    void set({required bool to}) =>
+        _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
+    set(to: on);
+    _push(() => set(to: !on));
+  }
+
+  /// Calls [input] [name].
+  void rename(int input, String name) {
+    final before = _inputs.state.names[input] ?? '';
+    if (before == name) return;
+    unawaited(_inputs.rename(input, name));
+    _push(() => unawaited(_inputs.rename(input, before)));
+  }
+}

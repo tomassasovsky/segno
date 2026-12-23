@@ -21,7 +21,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -134,18 +134,13 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-240): every input, track and output on one page, with
-/// the edit panel under them open on [item] or [player], at [tab]; on the
+/// Pushes Sound (SEG-248), open on the board of [item] or [player]; of the
 /// selected track when neither is given. Guarded against stacking duplicates
 /// like the routes below.
-Future<void> openSound({
-  FxDestination? item,
-  SoundPlayer? player,
-  StageEditTab tab = StageEditTab.effects,
-}) => _pushOnce(
+Future<void> openSound({FxDestination? item, SoundPlayer? player}) => _pushOnce(
   segnoSoundRouteName,
   () async => await _catalogueRead()
-      ? (_) => SoundPage(initial: item, player: player, tab: tab)
+      ? (_) => SoundPage(initial: item, player: player)
       : null,
 );
 

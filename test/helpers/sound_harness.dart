@@ -22,9 +22,12 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import 'helpers.dart';
@@ -76,7 +79,7 @@ Track _track(
   ],
 );
 
-/// The SoundMap board's rig: a guitar on input 1, a mic on 2 and a synth on
+/// The Sound page's plain rig: a guitar on input 1, a mic on 2 and a synth on
 /// the pair 3-4; six tracks with sound and two empty; two outputs.
 LooperState soundBoardRig({
   int inputChannels = 4,
@@ -132,6 +135,94 @@ LooperState soundBoardRig({
   ),
   outputBusCount: outputChannels ~/ 2,
   transport: const TransportState(tempoBpm: 84),
+);
+
+/// The catalogue's pedal [name] in slot [slot].
+BuiltInEffect soundPedal(String slot, String name, {bool enabled = true}) =>
+    fxLoneModule(
+      name,
+      placement: FxPlacement.post,
+    )!.copyWith(slotId: slot, enabled: enabled);
+
+/// The picture of pedal [id] where it stands.
+Finder soundPedalArt(String id) => find.descendant(
+  of: find.byKey(ValueKey(('board_pedal', id))),
+  matching: find.byType(BoardPedalArt),
+);
+
+/// A rig for the board: track 1 a guitar through its own pedals and one of
+/// the track's; track 2 eight pedals on one input; track 3 two inputs into
+/// one shared pedal; track 4 seven inputs into two; track 5 empty and
+/// recording the guitar and the mic; the rest empty.
+LooperState soundPedalRig({int inputChannels = 8}) => LooperState(
+  tracks: [
+    _takes(
+      0,
+      [
+        (0, ['Compressor', 'Overdrive']),
+      ],
+      shared: ['Reverb'],
+    ),
+    _takes(
+      1,
+      [
+        (0, [for (final kind in PedalKind.values) kind.pedals.first, 'Delay']),
+      ],
+      shared: ['Chorus'],
+    ),
+    _takes(
+      2,
+      [
+        (0, ['Overdrive', 'Chorus']),
+        (1, ['Compressor']),
+      ],
+      shared: ['Reverb'],
+    ),
+    _takes(
+      3,
+      [
+        for (var i = 0; i < 7; i++) (i, i == 0 ? ['Amp', 'Four-band EQ'] : []),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    const Track(
+      channel: 4,
+      lanes: [Lane(inputChannel: 0), Lane(inputChannel: 1)],
+    ),
+    for (var i = 5; i < 8; i++)
+      Track(channel: i, lanes: const [Lane(inputChannel: 2)]),
+  ],
+  status: EngineStatus(
+    isConnected: true,
+    devicePresent: true,
+    deviceName: 'Scarlett 18i20',
+    inputChannels: inputChannels,
+    outputChannels: 4,
+  ),
+  outputBusCount: 2,
+  transport: const TransportState(tempoBpm: 84),
+);
+
+Track _takes(
+  int channel,
+  List<(int, List<String>)> inputs, {
+  List<String> shared = const [],
+}) => Track(
+  channel: channel,
+  state: TrackState.playing,
+  lengthFrames: 48000,
+  effects: [for (final name in shared) soundPedal('t$channel $name', name)],
+  lanes: [
+    for (final (input, pedals) in inputs)
+      Lane(
+        inputChannel: input,
+        lengthFrames: 48000,
+        effects: [
+          for (final (i, name) in pedals.indexed)
+            soundPedal('t$channel-$input $i $name', name, enabled: i != 1),
+        ],
+      ),
+  ],
 );
 
 /// Mounts the Sound page over a mocked engine showing one [LooperState].
@@ -214,7 +305,8 @@ class SoundHarness {
   /// The rig's later states.
   final StreamController<LooperState> changes = StreamController.broadcast();
 
-  /// Shows [page] on [rig], named as the board names it.
+  /// Shows [page] on [rig], named as the board names it. Nothing moves by
+  /// itself unless [moving]: the light on the cables never stops.
   Future<void> pump(
     WidgetTester tester, {
     required LooperState rig,
@@ -224,109 +316,291 @@ class SoundHarness {
     bool largeText = false,
     bool named = true,
     FxCatalogue catalogue = FxCatalogue.empty,
+    bool moving = false,
   }) async {
-    tester.view
-      ..physicalSize = const Size(1920, 1080)
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     addTearDown(changes.close);
     when(() => repository.state).thenReturn(rig);
     when(() => repository.inputSetup).thenReturn(rig.inputSetup);
     whenListen(bloc, changes.stream, initialState: rig);
-    final fade = FadeSettings(
-      log: silentLog,
+    monitors = await _mountSound(
+      tester,
       repository: repository,
       settings: settings,
-      blocked: () => false,
-      sessionBlocked: () => false,
+      bloc: bloc,
+      tempo: tempo,
+      backing: backing,
+      page: page,
+      cursor: cursor,
+      locale: locale,
+      largeText: largeText,
+      named: named,
+      catalogue: catalogue,
+      moving: moving,
     );
-    await fade.load();
+  }
+}
+
+/// The Sound page over the app's own looper code, on a fake engine that
+/// takes every edit: what the player does lands, and shows.
+class LiveSound {
+  final FakeAudioEngine engine = FakeAudioEngine();
+  final SettingsRepository settings = SettingsRepository(
+    store: FakeKeyValueStore(),
+  );
+  final MockSoundTempo tempo = MockSoundTempo();
+  final MockSoundBacking backing = MockSoundBacking();
+  final StreamController<void> _polls = StreamController.broadcast();
+  late final LooperRepository repository = LooperRepository(
+    engine: engine,
+    ticker: _polls.stream,
+  );
+  late LooperBloc bloc;
+  late MonitorCubit monitors;
+  bool _moving = false;
+
+  /// Shows [page] with these `tracks`: each one's inputs, and the pedals each
+  /// goes through by itself, then the pedals of the whole track.
+  Future<void> pump(
+    WidgetTester tester, {
+    required List<({List<(int, List<String>)> inputs, List<String> shared})>
+    tracks,
+    SoundPage page = const SoundPage(),
+    FxCatalogue catalogue = FxCatalogue.empty,
+    bool moving = false,
+  }) async {
+    _moving = moving;
+    le.TrackSnapshot track(
+      ({List<(int, List<String>)> inputs, List<String> shared})? of,
+    ) => of == null
+        ? const le.TrackSnapshot.empty()
+        : le.TrackSnapshot(
+            state: le.TrackState.playing,
+            volume: 1,
+            muted: false,
+            lengthFrames: 48000,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+            lanes: [
+              for (final (input, _) in of.inputs)
+                le.LaneSnapshot(
+                  inputChannel: input,
+                  outputMask: 0x3,
+                  volume: 1,
+                  muted: false,
+                  lengthFrames: 48000,
+                  rms: 0,
+                  peak: 0,
+                ),
+            ],
+          );
+    repository.startEngine(const EngineConfig());
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      isRunning: true,
+      devicePresent: true,
+      inputChannels: 8,
+      outputChannels: 4,
+      outputBusCount: 2,
+      tracks: [for (var i = 0; i < 8; i++) track(tracks.elementAtOrNull(i))],
+    );
+    for (final (channel, track) in tracks.indexed) {
+      repository.setLaneCount(channel: channel, count: track.inputs.length);
+      for (final (lane, (input, pedals)) in track.inputs.indexed) {
+        repository
+          ..setLaneInput(channel: channel, lane: lane, inputChannel: input)
+          ..setLaneEffects(
+            channel: channel,
+            lane: lane,
+            effects: [
+              for (final name in pedals)
+                soundPedal('t$channel-$input $name', name),
+            ],
+          );
+      }
+      repository.setTrackEffects(
+        channel: channel,
+        effects: [
+          for (final name in track.shared) soundPedal('t$channel $name', name),
+        ],
+      );
+    }
     final persistence = FxChainPersistence(looper: repository);
-    final inputs = InputsCubit(repository: repository, settings: settings);
-    final outputs = OutputsCubit(repository: repository, settings: settings);
-    monitors = MonitorCubit(
+    bloc = LooperBloc(
+      repository: repository,
+      mixSettings: testMixSettings(repository, settings: settings),
       fxPersistence: persistence,
+    );
+    addTearDown(() {
+      unawaited(bloc.close());
+      unawaited(persistence.close());
+      unawaited(repository.dispose());
+      unawaited(_polls.close());
+    });
+    monitors = await _mountSound(
+      tester,
       repository: repository,
       settings: settings,
-      mixSettings: testMixSettings(repository, settings: settings),
-    )..projectFromRepository();
-    final tracks = TracksCubit(settings: settings);
-    final fades = FadeDurationsCubit(settings: fade);
-    final presets = FxPresetsCubit(settings: settings);
-    final catalogues = FxCatalogueCubit(
-      repository: TestFxCatalogue(loaded: catalogue),
-      log: silentLog,
-    )..load();
-    for (final cubit in <BlocBase<Object?>>[
-      inputs,
-      outputs,
-      monitors,
-      tracks,
-      fades,
-      presets,
-      catalogues,
-    ]) {
-      addTearDown(() => unawaited(cubit.close()));
+      bloc: bloc,
+      persistence: persistence,
+      tempo: tempo,
+      backing: backing,
+      page: page,
+      catalogue: catalogue,
+      cursor: 0,
+      moving: moving,
+    );
+    await settle(tester);
+  }
+
+  /// Lets the engine answer once.
+  void poll() => _polls.add(null);
+
+  /// Lets the engine answer and the page follow.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      poll();
+      await tester.pump(const Duration(milliseconds: 20));
     }
-    if (named) {
-      for (final (i, name) in ['Guitar', 'Vocal mic', 'Synth'].indexed) {
-        await inputs.rename(i, name);
-      }
-      await outputs.rename(0, 'Main');
-      await outputs.rename(1, 'Monitor');
-      for (final (i, name) in [
-        'GUITAR',
-        'BOOM',
-        'RC20',
-        'VOX',
-        'KEYS',
-        'SHAKER',
-      ].indexed) {
-        await tracks.rename(i, name);
-      }
+    if (!_moving) await tester.pumpAndSettle();
+  }
+
+  /// The pedals of input [lane] of [channel], by name, in order.
+  List<String> own(int channel, int lane) =>
+      _names(repository.laneEffects(channel, lane));
+
+  /// The pedals of all of [channel], by name, in order.
+  List<String> shared(int channel) => _names(repository.trackEffects(channel));
+
+  List<String> _names(List<TrackEffect> chain) => [
+    for (final fx in chain) (fx as BuiltInEffect).type.name,
+  ];
+}
+
+/// Mounts [page] over [repository] and [bloc], and answers the monitors it
+/// made.
+Future<MonitorCubit> _mountSound(
+  WidgetTester tester, {
+  required LooperRepository repository,
+  required SettingsRepository settings,
+  required LooperBloc bloc,
+  required MockSoundTempo tempo,
+  required MockSoundBacking backing,
+  required SoundPage page,
+  required int cursor,
+  required FxCatalogue catalogue,
+  required bool moving,
+  FxChainPersistence? persistence,
+  Locale? locale,
+  bool largeText = false,
+  bool named = true,
+}) async {
+  if (!moving) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final fade = FadeSettings(
+    log: silentLog,
+    repository: repository,
+    settings: settings,
+    blocked: () => false,
+    sessionBlocked: () => false,
+  );
+  await fade.load();
+  final fxPersistence = persistence ?? FxChainPersistence(looper: repository);
+  final inputs = InputsCubit(repository: repository, settings: settings);
+  final outputs = OutputsCubit(repository: repository, settings: settings);
+  final monitors = MonitorCubit(
+    fxPersistence: fxPersistence,
+    repository: repository,
+    settings: settings,
+    mixSettings: testMixSettings(repository, settings: settings),
+  )..projectFromRepository();
+  final tracks = TracksCubit(settings: settings);
+  final fades = FadeDurationsCubit(settings: fade);
+  final presets = FxPresetsCubit(settings: settings);
+  final catalogues = FxCatalogueCubit(
+    repository: TestFxCatalogue(loaded: catalogue),
+    log: silentLog,
+  )..load();
+  for (final cubit in <BlocBase<Object?>>[
+    inputs,
+    outputs,
+    monitors,
+    tracks,
+    fades,
+    presets,
+    catalogues,
+  ]) {
+    addTearDown(() => unawaited(cubit.close()));
+  }
+  if (named) {
+    for (final (i, name) in ['Guitar', 'Vocal mic', 'Synth'].indexed) {
+      await inputs.rename(i, name);
     }
-    final control = _MockControlCubit();
-    when(() => control.state).thenReturn(ControlState(cursor: cursor));
-    when(() => tempo.state)
-        .thenReturn(const TempoState(bpm: 84, clickOutputMask: 0xC));
-    when(() => backing.state)
-        .thenReturn(const BackingMixState(mix: BackingMix(outputMask: 0x3)));
-    await tester.pumpWidget(
-      MultiRepositoryProvider(
+    await outputs.rename(0, 'Main');
+    await outputs.rename(1, 'Monitor');
+    for (final (i, name) in [
+      'GUITAR',
+      'BOOM',
+      'RC20',
+      'VOX',
+      'KEYS',
+      'SHAKER',
+    ].indexed) {
+      await tracks.rename(i, name);
+    }
+  }
+  final control = _MockControlCubit();
+  when(() => control.state).thenReturn(ControlState(cursor: cursor));
+  when(() => tempo.state)
+      .thenReturn(const TempoState(bpm: 84, clickOutputMask: 0xC));
+  when(() => backing.state)
+      .thenReturn(const BackingMixState(mix: BackingMix(outputMask: 0x3)));
+  await tester.pumpWidget(
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<LooperRepository>.value(value: repository),
+        RepositoryProvider<SettingsRepository>.value(value: settings),
+        RepositoryProvider<FadeSettings>.value(value: fade),
+        RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
+      ],
+      child: MultiBlocProvider(
         providers: [
-          RepositoryProvider<LooperRepository>.value(value: repository),
-          RepositoryProvider<SettingsRepository>.value(value: settings),
-          RepositoryProvider<FadeSettings>.value(value: fade),
-          RepositoryProvider<FxChainPersistence>.value(value: persistence),
+          BlocProvider<LooperBloc>.value(value: bloc),
+          BlocProvider.value(value: inputs),
+          BlocProvider.value(value: outputs),
+          BlocProvider.value(value: monitors),
+          BlocProvider.value(value: tracks),
+          BlocProvider.value(value: fades),
+          BlocProvider.value(value: presets),
+          BlocProvider.value(value: catalogues),
+          BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<TempoCubit>.value(value: tempo),
+          BlocProvider<BackingMixCubit>.value(value: backing),
         ],
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<LooperBloc>.value(value: bloc),
-            BlocProvider.value(value: inputs),
-            BlocProvider.value(value: outputs),
-            BlocProvider.value(value: monitors),
-            BlocProvider.value(value: tracks),
-            BlocProvider.value(value: fades),
-            BlocProvider.value(value: presets),
-            BlocProvider.value(value: catalogues),
-            BlocProvider<ControlCubit>.value(value: control),
-            BlocProvider<TempoCubit>.value(value: tempo),
-            BlocProvider<BackingMixCubit>.value(value: backing),
-          ],
-          child: textSized(
-            large: largeText,
-            MaterialApp(
-              debugShowCheckedModeBanner: false,
-              locale: locale,
-              theme: AppTheme.neon,
-              localizationsDelegates: appLocalizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: page,
-            ),
+        child: textSized(
+          large: largeText,
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            locale: locale,
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: page,
           ),
         ),
       ),
-    );
+    ),
+  );
+  if (moving) {
+    await tester.pump(const Duration(seconds: 1));
+  } else {
     await tester.pumpAndSettle();
   }
+  return monitors;
 }

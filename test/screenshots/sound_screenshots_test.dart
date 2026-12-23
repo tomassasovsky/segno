@@ -7,16 +7,14 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/sound_harness.dart';
 
-/// Sound against the SoundMap, SoundMapInput, SoundMapTrack and
-/// SoundMapOutput boards, then what the boards do not draw.
+/// Sound: every kind of board, then what opens over one (SEG-248).
 void main() {
   var catalogue = FxCatalogue.empty;
 
@@ -29,9 +27,6 @@ void main() {
     ).catalogue();
   });
 
-  const input = FxDestination.liveInput(0);
-  const output = FxDestination.output(0);
-  const mix = StageEditTab.mix;
   const es = Locale('es');
 
   void scene(
@@ -72,83 +67,57 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  Future<void> tapOn(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
   for (final (suffix, locale, large) in [
     ('', null, false),
     ('_es', es, false),
     ('_es_large', es, true),
   ]) {
-    scene('sound$suffix', locale: locale, largeText: large);
-    scene(
-      'sound_input$suffix',
-      page: const SoundPage(initial: input, tab: mix),
+    void page(
+      String name, {
+      FxDestination on = const FxDestination.recordedTrack(0),
+      SoundPlayer? player,
+      Future<void> Function(WidgetTester tester)? then,
+    }) => scene(
+      '$name$suffix',
+      page: SoundPage(initial: on, player: player),
+      rig: soundPedalRig,
       locale: locale,
       largeText: large,
+      then: then,
     );
-    scene(
-      'sound_track$suffix',
-      page: const SoundPage(tab: mix),
-      locale: locale,
-      largeText: large,
-    );
-    scene(
-      'sound_output$suffix',
-      page: const SoundPage(initial: output, tab: mix),
-      locale: locale,
-      largeText: large,
-    );
-  }
 
-  scene('sound_backing', page: const SoundPage(player: SoundPlayer.backing));
-  scene('sound_all', page: const SoundPage(initial: FxDestination.allTracks()));
-  scene('sound_chain_off', rig: () => soundBoardRig(chainOn: false));
-  scene(
-    'sound_many',
-    rig: () =>
-        soundBoardRig(inputChannels: 18, outputChannels: 20, instruments: 2),
-    page: const SoundPage(initial: output, tab: mix),
-  );
-  scene(
-    'sound_instrument',
-    rig: () => soundBoardRig(inputChannels: 8, instruments: 2),
-    page: const SoundPage(
-      initial: FxDestination.liveInput(kInstrumentSourceBase + 1),
-      tab: mix,
-    ),
-    locale: es,
-    named: false,
-  );
-  scene(
-    'sound_options',
-    then: (tester) => tester.tap(find.byKey(const ValueKey('fx_block_d1'))),
-  );
-  scene(
-    'sound_options_before',
-    rig: () => soundBoardRig(
-      more: [
-        soundFx('e1', TrackEffectType.echo),
-        soundFx('o1', TrackEffectType.octaver),
-      ],
-    ),
-    then: (tester) async {
-      await tester.tap(find.byKey(const ValueKey('fx_block_e1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('fx_block_e1')));
-    },
-  );
-  for (final shelf in ['fx_add_singles', 'fx_add_family']) {
-    scene(
-      'sound_$shelf',
-      then: (tester) async {
-        await tester.tap(find.byKey(const Key('fx_chain_add')));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(
-            shelf == 'fx_add_family'
-                ? const ValueKey(('fx_add_family', 'guitar'))
-                : Key(shelf),
-          ),
-        );
-      },
+    page('sound_track');
+    page('sound_track_many', on: const FxDestination.recordedTrack(1));
+    page('sound_track_pair', on: const FxDestination.recordedTrack(2));
+    page('sound_track_box', on: const FxDestination.recordedTrack(3));
+    page('sound_track_empty', on: const FxDestination.recordedTrack(4));
+    page('sound_input', on: const FxDestination.liveInput(0));
+    page('sound_output', on: const FxDestination.output(0));
+    page('sound_all', on: const FxDestination.allTracks());
+    page('sound_backing', player: SoundPlayer.backing);
+    page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
+    page(
+      'sound_closeup',
+      then: (tester) => tester.tapAt(
+        tester.getRect(soundPedalArt('t0-0 1 Overdrive')).topCenter +
+            const Offset(0, 60),
+      ),
+    );
+    page(
+      'sound_shelf',
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_add', 0)))),
+    );
+    page('sound_ready', then: (tester) => tapOn(tester, 'board_sound'));
+    page(
+      'sound_outputs',
+      on: const FxDestination.liveInput(0),
+      then: (tester) => tapOn(tester, 'board_outputs'),
     );
   }
 }

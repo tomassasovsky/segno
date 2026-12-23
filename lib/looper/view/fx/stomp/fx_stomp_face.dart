@@ -39,6 +39,10 @@ class FxStompFace extends Equatable {
   /// own. A still pedal's never turn.
   final bool live;
 
+  /// The same pedal with its LED showing [led].
+  FxStompFace withLed(FxStompLed led) =>
+      FxStompFace(spec: spec, name: name, knobs: knobs, led: led, live: live);
+
   @override
   List<Object?> get props => [spec, name, knobs, led, live];
 }

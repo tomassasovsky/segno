@@ -620,6 +620,10 @@ sealed class TrackEffect extends Equatable {
   /// without its own name it would be indistinguishable from every other one.
   String? get module;
 
+  /// This entry as a module of [rack], or as a single effect when null, which
+  /// `copyWith` cannot say.
+  TrackEffect inRack(FxRack? rack);
+
   /// Every field but the settings a controller sweeps: what the entry is,
   /// where it sits and whether it is on. A parameter write leaves it equal,
   /// so a reader of the rig's structure can skip that write. Equality is
@@ -707,6 +711,21 @@ class BuiltInEffect extends TrackEffect {
 
   @override
   int get typeCode => type.code;
+
+  @override
+  BuiltInEffect inRack(FxRack? rack) => BuiltInEffect._sameType(
+    type: type,
+    params: params,
+    enabled: enabled,
+    slotId: slotId,
+    placement: placement,
+    channels: channels,
+    rack: rack,
+    module: module,
+    presetId: presetId,
+    variant: variant,
+    source: source,
+  );
 
   /// Returns a copy with the given fields replaced. [params] is copied.
   ///
@@ -870,6 +889,25 @@ class PluginEffect extends TrackEffect {
 
   @override
   int get typeCode => engine.kPluginFxCode;
+
+  @override
+  PluginEffect inRack(FxRack? rack) => PluginEffect(
+    ref: ref,
+    paramValues: paramValues,
+    params: params,
+    name: name,
+    state: state,
+    unavailable: unavailable,
+    unsupported: unsupported,
+    versionChanged: versionChanged,
+    loading: loading,
+    enabled: enabled,
+    slotId: slotId,
+    placement: placement,
+    channels: channels,
+    rack: rack,
+    module: module,
+  );
 
   /// Returns a copy with the given fields replaced.
   PluginEffect copyWith({

@@ -4,8 +4,8 @@ import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
-/// An effect's or a rack's small picture beside its name (SEG-240,
-/// `SoundMap`): its pedal, grey and dark while it is [off].
+/// An effect's or a rack's small picture beside its name (SEG-240): its pedal,
+/// grey and dark while it is [off].
 ///
 /// What has no picture (a plugin, an effect the catalogue does not draw)
 /// gets a plain dark pedal with three faders on it, the same size.

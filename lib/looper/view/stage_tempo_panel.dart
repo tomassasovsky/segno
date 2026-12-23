@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -48,6 +49,15 @@ String stagePanelGain(double gain) {
   return '${db > 0 ? '+' : '−'}${db.abs()} dB';
 }
 
+/// A pan as the panels' sliders say it: the centre, or how far to one side.
+String stagePanelPan(AppLocalizations l10n, double pan) {
+  final percent = (pan.abs() * 100).round();
+  if (percent == 0) return l10n.stageBackingCentre;
+  return pan < 0
+      ? l10n.routingPanLeftAmount(percent)
+      : l10n.routingPanRightAmount(percent);
+}
+
 /// The tempo panel over the stage (SEG-232, `Tempo: the tempo panel`),
 /// opened from the band's tempo and hanging under it.
 class StageTempoPanelLayer extends StatelessWidget {
@@ -73,9 +83,10 @@ class StageTempoPanelLayer extends StatelessWidget {
 }
 
 /// The tempo panel's contents: the tempo with minus and plus, Tap tempo,
-/// half and double, Clear, Count-in, Hear click, the click's volume, then the
-/// signature with All loop settings, and Done. Each control makes the call
-/// the Tempo & click tab makes on [TempoCubit], under the same locks.
+/// half and double, Clear, Count-in, Hear click, the click's volume and pan,
+/// then the signature with All loop settings, and Done. Each control makes the
+/// call the Tempo & click tab makes on [TempoCubit], under the same locks; the
+/// pan is [BackingMixCubit]'s.
 class StageTempoPanel extends StatelessWidget {
   /// Creates a [StageTempoPanel].
   const new({required this.onDone, required this.onAllSettings, super.key});
@@ -98,7 +109,7 @@ class StageTempoPanel extends StatelessWidget {
       const _TempoControls(),
       const _CountInSection(),
       const _HearClickSection(),
-      const _ClickVolume(),
+      const _ClickMix(),
       _Foot(onDone: onDone, onAllSettings: onAllSettings),
     ],
   );
@@ -608,7 +619,8 @@ class _HearClickSection extends StatelessWidget {
 
 /// The click's volume on the Mixer's gain axis; a double tap puts back
 /// 0 dB.
-class _ClickVolume extends StatelessWidget {
+/// The click's volume and pan, side by side as the backing's are.
+class _ClickMix extends StatelessWidget {
   const new();
 
   @override
@@ -617,16 +629,39 @@ class _ClickVolume extends StatelessWidget {
     final click = context.select<TempoCubit, ({double gain, bool ready})>(
       (cubit) => (gain: cubit.state.clickVolume, ready: cubit.state.clickReady),
     );
+    final pan = context.select<BackingMixCubit, ({double at, bool ready})>(
+      (cubit) => (at: cubit.state.clickPan, ready: cubit.state.clickPanReady),
+    );
     final tempo = context.read<TempoCubit>();
-    return StagePanelSlider(
-      key: const Key('stage_click_volume'),
-      label: l10n.clickVolumeLabel,
-      value: mixerTravelFor(click.gain),
-      readoutOf: (travel) => stagePanelGain(mixerGainAt(travel)),
-      enabled: click.ready,
-      onChanged: (travel) =>
-          unawaited(tempo.setClickVolume(mixerGainAt(travel))),
-      onReset: () => unawaited(tempo.setClickVolume(1)),
+    final mix = context.read<BackingMixCubit>();
+    return Row(
+      spacing: 28,
+      children: [
+        Expanded(
+          child: StagePanelSlider(
+            key: const Key('stage_click_volume'),
+            label: l10n.clickVolumeLabel,
+            value: mixerTravelFor(click.gain),
+            readoutOf: (travel) => stagePanelGain(mixerGainAt(travel)),
+            enabled: click.ready,
+            onChanged: (travel) =>
+                unawaited(tempo.setClickVolume(mixerGainAt(travel))),
+            onReset: () => unawaited(tempo.setClickVolume(1)),
+          ),
+        ),
+        Expanded(
+          child: StagePanelSlider(
+            key: const Key('stage_click_pan'),
+            label: l10n.routingPan,
+            semanticLabel: l10n.mixerClickPan,
+            value: (pan.at + 1) / 2,
+            readoutOf: (value) => stagePanelPan(l10n, value * 2 - 1),
+            enabled: pan.ready,
+            onChanged: (value) => mix.setClickPan(value * 2 - 1),
+            onReset: () => mix.setClickPan(0),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -760,6 +760,14 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                 tiles: tiles,
                                 focused: shownFocus,
                                 onFocus: _focusTile,
+                                onReset: (i) {
+                                  if (entry is! BuiltInEffect) return;
+                                  _setShown(
+                                    entry,
+                                    params[i],
+                                    fxEntryParam(entry, params[i]).defaultValue,
+                                  );
+                                },
                                 onDrag: (i, delta) {
                                   if (entry is! BuiltInEffect) return;
                                   final index = params[i];
@@ -1191,7 +1199,7 @@ class _PartsRow extends StatelessWidget {
   }
 }
 
-/// One effect in the chain (SEG-240, `SoundMap`): its pedal, its name and
+/// One effect in the chain (SEG-240): its pedal, its name and
 /// its first setting; grey while it does not sound.
 class _ChainBlock extends StatelessWidget {
   const new({

@@ -387,7 +387,7 @@ class _KnobsPainter extends CustomPainter {
       canvas
         ..save()
         ..translate(spot.centre.dx - spot.radius, spot.centre.dy - spot.radius);
-      _paintKnob(
+      paintFxStompKnob(
         canvas,
         spot.radius,
         style: spec.knob,
@@ -414,7 +414,7 @@ class _KnobsPainter extends CustomPainter {
 
 /// A knob of radius [r] in one of the design's styles, in the square box at
 /// the canvas origin.
-void _paintKnob(
+void paintFxStompKnob(
   Canvas canvas,
   double r, {
   required FxStompKnobStyle style,

@@ -135,3 +135,10 @@ int toggledBusMask(int mask, int bus, {required int channels}) =>
     outputMaskDrivesBus(mask, bus)
     ? mask & ~outputBusBits(bus)
     : mask | outputBusMask(bus, channels: channels);
+
+/// The input whose card [input] is under in [state]: the left of a stereo
+/// pair for its right.
+int soundInputShown(LooperState state, int input) =>
+    input.isOdd && state.inputSetup.pairs.containsKey(input - 1)
+    ? input - 1
+    : input;

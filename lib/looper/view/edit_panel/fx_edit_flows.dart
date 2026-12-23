@@ -58,8 +58,8 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
 /// that was there.
 ///
 /// [overStage] places the question over the stage rather than over a page.
-/// Answers whether the sound was saved.
-Future<bool> saveFxSound(
+/// Answers the name it was saved under, or null.
+Future<String?> saveFxSound(
   BuildContext context, {
   required List<TrackEffect> entries,
   required String suggested,
@@ -85,7 +85,7 @@ Future<bool> saveFxSound(
       current: current,
       fieldLabel: l10n.fxPresetNameField,
     );
-    if (name == null || !context.mounted) return false;
+    if (name == null || !context.mounted) return null;
     current = name;
     final existing = fxPresetNamed(presets.state, name);
     if (existing == null) {
@@ -93,10 +93,10 @@ Future<bool> saveFxSound(
         await presets.save(name: name, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return false;
+        return null;
       }
       saved(name.trim());
-      return true;
+      return name.trim();
     }
     final replace = await showSystemSheet<bool>(
       context,
@@ -108,12 +108,12 @@ Future<bool> saveFxSound(
         await presets.replace(id: existing.id, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return false;
+        return null;
       }
       saved(existing.name);
-      return true;
+      return existing.name;
     }
-    if (replace == null || !context.mounted) return false;
+    if (replace == null || !context.mounted) return null;
   }
 }
 
@@ -335,5 +335,6 @@ String fxChoiceName(AppLocalizations l10n, FxLibraryChoice choice) =>
     switch (choice) {
       FxRackChoice(:final preset) => preset.name,
       FxSingleChoice(:final type) => l10n.effectTypeLabel(type),
+      FxModuleChoice(:final module) => l10n.fxModuleLabel(module) ?? module,
       FxSavedChoice(:final preset) => preset.name,
     };
