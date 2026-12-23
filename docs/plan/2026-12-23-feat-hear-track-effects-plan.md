@@ -86,13 +86,18 @@ left to add this". A take is never refused. When a restored rig does not fit,
 While the track captures with the switch on:
 
 1. The input's chain runs as today, once.
-2. Its output, scaled by the capture trim, takes the lane's level and pan
+2. The capture trim applies after the input's Pre effects and before its Post
+   effects, which is where playback has it (`le_heard_input`,
+   `E/engine_heard.c:813`). The chain's output then takes the lane's level and pan
    (which already include the input setup's balance and pan) and joins the
    track's stereo pair, ahead of the track chain. These are the levels the take
    plays back at. The input's own live volume and pan do not apply.
 3. The input leaves its ordinary path for that time, so it is not heard twice.
 4. The track chain, level, fade, mute, solo, outputs and the All tracks effects
    apply as they do to the loop.
+
+Only one track at a time has the live signal. A capturing track always comes
+before an armed one.
 
 The recording code does not change. The clean take and its image are captured
 before the track chain, so neither can contain the track's effects.
@@ -112,15 +117,21 @@ before the track chain, so neither can contain the track's effects.
   starts in the same chain. Tails continue.
 - **Record, then overdub.** The live signal stays in the track. The loop joins
   it in the same chain.
-- **Record, then Stop.** The live signal fades out. Pre effects lose their tails
-  and Post effects ring out, which is the existing Stop rule (from 10340).
+- **Record, then Stop.** The live signal fades out. Pre effects then lose their
+  tails and Post effects ring out, which is the existing Stop rule (from 10340).
+  Today a first take has nothing sounding at that point, so the tails are
+  cleared on the first stopped frame. The clear has to wait for the live
+  signal's fade, or it clicks.
 - **After any of them**, the input goes back to its Hear it live setting.
   Always: heard through the input's own effects. While recording: silent.
 
-An input set to While recording needs care here. The app closes it up to one
-poll after the engine ends the take, so it would be heard for a moment without
-the track's effects. The engine therefore needs to know that the input is on
-While recording, and must not return it to the ordinary path.
+An input set to While recording needs care at both ends. The app opens and closes
+it up to one poll (16 ms) after the engine starts or ends the take, and that gate
+has no fade. The first note would lose its attack, and the plain input would be
+heard for a moment after the take. The engine therefore needs to know that the
+input is on While recording. It opens the live path itself on the frame of the
+arm or the capture, with the 10 ms fade, and does not return the input to the
+ordinary path afterwards.
 
 ### During overdub
 
@@ -138,6 +149,12 @@ bypassed (`a_track_cache_active`). The live signal cannot go through a bypassed
 effect, so a track drops to its live chain before the signal joins, through the
 crossfade it already has for this.
 
+A rendered copy holds one lap of history (`le_run_matches_print`,
+`E/engine_process.c:9722`). After a take with the switch on, the live chain may
+hold a tail longer than the loop, and changing to the copy would cut it. The
+track therefore stays live until that tail has drained, and only then starts
+counting towards the copy.
+
 ## 2. Processing cost
 
 **Effects.** No effect runs that does not run today, so the sum does not change.
@@ -151,9 +168,11 @@ becomes:
 `(sum of the jobs + (C - 1) × the longest path) / C`
 
 The longest path is the larger of the largest job and, for each track with the
-switch on, its own job plus the largest job among its inputs. The increase is at
-most `(C - 1) / C` of the smaller of the two chains. If a track has no effects,
-or the input has none, nothing is added.
+switch on, its own job plus the largest job among its inputs. This applies only
+to a track whose own chain has effects that are on or that a control can turn
+on. Lane effects alone do not count, because the switch then does nothing. The
+increase is at most `(C - 1) / C` of the smaller of the two jobs. If the input
+has no effects, nothing is added.
 
 This is a bound from the scheduling model. It has not been measured. Part 2
 measures it on the console before the switch reaches a player. During the 10 ms
@@ -162,14 +181,19 @@ once, which the bound does not cover. The measurement includes that case.
 
 **When it is charged.** Whenever the switch is on, whether or not the track is
 recording. A take must never be refused, so its cost has to be there already.
+The charge depends on which inputs a track records, so it is worked out again
+when a lane's input or the number of lanes changes.
 
 **When it does not fit.** Turning the switch on is refused, with the existing
-message. So is adding an effect that no longer fits because a switch is on. For
-a restored rig, see question 8.
+message. So is adding an effect that no longer fits because a switch is on.
+Changing a track's input is not checked against the budget today, and a loaded
+session cannot be refused. Question 8 covers both.
 
 **No workers.** The input's job and then the track's run in order on the
 callback. This uses the job path, which today only a test can force there. The
-budget already adds every chain up in that case, so its charge is unchanged.
+budget adds every chain up in that case but leaves out the 300 ns a frame for
+each track job, because track chains then run in the first loop. With a switch
+on it has to add them. The console measurement includes this case.
 
 ## 3. Combinations
 
@@ -179,13 +203,15 @@ budget already adds every chain up in that case, so its charge is unchanged.
 | One track records several inputs | Each input joins at its lane's level and pan, as in playback. |
 | Two lanes of a track on the same input | Both are heard, as in playback. The input chain still runs once. |
 | Capture moves to another track | The live signal fades out of the first and into the second over 10 ms. |
+| One track captures while another is armed on the same input | The live input stays with the capturing track until its take ends. |
+| Tracks armed on different inputs | One track has the live signal. The other inputs keep their ordinary path until their track captures. |
 | Input effects and track effects | Input effects first, then track effects. This is the playback order. |
 | Input effects that are recorded | They are in the take's image as today, and are heard once. The track's effects are in neither the image nor the clean take. |
 | Mono input | Enters the track on both sides and is placed by the lane's pan. |
 | Stereo pair | Two lanes with their pans. A stereo effect on the input keeps its two sides. |
 | Instruments | Same path. Their input is already stereo. |
 | Pan and level | See question 4. |
-| Mute and solo | See question 5. Starting a capture already unmutes the track. |
+| Mute, solo, fade and outputs | See question 5. Starting a capture already unmutes the track, but does not undo a fade-out. |
 | Armed, not recording yet | See question 1. |
 | Live input muted, by the player or the tuner | Silent, as today. The mute applies before the track. |
 | Track with no effects | The switch does nothing, and the input keeps its ordinary path. |
@@ -277,9 +303,9 @@ The recommended option is listed first.
 **1. When does the player start to hear the track's effects?**
 
 - **A. From arming (recommended).** Count-in and waiting already sound like the
-  take. This matches Hear it live, which opens an input on arming. If several
-  tracks are armed on one input, the selected one is used, then the lowest
-  number.
+  take. This matches Hear it live, which opens an input on arming. A capturing
+  track comes first, then the selected armed track, then the armed track with
+  the lowest number. Only that one track has the live signal.
 - B. From the first recorded frame. The simplest rule and closest to the words
   of the decision, but the sound changes on the first note of the take.
 
@@ -309,10 +335,12 @@ The recommended option is listed first.
 - B. The input's. Headphone routing stays as set, but this needs a second copy
   of the effects and its full cost, and the sound changes at the end of a take.
 
-**5. What if the track is muted, or another track is soloed?**
+**5. What if the track cannot be heard: muted, faded out, sent to no enabled
+output, or another track is soloed?**
 
 - **A. The input falls back to its normal sound (recommended).** The player
-  always hears what they play.
+  always hears what they play. A track that is only turned down stays in use,
+  and the live input follows its level.
 - B. It is silent with the track. More literal, but the player loses their own
   sound during a take.
 
@@ -330,7 +358,8 @@ The recommended option is listed first.
 - B. A second copy for the live input. The loop does not react to the playing,
   the whole chain is charged twice, and the sound changes on the next pass.
 
-**8. What if a loaded session does not fit with the switches on?**
+**8. What if a loaded session, or a change of a track's input, does not fit with
+the switches on?**
 
 - **A. Ignore the switches first, with a notice (recommended).** All loops keep
   their effects, and the player hears today's live sound. The switches apply
@@ -382,8 +411,8 @@ layout.
 - The switch on a track's board on the Sound page, off and on, with its name.
 - That it is active now: the live input is going through this track.
 - That it has no effect at present, and why: Hear it live is Never, the track
-  has no effects, its chain is off, it is muted or soloed away, or there is not
-  enough processing left (question 8).
+  has no effects, its chain is off, it cannot be heard (question 5), or there is
+  not enough processing left (question 8).
 - That the recording stays clean.
 - The refusal when there is not enough processing left.
 - The delay warning when the effects add noticeable latency.
@@ -419,11 +448,16 @@ Acceptance:
 - The input is never heard twice, and an input on While recording is not heard
   after the take ends.
 - The output is the same with 0, 1 and 3 workers, and at block sizes 32 to 256.
-- No step at the start, the end, or a handover between tracks.
+- No step at the start, the end, or a handover between tracks, including Stop on
+  a first take with a Pre delay.
+- An input on While recording is heard from the frame of the arm or capture.
+- A tail longer than the loop rings out in full when a rendered copy is ready.
+- A capturing track keeps the live signal when another track is armed.
 
 Tests, native: each line above, plus two lanes on one input, a stereo pair, an
 instrument, record into overdub, Stop, mute and solo mid-take, tuner mute, a
-printed track, Pre and Post effects, arming (question 1), and a track without
+printed track, Pre and Post effects, a capture trim other than unity with a Post
+compressor, several armed tracks, a faded-out track, and a track without
 effects. The thread sanitizer runs the job tests.
 
 ### 2. Budget, repository and storage
@@ -435,14 +469,16 @@ and its conversion.
 Acceptance:
 
 - No switch on: every charge is unchanged.
-- Switch on: the charge matches the formula for 0 to 3 workers, and is unchanged
-  when either chain is empty.
+- Switch on: the charge matches the formula for 1 to 3 workers, and with none it
+  adds the track jobs. With workers it is unchanged when the track or the input
+  has no effects, including a track that has only lane effects.
+- A change of a track's input that does not fit follows question 8.
 - A switch or an effect that does not fit is refused and changes nothing.
 - A take is never refused.
 - Save and load return every switch. A schema 23 session opens with all off.
 - Console measurement: the rigs of the `kFxTrackJobNs` runs with the switch on,
   at 48 kHz / 32, for ten minutes each, with no dropout at a load the rule
-  admits. The constant is corrected if not.
+  admits, and once with no workers. The constant is corrected if not.
 
 Tests: `fx_cost_test.dart`, the repository's budget and restore tests, the
 settings test, the session round trip and the migration test.
@@ -501,6 +537,7 @@ and on the drawing.
 15. Record a performance across a take, export it, and compare the master with
     what was heard.
 16. Turn the switch during a take (question 12).
+17. Fade a track out, then overdub into it (question 5).
 
 ## Risks
 
