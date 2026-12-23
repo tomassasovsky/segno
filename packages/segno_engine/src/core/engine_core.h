@@ -572,6 +572,11 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
  * it: 0 when the command ring is about to be re-initialised. */
 void le_perf_stage_queued(le_engine* engine, int replenish);
 
+/* The same for a capture that a reconfigure ends, before the pools are freed:
+ * the queued retires, then what each track plays, since the disarm snapshot
+ * is taken only after the material is gone. Workers joined, device closed. */
+void le_perf_stage_ending(le_engine* engine);
+
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still
  * capturing (first recording, seam crossfade or trailing fold) and every

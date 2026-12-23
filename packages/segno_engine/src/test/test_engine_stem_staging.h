@@ -364,6 +364,74 @@ static void test_stem_of_more_passes_than_slots(void) {
   le_engine_destroy(e);
 }
 
+/* Clear while a take records drops the take: it played nothing, so it fails
+ * no stem. */
+static void test_stem_survives_a_dropped_take(void) {
+  printf("test_stem_survives_a_dropped_take\n");
+  const char* dir;
+  le_engine* e = sst_armed("sst-dropped-take", &dir);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 500, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 3, 0.3f, 2000, 1);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 1000, 1);
+  sst_expect("a dropped take", sst_finish(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+}
+
+/* A Record that waits for the loop top writes nothing yet: what plays is
+ * staged when a Clear replaces it. */
+static void test_stem_keeps_a_pass_under_a_waiting_record(void) {
+  printf("test_stem_keeps_a_pass_under_a_waiting_record\n");
+  const char* dir;
+  le_engine* e = sst_armed("sst-waiting-record", &dir);
+  sst_dub(e, 7, SST_LEN / 2);
+  sst_run(e, 0, 0.0f, 2 * SST_LEN + 100, 1);
+  timing_gate(e, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 64, 1);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  CHECK(!load_i32(&e->tracks[0].a_cache_source_readable));
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 1000, 1);
+  sst_expect("a waiting Record", sst_finish(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+}
+
+/* A pass that retired before the arm, still unread by the control thread, is
+ * no part of the capture. */
+static void test_stem_ignores_a_retire_before_the_arm(void) {
+  printf("test_stem_ignores_a_retire_before_the_arm\n");
+  le_engine* e = sst_engine();
+  sst_take(e);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 7, 0.2f, SST_LEN / 2, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, SST_LEN, 0); /* retires, unread */
+  const char* dir = render_test_dir("sst-retired-before");
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  sst_run(e, 0, 0.0f, 64, 1);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(history_manifest_count(dir, "\"kind\": 0") == 0);
+  le_engine_destroy(e);
+}
+
+/* A device change that takes the material away leaves no disarm image: what
+ * the track played is staged as the capture ends. */
+static void test_stem_outlives_a_device_change(void) {
+  printf("test_stem_outlives_a_device_change\n");
+  const char* dir;
+  le_engine* e = sst_armed("sst-device-change", &dir);
+  sst_dub(e, 7, SST_LEN / 2);
+  sst_run(e, 0, 0.0f, 2 * SST_LEN + 100, 1);
+  CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
+  sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
+  CHECK(strcmp(sst_disarm_json, "\"tracks\":[]") == 0);
+  sst_expect("a device change", sst_render(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+}
+
 /* Facts lost to a full log ring fail every stem; the master stays. */
 static void test_stem_fails_after_a_lost_fact(void) {
   printf("test_stem_fails_after_a_lost_fact\n");
@@ -388,5 +456,9 @@ static void run_stem_staging_tests(void) {
   test_stem_of_an_unfinished_pass();
   test_stem_keeps_an_unpolled_retire();
   test_stem_of_more_passes_than_slots();
+  test_stem_survives_a_dropped_take();
+  test_stem_keeps_a_pass_under_a_waiting_record();
+  test_stem_ignores_a_retire_before_the_arm();
+  test_stem_outlives_a_device_change();
   test_stem_fails_after_a_lost_fact();
 }

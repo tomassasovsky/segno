@@ -2955,7 +2955,8 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
   if (t->dub_retire_slot < 0) return;
   const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                           .evt = {(int32_t)(t - e->tracks), t->dub_retire_slot,
-                                  t->dub_gen_audio, t->dub_len}};
+                                  t->dub_gen_audio, t->dub_len,
+                                  e->perf.armed ? frame : LE_RETIRE_UNLOGGED}};
   if (le_ring_push(&e->evt_ring, evt)) {
     t->dub_retire_slot = -1;
     /* Same payload shape as the evt_ring push above (LE_EVT_LAYER_RETIRED's
@@ -12375,7 +12376,9 @@ static LE_BRIDGE_NOINLINE void le_heard_block_end(
     const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                             .evt = {t, e->heard_retire_slot[t],
                                     e->heard_retire_gen[t],
-                                    e->heard_retire_len[t]}};
+                                    e->heard_retire_len[t],
+                                    e->perf.armed ? e->heard_retire_frame[t]
+                                                  : LE_RETIRE_UNLOGGED}};
     if (le_ring_push(&e->evt_ring, evt)) {
       le_plog_push(e, e->heard_retire_frame[t],
                    (le_command){.code = LE_PLOG_LAYER_RETIRED,
@@ -13336,6 +13339,10 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     atomic_store_explicit(&tr->a_pending_image_revision, tr->pending_image.revision, memory_order_release);
     atomic_store_explicit(&tr->a_cache_source_readable, readable,
                            memory_order_release);
+    atomic_store_explicit(&tr->a_image_writing,
+                          tr->seam_capture || tr->xfade_capture ||
+                              tr->od_gain != 0.0f,
+                          memory_order_release);
   }
   /* Session capture waits on publication, not a ring that becomes empty
    * before its last command is applied. Release covers every snapshot store

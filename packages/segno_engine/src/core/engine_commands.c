@@ -1167,7 +1167,8 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
  * (no capture, nothing recorded, or a refusal — which is also counted). */
 static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
                           int32_t slot, uint32_t generation,
-                          int32_t frame_count, uint32_t restore_id) {
+                          int32_t frame_count, uint32_t restore_id,
+                          uint64_t frame) {
   /* A capture owns its worker and ring from before the callback acknowledges
    * the ARM until the DISARM has joined the worker, so a pass that retires in
    * the last armed block is still staged. */
@@ -1185,8 +1186,7 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   entry.frame_count = frame_count;
   entry.slot = slot;
   entry.generation = generation;
-  entry.frame = atomic_load_explicit(&engine->a_perf_frames,
-                                     memory_order_relaxed);
+  entry.frame = frame;
 
   for (int32_t l = 0; l < lane_count; ++l) {
     const float* src = t->lanes[l].pool[slot];
@@ -1236,14 +1236,18 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   return 1;
 }
 
+/* The capture frame the control thread is at, within one buffer. */
+static uint64_t le_perf_now(const le_engine* engine) {
+  return atomic_load_explicit(&engine->a_perf_frames, memory_order_relaxed);
+}
+
 /* Whether [t]'s live slot holds a finished image that nothing is writing: no
  * capture, no pass or punch-out tail in flight, no seam fold to come. */
 static int le_live_image_settled(le_track* t) {
   const int32_t st = le_effective_state(t);
   return (st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
          !atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire) &&
-         atomic_load_explicit(&t->a_cache_source_readable,
-                              memory_order_acquire);
+         !atomic_load_explicit(&t->a_image_writing, memory_order_acquire);
 }
 
 /* Stages what [channel] plays before an operation replaces it (SEG-50): the
@@ -1267,7 +1271,8 @@ static void le_stage_played_image(le_engine* engine, int32_t channel) {
     return;
   }
   if (le_stage_layer(engine, channel, 2, live, 0,
-                     load_i32(&t->lanes[0].a_len), 0)) {
+                     load_i32(&t->lanes[0].a_len), 0,
+                     le_perf_now(engine))) {
     engine->perf.played_slot[channel] = live;
     engine->perf.played_rev[channel] = rev;
   }
@@ -1291,7 +1296,10 @@ static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
                               memory_order_relaxed);
   } else {
     id = ++engine->perf.next_image_id;
-    if (!le_stage_layer(engine, channel, 1, slot, 0, len, id)) id = 0;
+    if (!le_stage_layer(engine, channel, 1, slot, 0, len, id,
+                        le_perf_now(engine))) {
+      id = 0;
+    }
   }
   atomic_store_explicit(&engine->perf.slot_image[channel][slot], id,
                         memory_order_relaxed);
@@ -1306,8 +1314,12 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
   const int32_t ch = evt->evt.channel;
   if (ch < 0 || ch >= engine->track_count) return;
   le_track* t = &engine->tracks[ch];
-  le_stage_layer(engine, ch, 0, evt->evt.slot, evt->evt.generation,
-                 evt->evt.frames, 0);
+  /* A pass that retired outside the capture is no part of it: its slot and
+   * generation could match a later retire's. */
+  if (evt->evt.frame != LE_RETIRE_UNLOGGED) {
+    le_stage_layer(engine, ch, 0, evt->evt.slot, evt->evt.generation,
+                   evt->evt.frames, 0, evt->evt.frame);
+  }
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -1584,8 +1596,17 @@ void le_engine_drain_events(le_engine* engine) {
 static void le_reopen_file_slot(le_engine* engine, int32_t ch, int32_t slot) {
   const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
                             .evt = {ch, slot, engine->tracks[ch].dub_gen_audio,
-                                    engine->tracks[ch].dub_len}};
+                                    engine->tracks[ch].dub_len,
+                                    LE_RETIRE_UNLOGGED}};
   le_handle_retired(engine, &synth, 0);
+}
+
+void le_perf_stage_ending(le_engine* engine) {
+  if (engine->perf.drain == NULL) return;
+  le_perf_stage_queued(engine, 0);
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_stage_played_image(engine, c);
+  }
 }
 
 void le_perf_stage_queued(le_engine* engine, int replenish) {

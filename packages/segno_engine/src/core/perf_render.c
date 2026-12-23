@@ -574,6 +574,23 @@ typedef struct le_pr_log_entry {
   le_log_command cmd;
 } le_pr_log_entry;
 
+/* Whether the take [channel] ended at log entry [i] was dropped on that same
+ * frame, having played nothing: cleared as it finished, or cleared while it
+ * recorded (the Clear is logged before the finalize it causes). */
+static int le_pr_take_dropped(const le_pr_log_entry* log, int log_count, int i,
+                              int32_t channel) {
+  int j = i;
+  while (j > 0 && log[j - 1].frame == log[i].frame) --j;
+  for (; j < log_count && log[j].frame == log[i].frame; ++j) {
+    if ((log[j].cmd.code == LE_CMD_CLEAR ||
+         log[j].cmd.code == LE_CMD_UNDO_TO_EMPTY) &&
+        log[j].cmd.arg_i == channel) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* Snapshot material and callback-confirmed restored material both own stems,
  * including a restore that was cleared again before the disarm snapshot. */
 static int le_pr_collect_channels(const le_pr_manifest* m,
@@ -610,15 +627,7 @@ static int le_pr_collect_channels(const le_pr_manifest* m,
       /* A take cleared before the disarm (SEG-50), unless it was dropped on
        * the frame it ended, having played nothing. */
       channel = log[i].cmd.take.channel;
-      int dropped = 0;
-      for (int j = i + 1; j < log_count && log[j].frame == log[i].frame; ++j) {
-        if ((log[j].cmd.code == LE_CMD_CLEAR ||
-             log[j].cmd.code == LE_CMD_UNDO_TO_EMPTY) &&
-            log[j].cmd.arg_i == channel) {
-          dropped = 1;
-        }
-      }
-      if (dropped) continue;
+      if (le_pr_take_dropped(log, log_count, i, channel)) continue;
     } else {
       continue;
     }
@@ -1516,21 +1525,21 @@ static int le_pr_channel_has_heard(const le_pr_manifest* m, int32_t channel,
          (disarm != NULL && le_json_get(disarm, "heardPcmRef") != NULL);
 }
 
-/* The kind-0 `layers` entry of [channel]'s retire of (slot, generation), from
- * entry `from` on, or -1 when the manifest lists none. A long overdub reuses
- * its slots, so the key repeats within a capture: retires and entries are in
- * the same order, and the caller passes the entry after its last match. */
+/* The kind-0 `layers` entry of [channel]'s retire of (slot, generation) at
+ * capture frame [frame], or -1 when the manifest lists none. The frame tells
+ * two passes of a long overdub apart that used the same slot. */
 static int le_pr_find_layer(const le_pr_manifest* m, int32_t channel,
-                            int32_t slot, uint32_t generation, int from) {
+                            int32_t slot, uint32_t generation,
+                            uint64_t frame) {
   const int n = le_json_length(m->layers);
-  for (int i = from; i < n; ++i) {
-    const le_json_value* layer = le_json_at(m->layers, i);
-    if (le_json_number(le_json_get(layer, "kind"), 0) != 0) continue;
-    if ((int32_t)le_json_number(le_json_get(layer, "channel"), -1) ==
-            channel &&
-        (int32_t)le_json_number(le_json_get(layer, "slot"), -1) == slot &&
-        (uint32_t)le_json_number(le_json_get(layer, "generation"), 0) ==
-            generation) {
+  for (int i = 0; i < n; ++i) {
+    const le_json_value* v = le_json_at(m->layers, i);
+    if ((int32_t)le_json_number(le_json_get(v, "channel"), -1) == channel &&
+        (int32_t)le_json_number(le_json_get(v, "slot"), -1) == slot &&
+        (uint32_t)le_json_number(le_json_get(v, "generation"), 0) ==
+            generation &&
+        le_json_number(le_json_get(v, "frame"), -1) == (double)frame &&
+        le_json_number(le_json_get(v, "kind"), 0) == 0) {
       return i;
     }
   }
@@ -1786,7 +1795,6 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
   w.take_log = -1;
   w.state = LE_PR_DUB_IDLE;
   w.open = arm != 0;
-  int next_layer = 0; /* the entry after the last retire's */
   if (arm == 2) {
     /* Nothing names what a deferred lane plays at frame 0 but its first
      * retire, the loop before the pass the arm found running. */
@@ -1802,6 +1810,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       le_pr_dub_replaced(m, channel, p, &w, e->frame);
     } else if (code == LE_PLOG_RECORD_END && e->cmd.take.channel == channel) {
       le_pr_dub_replaced(m, channel, p, &w, e->frame);
+      if (le_pr_take_dropped(log, log_count, i, channel)) continue;
       w.open = 1;
       w.take_log = i;
       w.since = (int64_t)e->frame;
@@ -1833,7 +1842,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
     } else if (code == LE_PLOG_LAYER_RETIRED &&
                e->cmd.evt.channel == channel) {
       const int layer = le_pr_find_layer(m, channel, e->cmd.evt.slot,
-                                         e->cmd.evt.generation, next_layer);
+                                         e->cmd.evt.generation, e->frame);
       /* Every logged retire is staged: one the manifest does not list was
        * lost (a full ring or manifest, a take that stopped by itself), and
        * the stem fails rather than play an older image. */
@@ -1841,7 +1850,6 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         p->failed = 1;
         return 1;
       }
-      next_layer = layer + 1;
       if (!w.open) continue;
       const int32_t len = (int32_t)le_json_number(
           le_json_get(le_json_at(m->layers, layer), "frame_count"), 0);
@@ -1883,13 +1891,18 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       w.presses = 0;
     }
   }
-  /* What the track plays as the capture ends is the disarm snapshot's lane,
-   * unless that take is another one or the lane was still being written. */
+  /* What the track plays as the capture ends is an image staged since its
+   * last change (a device change took the material away), else the disarm
+   * snapshot's lane, unless that take is another one or the lane was still
+   * being written. */
   const le_json_value* last = le_pr_find_lane(m->disarm_tracks, channel, 0);
   const int32_t take =
       w.take_log >= 0 ? log[w.take_log].cmd.take.take_id : 0;
+  const int32_t played =
+      le_pr_find_played(m, channel, (uint64_t)w.since, m->capture_frames);
   le_pr_dub_close(p, &w, m->capture_frames,
-                  le_json_get(last, "pcmRef") != NULL &&
+                  played >= 0 ? played
+                  : le_json_get(last, "pcmRef") != NULL &&
                           (take == 0 || take == disarm_take_id)
                       ? LE_PR_DUB_DISARM
                       : LE_PR_DUB_NONE);

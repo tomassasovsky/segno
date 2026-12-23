@@ -1640,6 +1640,10 @@ typedef struct le_track {
    * Control-side cache copies may then read it until the next command is
    * posted. The single control producer cannot post during its own copy. */
   _Atomic int32_t a_cache_source_readable;
+  /* Published with it: the callback is still writing the live slot (a
+   * punch-out's fade, a seam capture), whatever the state says. A Record that
+   * only waits for its boundary writes nothing (SEG-50). */
+  _Atomic int32_t a_image_writing;
 
   /* ---- control-thread-owned undo bookkeeping ---- */
   int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */

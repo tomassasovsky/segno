@@ -187,11 +187,11 @@ per stream.
 { "channel": 1, "slot": 4, "generation": 2, "frame": 4800, "frame_count": 480, "lane_count": 1, "filename": "layer-1-4800-4.pcm" }
 ```
 
-`frame` is a best-effort, buffer-granularity snapshot (not sample-accurate);
-cross-reference `channel`/`slot`/`generation` against `events.log`'s
-`LE_PLOG_LAYER_RETIRED` entries for the exact retire frame. A capture with more
-passes than pool slots repeats that key; entries and retires of one channel are
-in the same order. These raw files
+For a retired layer (`kind: 0`) `frame` is the exact frame of its
+`LE_PLOG_LAYER_RETIRED` entry in `events.log`, and `channel`, `slot`,
+`generation` and `frame` together name that entry: a capture with more passes
+than pool slots repeats the first three. For the other kinds `frame` is the
+buffer in which the control thread copied the image. These raw files
 are **not** copied into `loops/` — they exist for the offline renderer (parts
 7-8) to reconstruct overdub-pass-by-pass audibility, not as a directly
 playable deliverable of this part.
