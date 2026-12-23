@@ -204,6 +204,9 @@ class RenderStillPicture extends RenderProxyBox {
   /// Whether the picture is about to be taken again for a new place.
   bool _moved = false;
 
+  /// Whether that place is one it rests at, and not one it is passing.
+  bool _rests = false;
+
   /// The picture for the place this rests at, while it is being taken.
   _Taking? _taking;
 
@@ -297,7 +300,7 @@ class RenderStillPicture extends RenderProxyBox {
     if (_taking case final taking?) {
       if (now == taking.picture.at) {
         if (!mayTake) return true;
-        _moved = true;
+        _moved = _rests = true;
         super.markNeedsPaint();
         return true;
       }
@@ -308,6 +311,7 @@ class RenderStillPicture extends RenderProxyBox {
     if (rests || taken != null && now.scale > taken.scale * 2) {
       if (!mayTake) return true;
       _moved = true;
+      _rests = rests;
       super.markNeedsPaint();
     }
     return true;
@@ -351,8 +355,9 @@ class RenderStillPicture extends RenderProxyBox {
         _direct = true;
         return;
       }
-      // The old picture will not do for a child that has changed.
-      if (changed || !resting || !_takeStrip(place, bounds)) {
+      // The old picture will not do for a child that has changed, or has grown
+      // far past it on the way.
+      if (changed || !resting || !_rests || !_takeStrip(place, bounds)) {
         _take(place, bounds);
       }
     }
@@ -368,6 +373,7 @@ class RenderStillPicture extends RenderProxyBox {
     if (kept == null) return false;
     _picture?.dispose();
     _picture = kept.clone();
+    _stopTaking();
     // Not at rest until a later frame finds it here again: on this one it may
     // be at the start of its page's way in.
     _last = null;

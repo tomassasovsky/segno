@@ -128,6 +128,61 @@ void main() {
         expect(picture(tester).taken, before + 1);
       });
 
+      testWidgets('is taken whole when it grows past twice the old one on '
+          'the way', (tester) async {
+        await pump(tester);
+        await pump(tester, at: at, scale: 4);
+        await pump(tester, at: at, scale: 4.5);
+        expect(picture(tester).taken, 2);
+      });
+
+      testWidgets('stops when another leaves the same picture behind', (
+        tester,
+      ) async {
+        Future<void> show({required double scale, required bool other}) =>
+            tester.pumpWidget(
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Stack(
+                  children: [
+                    for (final (i, scale) in [scale, if (other) 4.0].indexed)
+                      Positioned(
+                        key: ValueKey(i),
+                        left: 0,
+                        top: 0,
+                        child: Transform.scale(
+                          scale: scale,
+                          alignment: Alignment.topLeft,
+                          child: StillPicture(
+                            look: 'a',
+                            child: CustomPaint(
+                              size: const Size(100, 50),
+                              painter: _Painter(const Color(0xFF00FF00), () {}),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+        await show(scale: 3, other: true);
+        await tester.pumpAndSettle();
+        await show(scale: 4, other: true);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await show(scale: 4, other: false);
+        // Never settles if the strips are still wanted.
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .renderObject<RenderStillPicture>(find.byType(StillPicture))
+              .taken,
+          1,
+        );
+      });
+
       testWidgets('looks the same in strips as whole', (tester) async {
         // The panel's own pixels, as on the console.
         tester.view.devicePixelRatio = 1;
