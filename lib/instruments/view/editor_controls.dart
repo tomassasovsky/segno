@@ -639,7 +639,7 @@ class _EditorTileState extends State<EditorTile> {
                   border: Border.all(
                     color: focused
                         ? context.stagePalette.accent
-                        : context.stagePalette.toggleOff,
+                        : context.stagePalette.tileEdge,
                     width: 2,
                   ),
                   boxShadow: focused && !row
@@ -1006,7 +1006,7 @@ class EditorCaption extends StatelessWidget {
     size: 18,
     weight: FontWeight.w800,
     spacing: 1.6,
-    color: color ?? context.stagePalette.keyLabel,
+    color: color ?? context.stagePalette.faintText,
   );
 }
 

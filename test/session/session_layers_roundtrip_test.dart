@@ -224,6 +224,57 @@ void main() {
     },
   );
 
+  test("a lane added partway through a track's history survives save and "
+      'load, silent in the images before it (SEG-96)', () async {
+    // The take and one pass on lane 0, then a second lane and one pass more.
+    buildTake(base: 0.5, overdubs: 1, undos: 0);
+    looper.setLaneCount(channel: 0, count: 2);
+    engine.pump(frames: 0);
+    expect(await looper.settleMixSettings(), EngineResult.ok);
+    looper.setLaneInput(channel: 0, lane: 1, inputChannel: 0);
+    engine.pump(frames: 0);
+    expect(await looper.settleMixSettings(), EngineResult.ok);
+    ticker.add(null);
+    expect(looper.record(), EngineResult.ok);
+    engine.pump(frames: loopFrames, input: 0.1);
+    expect(looper.record(), EngineResult.ok);
+    settle();
+    ticker.add(null);
+
+    List<Float32List> images(int lane) {
+      final history = engine.exportHistory(0);
+      return [
+        for (var o = 0; o < history.imageCount; o++)
+          engine.exportLayer(0, lane, o),
+      ];
+    }
+
+    double peak(Float32List pcm) => pcm.fold(0, (a, b) => max(a, b.abs()));
+
+    final before = [images(0), images(1)];
+    expect(before[1], hasLength(before[0].length));
+    expect(peak(before[1].first), 0);
+    expect(peak(before[1].last), closeTo(0.1, 1e-3));
+
+    await saveThenLoad('${tempDir.path}/late_lane');
+
+    expect(engine.snapshot().tracks.first.lanes, hasLength(2));
+    expect([images(0), images(1)], before);
+
+    // Undo takes the added lane's pass away and Redo brings it back.
+    final undoDepth = engine.snapshot().tracks.first.undoDepth;
+    for (var u = 0; u < undoDepth; u++) {
+      expect(looper.undo().isOk, isTrue);
+      engine.pump(frames: 0);
+    }
+    expect(peak(engine.exportLayer(0, 1, 0)), 0);
+    for (var u = 0; u < undoDepth; u++) {
+      expect(looper.redo().isOk, isTrue);
+      engine.pump(frames: 0);
+    }
+    expect(engine.exportLayer(0, 1, undoDepth), before[1].last);
+  });
+
   test('a take of several loops keeps the lap it was played on through save '
       'and load (#854)', () async {
     // Multi holds every take to one loop; Sync keeps a take of two.

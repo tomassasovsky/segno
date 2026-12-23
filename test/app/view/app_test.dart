@@ -209,6 +209,11 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
 class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
 
+  bool? highContrast;
+
+  @override
+  void setHighContrast({required bool on}) => highContrast = on;
+
   /// What [open] reports — `false` simulates a window that never readies.
   final bool openResult;
 
@@ -5391,14 +5396,14 @@ void main() {
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.highContrast, isFalse);
+      expect(windowService.highContrast, isFalse);
 
       final contrast = tester
           .element(find.byType(LooperPage))
           .read<HighContrastCubit>();
       await contrast.setEnabled(value: true);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.highContrast, isTrue);
+      expect(windowService.highContrast, isTrue);
     });
 
     testWidgets('a shutdown phase change reaches an otherwise idle readout', (

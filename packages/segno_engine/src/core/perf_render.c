@@ -880,10 +880,9 @@ static double le_pr_segment_index(const le_pr_segment* seg, uint64_t f) {
  * was actually at when the segment activated, not from its own index 0, in
  * its own direction (#1162), so stems reproduce exactly what the performer
  * heard. A direction turn mixes the old head out with the callback's
- * equal-gain law for its window. A Stop's fade-out (#1400) reads the last
- * sounding segment on past its end the same way. */
+ * equal-gain law for its window. */
 static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
-                                  le_pr_bridge_run* br, int tail) {
+                                  le_pr_bridge_run* br) {
   const le_read_head head = le_pr_segment_head(seg);
   const int64_t into = (int64_t)(f - seg->start_frame);
   const float* rb = seg->src != NULL ? seg->src : seg->image;
@@ -893,15 +892,10 @@ static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
   const int64_t mixed = into + seg->turn_into0;
   const int turning = seg->turn_frames > 0 && mixed < seg->turn_frames;
   /* The pitch bridge (#1675), as mix_tracks_frame runs it: le_bridge_frame
-   * steps the grains and reads each bridged side. A Stop's fade (`tail` 1)
-   * reads them only while they go on from the frame before and nothing else
-   * plays the track (`tail` 2 reads plainly), as the callback's does. */
+   * steps the grains and reads each bridged side. */
   const uint32_t clock = br->clock0 + (uint32_t)f;
-  const int on = (seg->bridge_bits & LE_PR_BRIDGE_ON) &&
-                 (tail == 0 ||
-                  (tail == 1 && le_bridge_continues(&br->lane, clock)));
-  const int old_on =
-      !tail && turning && (seg->bridge_bits & LE_PR_BRIDGE_TURN);
+  const int on = (seg->bridge_bits & LE_PR_BRIDGE_ON) != 0;
+  const int old_on = turning && (seg->bridge_bits & LE_PR_BRIDGE_TURN);
   const int32_t numer = (seg->bridge_bits >> 8) & 0xff;
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
@@ -932,6 +926,35 @@ static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
   return x;
 }
 
+/* Steps a Stop's fade-out (#1400) one frame from *index and returns the
+ * sample it sounds at capture frame `f`, as mix_tracks_frame's tail does: it
+ * reads the material [seg] holds now through the head it has now, so a rate,
+ * direction or source change inside the fade reaches it, and it mixes no
+ * turn. It goes on through the pitch bridge (#1675) only while the grains
+ * continue from the frame before and nothing else plays the track
+ * ([alone]). */
+static float le_pr_tail_sample(const le_pr_segment* seg, double* index,
+                               uint64_t f, le_pr_bridge_run* br, int alone) {
+  const le_read_head head = le_pr_segment_head(seg);
+  const float* rb = seg->src != NULL ? seg->src : seg->image;
+  const int32_t rl =
+      seg->src != NULL && seg->src_len > 0 ? seg->src_len : seg->image_len;
+  *index = le_head_wrap(*index + (seg->reversed ? -seg->rate : seg->rate),
+                        seg->image_len);
+  const uint32_t clock = br->clock0 + (uint32_t)f;
+  if (!alone || !(seg->bridge_bits & LE_PR_BRIDGE_ON) ||
+      !le_bridge_continues(&br->lane, clock)) {
+    return le_head_read_scaled(rb, rl, seg->image_len, &head, *index);
+  }
+  const int32_t numer = (seg->bridge_bits >> 8) & 0xff;
+  const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
+  const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
+  float x = 0.0f, y = 0.0f;
+  le_bridge_frame(&br->lane, 1, 0, rb, NULL, seg->image_len, &head, g, *index,
+                  0, clock, br->offset, br->hop, br->sample_rate, &x, &y);
+  return x;
+}
+
 typedef struct le_pr_track_build {
   le_pr_segment segments[LE_PR_MAX_SEGMENTS];
   int segment_count;
@@ -951,16 +974,17 @@ typedef struct le_pr_track_build {
                     * snapshot at all) is NOT a failure — le_pr_collect_
                     * channels never even calls this function for one. */
   /* Where le_pr_track_render left off, so a stem renders a block at a time
-   * (#1747): the play and tail gains (#1400), the stopped material, the
-   * segment playing and the one last entered, and the lane's pitch bridge
-   * (#1675). */
+   * (#1747): the play and tail gains (#1400) and the index each read last,
+   * the segment playing and the one last entered, and the lane's pitch
+   * bridge (#1675). They start as the arm found them (LE_PLOG_TRACK_GATE);
+   * a play gain below 0 is a track at its gate. */
   float gate_step;
   int32_t gate_min;
   float play_gain;
   float tail_gain;
-  const le_pr_segment* tail_seg;
-  int seg_heard;  /* #1713: whether the segment plays a heard image */
-  int tail_heard; /* and the stopped material */
+  double play_index;
+  double tail_index;
+  int seg_heard; /* #1713: whether the segment plays a heard image */
   int seg_index;
   int entered;
   le_pr_bridge_run bridge;
@@ -1963,6 +1987,7 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
   build->play_len = 0;
   build->next_src_len = 0;
   build->next_bridge = 0;
+  build->play_gain = -1.0f;
   /* A baseline silence segment at frame 0 always exists first — even a
    * track absent from armSnapshot entirely (recorded fresh later, or
    * mid-overdub/deferred at arm) needs SOMETHING covering [0, first real
@@ -2190,6 +2215,18 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
       if (!build->load_failed) {
         build->segments[build->segment_count - 1].reversed = 0; /* #1162 */
       }
+    } else if (e->cmd.code == LE_PLOG_TRACK_GATE &&
+               e->cmd.gate_log.channel == channel) {
+      const double index = le_head_index_from_q32(
+          (uint64_t)e->cmd.gate_log.index_lo |
+          ((uint64_t)e->cmd.gate_log.index_hi << 32));
+      if (e->cmd.gate_log.tail) {
+        build->tail_gain = e->cmd.gate_log.gain;
+        build->tail_index = index;
+      } else {
+        build->play_gain = e->cmd.gate_log.gain;
+        build->play_index = index;
+      }
     } else if (e->cmd.code == LE_PLOG_SPEED &&
                e->cmd.speed_log.channel == channel) {
       le_pr_apply_speed(build, e->frame, &e->cmd);
@@ -2232,17 +2269,12 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
 
   /* The play and tail gains (#1400), stepped exactly as mix_tracks_frame
    * steps the callback's: a segment the track sounds through fades in, a
-   * STOPPED one (323) hands the gain to a tail that reads the stopped
-   * material on and fades out, an emptying cuts at once, and a finalize's
-   * take starts at full gain. At capture frame 0 the track already sounds
-   * the way the arm found it. */
+   * STOPPED one (323) hands the gain to a tail that reads the material on
+   * and fades out, an emptying cuts at once, and a finalize's take starts at
+   * full gain. */
   build->gate_step = le_gate_step_size(m->sample_rate);
   build->gate_min = 2 * (m->sample_rate / 100 > 0 ? m->sample_rate / 100 : 1);
-  build->play_gain = 0.0f;
-  build->tail_gain = 0.0f;
-  build->tail_seg = NULL; /* the stopped material */
   build->seg_heard = 0;
-  build->tail_heard = 0;
   build->seg_index = 0;
   build->entered = -1;
   /* The lane's pitch bridge (#1675), laid on the head at capture frame 0 as
@@ -2266,9 +2298,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
   const int32_t gate_min = build->gate_min;
   float play_gain = build->play_gain;
   float tail_gain = build->tail_gain;
-  const le_pr_segment* tail_seg = build->tail_seg;
+  double play_index = build->play_index;
+  double tail_index = build->tail_index;
   int seg_heard = build->seg_heard;
-  int tail_heard = build->tail_heard;
   int seg_index = build->seg_index;
   int entered = build->entered;
   le_pr_bridge_run* const bridge = &build->bridge;
@@ -2281,8 +2313,6 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     const int has_image = seg->image != NULL && seg->image_len > 0;
     const int audible = has_image && !seg->silent;
     if (seg_index != entered) {
-      const le_pr_segment* was =
-          entered >= 0 ? &build->segments[entered] : NULL;
       entered = seg_index;
       seg_heard = heard_out != NULL && le_pr_segment_heard(build, seg_index);
       if (seg->bridge_bits & LE_PR_BRIDGE_RESTART) bridge->lane.live = 0;
@@ -2296,19 +2326,15 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
       if (!on) {
         play_gain = audible ? 1.0f : 0.0f;
         tail_gain = 0.0f;
-        tail_seg = NULL;
-      } else if (f == 0) {
-        play_gain = audible ? 1.0f : 0.0f;
       } else if (seg->snap_in) {
         play_gain = audible ? 1.0f : 0.0f; /* a finalize, or a Cut's stop */
         tail_gain = 0.0f;
-        tail_seg = NULL;
-      } else if (!audible && play_gain > 0.0f && was != NULL) {
+      } else if (play_gain < 0.0f) {
+        play_gain = audible ? 1.0f : 0.0f; /* the arm logged no gain */
+      } else if (!audible && play_gain > 0.0f) {
         if (play_gain >= tail_gain) { /* the Stop; the louder voice stays */
           tail_gain = play_gain;
-          tail_seg = was;
-          tail_heard = heard_out != NULL &&
-                       le_pr_segment_heard(build, (int)(was - build->segments));
+          tail_index = play_index;
         }
         play_gain = 0.0f;
       }
@@ -2316,29 +2342,29 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     play_gain = le_gate_step(play_gain, audible ? 1.0f : 0.0f, gate_step);
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
     float x = 0.0f;
-    if (audible) x = le_pr_segment_sample(seg, f, bridge, 0) * play_gain;
-    if (tail_gain > 0.0f && tail_seg != NULL) {
-      x += le_pr_segment_sample(tail_seg, f, bridge, audible ? 2 : 1) *
+    if (audible) {
+      x = le_pr_segment_sample(seg, f, bridge) * play_gain;
+      play_index = le_pr_segment_index(seg, f);
+    }
+    if (tail_gain > 0.0f) {
+      x += le_pr_tail_sample(seg, &tail_index, f, bridge, !audible) *
            tail_gain;
     }
     out[f - f0] = x;
     /* Whether the lane's material is a heard image (#1713): the segment's
      * (sounding or stopped: the callback keeps playing the image while its
-     * slot holds one), or, emptied, the tail still fading out. */
+     * slot holds one). */
     /* 2: a finalize's take with an image, which the callback already
      * plays at full image (its lane crossfaded in while it recorded). */
     if (heard_out != NULL) {
-      heard_out[f - f0] = (uint8_t)(seg_heard
-                                        ? (seg->snap_in ? 2 : 1)
-                                        : (!has_image && tail_gain > 0.0f &&
-                                           tail_seg != NULL && tail_heard));
+      heard_out[f - f0] = (uint8_t)(seg_heard ? (seg->snap_in ? 2 : 1) : 0);
     }
   }
   build->play_gain = play_gain;
   build->tail_gain = tail_gain;
-  build->tail_seg = tail_seg;
+  build->play_index = play_index;
+  build->tail_index = tail_index;
   build->seg_heard = seg_heard;
-  build->tail_heard = tail_heard;
   build->seg_index = seg_index;
   build->entered = entered;
 }
