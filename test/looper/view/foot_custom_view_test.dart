@@ -197,6 +197,7 @@ void main() {
       initialState: const LooperState(
         tracks: [Track(clearRestore: true), Track(channel: 1)],
         undoableClear: UndoableClear.all,
+        undoableClearTracks: {0, 1},
         redoableClearAll: {0, 1},
       ),
     );

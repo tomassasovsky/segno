@@ -54,6 +54,7 @@ class LooperState extends Equatable {
     this.fxHeld = const {},
     this.fxHoldNotice = const [],
     this.undoableClear = UndoableClear.none,
+    this.undoableClearTracks = const {},
     this.redoableClearAll = const {},
     this.editedSinceClear = const {},
     this.outputFxWaiting = const [],
@@ -171,6 +172,9 @@ class LooperState extends Equatable {
   /// restore point. A later clear replaces it.
   final UndoableClear undoableClear;
 
+  /// The tracks [undoableClear] cleared, which its Undo restores together.
+  final Set<int> undoableClearTracks;
+
   /// The tracks an undone Clear all brought back, while a Redo on any of them
   /// clears them all again; empty otherwise.
   final Set<int> redoableClearAll;
@@ -206,9 +210,9 @@ class LooperState extends Equatable {
 
   /// Whether an Undo on [channel] changes that track alone: not when it
   /// restores a Clear all, or another track's clear ([undoRestoresClear]).
-  bool undoIsTrackOnly(int channel) =>
-      !undoRestoresClear(channel) ||
-      (undoableClear == UndoableClear.track && tracks[channel].clearRestore);
+  bool undoIsTrackOnly(int channel) => undoableClearTracks.contains(channel)
+      ? undoableClearTracks.length == 1
+      : !undoRestoresClear(channel);
 
   /// Whether an Undo on [channel] does anything: its own history
   /// ([Track.canUndo]) or the last undoable clear ([undoRestoresClear]).
@@ -364,6 +368,7 @@ class LooperState extends Equatable {
     fxHeld,
     fxHoldNotice,
     undoableClear,
+    undoableClearTracks,
     redoableClearAll,
     editedSinceClear,
     outputFxWaiting,

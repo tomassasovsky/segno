@@ -2826,6 +2826,7 @@ class LooperRepository {
     mixGeneration: _mixGeneration,
     // As last settled: [undo] and the poll settle the group just before
     // they project.
+    undoableClearTracks: {..._clearGroup, ..._clearGroupPending},
     redoableClearAll:
         _clearRedoGroup.every(
           (channel) => _engine.redoReclears(channel: channel),

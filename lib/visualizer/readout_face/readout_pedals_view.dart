@@ -178,9 +178,12 @@ class _WholeWords extends StatelessWidget {
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: 2,
-    )..layout(maxWidth: _room);
-    final fits =
-        !painter.didExceedMaxLines && painter.minIntrinsicWidth <= _room;
+    )..layout();
+    // Read before the text is wrapped: a word that has to break counts only
+    // its pieces after.
+    final longestWord = painter.minIntrinsicWidth;
+    painter.layout(maxWidth: _room);
+    final fits = !painter.didExceedMaxLines && longestWord <= _room;
     painter.dispose();
     return fits;
   }

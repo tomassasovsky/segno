@@ -1765,6 +1765,17 @@ class _AppViewState extends State<_AppView> {
               !sameTrackChains(previous, current),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // In Custom mode Undo and Redo name the selected track, or no track
+        // while they would change others (SEG-167).
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) {
+            final control = context.read<ControlCubit>().state;
+            return control.mode == InteractionMode.custom &&
+                selectedTrackOf(previous, control.cursor) !=
+                    selectedTrackOf(current, control.cursor);
+          },
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),

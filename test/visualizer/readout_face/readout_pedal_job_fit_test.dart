@@ -13,6 +13,7 @@ void main() {
   setUpAll(loadBundledFonts);
 
   for (final job in [
+    'Reverse',
     'Undo TRACK 2',
     'Rec/Play TRACK 2',
     'Stop LEAD GUITAR',
@@ -43,6 +44,13 @@ void main() {
         find.descendant(of: find.text(job), matching: find.byType(RichText)),
       );
       expect(paragraph.didExceedMaxLines, isFalse);
+      // No word breaks across lines.
+      for (final word in RegExp(r'\S+').allMatches(job)) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: word.start, extentOffset: word.end),
+        );
+        expect({for (final box in boxes) box.top}, hasLength(1));
+      }
     });
   }
 }

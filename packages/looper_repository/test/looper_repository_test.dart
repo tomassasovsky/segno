@@ -1532,6 +1532,18 @@ void main() {
           expect(repo.state.redoableClearAll, isEmpty);
         });
 
+        test("an older restore point of a track's own does not make the last "
+            'clear its own (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()
+            ..clear()
+            ..clear(channel: 1);
+          engine.nextSnapshot = rig([cleared, cleared, take()]);
+          expect(repo.state.undoableClearTracks, {1});
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.undoIsTrackOnly(1), isTrue);
+        });
+
         test('a track clear leaves an undone Clear all its grouped Redo', () {
           engine.undoRestoresClearChannels = {0, 1};
           final repo = rigOfThree()
