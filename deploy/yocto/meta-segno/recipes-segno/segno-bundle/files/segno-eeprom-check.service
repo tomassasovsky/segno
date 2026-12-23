@@ -1,0 +1,19 @@
+# Logs bootloader EEPROM settings that differ from what the image expects
+# (SEG-25). Read-only.
+[Unit]
+Description=Segno: check the bootloader EEPROM settings
+# After the boot target, so nothing in the boot waits for this and a failure
+# holds nothing back.
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Exits non-zero on drift, so the unit shows in `systemctl --failed`.
+ExecStart=/usr/bin/segno-eeprom-check
+# A oneshot has no start timeout by default. The read is one firmware mailbox
+# call.
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target
