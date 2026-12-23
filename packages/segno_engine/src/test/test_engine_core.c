@@ -11453,6 +11453,7 @@ static const char* perf_test_dir(void) {
 /* The exports performance_repository makes of every settled track for the arm
  * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
 static void export_settled_tracks_for_test(le_engine* e) {
+  if (e == NULL) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t state = load_i32(&t->a_state);
@@ -15812,6 +15813,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15902,6 +15904,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -16102,7 +16105,7 @@ static void test_perf_layer_no_staging_when_unarmed(void) {
 /* Direct ring-level test (no engine, no threads): proves the ring's own
  * full/pop bookkeeping holds at exactly the capacity this engine configures
  * it with (LE_MAX_TRACKS * LE_POOL_SLOTS — the multi-track worst case, see
- * engine_private.h). le_stage_retired_layer's own overrun handling (freeing
+ * engine_private.h). le_stage_layer's own overrun handling (freeing
  * the copied PCM and incrementing a_perf_layer_overruns on a failed push) is
  * covered by test_perf_layer_no_staging_when_unarmed's sibling arm-time
  * paths; this test isolates the ring primitive itself. */
@@ -16137,7 +16140,7 @@ static void test_layer_staging_ring_overflow_returns_zero(void) {
 
 /* Acceptance edge case: two retires landing in the SAME le_engine_drain_events
  * sweep (a burst — no poll between the two passes) exercises
- * le_stage_retired_layer's unconditional-staging-before-generation-check
+ * le_stage_layer's unconditional-staging-before-generation-check
  * ordering differently than the one-retire-per-poll pattern every other test
  * in this cluster uses. Both must still be staged and persisted, in FIFO
  * order, with nothing skipped or reordered. */
@@ -16165,6 +16168,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
