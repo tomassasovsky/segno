@@ -9,6 +9,7 @@ import 'package:looper_repository/looper_repository.dart'
         EngineStatus,
         FxAddress,
         FxStage,
+        Lane,
         LiveSource,
         LooperState,
         ReopenOutcome,
@@ -55,7 +56,7 @@ void main() {
 
   setUpAll(() async {
     registerFallbackValue(const LooperFxHoldNoticeDismissed());
-    registerFallbackValue(const LooperOutputFxWaitingDismissed());
+    registerFallbackValue(const LooperMissingPortsDismissed());
     // The console's faces, so a message's body is measured as drawn.
     await loadBundledFonts();
   });
@@ -255,22 +256,49 @@ void main() {
     });
   });
 
-  group('effects kept for a missing output (#1421)', () {
+  group('inputs and outputs the interface lacks (#1421)', () {
     testWidgets('names the outputs and offers Dismiss', (tester) async {
       await pump(
         tester,
         looperState: const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),
-          outputFxWaiting: [2, 3],
+          missingOutputs: [2, 3],
         ),
       );
-      expect(bannerId(), AppNoticeId.outputFxWaiting);
-      expect(find.text('Effects kept for a missing output'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const Key(AppNoticeId.outputFxWaitingDismiss)),
+      expect(bannerId(), AppNoticeId.missingPorts);
+      expect(find.text('Not on this interface'), findsOneWidget);
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsDismiss)));
+      verify(() => looper.add(const LooperMissingPortsDismissed())).called(1);
+    });
+
+    testWidgets('names one or two, then how many more', (tester) async {
+      LooperState missing(List<int> inputs, List<int> outputs) => LooperState(
+        status: const EngineStatus(isConnected: true),
+        missingInputs: inputs,
+        missingOutputs: outputs,
       );
-      verify(() => looper.add(const LooperOutputFxWaitingDismissed()))
-          .called(1);
+      await pump(tester, looperState: missing(const [4], const [1]));
+      expect(find.text('Input 5 and Outputs 3–4'), findsOneWidget);
+      looperStates.add(missing(const [4, 5, 6], const [1]));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Input 5 and 3 more'), findsOneWidget);
+    });
+
+    test('Sound opens at the first track that uses one', () {
+      const looper = LooperState(
+        tracks: [
+          Track(lanes: [Lane(inputChannel: 0)]),
+          Track(channel: 1, lanes: [Lane(inputChannel: 0, outputMask: 0xF)]),
+          Track(channel: 2, lanes: [Lane(inputChannel: 4)]),
+        ],
+      );
+      FxDestination at(List<int> inputs, List<int> outputs) =>
+          missingPortsDestination(looper, inputs: inputs, outputs: outputs);
+      expect(at([4], []), const FxDestination.recordedTrack(2));
+      expect(at([4], [1]), const FxDestination.recordedTrack(1));
+      // The click or a live input alone.
+      expect(at([], [3]), const FxDestination.recordedTrack(0));
     });
 
     testWidgets('goes when nothing waits', (tester) async {
@@ -278,10 +306,10 @@ void main() {
         tester,
         looperState: const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),
-          outputFxWaiting: [2],
+          missingOutputs: [2],
         ),
       );
-      expect(bannerId(), AppNoticeId.outputFxWaiting);
+      expect(bannerId(), AppNoticeId.missingPorts);
       looperStates.add(
         const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),

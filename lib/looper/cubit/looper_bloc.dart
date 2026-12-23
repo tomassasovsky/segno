@@ -55,8 +55,8 @@ class LooperBloc({
     on<LooperFxHoldNoticeDismissed>(
       (_, _) => _repository.dismissFxHoldNotice(),
     );
-    on<LooperOutputFxWaitingDismissed>(
-      (_, _) => _repository.dismissOutputFxWaitingNotice(),
+    on<LooperMissingPortsDismissed>(
+      (_, _) => _repository.dismissMissingPortsNotice(),
     );
     on<LooperVolumeChanged>((event, _) {
       unawaited(

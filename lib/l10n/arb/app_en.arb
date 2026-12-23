@@ -3429,21 +3429,22 @@
             }
         }
     },
-    "outputFxWaitingTitle": "Effects kept for a missing output",
-    "@outputFxWaitingTitle": {
-        "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."
+    "missingPortsTitle": "Not on this interface",
+    "@missingPortsTitle": {
+        "description": "Notice title when the tracks, the live inputs, the click or effects use an input or output the open audio interface does not have. The body lists them: 'Input 5 and Outputs 3–4'."
     },
-    "outputFxWaitingBody": "{outputs} {count, plural, =1{isn't} other{aren't}} on this interface. {count, plural, =1{Its effects are} other{Their effects are}} kept and apply when an interface with {count, plural, =1{it} other{them}} is connected.",
-    "@outputFxWaitingBody": {
-        "description": "Notice body for outputFxWaitingTitle. outputs is a list of output names such as 'Output 3 and Output 4'; their effects are kept and apply when an interface with those outputs is connected (#1421).",
+    "missingPortsMore": "{count} more",
+    "@missingPortsMore": {
+        "description": "Ends the list under missingPortsTitle when more than two are missing: 'Input 5 and 3 more'.",
         "placeholders": {
-            "outputs": {
-                "type": "String"
-            },
             "count": {
                 "type": "int"
             }
         }
+    },
+    "missingPortsOpen": "Open Sound",
+    "@missingPortsOpen": {
+        "description": "Action on missingPortsTitle: opens the Sound page at a track that uses one of them."
     },
     "fxHeldTitle": "Some effects are off",
     "@fxHeldTitle": {

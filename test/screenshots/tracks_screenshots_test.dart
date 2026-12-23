@@ -3375,6 +3375,33 @@ void main() {
       await shoot(tester, 'must_act_warning');
     }, skip: !rendersScreenshots);
 
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('inputs and outputs the interface lacks '
+          '(${locale.languageCode})', (tester) async {
+        await stage(tester, locale: locale);
+        notices.raise(
+          Notice(
+            id: 'missing_ports',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.missingPortsTitle,
+            body: (l10n) => l10n.fxHeldListAnd(
+              l10n.routingInputOrdinal(5),
+              l10n.outputBusLabel(1, channels: 4),
+            ),
+            action: NoticeAction(
+              label: (l10n) => l10n.missingPortsOpen,
+              onPressed: () {},
+            ),
+            secondary: NoticeAction(
+              label: (l10n) => l10n.dismiss,
+              onPressed: () {},
+            ),
+          ),
+        );
+        await shoot(tester, 'missing_ports_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
+
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
         tester,

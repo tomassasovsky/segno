@@ -11,7 +11,8 @@ import 'package:looper_repository/looper_repository.dart'
         FxStage,
         LiveSource,
         LooperState,
-        ReopenOutcome;
+        ReopenOutcome,
+        outputMaskDrivesBus;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -20,6 +21,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Raises the console's standing conditions as must-act messages, and clears
@@ -37,6 +39,8 @@ import 'package:segno/notices/notices.dart';
 /// - Audio is starting (#1533): neutral, no action; it ends by itself.
 /// - Effects came up switched off (#1515): warning, with Open effects and
 ///   Dismiss.
+/// - The rig uses inputs or outputs the interface lacks: warning, with Open
+///   Sound and Dismiss.
 ///
 /// It also ends the Clear all message (the stage raises it, with Undo) the
 /// moment the clear can no longer be undone (#1642): an Undo from any
@@ -96,45 +100,73 @@ class _StandingNoticesState extends State<StandingNotices> {
       ),
     );
     _syncFxHeld(looper);
-    _syncOutputFxWaiting(looper);
+    _syncMissingPorts(looper);
   }
 
-  /// Effects kept for outputs the open device lacks (#1421): named once per
-  /// device open, logged when named, until the player dismisses them.
-  void _syncOutputFxWaiting(LooperState looper) {
-    final waiting = looper.outputFxWaiting;
-    if (waiting.isEmpty) {
-      _set(AppNoticeId.outputFxWaiting, null);
+  /// Inputs and outputs the rig uses that the open device lacks (#1421): named
+  /// once per device and session, logged when named, until the player
+  /// dismisses them. What uses them is kept.
+  void _syncMissingPorts(LooperState looper) {
+    final inputs = looper.missingInputs;
+    final outputs = looper.missingOutputs;
+    if (inputs.isEmpty && outputs.isEmpty) {
+      _set(AppNoticeId.missingPorts, null);
       return;
     }
-    final names = context.read<OutputsCubit>().state.names;
-    final key = _OutputFxWaiting(waiting, names);
-    final was = _raised[AppNoticeId.outputFxWaiting];
-    if (was is! _OutputFxWaiting || !listEquals(was.buses, waiting)) {
+    final names = (
+      inputs: context.read<InputsCubit>().state.names,
+      outputs: context.read<OutputsCubit>().state.names,
+    );
+    final was = _raised[AppNoticeId.missingPorts];
+    if (was is! _MissingPorts ||
+        !listEquals(was.inputs, inputs) ||
+        !listEquals(was.outputs, outputs)) {
       AppLog.info(
-        'effects kept for outputs the device lacks: '
-        '${waiting.map((bus) => '${2 * bus + 1}-${2 * bus + 2}').join(', ')}',
+        'in use but not on this device: inputs '
+        '${inputs.map((input) => input + 1).toList()}, outputs '
+        '${outputs.map((bus) => '${2 * bus + 1}-${2 * bus + 2}').toList()}',
       );
     }
     _set(
-      AppNoticeId.outputFxWaiting,
-      key,
+      AppNoticeId.missingPorts,
+      _MissingPorts(inputs, outputs, names),
       () => Notice(
-        id: AppNoticeId.outputFxWaiting,
-        title: (l10n) => l10n.outputFxWaitingTitle,
-        body: (l10n) => l10n.outputFxWaitingBody(
-          fxHeldList(l10n, [
-            // A destination the device lacks is a stereo pair.
-            for (final bus in waiting)
-              l10n.outputName(names, bus, channels: 2 * (bus + 1)),
-          ]),
-          waiting.length,
+        id: AppNoticeId.missingPorts,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.missingPortsTitle,
+        body: (l10n) {
+          final ports = [
+            for (final input in inputs) l10n.inputName(names.inputs, input),
+            for (final bus in outputs)
+              // A destination the device lacks is a stereo pair.
+              l10n.outputName(names.outputs, bus, channels: 2 * (bus + 1)),
+          ];
+          return ports.length > 2
+              ? l10n.fxHeldListAnd(
+                  ports.first,
+                  l10n.missingPortsMore(ports.length - 1),
+                )
+              : fxHeldList(l10n, ports);
+        },
+        // Sound names what uses each and changes it.
+        action: NoticeAction(
+          id: AppNoticeId.missingPortsOpen,
+          label: (l10n) => l10n.missingPortsOpen,
+          onPressed: () => unawaited(
+            openFx(
+              destination: missingPortsDestination(
+                context.read<LooperBloc>().state,
+                inputs: inputs,
+                outputs: outputs,
+              ),
+            ),
+          ),
         ),
         secondary: NoticeAction(
-          id: AppNoticeId.outputFxWaitingDismiss,
+          id: AppNoticeId.missingPortsDismiss,
           label: (l10n) => l10n.dismiss,
           onPressed: () => context.read<LooperBloc>().add(
-            const LooperOutputFxWaitingDismissed(),
+            const LooperMissingPortsDismissed(),
           ),
         ),
       ),
@@ -288,7 +320,8 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.starting != current.status.starting ||
             previous.status.outputChannels != current.status.outputChannels ||
             previous.fxHoldNotice != current.fxHoldNotice ||
-            previous.outputFxWaiting != current.outputFxWaiting,
+            !listEquals(previous.missingInputs, current.missingInputs) ||
+            !listEquals(previous.missingOutputs, current.missingOutputs),
         listener: (_, _) => _sync(),
       ),
       BlocListener<LooperBloc, LooperState>(
@@ -319,14 +352,15 @@ class _Reopen extends Equatable {
   List<Object?> get props => [reopen];
 }
 
-class _OutputFxWaiting extends Equatable {
-  const new(this.buses, this.names);
+class _MissingPorts extends Equatable {
+  const new(this.inputs, this.outputs, this.names);
 
-  final List<int> buses;
+  final List<int> inputs;
+  final List<int> outputs;
   final Object names;
 
   @override
-  List<Object?> get props => [buses, names];
+  List<Object?> get props => [inputs, outputs, names];
 }
 
 class _FxHeld extends Equatable {
@@ -388,6 +422,23 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
         labels.sublist(0, labels.length - 1).join(', '),
         labels.last,
       );
+
+/// Where Sound opens for the missing [inputs] and [outputs]: the first track
+/// that uses one of them, else the first track.
+FxDestination missingPortsDestination(
+  LooperState looper, {
+  required List<int> inputs,
+  required List<int> outputs,
+}) {
+  for (final track in looper.tracks) {
+    final route = TrackRoute.of(looper, track.channel);
+    if (route.inputs.any(inputs.contains) ||
+        outputs.any((bus) => outputMaskDrivesBus(route.mask, bus))) {
+      return FxDestination.recordedTrack(track.channel);
+    }
+  }
+  return const FxDestination.recordedTrack(0);
+}
 
 /// The Effects page's destination for the chain at [address].
 FxDestination fxDestinationOf(FxAddress address) => switch (address.stage) {

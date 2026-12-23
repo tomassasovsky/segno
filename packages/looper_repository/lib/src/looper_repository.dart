@@ -3080,9 +3080,8 @@ class LooperRepository {
       for (final at in _fxHoldNotice)
         if (fxChainHeld(at)) at,
     ]),
-    outputFxWaiting: List.unmodifiable(
-      _outputFxWaiting(s.outputBusCount, open: s.isRunning),
-    ),
+    missingInputs: _missingInputs(s),
+    missingOutputs: _missingOutputs(s),
     liveSources: _liveSources(s),
     inputSetup: _inputSetup,
     outputSetup: _outputSetup,
@@ -5909,6 +5908,8 @@ class LooperRepository {
     _fxHeld.clear();
     _fxHoldUnpushed.clear();
     _fxHoldNotice = const [];
+    // What this session uses is named even where the last one's was dismissed.
+    _missingDismissed = _noPorts;
     _fxRestoring = true;
     try {
       // A loaded target receives exactly one final recipe. Clearing it first
@@ -10079,43 +10080,85 @@ class LooperRepository {
   bool fxChainHeld(FxAddress address) =>
       _fxHeld.contains(address) && _chainAt(address).isNotEmpty;
 
-  /// Output destinations whose waiting notice the player took down, and the
-  /// device (by name and destination count) that was open then
-  /// ([dismissOutputFxWaitingNotice]): a reopen of the same device keeps
-  /// them dismissed, another device names them again.
-  Set<int> _outputFxWaitingDismissed = const {};
-  (String, int)? _outputFxWaitingDevice;
+  /// The inputs and outputs whose missing notice the player took down, and the
+  /// device (by name and size) that was open then
+  /// ([dismissMissingPortsNotice]): a reopen of the same device keeps them
+  /// dismissed. Another device, or another session, names them again.
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissed = _noPorts;
+  static const ({Set<int> inputs, Set<int> outputs}) _noPorts = (
+    inputs: {},
+    outputs: {},
+  );
+  (String, int, int)? _missingDismissedOn;
 
-  /// The output destinations at or past [busCount] that hold an effects
-  /// chain, in order, but those dismissed on this device; none while no
-  /// device is [open]. Their chains are kept and are applied when a device
-  /// with those outputs opens (each start replays them, #1421).
-  List<int> _outputFxWaiting(int busCount, {required bool open}) {
-    if (!open) return const [];
-    final dismissed = _outputFxWaitingDevice == (_engine.deviceName, busCount)
-        ? _outputFxWaitingDismissed
-        : const <int>{};
+  (String, int, int) _portsDevice(EngineSnapshot s) =>
+      (_engine.deviceName, s.inputChannels, s.outputBusCount);
+
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissedFor(
+    EngineSnapshot s,
+  ) => _missingDismissedOn == _portsDevice(s) ? _missingDismissed : _noPorts;
+
+  /// The inputs the rig uses that the open device lacks, in order, but those
+  /// dismissed on it: a track records one, it is always heard live, or it has
+  /// effects. All of it is kept, and works again on a device that has the
+  /// input (each start replays the routes and the chains). A device with no
+  /// inputs names none: every track is made to record the first one, so that
+  /// is not a choice to keep.
+  List<int> _missingInputs(EngineSnapshot s) {
+    if (!s.isRunning || s.inputChannels <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).inputs;
+    final used = {
+      for (final input in _monitorInputMode.keys)
+        if (monitorMode(input) == MonitorMode.on) input,
+      for (final MapEntry(:key, :value) in _monitorEffects.entries)
+        if (value.isNotEmpty) key,
+      for (var channel = 0; channel < s.tracks.length; channel++)
+        for (var lane = 0; lane < laneCount(channel); lane++)
+          _laneInput[(channel, lane)] ?? lane,
+    };
     return [
-      for (final bus in _outputEffects.keys.toList()..sort())
-        if (bus >= busCount &&
-            _outputEffects[bus]!.isNotEmpty &&
+      for (var input = s.inputChannels; input < kMaxChannels; input++)
+        if (used.contains(input) && !dismissed.contains(input)) input,
+    ];
+  }
+
+  /// The output destinations the rig uses that the open device lacks, as
+  /// [_missingInputs]: a track, a live input or the click plays through one,
+  /// or it has effects (#1421).
+  List<int> _missingOutputs(EngineSnapshot s) {
+    if (!s.isRunning || s.outputBusCount <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).outputs;
+    var mask = _clickMask;
+    for (final input in _monitorInputMode.keys) {
+      if (monitorMode(input) != MonitorMode.off) mask |= monitorOutput(input);
+    }
+    for (var channel = 0; channel < s.tracks.length; channel++) {
+      for (var lane = 0; lane < laneCount(channel); lane++) {
+        mask |= _laneOutput[(channel, lane)] ?? const Lane().outputMask;
+      }
+    }
+    return [
+      for (var bus = s.outputBusCount; bus < kMaxOutputBuses; bus++)
+        if ((outputMaskDrivesBus(mask, bus) ||
+                (_outputEffects[bus]?.isNotEmpty ?? false)) &&
             !dismissed.contains(bus))
           bus,
     ];
   }
 
-  /// Takes down the notice about effects kept for outputs the open device
-  /// lacks; the chains stay kept. It comes back when another device opens.
-  void dismissOutputFxWaitingNotice() {
+  /// Takes down the notice about inputs and outputs the open device lacks;
+  /// what uses them stays as it is.
+  void dismissMissingPortsNotice() {
     final s = _engine.snapshot();
-    final waiting = _outputFxWaiting(s.outputBusCount, open: s.isRunning);
-    if (waiting.isEmpty) return;
-    final device = (_engine.deviceName, s.outputBusCount);
-    _outputFxWaitingDismissed = {
-      if (_outputFxWaitingDevice == device) ..._outputFxWaitingDismissed,
-      ...waiting,
-    };
-    _outputFxWaitingDevice = device;
+    final inputs = _missingInputs(s);
+    final outputs = _missingOutputs(s);
+    if (inputs.isEmpty && outputs.isEmpty) return;
+    final before = _missingDismissedFor(s);
+    _missingDismissed = (
+      inputs: {...before.inputs, ...inputs},
+      outputs: {...before.outputs, ...outputs},
+    );
+    _missingDismissedOn = _portsDevice(s);
     _reproject();
   }
 
