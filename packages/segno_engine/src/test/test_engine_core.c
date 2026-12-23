@@ -21708,6 +21708,153 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+/* SEG-52: two empty tracks waiting on one count-in. The commit starts the
+ * first, then the second start empties it again (close_active_capture) on the
+ * same frame, with no command on that track to ticket. Record on it inside
+ * the committing block is therefore admitted before that block publishes. It
+ * is safe: the emptied take captured no frame, so the block holds none of its
+ * PCM. The hook fills the live buffer with NaN and presses Record at the first
+ * frame that reads the track as emptied; the rest of the block must neither
+ * play nor write that buffer, which stays mapped until the block publishes. */
+static int g_launch_empty_fired, g_launch_empty_rc, g_launch_empty_block;
+static float* g_launch_empty_held;
+static void launch_empty_hook(le_engine* e, int stage) {
+  if (stage != 5) return;
+  if (load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING) return;
+  le_test_fade_hook = NULL;
+  g_launch_empty_fired = 1;
+  le_track* t = &e->tracks[0];
+  le_lane* ln = &t->lanes[0];
+  const int live = load_i32(&ln->a_live);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+  CHECK(load_i32(&t->a_pending_launch) == 0);
+  CHECK(load_i32(&t->a_launch_grace) == 0);
+  g_launch_empty_held = ln->pool[live];
+  for (int i = 0; i < e->max_loop_frames; ++i) g_launch_empty_held[i] = NAN;
+  g_launch_empty_rc = capture_guard_press(e, 0);
+  CHECK(ln->pool[live] != g_launch_empty_held); /* replaced, not zeroed */
+  int retired = 0;
+  for (int i = 0; i < e->retired_count; ++i)
+    if (e->retired_buf[i] == g_launch_empty_held) retired = 1;
+  CHECK(retired);
+}
+
+static void test_record_after_launch_empties_sibling_leaves_block_alone(void) {
+  printf("test_record_after_launch_empties_sibling_leaves_block_alone\n");
+  for (int variant = 0; variant < 4; ++variant) {
+    const int image = variant & 1, with_fx = variant >> 1;
+    le_engine* e = emptying_fixture(1);
+    /* An effect keeps the empty track out of the mixer's idle skip, so the
+     * mixer does load its live pointer every frame. */
+    if (with_fx) {
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    }
+    CHECK(record_start_count(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_pending_launch) == 1);
+    CHECK(load_i32(&e->tracks[2].a_pending_launch) == 1);
+    g_capture_guard_image = image;
+    g_launch_empty_fired = 0;
+    g_launch_empty_rc = 0;
+    g_launch_empty_block = 0;
+    float in[64], out[64];
+    for (int i = 0; i < 64; ++i) in[i] = .1f;
+    le_test_fade_hook = launch_empty_hook;
+    while (!g_launch_empty_fired && g_launch_empty_block++ < 10000) {
+      le_engine_process(e, out, in, 64);
+      for (int i = 0; i < 64; ++i) CHECK(isfinite(out[i]));
+    }
+    le_test_fade_hook = NULL;
+    CHECK(g_launch_empty_fired);
+    CHECK(g_launch_empty_rc == LE_OK);
+    /* Retired buffers are freed by the next drain, not by the callback. */
+    for (int i = 0; i < e->max_loop_frames; ++i)
+      CHECK(isnan(g_launch_empty_held[i]));
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+    CHECK(load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING);
+    le_engine_destroy(e);
+  }
+}
+
+static int ring_room(le_engine* e) {
+  return (int)(e->ring.capacity - 1 -
+               (atomic_load_explicit(&e->ring.tail, memory_order_relaxed) -
+                atomic_load_explicit(&e->ring.head, memory_order_acquire)));
+}
+
+/* SEG-52: a Record that redefines the grid posts a CLEAR ahead of itself.
+ * With no room in the ring for the whole sequence the press must fail before
+ * it changes anything: the undone take stays redoable, with its audio. */
+static void test_record_grid_clear_without_ring_room_changes_nothing(void) {
+  printf("test_record_grid_clear_without_ring_room_changes_nothing\n");
+  for (int image = 0; image <= 1; ++image) {
+    /* 0: no slot at all; 1 and 2: the CLEAR fits, the rest does not. */
+    for (int room = 0; room <= 2 - image; ++room) {
+      le_engine* e = capture_guard_fixture();
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      le_track* t = &e->tracks[0];
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(t->redo_count == 2);
+      const int live = load_i32(&t->lanes[0].a_live);
+      float* const held = t->lanes[0].pool[live];
+      const int32_t empty_len = t->empty_len;
+      le_engine_drain_events(e);
+      while (ring_room(e) > room)
+        CHECK(le_push(e, 0, 0, 0) == LE_OK);
+      const uint64_t posted = e->commands_posted;
+      g_capture_guard_image = image;
+      CHECK(capture_guard_press(e, 0) == LE_ERR_INVALID);
+      CHECK(e->commands_posted == posted);
+      CHECK(t->redo_count == 2);
+      CHECK(t->empty_len == empty_len);
+      CHECK(t->lanes[0].pool[live] == held);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(le_engine_redo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+      float pcm[LOOP_N];
+      CHECK(le_engine_export_track(e, 0, pcm, LOOP_N) == LOOP_N);
+      for (int i = 0; i < LOOP_N; ++i) CHECK(pcm[i] == 1.0f);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* SEG-52: the internal CLEAR must not let anything else into the slots the
+ * press counted. Here the track was cleared in mid overdub and the callback has
+ * not applied it, so a general event drain would top up its shadow slots. */
+static void test_record_grid_clear_keeps_the_ring_room_it_checked(void) {
+  printf("test_record_grid_clear_keeps_the_ring_room_it_checked\n");
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch in */
+  drain(e);
+  pump_frames(e, 1.0f, LOOP_N / 2);
+  le_track* t = &e->tracks[0];
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(load_i32(&t->a_layer_in_flight) != 0);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(t->clear_restore_pending);
+  /* CLEAR, one unmute, RECORD */
+  while (ring_room(e) > 3) CHECK(le_push(e, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(ring_room(e) == 0);
+  drain(e);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+  CHECK(load_i32(&e->a_master_len) == 0);
+  le_engine_destroy(e);
+}
+
 static void test_record_image_deferred_shadow_survives_until_capture(void) {
   printf("test_record_image_deferred_shadow_survives_until_capture\n");
   for (int sound = 0; sound <= 1; ++sound) {
@@ -41882,6 +42029,9 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
+  SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
+  SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
   SHARD(test_record_image_deferred_shadow_survives_until_capture);
   SHARD(test_record_image_acceptance_and_arm);
   SHARD(test_armed_image_keeps_live_faders_and_cancel_drops_context);
