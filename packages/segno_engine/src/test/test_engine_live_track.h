@@ -499,6 +499,58 @@ static void test_live_stop_mark(void) {
   }
 }
 
+/* A mute of the player's own waiting for the take's end stays an ordinary one
+ * when a Stop's mute follows it, and the other way round. */
+static void test_live_stop_over_a_waiting_mute(void) {
+  printf("test_live_stop_over_a_waiting_mute\n");
+  for (int stop_first = 0; stop_first < 2; ++stop_first) {
+    lt* x = lt_new(64, 0);
+    lt_mode(x, 0, LE_MONITOR_THROUGH_ARMED);
+    lt_arm(x, 0);
+    CHECK(le_engine_record(x->e, 0) == LE_OK);
+    lt_run(x, LT_LOOP);
+    CHECK(le_engine_set_lane_mute(x->e, 0, 0,
+                                  stop_first ? LE_LANE_MUTE_STOP : 1) == LE_OK);
+    lt_run(x, 64);
+    CHECK(x->e->tracks[0].lanes[0].pending_mute != 0);
+    CHECK(le_engine_set_lane_mute(x->e, 0, 0,
+                                  stop_first ? 1 : LE_LANE_MUTE_STOP) == LE_OK);
+    LT_NEAR(lt_level(x), LT_ORD);
+    CHECK(x->e->tracks[0].stop_muted == 0u);
+    lt_free(x);
+  }
+}
+
+/* The take's source balance and pan reach the lane with its first frame, and
+ * the live signal moves to them over a fade. An empty lane that has them
+ * already (the mix command's image) moves nothing. */
+static void test_live_take_image_moves_without_a_step(void) {
+  printf("test_live_take_image_moves_without_a_step\n");
+  lt* x = lt_new(64, 0);
+  lt_mode(x, 0, LE_MONITOR_THROUGH_ARMED);
+  lt_arm(x, 0);
+  LT_NEAR(lt_level(x), LT_THROUGH);
+  const int32_t from = x->n;
+  le_record_image image = heard_image(77, 1);
+  image.gain[0] = 0.5f;
+  image.pan[0] = 1.0f;
+  CHECK(le_engine_record_with_image(x->e, 0, &image) == LE_OK);
+  LT_NEAR(lt_level(x), 0.0f);
+  CHECK(x->out[2 * x->n - 1] > 0.02f);
+  lt_smooth(x, from, __LINE__);
+  CHECK(le_engine_clear(x->e, 0) == LE_OK);
+  lt_run(x, 1000);
+  /* The same image again: every frame is the one before it. */
+  const int32_t again = x->n;
+  image.revision = 78;
+  CHECK(le_engine_record_with_image(x->e, 0, &image) == LE_OK);
+  lt_run(x, 1000);
+  for (int32_t n = again; n < x->n; ++n) {
+    CHECK(x->out[2 * n + 1] == x->out[2 * n - 1]);
+  }
+  lt_free(x);
+}
+
 /* A moving signal for the sessions that compare whole outputs. */
 static float* lt_signal(void) {
   static float s[LT_MAX];
@@ -884,6 +936,8 @@ static void run_live_track_tests(void) {
   test_live_count_in();
   test_live_track_not_heard();
   test_live_stop_mark();
+  test_live_stop_over_a_waiting_mute();
+  test_live_take_image_moves_without_a_step();
   test_live_is_the_same_on_any_split();
   test_live_recordings_do_not_change();
   test_live_matches_playback();

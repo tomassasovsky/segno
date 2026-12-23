@@ -645,6 +645,10 @@ typedef struct le_live {
   uint64_t inputs, governed, may_open, open;
   int32_t src[LE_MAX_TRACKS][LE_MAX_LANES]; /* the input a lane's gain is of */
   float gain[LE_MAX_TRACKS][LE_MAX_LANES];
+  /* The lane's level on each side, moved over the same ~10 ms: a take's start
+   * sets the source image's balance and pan in one frame. */
+  float side_l[LE_MAX_TRACKS][LE_MAX_LANES];
+  float side_r[LE_MAX_TRACKS][LE_MAX_LANES];
   float gate_now[LE_MAX_MONITORED_INPUTS];
   float trim[LE_MAX_MONITORED_INPUTS];
   float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];

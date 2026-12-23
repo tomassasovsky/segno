@@ -301,10 +301,18 @@ void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
           t == live && in_bit != 0u && !(closing & in_bit) && outs != 0u &&
           (!load_i32(&ln->a_muted) || ((tr->stop_muted >> l) & 1u));
       if (want) v->want |= 1u << t;
+      const float vol = load_f32(&ln->a_vol_bits);
+      const float to_l = vol * load_f32(&ln->a_pan_gl_bits);
+      const float to_r = vol * load_f32(&ln->a_pan_gr_bits);
       float g = v->gain[t][l];
       if (g == 0.0f) {
         if (!want) continue;
         v->src[t][l] = in;
+        v->side_l[t][l] = to_l;
+        v->side_r[t][l] = to_r;
+      } else {
+        v->side_l[t][l] = le_gate_step(v->side_l[t][l], to_l, step);
+        v->side_r[t][l] = le_gate_step(v->side_r[t][l], to_r, step);
       }
       /* A lane whose input changed fades the old one out first. */
       const int32_t c = v->src[t][l];
@@ -319,11 +327,10 @@ void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
       } /* closing: it stays where it is until it is silent */
       v->gain[t][l] = g;
       if (g == 0.0f) continue;
-      const float k = g * v->gate_now[c] * v->trim[c] *
-                      load_f32(&ln->a_vol_bits);
+      const float k = g * v->gate_now[c] * v->trim[c];
       le_trk_job_lane* jl = &j->lane[l];
-      jl->live_l[i] = k * load_f32(&ln->a_pan_gl_bits);
-      jl->live_r[i] = k * load_f32(&ln->a_pan_gr_bits);
+      jl->live_l[i] = k * v->side_l[t][l];
+      jl->live_r[i] = k * v->side_r[t][l];
       jl->live_src[i] = (uint8_t)c;
       on |= (uint8_t)(1u << l);
       mask |= outs;
