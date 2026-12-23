@@ -244,7 +244,7 @@ class _TempoControlsState extends State<_TempoControls> {
         bpm: _liveTempo(state),
         locked: tempoLocked(state),
         clockOwns: state.transport.tempoSource == TempoSource.external,
-        follow: state.tempoFollow,
+        follow: tempoHold(state),
       );
     });
     final live = !tempo.locked;

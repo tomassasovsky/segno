@@ -2223,33 +2223,69 @@ void main() {
         verifyNever(() => repository.setTimeSignature(any(), any()));
       });
 
-      testWidgets('a lock that lands under a drag drops it', (tester) async {
-        await pump(
-          tester,
-          initial: LoopSettingsTab.tempo,
-          state: rig(TempoFollowState.free),
+      for (final liftedFirst in [true, false]) {
+        testWidgets(
+          'a lock that lands under a drag drops it, the finger lifted '
+          '${liftedFirst ? 'before' : 'after'} the lock goes',
+          (tester) async {
+            await pump(
+              tester,
+              initial: LoopSettingsTab.tempo,
+              state: rig(TempoFollowState.free),
+            );
+            await showSlider(tester);
+            final gesture = await tester.startGesture(sliderAt(tester, 40));
+            await gesture.moveBy(const Offset(60, 0));
+            await gesture.moveBy(const Offset(60, 0));
+            await tester.pump();
+            expect(
+              tester.widget<SetupSlider>(slider()).label,
+              isNot('120 BPM'),
+            );
+            final busy = rig(TempoFollowState.busy);
+            when(() => bloc.state).thenReturn(busy);
+            states.add(busy);
+            await tester.pump();
+            await tester.pump();
+            expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
+            if (liftedFirst) await gesture.up();
+            await tester.pumpAndSettle();
+            // The dropped drag does not come back when the lock goes.
+            final free = rig(TempoFollowState.free);
+            when(() => bloc.state).thenReturn(free);
+            states.add(free);
+            await tester.pumpAndSettle();
+            expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
+            if (!liftedFirst) await gesture.up();
+            await tester.pumpAndSettle();
+            verifyNever(() => repository.setTempo(any()));
+          },
         );
-        await showSlider(tester);
-        final gesture = await tester.startGesture(sliderAt(tester, 40));
-        await gesture.moveBy(const Offset(60, 0));
-        await gesture.moveBy(const Offset(60, 0));
-        await tester.pump();
-        expect(tester.widget<SetupSlider>(slider()).label, isNot('120 BPM'));
-        final busy = rig(TempoFollowState.busy);
-        when(() => bloc.state).thenReturn(busy);
-        states.add(busy);
-        await tester.pump();
-        await tester.pump();
-        expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
-        await gesture.up();
+      }
+
+      testWidgets('loops recorded with no tempo hold neither the tempo nor '
+          'the signature', (tester) async {
+        final state = rig(TempoFollowState.noGrid, source: TempoSource.none);
+        await pump(tester, initial: LoopSettingsTab.tempo, state: state);
+        expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
+        await touchAll(tester);
+        verify(repository.tapTempo).called(1);
+        verify(() => repository.setTempo(98)).called(1);
+        verify(() => repository.setTimeSignature(7, 8)).called(1);
+
+        final take = LooperState(
+          tracks: const [Track(state: TrackState.recording, lengthFrames: 1)],
+          tempoFollow: TempoFollowState.noGrid,
+          transport: state.transport,
+        );
+        states.add(take);
         await tester.pumpAndSettle();
-        verifyNever(() => repository.setTempo(any()));
-        // The dropped drag does not come back when the lock goes.
-        final free = rig(TempoFollowState.free);
-        when(() => bloc.state).thenReturn(free);
-        states.add(free);
-        await tester.pumpAndSettle();
-        expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
+        expect(
+          tester
+              .widget<SetupButton>(find.byKey(const Key('loop_tempo_tap')))
+              .onTap,
+          isNull,
+        );
       });
     });
 

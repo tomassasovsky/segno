@@ -97,7 +97,7 @@ class LoopTempoBlock extends StatelessWidget {
         signature: signatureLocked(state),
         hasLoops: state.hasContent,
         clockOwns: state.transport.tempoSource == TempoSource.external,
-        follow: state.tempoFollow,
+        follow: tempoHold(state),
       );
     });
     return SetupBlock(
@@ -396,10 +396,11 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
   }
 
   /// Sets [bpm] and drops the drag's draft. The slider tells of a touch's
-  /// end while dimmed too, so the lock is read here.
-  void _commit(double bpm) {
+  /// end while dimmed too, with no draft; the lock is read again for one
+  /// that landed since the last frame.
+  void _commit(double? bpm) {
     setState(() => _draft = null);
-    if (tempoLocked(context.read<LooperBloc>().state)) return;
+    if (bpm == null || tempoLocked(context.read<LooperBloc>().state)) return;
     unawaited(context.read<TempoCubit>().setTempo(bpm));
   }
 
@@ -411,7 +412,8 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     final locked = context.select<LooperBloc, bool>(
       (bloc) => tempoLocked(bloc.state),
     );
-    final bpm = locked ? live : _draft ?? live;
+    if (locked) _draft = null;
+    final bpm = _draft ?? live;
     final fraction = bpm <= 0
         ? 0.0
         : ((bpm - _min) / (_max - _min)).clamp(0.0, 1.0);
@@ -450,8 +452,8 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
               onChanged: locked
                   ? null
                   : (fraction) => setState(() => _draft = _bpmOf(fraction)),
-              onChangeEnd: (fraction) => _commit(_bpmOf(fraction)),
-              onDoubleTap: () => _commit(_opening!),
+              onChangeEnd: (_) => _commit(_draft),
+              onDoubleTap: () => _commit(_opening),
             ),
           ),
         ),
