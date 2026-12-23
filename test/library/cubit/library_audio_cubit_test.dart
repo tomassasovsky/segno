@@ -65,6 +65,7 @@ void main() {
     sessions = _MockSessions();
     dawWrites = [];
     when(() => performance.listCaptures()).thenAnswer((_) async => []);
+    when(() => performance.listSavedAudio()).thenAnswer((_) async => []);
     when(() => sessions.listSessions()).thenAnswer((_) async => []);
     when(() => sessions.mixdownOf(any())).thenAnswer((_) async => null);
     when(() => performance.readPeaks(any(), buckets: any(named: 'buckets')))
@@ -1112,7 +1113,7 @@ void main() {
       final cubit = await withRecording(capture);
       when(() => performance.listCaptures()).thenAnswer((_) async => []);
 
-      await cubit.deleteRecording();
+      await cubit.deleteSelected();
 
       verify(() => performance.deleteCapture(capture)).called(1);
       expect(cubit.state.recordings, isEmpty);
@@ -1131,7 +1132,7 @@ void main() {
         when(() => performance.deleteCapture(any())).thenThrow(refusal);
         final cubit = await withRecording(take('perf-a'));
 
-        await cubit.deleteRecording();
+        await cubit.deleteSelected();
 
         expect(cubit.state.error, error);
         expect(cubit.state.recordings, hasLength(1));

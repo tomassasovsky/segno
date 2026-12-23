@@ -1,12 +1,15 @@
 part of 'library_audio_cubit.dart';
 
-/// The Audio tab's two lists (`LibAudio`'s chips).
+/// The Audio tab's lists (`LibAudio`'s chips).
 enum LibraryAudioFolder {
   /// Finished recordings, the recovered ones included.
   performances,
 
   /// Each saved session's mixdown.
   sessions,
+
+  /// Selected tracks saved as one file (#1202).
+  saved,
 }
 
 /// One file the Audio tab lists.
@@ -68,6 +71,27 @@ final class LibraryMixdown extends LibraryAudioItem {
   List<Object?> get props => [session.id, session.name, mixdown];
 }
 
+/// Selected tracks saved as one file.
+final class LibrarySavedAudio extends LibraryAudioItem {
+  /// Creates the item for [file].
+  const new(this.file);
+
+  /// The file.
+  final SavedAudio file;
+
+  @override
+  String get key => file.path;
+
+  @override
+  String get name => file.name;
+
+  @override
+  Duration get duration => file.duration;
+
+  @override
+  List<Object?> get props => [file];
+}
+
 /// What an `Export to USB` writes.
 enum LibraryAudioExportKind {
   /// A recording's main output: one WAV, or its parts as consecutive files.
@@ -81,6 +105,9 @@ enum LibraryAudioExportKind {
 
   /// A session's stems, one per lane.
   stems,
+
+  /// A saved file.
+  savedAudio,
 }
 
 /// A copy to USB, of the item [key]: asked about, running, or over. It stays
@@ -208,7 +235,7 @@ enum LibraryAudioError {
   /// Another operation forbids reading the take now (the guard table).
   exportBusy,
 
-  /// The recording could not be deleted.
+  /// The recording or saved file could not be deleted.
   deleteFailed,
 }
 
@@ -262,7 +289,7 @@ class LibraryAudioPreview extends Equatable {
   ];
 }
 
-/// The Audio tab's state: the two lists' items, which one shows, the
+/// The Audio tab's state: the lists' items, which one shows, the
 /// selection with its waveform, Listen, and the copy to USB.
 class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
@@ -272,6 +299,7 @@ class LibraryAudioState extends Equatable {
     this.query = '',
     this.recordings = const [],
     this.mixdowns = const [],
+    this.saved = const [],
     this.selectedKey,
     this.peaks,
     this.preview,
@@ -296,6 +324,9 @@ class LibraryAudioState extends Equatable {
 
   /// Saved sessions that have a mixdown, in catalog order.
   final List<LibraryMixdown> mixdowns;
+
+  /// Saved files, newest first.
+  final List<LibrarySavedAudio> saved;
 
   /// The selected item's key.
   final String? selectedKey;
@@ -329,6 +360,7 @@ class LibraryAudioState extends Equatable {
     final all = switch (folder) {
       LibraryAudioFolder.performances => recordings,
       LibraryAudioFolder.sessions => mixdowns,
+      LibraryAudioFolder.saved => saved,
     };
     return [
       for (final item in all)
@@ -359,6 +391,7 @@ class LibraryAudioState extends Equatable {
     String? query,
     List<LibraryRecording>? recordings,
     List<LibraryMixdown>? mixdowns,
+    List<LibrarySavedAudio>? saved,
     String? selectedKey,
     List<double>? peaks,
     LibraryAudioPreview? preview,
@@ -380,6 +413,7 @@ class LibraryAudioState extends Equatable {
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
     mixdowns: mixdowns ?? this.mixdowns,
+    saved: saved ?? this.saved,
     selectedKey: clearSelection ? null : (selectedKey ?? this.selectedKey),
     peaks: clearPeaks || clearSelection ? null : (peaks ?? this.peaks),
     preview: clearPreview ? null : (preview ?? this.preview),
@@ -401,6 +435,7 @@ class LibraryAudioState extends Equatable {
     query,
     recordings,
     mixdowns,
+    saved,
     selectedKey,
     peaks,
     preview,

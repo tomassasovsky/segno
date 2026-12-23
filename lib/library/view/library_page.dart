@@ -18,6 +18,7 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/save_audio_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -263,7 +264,10 @@ class _LibraryViewState extends State<LibraryView> {
                           ],
                         ),
                         trailing: audio
-                            ? const [LibraryAudioSearch()]
+                            ? const [
+                                LibraryAudioSearch(),
+                                LibrarySaveAudioButton(),
+                              ]
                             : const [
                                 LibrarySessionSearch(),
                                 LibraryNewSessionButton(),

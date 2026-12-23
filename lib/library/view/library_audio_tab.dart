@@ -77,7 +77,7 @@ class LibraryAudioSearch extends StatelessWidget {
   );
 }
 
-/// `Performances` and `Session exports`.
+/// `Performances`, `Session exports` and `Saved audio`.
 class LibraryAudioChips extends StatelessWidget {
   /// Creates the chips.
   const new({super.key});
@@ -95,6 +95,7 @@ class LibraryAudioChips extends StatelessWidget {
         for (final (value, label) in [
           (LibraryAudioFolder.performances, l10n.libraryAudioPerformances),
           (LibraryAudioFolder.sessions, l10n.libraryAudioSessionExports),
+          (LibraryAudioFolder.saved, l10n.librarySavedAudio),
         ])
           LibraryChip(
             key: Key('library_audio_folder_${value.name}'),
@@ -110,7 +111,7 @@ class LibraryAudioChips extends StatelessWidget {
 const double _lengthWidth = 120;
 const double _whenWidth = 220;
 
-/// Name, Length, and Recorded over performances or Saved over sessions.
+/// Name, Length, and Recorded over performances or Saved over the others.
 class LibraryAudioHeadings extends StatelessWidget {
   /// Creates the headings.
   const new({super.key});
@@ -129,7 +130,8 @@ class LibraryAudioHeadings extends StatelessWidget {
           _whenWidth,
           switch (folder) {
             LibraryAudioFolder.performances => l10n.libraryAudioColumnRecorded,
-            LibraryAudioFolder.sessions => l10n.libraryColumnSaved,
+            LibraryAudioFolder.sessions ||
+            LibraryAudioFolder.saved => l10n.libraryColumnSaved,
           },
         ),
       ],
@@ -206,6 +208,7 @@ class LibraryAudioRow extends StatelessWidget {
         capture.startedAt,
       ),
       LibraryMixdown(:final session) => (false, session.modifiedAt),
+      LibrarySavedAudio(:final file) => (false, file.savedAt),
     };
     final tag = recovered ? context.l10n.libraryAudioRecovered : null;
     final length = audioClock(item.duration);
@@ -243,12 +246,17 @@ class LibraryAudioSide extends StatelessWidget {
     final item = context.select<LibraryAudioCubit, LibraryAudioItem?>(
       (c) => c.state.selected,
     );
+    final saved = context.select<LibraryAudioCubit, bool>(
+      (c) => c.state.folder == LibraryAudioFolder.saved,
+    );
     return Padding(
       key: const Key('library_audio_side'),
       padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       child: item == null
           ? LibraryPreviewNotice(
-              context.l10n.libraryAudioNoSelection,
+              saved
+                  ? context.l10n.librarySavedAudioNoSelection
+                  : context.l10n.libraryAudioNoSelection,
               textKey: const Key('library_audio_no_selection'),
             )
           // One file's foot does not turn into another's.
@@ -295,6 +303,7 @@ class LibraryAudioDetail extends StatelessWidget {
         AppText(switch (item) {
           LibraryRecording() => l10n.libraryAudioRecordingKept,
           LibraryMixdown() => l10n.libraryAudioSessionKept,
+          LibrarySavedAudio() => l10n.librarySavedAudioKept,
         }, style: _line(context)),
         const LibraryAudioListenLine(),
         const Spacer(),
@@ -657,7 +666,10 @@ class LibraryAudioFoot extends StatelessWidget {
     final (key, status, side) = switch (export) {
       LibraryExportRunning() => (
         'copying',
-        LibraryCopyProgress(export: export),
+        LibraryCopyProgress(
+          text: l10n.libraryAudioCopying(libraryDriveName(l10n, export.drive)),
+          fraction: export.fraction,
+        ),
         const SizedBox.shrink(),
       ),
       LibraryExportDone() => (
@@ -667,7 +679,7 @@ class LibraryAudioFoot extends StatelessWidget {
       ),
       _ => (
         'actions',
-        LibraryAudioLine(name: item.name),
+        LibraryAudioLine(item: item),
         LibraryAudioSideActions(
           item: item,
           onCopyStems: busy
@@ -707,6 +719,10 @@ class LibraryAudioFoot extends StatelessWidget {
                         LibraryMixdown() => () => _copy(
                           context,
                           LibraryAudioExportKind.mixdown,
+                        ),
+                        LibrarySavedAudio() => () => _copy(
+                          context,
+                          LibraryAudioExportKind.savedAudio,
                         ),
                       },
               ),
@@ -753,7 +769,7 @@ class LibraryFootSwitcher extends StatelessWidget {
 }
 
 /// The actions beside `Copy to USB`: a recording's `Make DAW project` and
-/// `Delete…`, a session's `Copy stems`.
+/// `Delete…`, a session's `Copy stems`, a saved file's `Delete…`.
 class LibraryAudioSideActions extends StatelessWidget {
   /// Creates the actions of [item].
   const new({required this.item, required this.onCopyStems, super.key});
@@ -770,11 +786,13 @@ class LibraryAudioSideActions extends StatelessWidget {
     final confirmed = await showConfirmSheet(
       context,
       title: l10n.libraryAudioDeleteTitle(item.name),
-      body: l10n.libraryAudioDeleteBody,
+      body: item is LibrarySavedAudio
+          ? l10n.librarySavedAudioDeleteBody
+          : l10n.libraryAudioDeleteBody,
       confirmLabel: l10n.libraryAudioDelete,
       destructive: true,
     );
-    if (confirmed) await cubit.deleteRecording();
+    if (confirmed) await cubit.deleteSelected();
   }
 
   @override
@@ -785,6 +803,11 @@ class LibraryAudioSideActions extends StatelessWidget {
     final deleteHeld = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
     );
+    final delete = SetupButton(
+      key: const Key('library_audio_delete'),
+      label: l10n.libraryDeleteSession,
+      onTap: deleteHeld ? null : () => unawaited(_delete(context)),
+    );
     return Row(
       children: switch (item) {
         LibraryRecording() => [
@@ -794,12 +817,9 @@ class LibraryAudioSideActions extends StatelessWidget {
             onTap: () => unawaited(cubit.writeProject()),
           ),
           const Spacer(),
-          SetupButton(
-            key: const Key('library_audio_delete'),
-            label: l10n.libraryDeleteSession,
-            onTap: deleteHeld ? null : () => unawaited(_delete(context)),
-          ),
+          delete,
         ],
+        LibrarySavedAudio() => [const Spacer(), delete],
         LibraryMixdown() => [
           SetupButton(
             key: const Key('library_audio_export_stems'),
@@ -815,11 +835,11 @@ class LibraryAudioSideActions extends StatelessWidget {
 /// The line over the actions: why the last one did not go through, that the
 /// DAW project was written, or what a dimmed action waits for.
 class LibraryAudioLine extends StatelessWidget {
-  /// Creates the line for the file [name].
-  const new({required this.name, super.key});
+  /// Creates the line for [item].
+  const new({required this.item, super.key});
 
   /// The selected file.
-  final String name;
+  final LibraryAudioItem item;
 
   @override
   Widget build(BuildContext context) {
@@ -836,7 +856,10 @@ class LibraryAudioLine extends StatelessWidget {
       LibraryAudioError.exportFailed => l10n.libraryAudioExportFailed,
       LibraryAudioError.dawProjectFailed => l10n.libraryAudioDawProjectFailed,
       LibraryAudioError.deleteBusy => l10n.libraryAudioDeleteBusy,
-      LibraryAudioError.deleteFailed => l10n.libraryAudioDeleteFailed,
+      LibraryAudioError.deleteFailed =>
+        item is LibrarySavedAudio
+            ? l10n.librarySavedAudioDeleteFailed
+            : l10n.libraryAudioDeleteFailed,
       LibraryAudioError.stillRendering => l10n.libraryAudioStillRendering,
       LibraryAudioError.exportBusy => l10n.libraryAudioExportBusy,
       null => null,
@@ -873,21 +896,22 @@ TextStyle _status(BuildContext context) => TextStyle(
   height: 1.2,
 );
 
-/// `Copying to SEGNO USB`, the share done and its bar (`LibAudioCopying`).
+/// `Copying to SEGNO USB` (or [text]), the share done and its bar
+/// (`LibAudioCopying`).
 class LibraryCopyProgress extends StatelessWidget {
-  /// Creates the progress of [export].
-  const new({required this.export, super.key});
+  /// Creates the progress at [fraction].
+  const new({required this.text, required this.fraction, super.key});
 
-  /// The running copy.
-  final LibraryExportRunning export;
+  /// What is being done.
+  final String text;
+
+  /// The share done, 0 to 1.
+  final double fraction;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final text = l10n.libraryAudioCopying(libraryDriveName(l10n, export.drive));
-    final percent = l10n.libraryAudioCopyingPercent(
-      (export.fraction * 100).floor(),
-    );
+    final percent = l10n.libraryAudioCopyingPercent((fraction * 100).floor());
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Semantics(
@@ -921,7 +945,7 @@ class LibraryCopyProgress extends StatelessWidget {
                 borderRadius: BorderRadius.circular(5),
               ),
               child: FractionallySizedBox(
-                widthFactor: export.fraction.clamp(0, 1),
+                widthFactor: fraction.clamp(0, 1),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: context.stagePalette.ink,
