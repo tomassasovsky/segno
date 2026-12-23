@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -15,6 +16,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/theme/small_text_scaler.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -148,7 +150,11 @@ void main() {
     initialState: state.copyWith(rig: readControlRig(repository)),
   );
 
-  Future<void> pump(WidgetTester tester, {bool inputOn = true}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    bool inputOn = true,
+    bool largeText = false,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -178,10 +184,17 @@ void main() {
             BlocProvider<MonitorCubit>.value(value: monitor),
           ],
           // Under the band, as on the stage.
-          child: const Scaffold(
-            body: Padding(
-              padding: EdgeInsets.only(top: 112),
-              child: FootFxView(),
+          child: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: largeText ? const SmallTextScaler() : null,
+              ),
+              child: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.only(top: 112),
+                  child: FootFxView(),
+                ),
+              ),
             ),
           ),
         ),
@@ -351,6 +364,36 @@ void main() {
     ]) {
       expect(pedal(button), findsNothing);
     }
+  });
+
+  testWidgets('a long name on Clear is whole with Large text', (tester) async {
+    const long = FxRack(id: 'r1', name: 'Cathedral of a thousand echoes');
+    when(() => repository.outputEffects(0))
+        .thenReturn([BuiltInEffect(type: TrackEffectType.delay, rack: long)]);
+    given(
+      ControlState(
+        mode: InteractionMode.fx,
+        globalBindings: PedalBindingSet([
+          bind(
+            PedalButton.clear,
+            const FxRackTarget(
+              address: FxAddress(stage: FxStage.output),
+              rackId: 'r1',
+            ),
+          ),
+        ]),
+        fxSwitches: {PedalButton.clear: _reading(true)},
+      ),
+    );
+    await pump(tester, largeText: true);
+    final name = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: within(PedalButton.clear, long.name),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(name.didExceedMaxLines, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a column lists its chain, and its card says whether it is '

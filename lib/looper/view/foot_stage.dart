@@ -796,15 +796,27 @@ class _CardWords extends StatelessWidget {
       final width = painter.width;
       painter.dispose();
       final fits = width <= constraints.maxWidth;
+      if (oneLine && !fits) {
+        // Scaled whole: a smaller font would be enlarged again by Large text.
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: switch (align) {
+            TextAlign.start => AlignmentDirectional.centerStart,
+            TextAlign.end => AlignmentDirectional.centerEnd,
+            _ => Alignment.center,
+          },
+          child: AppText(text, maxLines: 1, style: style),
+        );
+      }
       final size = fits
           ? style.fontSize!
           : (style.fontSize! * constraints.maxWidth / width).floorToDouble();
       return AppText(
         text,
-        maxLines: size < _smallest && !oneLine ? 2 : 1,
+        maxLines: size < _smallest ? 2 : 1,
         textAlign: align,
         overflow: TextOverflow.ellipsis,
-        style: size < _smallest && !oneLine
+        style: size < _smallest
             ? style.copyWith(fontSize: _smallest, height: 1.15)
             : style.copyWith(fontSize: size),
       );
