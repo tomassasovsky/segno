@@ -504,8 +504,10 @@ abstract final class DawManifestReader {
       for (final (:channel, :from, :to) in spans)
         '\n${trackNameOf(manifest, channel)}: ${time(from)} to ${time(to)}',
     ].join();
-    return "\nHeard live through a track's effects at these times. Only "
-        '$kMasterTrackName holds that sound:$times';
+    // The master captures one output pair, and the track may go to others.
+    return "\nHeard live through a track's effects at these times. This "
+        'recording is without them; $kMasterTrackName has what went to the '
+        'outputs it recorded:$times';
   }
 
   /// The info text for a track whose effects are [effects].

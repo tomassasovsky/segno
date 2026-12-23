@@ -1384,8 +1384,9 @@ void _layoutTests() {
         expect(
           track.info,
           '${before[i].info}\n'
-          "Heard live through a track's effects at these times. Only Master "
-          '(as heard) holds that sound:\n'
+          "Heard live through a track's effects at these times. This "
+          'recording is without them; Master (as heard) has what went to the '
+          'outputs it recorded:\n'
           'Rhythm: 0:00.0 to 0:01.5\n'
           'Track 2: 1:05.0 to 1:30.0',
         );
