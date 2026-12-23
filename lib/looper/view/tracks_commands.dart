@@ -20,6 +20,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart'
     show SessionConversionChange;
 
@@ -448,6 +449,11 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   final session = state.droppedAudio == DroppedAudio.undoable
       ? context.read<SessionCubit>()
       : null;
+  if (state.status == SessionStatus.failure &&
+      state.error == SessionError.saveFailed) {
+    unawaited(_showSaveFailed(notices, context.read<StorageCubit>(), state));
+    return;
+  }
   final notice = sessionOutcomeNotice(
     state,
     undoDroppedAudio: session == null
@@ -460,14 +466,33 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   if (notice != null) notices.show(notice);
 }
 
+/// Says that a save failed at once, and that Internal is nearly full with it
+/// (SEG-174). Its space is read on occasions only, so it is read now, and the
+/// message still on screen is said again when the reading changes it.
+Future<void> _showSaveFailed(
+  NoticesCubit notices,
+  StorageCubit storage,
+  SessionState state,
+) async {
+  final low = storage.state.lowInternalSpace;
+  final notice = sessionOutcomeNotice(state, lowInternalSpace: low)!;
+  notices.show(notice);
+  await storage.refresh();
+  if (notices.isClosed || storage.state.lowInternalSpace == low) return;
+  if (!identical(notices.state.message?.notice, notice)) return;
+  notices.show(sessionOutcomeNotice(state, lowInternalSpace: !low)!);
+}
+
 /// The message for a settled session action, or null when the outcome is
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. A
+/// failed save says with [lowInternalSpace] that Internal is nearly full.
 Notice? sessionOutcomeNotice(
   SessionState state, {
   VoidCallback? undoDroppedAudio,
+  bool lowInternalSpace = false,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
@@ -585,7 +610,10 @@ Notice? sessionOutcomeNotice(
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),
-        SessionError.saveFailed => refuse((l10n) => l10n.librarySaveFailed),
+        SessionError.saveFailed => refuse(
+          (l10n) => l10n.librarySaveFailed,
+          body: lowInternalSpace ? (l10n) => l10n.storageLowInternal : null,
+        ),
         SessionError.currentSessionProtected => refuse(
           (l10n) => l10n.libraryDeleteCurrentRefused,
         ),

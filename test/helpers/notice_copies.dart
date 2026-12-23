@@ -268,6 +268,11 @@ final noticeCopies = <NoticeCopy>[
   for (final kind in GuardKind.values)
     _copy('busy ${kind.name}', (l) => l.operationBusy(kind.name)),
   _copy('save failed', (l) => l.librarySaveFailed),
+  _copy(
+    'save failed, Internal nearly full',
+    (l) => l.librarySaveFailed,
+    body: (l) => l.storageLowInternal,
+  ),
   _copy('open session protected', (l) => l.libraryDeleteCurrentRefused),
   _copy('folder not empty', (l) => l.libraryFolderNotEmpty),
   _copy('take running', (l) => l.libraryTakeStillRunning),

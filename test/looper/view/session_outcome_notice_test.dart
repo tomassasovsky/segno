@@ -1,3 +1,4 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -6,6 +7,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -328,6 +330,60 @@ void main() {
         reason: outcome.name,
       );
     }
+  });
+
+  group('a failed save reads the space on Internal (SEG-174)', () {
+    const failed = SessionState(
+      status: SessionStatus.failure,
+      error: SessionError.saveFailed,
+    );
+
+    Future<NoticesCubit> show(WidgetTester tester, StorageCubit storage) async {
+      final notices = NoticesCubit();
+      addTearDown(notices.close);
+      addTearDown(storage.close);
+      await tester.pumpApp(
+        BlocProvider.value(
+          value: storage,
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSessionOutcome(context, failed),
+              child: const Text('show'),
+            ),
+          ),
+        ),
+        notices: notices,
+      );
+      await tester.tap(find.text('show'));
+      return notices;
+    }
+
+    testWidgets('nearly full: says so under the failure', (tester) async {
+      final notices = await show(tester, testStorageCubit(low: true));
+      // Said at once, before the reading is back.
+      expect(notices.state.message?.notice.title(l10n), l10n.librarySaveFailed);
+      await tester.pump();
+      final notice = notices.state.message!.notice;
+      expect(notice.title(l10n), l10n.librarySaveFailed);
+      expect(notice.body?.call(l10n), l10n.storageLowInternal);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
+    testWidgets('room left: the failure alone', (tester) async {
+      final notices = await show(tester, testStorageCubit());
+      await tester.pump();
+      expect(notices.state.message?.notice.title(l10n), l10n.librarySaveFailed);
+      expect(notices.state.message?.notice.body, isNull);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
+    testWidgets('a message that came since stays', (tester) async {
+      final notices = await show(tester, testStorageCubit(low: true));
+      notices.show(Notice(id: 'other', title: (l10n) => 'Other'));
+      await tester.pump();
+      expect(notices.state.message?.notice.id, 'other');
+      await tester.pump(const Duration(seconds: 12));
+    });
   });
 
   testWidgets('showSessionOutcome says it in the top bar', (tester) async {

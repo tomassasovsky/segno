@@ -3302,6 +3302,20 @@ void main() {
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
 
+    testWidgets('a failed save with Internal nearly full', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionOutcomeNotice(
+          const SessionState(
+            status: SessionStatus.failure,
+            error: SessionError.saveFailed,
+          ),
+          lowInternalSpace: true,
+        )!,
+      );
+      await shoot(tester, 'save_failed_low_space');
+    }, skip: !rendersScreenshots);
+
     testWidgets('warning in the top bar', (tester) async {
       await stage(tester);
       notices.show(
