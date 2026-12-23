@@ -3293,6 +3293,12 @@ class ControlCubit({
     _dispatchPeelAction(role.press, role.slot);
   }
 
+  /// Brings back the last layer peeled on this visit, as the Undo pedal does,
+  /// and answers through [onUndone] when one came back.
+  void undoPeel({required void Function() onUndone}) {
+    if (_peelEditable && _undoPeel()) onUndone();
+  }
+
   /// Removes the newest overdub layer of the track in visible [slot] of the
   /// current bank. An empty track has nothing to peel and stays silent, as
   /// on Fade and Reverse; a recorded track that removes nothing says why.
@@ -4067,6 +4073,7 @@ class ControlCubit({
       case ControlCommand.stop:
         return _recStop(selectedChannel);
       case ControlCommand.undo:
+        if (state.mode == InteractionMode.peel) return _undoPeel();
         return _looper.undo(channel: selectedChannel).isOk;
       case ControlCommand.redo:
         return _looper.redo(channel: selectedChannel).isOk;
@@ -5083,6 +5090,9 @@ class ControlCubit({
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();
     _reduce(looperState, wasParked: wasParked);
+    if (state.footPeeled.any((p) => footPeelBroughtBack(looperState, p))) {
+      _forgetReturnedPeels();
+    }
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:

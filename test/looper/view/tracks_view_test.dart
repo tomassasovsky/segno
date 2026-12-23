@@ -2148,6 +2148,52 @@ void main() {
     });
   });
 
+  testWidgets('a keyboard Undo in Peel brings back the peeled layer, not the '
+      "selected track's own edit (SEG-157)", (tester) async {
+    seed(
+      const LooperState(
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 48000),
+          Track(
+            channel: 1,
+            state: TrackState.playing,
+            lengthFrames: 48000,
+            historySeq: 7,
+          ),
+        ],
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.peel);
+    await tester.pump();
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    }
+
+    when(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verifyNever(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    );
+    control.emit(
+      control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+    );
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verify(() => repository.undo(channel: 1, restoresClear: false)).called(1);
+  });
+
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
     tester,
   ) async {

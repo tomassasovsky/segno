@@ -92,8 +92,15 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);

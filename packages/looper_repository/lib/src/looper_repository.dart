@@ -4895,7 +4895,10 @@ class LooperRepository {
   /// restore point of the track's own does not stop it: the later clear
   /// replaced that one as the last clear, so it is older, and the next Undo
   /// reaches it.
-  EngineResult undo({int channel = 0}) {
+  ///
+  /// With [restoresClear] false the undo stays on [channel]'s own history
+  /// whatever was cleared since.
+  EngineResult undo({int channel = 0, bool restoresClear = true}) {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
@@ -4903,7 +4906,9 @@ class LooperRepository {
     // A grouped clear comes back as one operation, whichever member is asked.
     final group = _intactClearGroup();
     if (group.contains(channel) ||
-        (group.isNotEmpty && state.undoRestoresClear(channel))) {
+        (restoresClear &&
+            group.isNotEmpty &&
+            state.undoRestoresClear(channel))) {
       return _undoClearGroup(group);
     }
     return _undoTrack(channel);

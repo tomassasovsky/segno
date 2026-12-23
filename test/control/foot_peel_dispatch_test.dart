@@ -474,6 +474,36 @@ void main() {
       }
     });
 
+    test('reaches the older peel once the last one is back and its track '
+        'was overdubbed again', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track2);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        rig.engine.edit(0);
+        await rig.poll();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0, 1]);
+        expect(rig.control.state.footPeeled, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('brings the layer back after another track is cleared', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        expect(rig.looper.clear(channel: 4).isOk, isTrue);
+        await rig.poll();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
     test('forgets the last visit', () async {
       final rig = await enter();
       try {
@@ -794,6 +824,40 @@ void main() {
         await tap(rig, PedalButton.undo);
         await tap(rig, PedalButton.undo);
         expect(rig.engine.undos, [4, 0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('a CTRL switch assigned Undo brings the peeled layer back in Peel, '
+        'whatever is selected', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(
+              press: CommandAction(ControlCommand.undo),
+            ),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control
+          ..setMode(InteractionMode.peel)
+          ..selectTrack(3);
+        await tap(rig, PedalButton.track1);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.undos, [0]);
       } finally {
         await rig.close();
       }

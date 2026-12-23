@@ -30,11 +30,7 @@ extension _FootPeelControl on ControlCubit {
       case FootPeelAction.peelTrack:
         peelFootPeelTrack(slot!);
       case FootPeelAction.undo:
-        // Read from the engine now: a Peel shows before the next poll.
-        final channel = footPeelUndoChannel(_looper.state, state.footPeeled);
-        if (channel == null) return false;
-        _trace('undo ch=$channel  (peel surface)');
-        return _looper.undo(channel: channel).isOk;
+        return _undoPeel();
       case FootPeelAction.nextBank:
         browseBank(1 - state.activeBank);
       case FootPeelAction.none:
@@ -58,6 +54,35 @@ extension _FootPeelControl on ControlCubit {
       );
     }
     return refusal;
+  }
+
+  /// Brings back the last layer peeled on this visit. Its own track's history
+  /// only: a clear on another track since is not this Undo's.
+  bool _undoPeel() {
+    // Read from the engine now: a Peel shows before the next poll.
+    final channel = footPeelUndoChannel(_looper.state, state.footPeeled);
+    if (channel == null) return false;
+    _trace('undo ch=$channel  (peel surface)');
+    if (!_looper.undo(channel: channel, restoresClear: false).isOk) {
+      return false;
+    }
+    _forgetReturnedPeels();
+    return true;
+  }
+
+  /// Drops the peeled layers that are back on their tracks, whichever control
+  /// brought them back, so a later edit there does not read as a newer edit
+  /// than the Peel.
+  void _forgetReturnedPeels() {
+    final looper = _looper.state;
+    emit(
+      state.copyWith(
+        footPeeled: [
+          for (final layer in state.footPeeled)
+            if (!footPeelBroughtBack(looper, layer)) layer,
+        ],
+      ),
+    );
   }
 
   /// Reports one refused Peel press with its reason. Peel completes on the

@@ -67,17 +67,23 @@ int? footPeelUndoChannel(LooperState looper, List<FootPeeled> peeled) {
         .where((track) => track.channel == layer.channel)
         .firstOrNull;
     if (track == null) return null;
-    // Undoing a Peel gives the layer beneath its own, older number back.
-    if (track.hasContent && track.historySeq < layer.seq) continue;
-    return track.hasContent &&
-            !_busy(track) &&
-            track.historySeq == layer.seq &&
-            !looper.undoRestoresClear(layer.channel)
+    if (footPeelBroughtBack(looper, layer)) continue;
+    return track.hasContent && !_busy(track) && track.historySeq == layer.seq
         ? layer.channel
         : null;
   }
   return null;
 }
+
+/// Whether [layer] is back on its track: undoing a Peel gives the edit
+/// beneath it, with its older number, back.
+bool footPeelBroughtBack(LooperState looper, FootPeeled layer) =>
+    looper.tracks.any(
+      (track) =>
+          track.channel == layer.channel &&
+          track.hasContent &&
+          track.historySeq < layer.seq,
+    );
 
 /// Whether [track] is capturing, finishing a pass or waiting for its Count-in
 /// launch.
