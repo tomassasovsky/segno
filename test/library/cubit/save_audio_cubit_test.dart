@@ -326,6 +326,34 @@ void main() {
     });
   }
 
+  test('a save that fails as the file is finished leaves no file', () async {
+    final cubit = build();
+    final done = cubit.save(purpose: 'saving');
+    await settle();
+    outcome.complete(const RenderOutcome(result: EngineResult.device));
+    await done;
+
+    verify(() => performance.deleteSavedAudio('/audio/Evening loop.wav'))
+        .called(1);
+    expect(cubit.state.problem, isNotNull);
+  });
+
+  testWidgets('tracks held by something else can be saved once they are let '
+      'go, though nothing on them moved', (tester) async {
+    measure = (_) => (result: EngineResult.notReady, plan: null);
+    final cubit = build();
+    expect(cubit.state.ready, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    expect(cubit.state.ready, isFalse);
+
+    measure = (_) => (result: EngineResult.ok, plan: _plan());
+    await tester.pump(const Duration(seconds: 1));
+    expect(cubit.state.ready, isTrue);
+    final count = measured.length;
+    await tester.pump(const Duration(seconds: 2));
+    expect(measured, hasLength(count));
+  });
+
   test('a save the engine does not start says why', () async {
     when(() => looper.renderToFile(any(), any()))
         .thenReturn((result: EngineResult.alreadyRunning, job: null));

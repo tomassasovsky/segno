@@ -52,7 +52,12 @@ class SaveAudioCubit({
   /// each.
   static const int maxFrames = (0xFFFFFFFF - 44) ~/ 8;
 
+  /// How soon tracks that something else holds are measured again: letting go
+  /// of them changes nothing in the [LooperState].
+  static const Duration _measureAgain = Duration(milliseconds: 500);
+
   late final StreamSubscription<LooperState> _rig;
+  Timer? _heldTracks;
   LooperState? _seen;
   RenderJob? _job;
   bool _cancelled = false;
@@ -104,6 +109,10 @@ class SaveAudioCubit({
     final measured = render.sources.isEmpty
         ? null
         : _looper.measureRender(render, maxFrames: maxFrames);
+    _heldTracks?.cancel();
+    _heldTracks = measured?.result == EngineResult.notReady
+        ? Timer(_measureAgain, () => _show(state))
+        : null;
     double? longest;
     if (measured?.result == EngineResult.noCommonCycle) {
       // One alone always has a cycle: its own.
@@ -223,8 +232,9 @@ class SaveAudioCubit({
     } finally {
       writing?.release();
     }
-    if (_cancelled && writing != null) {
-      // Cancelled after the file was finished and before that was read.
+    if (saved == null && writing != null) {
+      // The engine can finish the file and still not report it saved: a cancel
+      // or a stopped device came in between.
       try {
         await _performance.deleteSavedAudio(path!);
       } on Object {
@@ -268,6 +278,7 @@ class SaveAudioCubit({
   @override
   Future<void> close() {
     cancel();
+    _heldTracks?.cancel();
     unawaited(_rig.cancel());
     return super.close();
   }
