@@ -465,29 +465,38 @@ void showSessionOutcome(BuildContext context, SessionState state) {
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
 /// [undoDroppedAudio] as its Undo while the takes can still come back.
+///
+/// An action that left the outgoing session as it was, because the rig held
+/// less audio, says so with whatever else it says, and names the session the
+/// rig was saved as (SEG-138).
 Notice? sessionOutcomeNotice(
   SessionState state, {
   VoidCallback? undoDroppedAudio,
 }) {
+  final apart = state.savedApart;
+  NoticeText? withApart(NoticeText? body) => apart == null
+      ? body
+      : (l10n) => [
+          ?body?.call(l10n),
+          l10n.sessionKeptApart(apart.session, apart.changes),
+        ].join(' ');
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
     tone: NoticeTone.success,
     title: title,
-    body: body,
-    detailed: body != null,
+    body: withApart(body),
+    detailed: body != null || apart != null,
   );
   Notice refuse(NoticeText title, {NoticeText? body, NoticeAction? action}) =>
       Notice(
         id: AppNoticeId.session,
         tone: NoticeTone.warning,
         title: title,
-        body: body,
+        body: withApart(body),
         action: action,
+        detailed: apart != null,
       );
-  String keptApart(AppLocalizations l10n, SavedApart apart) =>
-      l10n.sessionKeptApart(apart.session, apart.changes);
   final name = state.currentSessionName ?? '';
-  final apart = state.savedApart;
   switch (state.status) {
     case SessionStatus.success:
       switch (state.outcome) {
@@ -517,33 +526,23 @@ Notice? sessionOutcomeNotice(
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
-            return confirm(
-              (l10n) => l10n.sessionOpened(name),
-              body: apart == null ? null : (l10n) => keptApart(l10n, apart),
-            );
+            return confirm((l10n) => l10n.sessionOpened(name));
           }
           return confirm(
             (l10n) => conversion.written
                 ? l10n.sessionLoadedConverted
                 : l10n.sessionLoadedConvertedUnsaved,
-            body: (l10n) => [
-              if (apart != null) keptApart(l10n, apart),
-              sessionConversionDetail(l10n, conversion),
-            ].join(' '),
+            body: (l10n) => sessionConversionDetail(l10n, conversion),
           );
         // The stage's header names the new session (19/06); nothing over it,
         // unless a template's track names could not be written (#1513).
         case SessionOutcome.newLoop when state.trackNamesNotSaved:
-          return refuse(
-            (l10n) => l10n.sessionTrackNamesNotSaved,
-            body: apart == null ? null : (l10n) => keptApart(l10n, apart),
-          );
-        // The outgoing session kept audio the rig no longer had, so what the
-        // player changed is in a session of its own (SEG-138).
+          return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
         case SessionOutcome.newLoop when apart != null:
           return Notice(
             id: AppNoticeId.session,
-            title: (l10n) => keptApart(l10n, apart),
+            title: (l10n) =>
+                l10n.sessionKeptApart(apart.session, apart.changes),
             detailed: true,
           );
         // A New session asked by foot had no sheet to say the session stays
@@ -625,10 +624,11 @@ Notice? sessionOutcomeNotice(
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(
           (l10n) => l10n.sessionNewLoopNotSaved(name),
-          body: switch ((apart, state.keptSessionName)) {
-            (final apart?, _) => (l10n) => keptApart(l10n, apart),
-            (null, final kept?) => (l10n) => l10n.libraryNewLoopStays(kept),
-            (null, null) => null,
+          body: switch (state.keptSessionName) {
+            final kept? when apart == null => (
+              l10n,
+            ) => l10n.libraryNewLoopStays(kept),
+            _ => null,
           },
         ),
         // nameCollision is answered inside the Library's name sheet; here it

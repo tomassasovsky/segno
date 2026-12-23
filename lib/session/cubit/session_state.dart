@@ -233,9 +233,8 @@ class SessionState extends Equatable {
 
   /// The session a save nobody asked for (before an Open, a New session or a
   /// power-off) left as it was, and the one the live rig was saved as
-  /// instead, or null when it did not. Set on the action's outcome, and on
-  /// [SessionError.newLoopNotSaved]. A per-transition result, like
-  /// [conversion].
+  /// instead, or null when it did not. Set on the action's outcome, and on a
+  /// failure after that save. A per-transition result, like [conversion].
   final SavedApart? savedApart;
 
   /// Whether a Save wrote a rig with no audio over a session that held

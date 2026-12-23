@@ -1766,6 +1766,79 @@ void main() {
         },
       );
 
+      group(
+        'when the rig holds less audio than the open session (SEG-138)',
+        () {
+          const apart = (session: 'A', changes: 'New session 3');
+
+          Future<SessionCubit> withLessAudio() async {
+            stubOpen();
+            when(
+              () => repository.saveKeepingAudio(
+                '/root/A',
+                chains: any(named: 'chains'),
+                settings: any(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).thenAnswer((_) async => null);
+            final cubit = build();
+            addTearDown(cubit.close);
+            cubit.emit(
+              const SessionState(
+                currentSessionId: 'A',
+                currentSessionName: 'A',
+              ),
+            );
+            await cubit.save();
+            clearInteractions(repository);
+            liveFingerprint = 'cleared';
+            return cubit;
+          }
+
+          test('it is saved as the next New session, and the outcome names '
+              'both', () async {
+            final cubit = await withLessAudio();
+
+            await cubit.open('B');
+
+            verifySavedTo('/root/new', name: 'New session 3').called(1);
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.currentSessionId, 'B');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open that fails after it names both, and the new session is '
+              'current', () async {
+            final cubit = await withLessAudio();
+            when(() => looper.applySession(any()))
+                .thenThrow(StateError('refused'));
+
+            await cubit.open('B');
+
+            expect(cubit.state.status, SessionStatus.failure);
+            expect(cubit.state.currentSessionName, 'New session 3');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open whose boot settings failed names both once a retry '
+              'lands', () async {
+            final boot = _BootStore()..fail = true;
+            boot.release.complete();
+            settings = SettingsRepository(store: boot);
+            final cubit = await withLessAudio();
+            await cubit.open('B');
+            expect(cubit.state.error, SessionError.bootPersistence);
+            boot.fail = false;
+
+            await cubit.retryLoadedSession();
+
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.savedApart, apart);
+          });
+        },
+      );
+
       test('a refused target saves nothing, keeps the current session, and '
           "keeps the player's arms (#1178 Part 4 lows review, 1)", () async {
         stubOpen();

@@ -115,6 +115,38 @@ void main() {
       );
     });
 
+    test('an Open that then failed says so with its refusal', () {
+      expect(
+        said(
+          const SessionState(
+            status: SessionStatus.failure,
+            error: SessionError.modeMismatch,
+            savedApart: apart,
+          ),
+        )?.body,
+        '${l10n.sessionLoadModeMismatch} $words',
+      );
+    });
+
+    test('a power-off that did not go through says so under the session it '
+        'saved', () {
+      expect(
+        said(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.savedAs,
+            currentSessionName: 'New session 5',
+            savedApart: apart,
+          ),
+        ),
+        (
+          title: l10n.sessionSavedAs('New session 5'),
+          body: words,
+          tone: NoticeTone.success,
+        ),
+      );
+    });
+
     test('a New session says so, whoever asked', () {
       for (final kept in [null, 'Evening loop']) {
         expect(
@@ -139,6 +171,7 @@ void main() {
           status: SessionStatus.failure,
           error: SessionError.newLoopNotSaved,
           currentSessionName: 'New session 6',
+          keptSessionName: 'Evening loop',
           savedApart: apart,
         ),
         const SessionState(
