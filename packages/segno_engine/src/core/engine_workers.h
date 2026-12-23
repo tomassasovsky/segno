@@ -32,7 +32,8 @@ void le_fx_jobs_run(le_engine* e);
  *
  * le_trk_jobs_begin decides at a block's start whether its track chains run
  * as jobs: only with workers running and two jobs at least, counting the
- * monitor jobs already queued. If so it queues a job per track with a chain
+ * monitor jobs already queued, or with a track that may carry a live input
+ * (SEG-125), whose job goes last. If so it queues a job per track with a chain
  * (le_engine.trk_job_t, after the le_engine.trk_job_mon_n monitor jobs of
  * le_fx_par), points every track chain's clock and
  * tempo at its job's (le_trk_job.time) and the All tracks chains' at
@@ -42,7 +43,10 @@ void le_fx_jobs_run(le_engine* e);
  * over the block's frames up to [upto] (on a worker or the callback).
  * le_trk_jobs_flush runs the jobs of [tracks] up to the frame the mixer is
  * at, on the callback, before it changes what they read; a no-op outside
- * such a block. le_trk_jobs_end, after the join, runs whatever is left,
+ * such a block. A track that may carry a live input (le_live.tracks) runs
+ * only its lanes there: its own chain needs the inputs' chains, which have
+ * not run, and nothing changes what that chain reads inside a block (it has
+ * no print, and its tail clear is a flag of the frame). le_trk_jobs_end, after the join, runs whatever is left,
  * sums every track onto [out] in the mixer's order, runs the All tracks
  * stage and points the chains back at the engine's clock. Audio thread
  * only; no allocation, no lock. */
@@ -56,6 +60,10 @@ uint32_t le_trk_jobs_begin(le_engine* e, int tc, const int32_t* lane_n,
 extern int le_test_trk_jobs_force;
 #endif
 void le_trk_job_run(le_engine* e, int t, uint32_t upto);
+/* Runs track [t]'s lane chains over the whole block, ahead of
+ * le_trk_job_run: what a live track's job can do before the chains of the
+ * inputs it carries have run (SEG-125). */
+void le_trk_job_lanes(le_engine* e, int t);
 void le_trk_jobs_flush(le_engine* e, uint32_t tracks);
 /* The same for lane [l] of track [t]'s chain alone, ahead of its job: what
  * a heard lane's crossfade or a lane print needs, frame after frame, while

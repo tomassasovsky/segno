@@ -567,6 +567,7 @@ typedef struct le_fx_par {
 #define LE_TJ_GATE_OK 8u /* its gate is open */
 #define LE_TJ_TRK_FX 1u      /* the track's own chain is non-empty */
 #define LE_TJ_TRK_PRINTED 2u /* the whole-track print plays */
+#define LE_TJ_TRK_CLEAR 4u   /* the chain's Pre run loses its tails here */
 
 typedef struct le_trk_job_lane {
   /* In: the lane's pair before its chain (the mixer's wl, wr), or its heard
@@ -583,6 +584,12 @@ typedef struct le_trk_job_lane {
   /* The block's frames whose chain the callback has run ahead of the job
    * (le_trk_lane_flush), which then clears their LE_TJ_CHAIN. */
   uint32_t chain_done;
+  /* In, at the frames whose live_on has the lane: the live input joining the
+   * track's pair with it (SEG-125), which input, and its gain on each side
+   * (fade, gate, trim, level and pan). */
+  float live_l[LE_FX_BLOCK];
+  float live_r[LE_FX_BLOCK];
+  uint8_t live_src[LE_FX_BLOCK];
 } le_trk_job_lane;
 
 typedef struct le_trk_job {
@@ -604,7 +611,53 @@ typedef struct le_trk_job {
   /* The clock and tempo the track's chains read while the block runs as
    * jobs (le_fx_time): set per frame by the job. */
   le_fx_time time;
+  /* The live input through the track's chain (SEG-125), written by
+   * le_live_frame while live_in is not 0 or may turn so: the lanes it joins
+   * at each frame, the loudest of their fades, which holds the track's output
+   * open, and the outputs of those lanes. live_in: every input the block's
+   * frames so far took, whose chains the job waits for. */
+  uint8_t live_on[LE_FX_BLOCK];
+  float live_mg[LE_FX_BLOCK];
+  uint32_t live_mask[LE_FX_BLOCK];
+  uint64_t live_in;
 } le_trk_job;
+
+/* ---- The live input through a track's chain (SEG-125, engine_live.h) ----
+ *
+ * The a_ fields are the control thread's (direct stores, read once per
+ * callback); the rest is the callback's, and the frame arrays are what its
+ * first loop leaves for the second. */
+typedef struct le_live {
+  _Atomic int32_t a_mode[LE_MAX_TRACKS]; /* LE_MONITOR_THROUGH_* */
+  _Atomic int32_t a_armed;               /* the armed track + 1, 0 for none */
+  _Atomic int32_t a_auto[LE_MAX_MONITORED_INPUTS]; /* on While recording */
+  int32_t mode[LE_MAX_TRACKS]; /* the callback's copies */
+  int32_t armed;               /* -1 for none */
+  int on; /* some track may be live, or some gate is the engine's */
+  int chain_on[LE_MAX_TRACKS]; /* the track chain has an effect running */
+  /* Tracks: tracks may carry a live signal this callback; want does at this
+   * frame; sounding still fades one or holds it; clear waits for it to leave
+   * before its Pre run loses its tails (a Stop); hold keeps off its print
+   * until that run holds nothing the live signal left. */
+  uint32_t tracks, want, sounding, clear, hold;
+  /* Inputs: inputs has its gate and ordinary gain below; governed is opened
+   * and closed here; may_open may open this callback; open can sound. */
+  uint64_t inputs, governed, may_open, open;
+  /* Governed until its gate is where the player's own setting has it: no
+   * longer on While recording for any track. let_open: that setting is on. */
+  uint64_t letting_go, let_open;
+  int32_t src[LE_MAX_TRACKS][LE_MAX_LANES]; /* the input a lane's gain is of */
+  float gain[LE_MAX_TRACKS][LE_MAX_LANES];
+  /* The lane's level on each side, moved over the same ~10 ms: a take's start
+   * sets the source image's balance and pan in one frame. */
+  float side_l[LE_MAX_TRACKS][LE_MAX_LANES];
+  float side_r[LE_MAX_TRACKS][LE_MAX_LANES];
+  float gate_now[LE_MAX_MONITORED_INPUTS];
+  float trim[LE_MAX_MONITORED_INPUTS];
+  float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
+  float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
+                                                    * ordinary path */
+} le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_
  * telemetry has the meaning), plus the test hook that holds it. */
@@ -1070,7 +1123,8 @@ typedef struct le_lane {
    * runs again (#1773; le_track::tail_spare_next, le_track_gate_mutes).
    * Written beside a_muted on the audio thread. */
   _Atomic int32_t a_gate_muted;
-  int32_t pending_mute; /* audio-thread-local: a mute that arrived while the
+  int32_t pending_mute; /* audio-thread-local: a mute (1, or
+                         * LE_LANE_MUTE_STOP) that arrived while the
                          * track was capturing. Applied (into a_muted) when the
                          * capture ends — a capturing track is never muted, so
                          * the mute punches the capture out and lands with the
@@ -1445,7 +1499,11 @@ typedef struct {
                     * tempo, and an Undo the beat rule refuses is reported. */
   /* BOUNCE (#1202) only, besides len/state/master_len/muted_mask/fade_amount:
    * the Sync divisor, the read direction, the segment origin, and the
-   * bounce's group (one per bounce; Clear sources joins sources in Part 4b). */
+   * bounce's group (one per bounce). A Bounce with Clear sources (Part 4b)
+   * files each source it cleared as a CLEAR with the same group_id, and that
+   * CLEAR keeps its direction too. While group_id is set, only
+   * le_engine_bounce_recover moves the entry; le_bounce_groups_settle zeroes
+   * it on a CLEAR whose group can no longer move whole. */
   int32_t divisor;
   int32_t reversed;
   uint32_t group_id;
@@ -1472,7 +1530,26 @@ typedef struct {
   int32_t over_clock;
   int32_t rec_len;
   float rec_bpm;
+  /* BOUNCE only: the sources Clear sources cleared (bit per track, never the
+   * destination's), and what its Redo must know (the flags below). A grouped
+   * CLEAR uses LE_BOUNCE_SOLOED and LE_BOUNCE_SOURCE alone, and keeps them
+   * when its group ends. */
+  uint16_t members;
+  uint16_t bounce_flags;
+  /* BOUNCE and a grouped CLEAR: the read head's origin on the shared clock, so
+   * a take turned or sped up mid-loop returns where it sat against the rest;
+   * and the take's Transpose, in semitones. */
+  double head_origin;
+  int32_t transpose_st;
 } le_hist_entry;
+
+#define LE_BOUNCE_CLEARS 1u      /* Clear sources: the result takes over */
+#define LE_BOUNCE_WRAP 2u        /* the render folded its tails (Wrap) */
+#define LE_BOUNCE_DEST_SOURCE 4u /* the destination was one of the sources */
+#define LE_BOUNCE_SOLOED 8u      /* this side's track was soloed */
+#define LE_BOUNCE_SOURCE 16u     /* a CLEAR a Bounce made of a source: it keeps
+                                  * the take's direction, Transpose and origin,
+                                  * which an ordinary Clear drops */
 
 /* Keep it an initializer rather than member assignments: aggregate init
  * zero-fills members it does not name. The CLEAR restore point (#219) adds
@@ -2168,6 +2245,10 @@ typedef struct le_track {
    * runs again or is cleared. */
   uint32_t tail_spare_next;
   int gate_spared;
+  /* Audio-thread-local (SEG-125): the muted lanes whose mute is the Rec-mode
+   * Stop's own (LE_LANE_MUTE_STOP), which the live input through the track's
+   * chain is still heard over. Any unmute, or another mute, ends it. */
+  uint32_t stop_muted;
   /* Enabling Once during existing playback ends the current pass, even when
    * that pass began less than a full lap ago. */
   int once_current_pass;
@@ -2356,6 +2437,10 @@ typedef struct le_bounce_bundle {
   struct le_prepared_fx* lane_fx;
   struct le_prepared_fx* track_fx;
   le_hist_entry prev; /* callback-written: the track before the install */
+  /* The sources this motion clears (APPLY, REDO) or brings back (UNDO), with
+   * their CLEAR entries: callback-written when it clears them, control-written
+   * when it brings them back. target.members names them. */
+  le_hist_entry member[LE_MAX_TRACKS];
   /* Control-written at post: the live slot the install replaces, which the
    * collect files as history. track_select_slot never hands it, or
    * target.slot, out while the bundle is in flight. */
@@ -2365,6 +2450,8 @@ typedef struct le_bounce_bundle {
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
   int32_t parked_state;
+  int32_t parked_beside; /* another track was playing when the wait began */
+  _Atomic int32_t a_withdrawn; /* control: end it, changing nothing */
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
 
@@ -3970,6 +4057,7 @@ struct le_engine {
   /* The block's track jobs: job k of le_fx_par from trk_job_mon_n on runs
    * track trk_job_t[k - trk_job_mon_n]; the ones before are monitors. */
   int32_t trk_job_mon_n;
+  uint64_t trk_job_mon_mask; /* the inputs those monitor jobs run */
   int32_t trk_job_t[LE_MAX_TRACKS];
   uint32_t trk_jobs_live;
   uint32_t trk_job_rec;
@@ -3994,6 +4082,11 @@ struct le_engine {
    * mixer reads moves. */
   le_audio_ring perf_raw_ring[LE_MAX_MONITORED_INPUTS];
   uint64_t perf_raw_mask;
+  /* The live input through a track's chain (SEG-125), at the end so no field
+   * the mixer reads moves. a_mon_done[c]: input c's job of the block has run
+   * (le_fx_monitor_job), which a live track's job waits for. */
+  le_live live;
+  _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in
@@ -4508,6 +4601,13 @@ static inline int32_t le_bounce_master(le_engine* e,
                                        const le_bounce_bundle* b) {
   const int32_t clock = load_i32(&e->a_master_len);
   if (b->reclock_to <= 0) return 0;
+  if (b->op == LE_BOUNCE_REDO &&
+      load_i32(&e->tracks[b->channel].a_state) == LE_TRACK_EMPTY) {
+    /* Onto an empty track no take measures the song: the result's kept lap
+     * does (a_bounce_lap), as for its side lap. */
+    return le_scaled_frames(b->target.lap, clock,
+                            load_i32(&e->a_bounce_lap[b->channel]));
+  }
   if (b->op == LE_BOUNCE_APPLY) {
     return le_scaled_frames(b->reclock_to, clock,
                             le_render_ref_lap(e, &b->render));
