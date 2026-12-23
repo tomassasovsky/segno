@@ -138,9 +138,7 @@ class PowerCubit({
   void retry(PowerSnapshot snapshot, {required Future<void> Function() save}) {
     if (state.phase == PowerPhase.resetFailed) {
       if (_refused(snapshot)) return;
-      unawaited(
-        _reset(state.action!, session: state.session, savedAt: state.savedAt),
-      );
+      unawaited(_retryReset());
       return;
     }
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
@@ -292,6 +290,20 @@ class PowerCubit({
     }
     if (isClosed) return;
     await _reset(action, session: session, savedAt: savedAt);
+  }
+
+  /// Runs a failed reset again, asking the installer first as the save did:
+  /// an install may have started since. Stay on, or a second Retry that got
+  /// there first, ends it.
+  Future<void> _retryReset() async {
+    final busy = await _installerBusy();
+    if (isClosed || state.phase != PowerPhase.resetFailed) return;
+    if (busy) {
+      _log.warn('power: the installer reports an update in progress');
+      _refuseForUpdate();
+      return;
+    }
+    await _reset(state.action!, session: state.session, savedAt: state.savedAt);
   }
 
   /// Shows the goodbye face, then restarts or halts. A reset the system

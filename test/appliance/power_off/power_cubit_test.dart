@@ -979,8 +979,12 @@ void main() {
 
     group('a reset that fails (SEG-175)', () {
       late bool fail;
+      late bool installing;
 
-      setUp(() => fail = true);
+      setUp(() {
+        fail = true;
+        installing = false;
+      });
 
       Future<PowerCubit> failed(PowerAction action) async {
         Future<void> reset() async {
@@ -988,7 +992,14 @@ void main() {
           if (fail) throw StateError('helper');
         }
 
-        final cubit = build(powerOff: reset, reboot: reset);
+        final cubit = build(
+          powerOff: reset,
+          reboot: reset,
+          updateInstalling: () async {
+            log.add('installer');
+            return installing;
+          },
+        );
         if (action == PowerAction.restart) {
           cubit.restart(named, save: save);
         } else {
@@ -1012,7 +1023,7 @@ void main() {
           cubit.retry(named, save: save);
           await pumpEventQueue();
           expect(cubit.state.phase, PowerPhase.resetFailed);
-          expect(log, ['pedal', 'reset']);
+          expect(log, ['installer', 'pedal', 'reset']);
 
           log.clear();
           fail = false;
@@ -1027,7 +1038,7 @@ void main() {
               savedAt: savedAt,
             ),
           );
-          expect(log, ['pedal', 'reset']);
+          expect(log, ['installer', 'pedal', 'reset']);
           await cubit.close();
         });
       }
@@ -1050,6 +1061,48 @@ void main() {
         expect(log, contains('save'));
         expect(cubit.state.phase, PowerPhase.goodbye);
         await cubit.close();
+      });
+
+      test('a Retry asks RAUC first: its own install refuses with no goodbye '
+          'face', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        final phases = <PowerPhase>[];
+        final sub = cubit.stream.listen((s) => phases.add(s.phase));
+        installing = true;
+        log.clear();
+        cubit.retry(named, save: save);
+        await pumpEventQueue();
+
+        expect(phases, [PowerPhase.refuse]);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(log, ['installer', 'pedal back']);
+        expect(guards.active, isEmpty);
+        await sub.cancel();
+        await cubit.close();
+      });
+
+      test('two Retry taps reset once; Stay on before the answer resets '
+          'nothing', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        fail = false;
+        log.clear();
+        cubit
+          ..retry(named, save: save)
+          ..dismiss();
+        await pumpEventQueue();
+        expect(log, isNot(contains('reset')));
+        await cubit.close();
+
+        fail = true;
+        final again = await failed(PowerAction.shutDown);
+        fail = false;
+        log.clear();
+        again
+          ..retry(named, save: save)
+          ..retry(named, save: save);
+        await pumpEventQueue();
+        expect(log.where((step) => step == 'reset'), hasLength(1));
+        await again.close();
       });
 
       test('a Retry during an update install refuses, with the pedal lit '
