@@ -823,7 +823,7 @@ class PerformanceRepository {
           dir,
           chains: const PerformanceChains(),
           writeChains: false,
-          stampTakeId: true,
+          atDisarm: true,
         ),
       );
 
@@ -884,25 +884,6 @@ class PerformanceRepository {
     _armedAt = null;
     _setStatus(PerformanceCaptureStatus.done);
     return EngineResult.ok;
-  }
-
-  /// Exports every currently-settled (non-capturing) lane's PCM into the
-  /// in-progress capture directory's `loops/`, overwriting any prior export
-  /// for that lane. A no-op when not armed.
-  ///
-  /// Supports D-CLEAR: `ControlCubit` awaits this before issuing a clear
-  /// while armed — clear-all is a legitimate performance move (logged as an
-  /// event), but a track currently capturing is skipped here (its buffer is
-  /// being written by the audio thread and would tear); the retired-layer
-  /// persistence path (part 5) covers those instead.
-  Future<void> persistLiveLanes() async {
-    final dir = _armedDir;
-    if (dir == null) return;
-    _captureSettledLanes(
-      dir,
-      chains: const PerformanceChains(),
-      writeChains: false,
-    );
   }
 
   /// Scans the exports root for capture directories whose sidecar lacks
@@ -1973,15 +1954,16 @@ class PerformanceRepository {
   /// is being written by the audio thread and exporting it would tear. The
   /// disarm pass also defers a track whose last overdub is still being
   /// finished.
-  /// [stampTakeId] writes each track's settled take id onto its lane-0 entry
-  /// as `takeId` (#819). Only the DISARM pass sets it: the offline renderer
-  /// consumes `takeId` solely from `disarmSnapshot.tracks`, so an arm-time
-  /// manifest stays byte-identical to a build without take ids.
+  ///
+  /// [atDisarm] is the disarm pass: its files are named `-end`, beside the arm
+  /// pass's, because a stem plays both images. It also writes each track's
+  /// settled take id onto its lane-0 entry as `takeId` (#819), which the
+  /// offline renderer reads only from `disarmSnapshot.tracks`.
   List<PerformanceTrackSnapshot> _captureSettledLanes(
     String dir, {
     required PerformanceChains chains,
     required bool writeChains,
-    bool stampTakeId = false,
+    bool atDisarm = false,
     Map<int, String> names = const {},
   }) {
     final snapshot = _engine.snapshot();
@@ -1994,7 +1976,7 @@ class PerformanceRepository {
           track.state == engine.TrackState.overdubbing ||
           // At disarm this is the image the stem ends on, so a pass still
           // fading out after its punch-out must not be exported (SEG-50).
-          (stampTakeId && track.layerInFlight);
+          (atDisarm && track.layerInFlight);
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
@@ -2021,7 +2003,8 @@ class PerformanceRepository {
         final pcm = _engine.exportTrackLane(channel, laneIndex);
         if (pcm.isEmpty) continue;
 
-        final filename = 'loops/track$channel-lane$laneIndex.wav';
+        final end = atDisarm ? '-end' : '';
+        final filename = 'loops/track$channel-lane$laneIndex$end.wav';
         final wavFile = File('$dir/$filename');
         wavFile.parent.createSync(recursive: true);
         touchedLoops = true;
@@ -2037,16 +2020,13 @@ class PerformanceRepository {
         );
         // What the player heard (#1713): the wet stem plays it where the lane
         // played it. Exported in the same settled window as the clean take,
-        // so the two stand frame for frame. This export replaces the lane's
-        // earlier one, so a take without a heard image also removes the one
-        // an earlier take left beside it.
+        // so the two stand frame for frame.
         final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
-        final heardName = 'loops/track$channel-lane$laneIndex-heard.wav';
-        final heardWav = File('$dir/$heardName');
+        final heardName = 'loops/track$channel-lane$laneIndex$end-heard.wav';
         String? heardFile;
         if (heard.length == 2 * pcm.length) {
           heardFile = heardName;
-          heardWav.writeAsBytesSync(
+          File('$dir/$heardName').writeAsBytesSync(
             WavCodec.encodeFloat32(
               samples: heard,
               sampleRate: snapshot.sampleRate,
@@ -2054,8 +2034,6 @@ class PerformanceRepository {
             ),
             flush: true,
           );
-        } else if (heardWav.existsSync()) {
-          heardWav.deleteSync();
         }
         lanes.add(
           PerformanceLaneSnapshot(
@@ -2075,8 +2053,8 @@ class PerformanceRepository {
             // track's settled take id so the offline renderer can anchor this
             // disarm image by identity. Presence-keyed (written only when > 0);
             // never stamped on the arm pass, which the renderer never reads it
-            // from — see [stampTakeId].
-            takeId: stampTakeId && laneIndex == 0 ? track.settledTakeId : 0,
+            // from — see [atDisarm].
+            takeId: atDisarm && laneIndex == 0 ? track.settledTakeId : 0,
           ),
         );
       }

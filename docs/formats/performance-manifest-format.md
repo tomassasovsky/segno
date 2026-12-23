@@ -451,7 +451,7 @@ finalization produces no retire event (retires are overdub-only), so without
 this pass its stem would have no PCM source anywhere (D-SNAP).
 
 ```jsonc
-{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0.wav", "takeId": 2 } ] } ] }
+{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0-end.wav", "takeId": 2 } ] } ] }
 ```
 
 Same `tracks[]`/`lanes[]` shape as `armSnapshot`, minus `effects` (see
@@ -466,12 +466,12 @@ need a second capture:
 
 ## Reconciling `armSnapshot` and `disarmSnapshot` for `loops/`
 
-A downstream reader building the full "what PCM exists for track *t* lane
-*l*" picture should prefer `disarmSnapshot`'s entry when present, falling
-back to `armSnapshot`'s — this is exactly what `performance_repository`
-itself does when writing `loops/*.wav` (the disarm pass simply re-exports
-every currently-settled lane, overwriting the file arm already wrote for
-anything unchanged and adding files for anything newly settled since arm).
+The disarm pass exports every settled lane again, to
+`loops/track<c>-lane<l>-end.wav` (`-end-heard.wav` for its heard image), so it
+never replaces the file the arm pass wrote: the renderer plays the arm image
+from frame 0 and the disarm image from the last result on. A reader that wants
+one loop per lane, as the Ableton export does, takes `disarmSnapshot`'s entry
+when there is one and `armSnapshot`'s otherwise.
 A lane still `deferred` in **both** snapshots has no `loops/` entry at all;
 its content, if it ever retires, lives only in `layers[]`.
 

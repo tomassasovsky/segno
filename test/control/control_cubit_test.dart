@@ -69,33 +69,6 @@ class _PedalSetupStore extends FakeKeyValueStore {
   }
 }
 
-/// A real [PerformanceRepository] that additionally logs when
-/// [persistLiveLanes] runs, into a shared [log] list — proves the D-CLEAR
-/// ordering (persist-before-clear) without mocking file I/O, since the
-/// repository itself is not mock-friendly (real disk access).
-class _RecordingPerformanceRepository extends PerformanceRepository {
-  new({required this.log, required super.engine, required super.exportsRoot})
-    : super(
-        guards: GuardRegistry(),
-        storageIo: fakeStorageIo,
-        bootId: () => '',
-      );
-
-  final List<String> log;
-
-  /// When set, holds [persistLiveLanes] open until completed — lets a test
-  /// close the cubit while the D-CLEAR persist is still in flight.
-  Completer<void>? persistGate;
-
-  @override
-  Future<void> persistLiveLanes() async {
-    log.add('persistLiveLanes');
-    final gate = persistGate;
-    if (gate != null) await gate.future;
-    await super.persistLiveLanes();
-  }
-}
-
 /// One connected MIDI input whose CC messages a test pushes by hand.
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
@@ -3337,8 +3310,8 @@ void main() {
         );
         cubit
           ..setMode(InteractionMode.custom)
-          ..toggleBank();
-        unawaited(cubit.clearAll());
+          ..toggleBank()
+          ..clearAll();
         expect(cubit.state.mode, InteractionMode.record);
         expect(await bank(), 0);
         expect(cubit.state.customBank, 1);
@@ -4981,8 +4954,8 @@ void main() {
           );
           cubit
             ..toggleMode()
-            ..selectTrack(5);
-          unawaited(cubit.clearAll());
+            ..selectTrack(5)
+            ..clearAll();
 
           // One grouped edit: content AND the redo-able track, nothing else.
           verify(() => looper.clearAll([0, 1])).called(1);
@@ -5001,165 +4974,6 @@ void main() {
           await Future<void>.delayed(Duration.zero);
           expect(await settings.loadLaneMute(0, 0), isFalse);
           expect(await settings.loadLaneMute(1, 0), isFalse);
-        },
-      );
-
-      test(
-        'while armed, persistLiveLanes runs BEFORE any looper.clear (D-CLEAR)',
-        () async {
-          final log = <String>[];
-          final recordingPerformance = _RecordingPerformanceRepository(
-            log: log,
-            engine: FakeAudioEngine(),
-            exportsRoot: () async => tempDir.path,
-          );
-          addTearDown(recordingPerformance.dispose);
-          final ownedFade = testFadeSettings();
-          final armedCubit = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: recordingPerformance,
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(armedCubit.close);
-
-          await recordingPerformance.arm();
-          await pumpEventQueue(); // deliver captureStatus.armed to the cubit
-
-          setEngine(
-            _tracksWith(const [
-              Track(state: TrackState.playing, lengthFrames: 48000),
-            ]),
-          );
-          when(() => looper.clearAll(any())).thenAnswer((_) {
-            log.add('looper.clearAll');
-            return EngineResult.ok;
-          });
-
-          await armedCubit.clearAll();
-
-          expect(log, ['persistLiveLanes', 'looper.clearAll']);
-        },
-      );
-
-      test('while NOT armed, clearAll never calls persistLiveLanes', () async {
-        setEngine(
-          _tracksWith(const [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-          ]),
-        );
-        final log = <String>[];
-        final unarmedPerformance = _RecordingPerformanceRepository(
-          log: log,
-          engine: FakeAudioEngine(),
-          exportsRoot: () async => tempDir.path,
-        );
-        addTearDown(unarmedPerformance.dispose);
-        final ownedFade = testFadeSettings();
-        final unarmedCubit = ControlCubit(
-          sessions: SessionControls(),
-          log: silentLog,
-          fxPersistence: FxChainPersistence(looper: looper),
-          looper: looper,
-          mixSettings: testMixSettings(looper),
-          pedal: pedal,
-          settings: settings,
-          performance: unarmedPerformance,
-          fadeSettings: ownedFade,
-          ownedValues: OwnedValuePort(
-            looper: looper,
-            clickVolume: FakeClickVolumeControl(),
-            clickMode: FakeClickModeControl(),
-            recordStart: FakeRecordStartControl(),
-            decay: FakeDecayControl(),
-            oneShot: FakeOneShotControl(),
-            recordLength: FakeRecordLengthControl(),
-            recordTiming: FakeRecordTimingControl(),
-            fade: ownedFade,
-          ),
-          tunerSettings: TunerSettings(settings: settings),
-        );
-        addTearDown(unarmedCubit.close);
-
-        await unarmedCubit.clearAll();
-
-        expect(log, isEmpty);
-        verify(() => looper.clearAll([0])).called(1);
-      });
-
-      // The armed path is the only one that awaits, so it is the only one whose
-      // emit can land on a closed cubit. The engine clear still has to happen —
-      // it is what the user asked for, and the looper outlives the console.
-      test(
-        'while armed, clearAll survives the console closing mid-persist',
-        () async {
-          final log = <String>[];
-          final recordingPerformance = _RecordingPerformanceRepository(
-            log: log,
-            engine: FakeAudioEngine(),
-            exportsRoot: () async => tempDir.path,
-          );
-          addTearDown(recordingPerformance.dispose);
-          final ownedFade = testFadeSettings();
-          final armedCubit = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: recordingPerformance,
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(armedCubit.close);
-
-          await recordingPerformance.arm();
-          await pumpEventQueue(); // deliver captureStatus.armed to the cubit
-
-          setEngine(
-            _tracksWith(const [
-              Track(state: TrackState.playing, lengthFrames: 48000),
-            ]),
-          );
-
-          recordingPerformance.persistGate = Completer<void>();
-          final pending = armedCubit.clearAll();
-          await pumpEventQueue();
-          await armedCubit.close();
-          recordingPerformance.persistGate!.complete();
-
-          await expectLater(pending, completes);
-          verify(() => looper.clearAll([0])).called(1);
         },
       );
     });
@@ -5207,7 +5021,7 @@ void main() {
           );
           final before = cubit.state.clearAllPulse;
 
-          await cubit.clearAll();
+          cubit.clearAll();
 
           // The pulse is the cue the tracks view's undo toast listens for.
           expect(cubit.state.clearAllPulse, before + 1);
@@ -5220,7 +5034,7 @@ void main() {
           setEngine(_emptyTracks());
           final before = cubit.state.clearAllPulse;
 
-          await cubit.clearAll();
+          cubit.clearAll();
 
           expect(cubit.state.clearAllPulse, before);
         },
@@ -5248,7 +5062,7 @@ void main() {
             Track(channel: 2, state: TrackState.playing, lengthFrames: 48000),
           ]),
         );
-        await target.clearAll();
+        target.clearAll();
         verify(() => looper.clearAll([2])).called(1);
         setEngine(_tracksWith(const [Track(channel: 2, clearRestore: true)]));
       }

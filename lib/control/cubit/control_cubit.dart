@@ -1670,7 +1670,6 @@ class ControlCubit({
   // Whether the Clear footswitch is currently held down. Lights the Clear
   // LED (the `clearFadeActive` frame bit) for as long as it is pressed.
   bool _clearHeld = false;
-  Object? _clearPressToken;
 
   // The pending holds that clear (#1534), oldest first: the newest one's
   // pill fills. The ticker streams its progress to the board; a fired hold
@@ -2827,20 +2826,9 @@ class ControlCubit({
   /// and the overlay returns home (record mode, cursor 0). Undone-to-empty
   /// tracks must be included — only clear wipes their resurrect path, and the
   /// master grid resets once everything is empty.
-  ///
-  /// While performance recording is armed (D-CLEAR), awaits
-  /// [PerformanceRepository.persistLiveLanes] first: a track mid-capture is
-  /// frozen and erased by the engine clear below (its take stays restorable),
-  /// so its performance-recording bundle would otherwise lose that pass
-  /// entirely rather than the persisted-then-cleared PCM the repository
-  /// itself already knows how to skip.
-  Future<void> clearAll() async {
-    await _clearAllAccepted();
-  }
+  void clearAll() => _clearAllAccepted();
 
-  Future<bool> _clearAllAccepted() async {
-    if (_fxPersistence.sessionTransitionActive) return false;
-    if (_performanceArmed) await _performance.persistLiveLanes();
+  bool _clearAllAccepted() {
     if (_fxPersistence.sessionTransitionActive) return false;
     // Whether any track we cleared held content: only a content clear leaves a
     // restore point behind (an undone-to-empty redo-only track's does not), so
@@ -2862,11 +2850,6 @@ class ControlCubit({
         muteAccepted = false;
       }
     }
-    // The persist above is an await, so the surface may have been torn down
-    // while it ran. The engine clear still happens — it is what the user asked
-    // for and the looper outlives this cubit — but the overlay state and the
-    // LED frame belong to a console that is no longer there.
-    if (isClosed) return cleared.isNotEmpty && muteAccepted;
     // Clear-all lands home without [setMode], so it leaves the Tuner itself:
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
@@ -3469,7 +3452,6 @@ class ControlCubit({
       case ButtonReleased(:final button):
         if (!identical(_pressedButtons[button], owner)) break;
         _releasePressed(button);
-        if (button == PedalButton.clear) _clearPressToken = null;
         if (button == PedalButton.clear) _onClearRelease();
         if (_takeLocked()) {
           _systemGesture(button)?.cancel();
@@ -4322,25 +4304,9 @@ class ControlCubit({
   }
 
   void _onClear() {
-    final token = Object();
-    _clearPressToken = token;
-    unawaited(_clearAndLightAcceptedContact(token));
-  }
-
-  Future<void> _clearAndLightAcceptedContact(Object token) async {
-    try {
-      final accepted = await _clearAllAccepted();
-      if (!accepted ||
-          isClosed ||
-          !identical(_clearPressToken, token) ||
-          !_pressedButtons.containsKey(PedalButton.clear)) {
-        return;
-      }
-      _clearHeld = true;
-      _pushProjected();
-    } on Object catch (error, stackTrace) {
-      addError(error, stackTrace);
-    }
+    if (!_clearAllAccepted()) return;
+    _clearHeld = true;
+    _pushProjected();
   }
 
   /// Clear footswitch released: darken the Clear LED (the clear itself
@@ -4691,7 +4657,6 @@ class ControlCubit({
     _customActiveKeys.clear();
     _customDispatchTokens.clear();
     _clearHeld = false;
-    _clearPressToken = null;
     _displayBoundTargets.clear();
     releaseAllMomentary();
     _pushProjected();
@@ -5129,7 +5094,6 @@ class ControlCubit({
     _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _clearHeld = false;
-    _clearPressToken = null;
     _invalidateGestures();
   }
 

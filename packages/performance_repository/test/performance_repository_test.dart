@@ -770,25 +770,6 @@ void main() {
       },
     );
 
-    test('a later export of a take without a heard image removes the earlier '
-        'one (#1713)', () async {
-      engine.seedLane(
-        0,
-        0,
-        Float32List.fromList([1, 1]),
-        heard: Float32List.fromList([.5, -.5, .5, -.5]),
-      );
-      await repo.arm();
-      final dir = repo.armedDirectory!;
-      expect(File('$dir/loops/track0-lane0-heard.wav').existsSync(), isTrue);
-
-      // Re-recorded dry during the capture.
-      engine.seedLane(0, 0, Float32List.fromList([2, 2, 2]));
-      await repo.persistLiveLanes();
-
-      expect(File('$dir/loops/track0-lane0-heard.wav').existsSync(), isFalse);
-    });
-
     test('marks a lane with a heard image that plays clean (#1713)', () async {
       engine.seedLane(
         0,
@@ -1715,6 +1696,32 @@ void main() {
       expect(manifest.armSnapshot!.tempoBpm, 96);
     });
 
+    test(
+      'keeps the loop from the arm beside the one from the disarm',
+      () async {
+        engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        engine.seedLane(0, 0, Float32List.fromList([0.75, 0.75]));
+
+        await repo.disarm();
+
+        final manifest = PerformanceManifest.fromJson(
+          jsonDecode(File('$dir/performance.json').readAsStringSync())
+              as Map<String, dynamic>,
+        );
+        Float32List loop(List<PerformanceTrackSnapshot> tracks) {
+          final lane = tracks.firstWhere((t) => t.channel == 0).lanes.single;
+          return WavCodec.decodeFloat32(
+            File('$dir/${lane.pcmFile}').readAsBytesSync(),
+          ).samples;
+        }
+
+        expect(loop(manifest.armSnapshot!.tracks), [0.5, 0.5]);
+        expect(loop(manifest.disarmSnapshot!.tracks), [0.75, 0.75]);
+      },
+    );
+
     test('defers a track whose last overdub is still being finished', () async {
       engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
       await armAndSeedNative(engine, repo);
@@ -1975,44 +1982,6 @@ void main() {
             'the bundle is already complete and valid without its '
             'stems — a render that never started must not block that',
       );
-    });
-  });
-
-  group('persistLiveLanes', () {
-    test(
-      'exports settled lanes but skips a capturing track (D-CLEAR)',
-      () async {
-        await repo.arm();
-        final dir = repo.armedDirectory!;
-        engine
-          ..seedLane(0, 0, Float32List.fromList([1, 1]))
-          ..markCapturing(1);
-
-        await repo.persistLiveLanes();
-
-        expect(File('$dir/loops/track0-lane0.wav').existsSync(), isTrue);
-        expect(File('$dir/loops/track1-lane0.wav').existsSync(), isFalse);
-      },
-    );
-
-    test('is a no-op when not armed', () async {
-      await repo.persistLiveLanes();
-      // No exception, no directory created.
-      expect(Directory('${tempDir.path}/exports').existsSync(), isFalse);
-    });
-
-    test('overwrites a prior export when called again (idempotent)', () async {
-      await repo.arm();
-      final dir = repo.armedDirectory!;
-      engine.seedLane(0, 0, Float32List.fromList([1, 1]));
-      await repo.persistLiveLanes();
-      engine.seedLane(0, 0, Float32List.fromList([2, 2, 2]));
-      await repo.persistLiveLanes();
-
-      final decoded = WavCodec.decodeFloat32(
-        File('$dir/loops/track0-lane0.wav').readAsBytesSync(),
-      );
-      expect(decoded.samples, Float32List.fromList([2, 2, 2]));
     });
   });
 
