@@ -2246,7 +2246,8 @@ class ControlCubit({
       if (track.state == TrackState.playing) {
         if (!track.pending) return true;
         // The queued overdub may have fired since the last poll: the cancel
-        // then finds nothing, and the stop ends the pass it started.
+        // then finds nothing, and the stop ends that pass where Record timing
+        // ends any overdub.
         return _looper.cancelArm(channel: channel).isOk &&
             _looper.stopRecordControl(channel: channel).isOk;
       }
@@ -3581,7 +3582,15 @@ class ControlCubit({
       case PedalButton.recPlay:
         // FX keeps Record's Rec/Play (FxPedals).
         if ((state.mode == InteractionMode.record || fx) && !_takeLocked()) {
+          final track = _trackAt(state.cursor);
           _recAdvance(state.cursor);
+          // A press that only brings a running loop back started no take, so
+          // its Hold has none to undo and leaves the loop alone (SEG-141).
+          if (track != null &&
+              track.muted &&
+              track.state == TrackState.playing) {
+            return;
+          }
         } else if (state.mode == InteractionMode.mute && !_takeLocked()) {
           _muteRecPlay();
         }
