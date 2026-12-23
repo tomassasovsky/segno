@@ -114,10 +114,10 @@ static void test_sound_wait_moves_between_inputs(void) {
   CHECK(sound_wait_state(e, 0) == LE_TRACK_EMPTY);
   CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
   CHECK(sound_wait_pending(e) == 2u);
-  tg_advance(e, 200);
+  for (int i = 0; i < 5; ++i) sound_wait_play(e, 2, 0, 0.0f, 40);
   sound_wait_play(e, 2, 1, 0.5f, 40);
   CHECK(sound_wait_state(e, 1) == LE_TRACK_RECORDING);
-  tg_advance(e, 200);
+  for (int i = 0; i < 5; ++i) sound_wait_play(e, 2, 0, 0.0f, 40);
   sound_wait_play(e, 2, 0, 0.5f, 40);
   CHECK(sound_wait_state(e, 0) == LE_TRACK_EMPTY);
   CHECK(sound_wait_state(e, 1) == LE_TRACK_RECORDING);
