@@ -648,10 +648,10 @@ static void test_rejoined_lane_drops_leftovers(void) {
   le_engine_destroy(e);
 }
 
-/* SEG-96: Undo, Redo and Peel wait for a posted lane count, so a lane never
- * joins on another image than the one the track plays. */
-static void test_history_waits_for_joining_lane(void) {
-  printf("test_history_waits_for_joining_lane\n");
+/* SEG-96: a lane whose count is posted and not applied yet follows an Undo in
+ * between, so it joins on the image the track plays. */
+static void test_joining_lane_follows_undo(void) {
+  printf("test_joining_lane_follows_undo\n");
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
   CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
@@ -661,17 +661,19 @@ static void test_history_waits_for_joining_lane(void) {
   pump_two_lane(e, 0.0f, 0.0f, 2048, NULL, NULL);
   late_lane_pass(e, 0.0f);
   late_lane_pass(e, 0.0f);
-  CHECK(le_engine_undo(e, 0) == LE_OK);
   le_track* t = &e->tracks[0];
-  CHECK(t->undo_count == 1 && t->redo_count == 1);
+  CHECK(t->undo_count == 2);
   CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
-  CHECK(le_engine_undo(e, 0) == LE_ERR_NOT_READY);
-  CHECK(le_engine_redo(e, 0) == LE_ERR_NOT_READY);
-  CHECK(le_engine_peel(e, 0) == LE_ERR_NOT_READY);
-  CHECK(t->undo_count == 1 && t->redo_count == 1);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* before the callback applies it */
+  CHECK(le_lanes_active(t) == 1);
   drain(e);
-  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(le_lanes_active(t) == 2);
   CHECK(load_i32(&t->lanes[1].a_live) == load_i32(&t->lanes[0].a_live));
+  CHECK(le_engine_set_lane_input(e, 0, 1, 1) == LE_OK);
+  late_lane_pass(e, 0.25f);
+  CHECK(t->undo_count == 2);
+  CHECK(late_lane_level(e, 1) == 0.0f);
+  CHECK(fabsf(late_lane_level(e, 2) - 0.25f) < 1e-3f);
   le_engine_destroy(e);
 }
 
@@ -696,7 +698,7 @@ static void test_instrument_lane_is_recoverable(void) {
 }
 
 static void run_lane_stems_tests(void) {
-  test_history_waits_for_joining_lane();
+  test_joining_lane_follows_undo();
   test_instrument_lane_is_recoverable();
   test_late_lane_holds_every_image();
   test_rejoined_lane_drops_leftovers();

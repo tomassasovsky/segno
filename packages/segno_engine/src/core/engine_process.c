@@ -4990,10 +4990,15 @@ static int le_apply_routing(le_engine* e, const le_mix_settings* mix,
     if (!(sources & (1u << ch))) continue;
     le_track* t = &e->tracks[ch];
     if (mix->lane_count_mask & (1u << ch)) {
+      /* A take needs the whole cap. A track that holds one needs its length:
+       * an Undo since the post may have made a history image live (SEG-96). */
+      const int32_t need = load_i32(&t->a_state) != LE_TRACK_EMPTY
+                               ? load_i32(&t->lanes[0].a_len)
+                               : e->max_loop_frames;
       for (int l = le_lanes_active(t); l < mix->lane_count[ch]; ++l) {
         const int live = load_i32(&t->lanes[l].a_live);
         if (t->lanes[l].pool[live] == NULL ||
-            t->lanes[l].pool_cap[live] < e->max_loop_frames) blocked = 1;
+            t->lanes[l].pool_cap[live] < need) blocked = 1;
       }
     }
     const int st = load_i32(&t->a_state);
