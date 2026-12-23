@@ -267,6 +267,9 @@ class _LoopBoard extends StatelessWidget {
     final followsTiming = context.select<LooperBloc, bool>(
       (bloc) => offersTimingSource(bloc.state.transport),
     );
+    final band = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.transport.looperMode == LooperMode.band,
+    );
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         child: Column(
@@ -320,6 +323,17 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             // What the board does not draw, in the same blocks.
+            if (band) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopRhythmTracksBlock()),
+                  ],
+                ),
+              ),
+            ],
             if (followsTiming) ...[
               const SizedBox(height: kLoopBlockGap),
               const SizedBox(

@@ -1023,6 +1023,16 @@ class SettingsRepository {
   Future<void> saveRecDub({required bool value}) =>
       _store.setBool(_recDubKey, value: value);
 
+  static const String _rhythmTracksKey = 'looper.rhythm_tracks';
+
+  /// Band's rhythm tracks (SEG-203), bit n for track n. Defaults to track 1.
+  Future<int> loadRhythmTracks() async =>
+      await _store.getInt(_rhythmTracksKey) ?? 1;
+
+  /// Saves Band's rhythm tracks as a [mask].
+  Future<void> saveRhythmTracks(int mask) =>
+      _store.setInt(_rhythmTracksKey, mask);
+
   static const String _autoRecordKey = 'looper.auto_record';
 
   // ---- tempo grid (A1) + click/count-in (A2) ----

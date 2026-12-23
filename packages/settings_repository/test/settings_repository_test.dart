@@ -1775,6 +1775,12 @@ void main() {
   });
 
   group('record options', () {
+    test("Band's rhythm tracks default to track 1 and round-trip", () async {
+      expect(await repository.loadRhythmTracks(), 1);
+      await repository.saveRhythmTracks(0x5);
+      expect(await repository.loadRhythmTracks(), 0x5);
+    });
+
     test('rec/dub default and exact Sound membership round-trip', () async {
       expect(await repository.loadRecDub(), isFalse);
       expect((await repository.readRecordStartCheckpoint()).soundStart, isNull);

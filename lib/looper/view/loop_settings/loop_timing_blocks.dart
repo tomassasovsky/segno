@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/timing_track_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
@@ -17,6 +18,58 @@ bool offersTimingSource(TransportState transport) =>
     transport.deviceRunning &&
     (transport.looperMode == LooperMode.sync ||
         transport.looperMode == LooperMode.band);
+
+/// Rhythm tracks (Band, no place on the board): the tracks ticked play
+/// together under every section, and each other track is a section, one at a
+/// time. A tap marks or unmarks one; it starts and stops nothing.
+class LoopRhythmTracksBlock extends StatelessWidget {
+  /// Creates a [LoopRhythmTracksBlock].
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final rhythm = context.select<LooperBloc, Set<int>>(
+      (bloc) => bloc.state.transport.rhythmTracks,
+    );
+    final count = context.select<LooperBloc, int>(
+      (bloc) => bloc.state.tracks.length,
+    );
+    final names = trackDisplayNames(context, count);
+    return SetupBlock(
+      title: l10n.loopRhythmTracksTitle,
+      help: l10n.loopRhythmTracksHelp,
+      children: [
+        LoopBlockFoot(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < count; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: SetupOption(
+                    key: Key('loop_rhythm_track_$i'),
+                    label: names[i],
+                    selected: rhythm.contains(i),
+                    sub: rhythm.contains(i)
+                        ? l10n.loopRhythmTrack
+                        : l10n.loopSectionTrack,
+                    onTap: () => unawaited(
+                      context.read<RecordOptionsCubit>().setRhythmTrack(
+                        i,
+                        rhythm: !rhythm.contains(i),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Timing source (Sync and Band, no place on the board): one option per
 /// track with its length in beats, the one the others follow ticked. An

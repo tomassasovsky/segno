@@ -2099,7 +2099,7 @@ class ControlCubit({
                     ? (isParked(_l) && state.parkedResume.isNotEmpty
                           ? state.parkedResume
                           : _running())
-                    // Band resumes its primary plus one section (#1323).
+                    // Band resumes its rhythm tracks and one section (#1323).
                     : _oneSection({
                         for (final track in _tracks)
                           if (_playable(track)) track.channel,
@@ -2652,7 +2652,7 @@ class ControlCubit({
   }
 
   /// [channels] as one start may play them together (#1323): every track
-  /// that is not a section (Band's primary), plus one section
+  /// that is not a section (Band's rhythm tracks), plus one section
   /// ([LooperState.sectionToStart]). Outside Song and Band, all of them.
   Set<int> _oneSection(Set<int> channels) {
     final looper = _l;
@@ -2671,7 +2671,7 @@ class ControlCubit({
   /// request; a press on a stopped section with a take asks for it (at once
   /// when no other section sounds, else at the sounding section's end). A
   /// press on an empty, sounding or capturing section, or on a track that is
-  /// no section (Band's primary), only selects it.
+  /// no section (Band's rhythm tracks), only selects it.
   void _switchSection(int channel) {
     if (!_l.isSection(channel)) return;
     if (_l.songWaitingSection == channel) {
@@ -2726,7 +2726,7 @@ class ControlCubit({
       }
       final next = {...state.parkedResume};
       if (!next.remove(channel)) {
-        // Band resumes its primary plus one section (#1323): a section that
+        // Band resumes its rhythm tracks and one section (#1323): one that
         // joins replaces the one already there, so the parked LEDs show
         // what Rec/Play will start.
         if (_l.isSection(channel)) next.removeWhere(_l.isSection);
