@@ -1839,6 +1839,7 @@
     "libraryBackUp": "Copia en USB",
     "libraryBackingUp": "Copiando {name}…",
     "libraryBackupPurpose": "Copiando {name}",
+    "libraryRestorePurpose": "Restaurando {name}",
     "libraryBackedUp": "Copiada en el USB.",
     "libraryBackupConflictTitle": "Ya hay una copia con este nombre",
     "libraryBackupReplace": "Reemplazar",

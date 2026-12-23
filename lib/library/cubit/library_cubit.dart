@@ -40,21 +40,34 @@ part 'library_state.dart';
 /// other, and the page refreshes the catalog when it lands
 /// ([LibraryState.restoredId]). Selecting a row can never reach the engine.
 class LibraryCubit({
-  required final SessionRepository _sessions,
+  required SessionRepository sessions,
   required StorageRepository storage,
   required PedalRepository pedal,
   required final LogSink _log,
   required final GuardRegistry _guards,
 
+  /// Told of a restore that failed while no Backups page could say so.
+  required final void Function() _onRestoreFailedAway,
+
   /// How often a playing preview's progress is read.
   final Duration _listenPoll = const Duration(milliseconds: 100),
 }) extends Cubit<LibraryState> {
-  /// Creates a [LibraryCubit] over [_sessions], [storage] and [pedal].
-  this : super(LibraryState(volumes: storage.current)) {
+  /// Creates a [LibraryCubit] over [sessions], [storage] and [pedal].
+  this
+    : super(
+        LibraryState(
+          volumes: storage.current,
+          restoring: sessions.runningRestore?.name,
+        ),
+      ) {
     _pedalSubscription = pedal.events.listen(_onPedalEvent);
     _volumesSubscription = storage.volumes.listen(_onVolumes);
+    if (sessions.runningRestore case final running?) {
+      unawaited(_follow(running));
+    }
   }
 
+  final SessionRepository _sessions = sessions;
   final StorageRepository _storage = storage;
 
   /// The policy the last backup ran under, which `Retry` repeats.
@@ -310,7 +323,9 @@ class LibraryCubit({
 
   /// Browses [location]; the USB location reads the drive's backups.
   void setLocation(LibraryLocation location) {
-    emit(state.copyWith(location: location));
+    // A restore's failure stays until the list opens afresh, whatever drives
+    // come and go.
+    emit(state.copyWith(location: location, clearRestoreError: true));
     if (location == LibraryLocation.usb) loadBackups();
   }
 
@@ -332,7 +347,6 @@ class LibraryCubit({
       state.copyWith(
         backups: backups,
         clearSelectedBackup: !keep,
-        clearRestoreError: true,
         clearDriveFreeBytes: true,
       ),
     );
@@ -355,39 +369,70 @@ class LibraryCubit({
   /// shows it selected in Internal (pen 34 `Restored session selected`). A
   /// press while one runs does nothing. A player who left the USB list
   /// meanwhile keeps their own selection; the catalog still reads again.
-  Future<void> restore() async {
+  ///
+  /// The drive is held under [purpose] while it is read, so an eject or a
+  /// take recorded to it waits for the copy.
+  Future<void> restore({required String purpose}) async {
     final drive = _readableDrive;
     final backup = state.backups
         .where((b) => b.id == state.selectedBackup)
         .firstOrNull;
     if (drive == null || backup == null || state.restoring != null) return;
     emit(state.copyWith(restoring: backup.name, clearRestoreError: true));
-    final SessionId id;
+    OperationGuard? reading;
     try {
-      id = await _sessions.restoreFrom(
-        '${drive.mountPoint}/${AudioExportFolders.sessions}/${backup.id}',
+      final item = '${AudioExportFolders.sessions}/${backup.id}';
+      reading = _guards.enter(
+        GuardKind.transfer,
+        GuardScope.removable(drive.generation, item: item),
+        purpose: purpose,
       );
-    } on GuardRefused {
-      if (!isClosed) {
-        emit(
-          state.copyWith(
-            clearRestoring: true,
-            restoreError: LibraryRestoreError.busy,
-          ),
-        );
-      }
-      return;
+      await _landRestore(_sessions.restoreFrom('${drive.mountPoint}/$item'));
+    } on GuardRefused catch (refused) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          clearRestoring: true,
+          restoreError: LibraryRestoreError.busy,
+          restoreBlockedBy:
+              refused.blockers.firstOrNull?.kind ?? GuardKind.sessionWrite,
+        ),
+      );
     } on Object {
-      if (!isClosed) {
-        emit(
-          state.copyWith(
-            clearRestoring: true,
-            restoreError: LibraryRestoreError.failed,
-          ),
-        );
+      // Where the Backups page does not show it, the app's band does.
+      if (isClosed ||
+          state.location != LibraryLocation.usb ||
+          _readableDrive == null) {
+        _onRestoreFailedAway();
       }
-      return;
+      _restoreFailed();
+    } finally {
+      reading?.release();
     }
+  }
+
+  /// Follows a restore an earlier Library started, which reports its failure
+  /// itself.
+  Future<void> _follow(RunningRestore running) async {
+    try {
+      await _landRestore(running.session);
+    } on Object {
+      _restoreFailed();
+    }
+  }
+
+  void _restoreFailed() {
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        clearRestoring: true,
+        restoreError: LibraryRestoreError.failed,
+      ),
+    );
+  }
+
+  Future<void> _landRestore(Future<SessionId> session) async {
+    final id = await session;
     if (isClosed) return;
     final watching = state.location == LibraryLocation.usb;
     emit(

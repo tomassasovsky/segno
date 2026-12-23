@@ -405,6 +405,9 @@ class SessionSettings {
   final SessionInstruments instruments;
 }
 
+/// A restore that is copying: the backup's name, and the session it adds.
+typedef RunningRestore = ({String name, Future<SessionId> session});
+
 /// Saves Segno sessions, reads them back, keeps their catalog, and exports a
 /// saved bundle's mixdown and stems.
 ///
@@ -1178,14 +1181,32 @@ class SessionRepository {
   /// a `sessionWrite` guard on the new bundle while it writes, so it is
   /// refused during a shutdown.
   ///
-  /// Throws [ArgumentError] when [source] is not a bundle and [GuardRefused]
-  /// when the guard table forbids the write.
+  /// Throws [ArgumentError] when [source] is not a bundle, [GuardRefused]
+  /// when the guard table forbids the write and [FileSystemException] when
+  /// the backup is replaced while it copies.
   Future<SessionId> restoreFrom(String source) async {
     if (!_isBundle(source)) {
       throw ArgumentError.value(source, 'source', 'not a session bundle');
     }
-    final root = await _rootPath();
     final name = _summaryOf(Directory(source), folder: null).name;
+    final restore = _runningRestore = (
+      name: name,
+      session: _copyRestored(source, name),
+    );
+    try {
+      return await restore.session;
+    } finally {
+      if (_runningRestore == restore) _runningRestore = null;
+    }
+  }
+
+  /// The restore copying now, or null. It outlives the page that started it,
+  /// so a Library opened meanwhile can show it and wait for it.
+  RunningRestore? get runningRestore => _runningRestore;
+  RunningRestore? _runningRestore;
+
+  Future<SessionId> _copyRestored(String source, String name) async {
+    final root = await _rootPath();
     final id = _reserveId(root);
     final target = Directory('$root/$id');
     final staging = Directory('${target.path}$_stagingSuffix');
@@ -1198,6 +1219,8 @@ class SessionRepository {
         purpose: name,
       );
       staging.createSync();
+      final sourceManifest = File('$source/${Session.manifestName}');
+      final before = sourceManifest.readAsStringSync();
       for (final file in _bundleFilesAt(source)) {
         final copy = File('${staging.path}/$file');
         copy.parent.createSync(recursive: true);
@@ -1211,9 +1234,13 @@ class SessionRepository {
         }
         debugOnDuplicateWrite?.call(copy.path);
       }
+      // A backup replaced on the drive meanwhile would mix two versions.
+      if (sourceManifest.readAsStringSync() != before) {
+        throw FileSystemException('backup changed while it copied', source);
+      }
       final manifest = '${staging.path}/${Session.manifestName}';
       _writeManifestNamed(
-        from: '$source/${Session.manifestName}',
+        from: sourceManifest.path,
         to: manifest,
         // Read after the copy: a save may have taken the name meanwhile.
         name: await _freeRestoredName(name),

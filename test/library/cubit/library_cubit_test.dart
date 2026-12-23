@@ -71,6 +71,7 @@ void main() {
     });
 
     LibraryCubit build() => LibraryCubit(
+      onRestoreFailedAway: () {},
       log: silentLog,
       sessions: sessions,
       storage: volumes,
@@ -310,6 +311,7 @@ void main() {
       });
 
       LibraryCubit fast() => LibraryCubit(
+        onRestoreFailedAway: () {},
         log: silentLog,
         sessions: sessions,
         storage: volumes,

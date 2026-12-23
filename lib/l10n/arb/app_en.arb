@@ -6400,6 +6400,15 @@
             }
         }
     },
+    "libraryRestorePurpose": "Restoring {name}",
+    "@libraryRestorePurpose": {
+        "description": "What the Storage page shows on Eject while a backup is copied from the drive into the Library.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryBackedUp": "Backed up to USB.",
     "@libraryBackedUp": {
         "description": "After a backup lands on the drive."

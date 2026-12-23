@@ -324,11 +324,18 @@ class LibraryBackupsPage extends StatelessWidget {
           previous.restoredId != current.restoredId &&
           current.restoredId != null,
       listener: (context, _) {
-        // Whatever opened over the page while the copy ran closes with it.
         final page = ModalRoute.of(context);
-        Navigator.of(context)
-          ..popUntil((route) => route == page)
-          ..pop();
+        // Already leaving: another pop would take the Library with it.
+        if (page == null || !page.isActive) return;
+        // A question or a copy of sounds goes on first; the page then stays,
+        // and the session is there when the player goes back.
+        if (page.isCurrent &&
+            context.read<LibrarySoundsCubit>().state.copy !=
+                LibrarySoundsCopy.copying) {
+          Navigator.of(context).pop();
+        } else {
+          context.read<LibraryCubit>().setLocation(LibraryLocation.usb);
+        }
       },
       child: Material(
         type: MaterialType.transparency,
@@ -429,7 +436,9 @@ class LibraryBackupList extends StatelessWidget {
     final free = state.driveFreeBytes;
     final restoreLine = switch (state.restoreError) {
       null => l10n.libraryRestoreAdds,
-      LibraryRestoreError.busy => l10n.operationBusy('sessionWrite'),
+      LibraryRestoreError.busy => l10n.operationBusy(
+        state.restoreBlockedBy!.name,
+      ),
       _ => l10n.libraryRestoreFailed,
     };
     return Column(
@@ -532,7 +541,15 @@ class LibraryBackupList extends StatelessWidget {
                 padding: 26,
                 onTap: state.selectedBackup == null
                     ? null
-                    : () => unawaited(cubit.restore()),
+                    : () => unawaited(
+                        cubit.restore(
+                          purpose: l10n.libraryRestorePurpose(
+                            state.backups
+                                .firstWhere((b) => b.id == state.selectedBackup)
+                                .name,
+                          ),
+                        ),
+                      ),
               ),
             ],
           ),

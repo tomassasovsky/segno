@@ -270,6 +270,41 @@ void main() {
       expect(Directory('$root/s-20261006-120000.saving').existsSync(), isFalse);
     });
 
+    test('is told while it runs, and no longer once it ends', () async {
+      final backup = bundle(drive, 's-x', name: 'Evening loop');
+      final r = repo();
+      expect(r.runningRestore, isNull);
+
+      final restore = r.restoreFrom(backup.path);
+      expect(r.runningRestore?.name, 'Evening loop');
+      final followed = r.runningRestore!.session;
+
+      expect(await followed, await restore);
+      expect(r.runningRestore, isNull);
+    });
+
+    test('a backup replaced while it copies adds nothing', () async {
+      final backup = bundle(
+        drive,
+        's-x',
+        name: 'Evening loop',
+        files: {
+          'track0_lane0_L0.wav': [1],
+        },
+      );
+      SessionRepository.debugOnDuplicateWrite = (_) {
+        final manifest = File('${backup.path}/${Session.manifestName}');
+        manifest.writeAsStringSync('${manifest.readAsStringSync()} ');
+      };
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+
+      await expectLater(
+        repo().restoreFrom(backup.path),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(Directory(root).listSync(), isEmpty);
+    });
+
     test('is refused during a shutdown, adding nothing', () async {
       final backup = bundle(drive, 's-x', name: 'Evening loop');
       final restart = guards.enter(
