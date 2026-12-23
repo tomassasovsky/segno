@@ -144,13 +144,21 @@ class BoardMotion extends ChangeNotifier {
 
   double _dt = 0;
   bool _swinging = false;
+  bool _settling = false;
+
+  /// Puts everything where it is going at once, the cables hanging still.
+  void settle(void Function() lay) {
+    _settling = true;
+    step(0, lay);
+    _settling = false;
+  }
 
   /// Moves everything [seconds] on, and answers whether anything still moves.
   ///
   /// The cables are laid by [lay], which reads their slack from [swing].
   bool step(double seconds, void Function() lay) {
     _dt = math.min(0.05, seconds);
-    final share = reduced ? 1.0 : 1 - math.exp(-_dt * 13);
+    final share = reduced || _settling ? 1.0 : 1 - math.exp(-_dt * 13);
     var moving = false;
     for (final mote in motes.values.toList()) {
       moving = mote._step(share) || moving;
@@ -183,7 +191,7 @@ class BoardMotion extends ChangeNotifier {
     if (reduced) return Offset.zero;
     final slack = _slack.putIfAbsent(
       key,
-      () => _Slack(middle.dx, middle.dy - 46),
+      () => _Slack(middle.dx, middle.dy - (_settling ? 0 : 46)),
     )..used = true;
     final steps = math.max(1, (_dt / 0.008).ceil());
     final h = _dt / steps;

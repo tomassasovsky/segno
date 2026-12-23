@@ -15,6 +15,7 @@ import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
+import 'package:segno/looper/view/sound/board/board_floor.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
@@ -236,11 +237,14 @@ class _Zone extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final palette = context.soundBoardPalette;
+      final page = MediaQuery.sizeOf(context);
       final count = group.length;
       if (count == 0) return const SizedBox.shrink();
       final shared = (constraints.maxWidth - 10 * (count - 1)) / count;
       final width = math.max<double>(shared, 116);
       return ScrollEdgeFade(
+        behind: (place) => SoundFloor.colorAt(palette, page, place),
         child: SingleChildScrollView(
           controller: scroll,
           physics: const BoardFlick(),
