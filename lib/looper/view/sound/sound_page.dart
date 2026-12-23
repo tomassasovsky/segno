@@ -219,6 +219,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   String? _returning;
   Timer? _returned;
 
+  /// The sound picked from the shelf, until it is loaded.
+  VoidCallback? _picked;
+  Timer? _loads;
+
   // The encoder's turn, kept as one step.
   Timer? _turnEnds;
   VoidCallback? _keepTurn;
@@ -265,7 +269,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _gotTimer?.cancel();
     _turnEnds?.cancel();
     _returned?.cancel();
-    _loads?.cancel();
+    _loadNow();
     _ticker.dispose();
     _light.dispose();
     _motion.dispose();
@@ -541,6 +545,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   /// Back: whatever is on top goes first, then the page.
   void _back() {
     if (_shelfOpen) return _closeShelf();
+    _loadNow();
     if (_menuOpen) return _shutMenu();
     if (_copying) return setState(() => _copying = false);
     if (_zoomed != null) return _leaveCloseUp();
@@ -667,13 +672,19 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   /// down, so its pedals are seen to arrive.
   void _loadFromShelf(FxDestination home, FxLibraryChoice choice) {
     _closeShelf();
-    _loads?.cancel();
-    _loads = Timer(const Duration(milliseconds: 120), () {
-      if (mounted) _load(home, choice);
-    });
+    _loadNow();
+    _picked = () => _load(home, choice);
+    _loads = Timer(const Duration(milliseconds: 120), _loadNow);
   }
 
-  Timer? _loads;
+  /// Loads the sound just picked without waiting for the shelf: before
+  /// anything else is done to the board, or as the page goes.
+  void _loadNow() {
+    _loads?.cancel();
+    final load = _picked;
+    _picked = null;
+    load?.call();
+  }
 
   void _load(FxDestination home, FxLibraryChoice choice, {int way = 1}) {
     _enter = (i) => Offset((160.0 + 60 * i) * way, 0);
@@ -755,6 +766,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   // ---------- touch ----------
 
   void _down(PointerDownEvent event) {
+    _loadNow();
     _endTurn();
     final pedal = _downOn;
     final floor = _downOnFloor;

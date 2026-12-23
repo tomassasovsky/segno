@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -234,9 +235,34 @@ void main() {
             shared: ['Reverb'],
           ),
         ],
+        catalogue: const FxCatalogue(
+          families: [
+            FxFamily(
+              name: 'Guitar Rack',
+              slug: 'guitar',
+              presets: [
+                FxPreset(
+                  family: 'Guitar Rack',
+                  name: 'Room',
+                  id: 'room-1',
+                  type: 1,
+                  params: {'Compressor': 1, 'Delay': 1, 'Reverb': 1},
+                ),
+              ],
+            ),
+          ],
+        ),
       );
       await body(tester, sound);
     });
+
+    /// Picks the only ready-made sound for the track on show, and goes one
+    /// frame on: the shelf is still closing.
+    Future<void> pick(WidgetTester tester) async {
+      await tap(tester, key('board_sound'));
+      await tester.tap(find.byKey(const ValueKey(('board_sound', 'Room'))));
+      await tester.pump();
+    }
 
     Future<void> undo(WidgetTester tester, LiveSound sound) async {
       await tester.tap(key('board_undo'));
@@ -391,6 +417,33 @@ void main() {
       expect(sound.shared(0), hasLength(2));
       await undo(tester, sound);
       expect(sound.shared(0), hasLength(1));
+    });
+
+    testLive('a sound just picked is of its own board, whatever is tapped '
+        'next', (tester, sound) async {
+      final before = sound.shared(0);
+      final other = sound.shared(1);
+      await pick(tester);
+      expect(sound.shared(0), before);
+      await tester.tap(trackTile(1));
+      await sound.settle(tester);
+      expect(sound.shared(0), isNot(before));
+      expect(sound.shared(1), other);
+      expect(pedal('t1 Reverb'), findsOneWidget);
+      await undo(tester, sound);
+      expect(sound.shared(0), before);
+      expect(pedal('t0 Reverb'), findsOneWidget);
+    });
+
+    testLive('a sound just picked stays when the page goes', (
+      tester,
+      sound,
+    ) async {
+      final before = sound.shared(0);
+      await pick(tester);
+      await tester.pumpWidget(const SizedBox());
+      await sound.settle(tester);
+      expect(sound.shared(0), isNot(before));
     });
 
     testLive('a swap keeps the place, and stays close up', (
