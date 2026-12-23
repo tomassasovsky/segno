@@ -183,7 +183,6 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
         noteKey: error == null ? null : const Key('console_rename_error'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,
-          showNumberRow: true,
           capsLock: widget.capsLock,
           doneLabel: widget.actionLabel ?? l10n.save,
           onKey: _type,

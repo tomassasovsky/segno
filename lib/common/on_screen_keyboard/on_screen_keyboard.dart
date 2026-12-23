@@ -54,7 +54,6 @@ class OnScreenKeyboard extends StatefulWidget {
     required this.onBackspace,
     required this.onDone,
     required this.doneLabel,
-    this.showNumberRow = false,
     this.capsLock = false,
     super.key,
   });
@@ -74,10 +73,6 @@ class OnScreenKeyboard extends StatefulWidget {
   /// Caption for the action key, which says what it does: "Connect" over a
   /// Wi-Fi password.
   final String doneLabel;
-
-  /// Whether to draw a digit row above the letters: a password's. The symbols
-  /// have one either way.
-  final bool showNumberRow;
 
   /// Whether the keys open with caps locked, as a track name does.
   final bool capsLock;
@@ -192,10 +187,9 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
           mainAxisSize: MainAxisSize.min,
           spacing: gap,
           children: [
-            // The symbols always have the digits over them, so every keyboard
-            // types the same characters.
-            if (widget.showNumberRow || _symbols)
-              _KeyRow(keys: _digits, uppercase: false, indent: 0, onTap: _tap),
+            // Over the letters and the symbols alike, so a sheet keeps its
+            // size.
+            _KeyRow(keys: _digits, uppercase: false, indent: 0, onTap: _tap),
             for (final row in upper)
               _KeyRow(
                 keys: row,

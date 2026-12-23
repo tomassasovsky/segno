@@ -131,7 +131,6 @@ class _PasswordSheetState extends State<_PasswordSheet> {
         noteKey: message == null ? null : const Key('network_password_message'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,
-          showNumberRow: true,
           doneLabel: l10n.networkConnect,
           onKey: _type,
           onBackspace: _backspace,
