@@ -1439,7 +1439,7 @@ void main() {
           .thenAnswer((_) async => renamed);
       final cubit = await withRecordings([capture, take('perf-b')]);
 
-      await cubit.renameRecording('Encore');
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
 
       verify(() => performance.renameCapture(capture, 'Encore')).called(1);
       expect(cubit.state.selected, LibraryRecording(renamed));
@@ -1454,7 +1454,7 @@ void main() {
       final cubit = await withRecording(take('perf-a'))
         ..search('perf');
 
-      await cubit.renameRecording('Encore');
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
 
       expect(cubit.state.query, isEmpty);
       expect(cubit.state.selected, LibraryRecording(renamed));
@@ -1474,15 +1474,62 @@ void main() {
           .thenAnswer((_) async => Float32List.fromList([0.5]));
       unawaited(cubit.select(LibraryRecording(capture)));
 
-      await cubit.renameRecording('Encore');
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
       old.complete(null);
       await pumpEventQueue();
 
       expect(cubit.state.peaks, [0.5]);
     });
 
+    test('a name with nothing usable never reaches the disk', () async {
+      final cubit = await withRecording(take('perf-a'));
+
+      await cubit.renameRecording(cubit.state.recordings.first, '!!!');
+
+      expect(cubit.state.renameProblem, LibraryRenameProblem.invalid);
+      verifyNever(() => performance.renameCapture(any(), any()));
+    });
+
+    test('a list being read when the take is renamed is read again', () async {
+      final capture = take('perf-a');
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecording(capture);
+      final old = Completer<List<CaptureSummary>>();
+      when(() => performance.listCaptures()).thenAnswer((_) => old.future);
+      final loading = cubit.load();
+
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+      when(() => performance.listCaptures()).thenAnswer((_) async => [renamed]);
+      old.complete([capture]);
+      await loading;
+
+      expect(cubit.state.recordings, [LibraryRecording(renamed)]);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+    });
+
+    test('a DAW project being written holds the take', () async {
+      final capture = take('perf-a');
+      final writing = Completer<List<DawTrack>>();
+      final cubit = await withRecording(
+        capture,
+        dawProject: (_) => writing.future,
+      );
+      final wants = GuardScope.internal(item: capture.path);
+
+      final done = cubit.writeProject();
+      await pumpEventQueue();
+      expect(guards.blockers(GuardKind.sessionWrite, wants), isNotEmpty);
+
+      writing.complete(const []);
+      await done;
+      expect(guards.blockers(GuardKind.sessionWrite, wants), isEmpty);
+    });
+
     for (final (refusal, problem) in <(Object, LibraryRenameProblem)>[
-      (ArgumentError('x'), LibraryRenameProblem.invalid),
+      // The take is not there any more.
+      (ArgumentError('x'), LibraryRenameProblem.failed),
       (
         const PerformanceNameCollision(slug: 'Encore'),
         LibraryRenameProblem.taken,
@@ -1499,7 +1546,7 @@ void main() {
         final capture = take('perf-a');
         final cubit = await withRecording(capture);
 
-        await cubit.renameRecording('Encore');
+        await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
 
         expect(cubit.state.renameProblem, problem);
         expect(cubit.state.selected, LibraryRecording(capture));

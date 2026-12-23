@@ -60,6 +60,7 @@ class LibraryAudioCubit({
   /// How many peaks [LibraryAudioState.peaks] holds: the board's bars.
   static const int peakCount = 93;
 
+  int _renames = 0;
   int _selectRequest = 0;
   int _previewRequest = 0;
   Timer? _previewTimer;
@@ -85,9 +86,12 @@ class LibraryAudioCubit({
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
   /// stays as it was, so the running item keeps its progress and `Cancel`.
   Future<void> load() async {
+    final renames = _renames;
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
     if (isClosed) return;
+    // A rename since has made the list old.
+    if (renames != _renames) return await load();
     final running = state.export is LibraryExportRunning;
     final shownRecordings =
         recordings ?? (running ? state.recordings : const []);
@@ -210,7 +214,10 @@ class LibraryAudioCubit({
       GuardKind.sessionWrite,
       GuardScope.internal(item: item.capture.path),
     );
-    return blockers.isEmpty ? null : blockers.first.purpose;
+    return blockers
+        .where((o) => o.kind == GuardKind.transfer)
+        .firstOrNull
+        ?.purpose;
   }
 
   /// Plays the selected item through the audition voice, or stops it when
@@ -725,7 +732,15 @@ class LibraryAudioCubit({
         dawProjectWritten: false,
       ),
     );
+    OperationGuard? writing;
     try {
+      // Held until the project is written: a rename or a delete of the take
+      // is refused meanwhile.
+      writing = _guards.enter(
+        GuardKind.sessionWrite,
+        GuardScope.internal(item: path),
+        purpose: 'writing a DAW project',
+      );
       if (!await _ensureStems(
             path,
             cancelled: () => _cancelRequested,
@@ -756,6 +771,8 @@ class LibraryAudioCubit({
         ),
       );
       return;
+    } finally {
+      writing?.release();
     }
     if (isClosed) return;
     emit(
@@ -797,14 +814,16 @@ class LibraryAudioCubit({
     await load();
   }
 
-  /// Renames the selected recording to [name]; it stays selected, and a
+  /// Renames [item] to [name]; it stays selected, and a
   /// search its new name does not match is cleared to keep it listed. A rename
   /// that does not go through leaves it as it was and says why in
   /// [LibraryAudioState.renameProblem].
-  Future<void> renameRecording(String name) async {
-    final item = state.selected;
-    if (item is! LibraryRecording) return;
+  Future<void> renameRecording(LibraryRecording item, String name) async {
     stopPreview();
+    if (performanceCaptureSlug(name) == null) {
+      emit(state.copyWith(renameProblem: LibraryRenameProblem.invalid));
+      return;
+    }
     emit(state.copyWith(clearRenameProblem: true));
     final CaptureSummary renamed;
     try {
@@ -814,7 +833,6 @@ class LibraryAudioCubit({
       emit(
         state.copyWith(
           renameProblem: switch (e) {
-            ArgumentError() => LibraryRenameProblem.invalid,
             PerformanceNameCollision() => LibraryRenameProblem.taken,
             PerformanceCaptureBusy() ||
             GuardRefused() => LibraryRenameProblem.busy,
@@ -824,6 +842,7 @@ class LibraryAudioCubit({
       );
       return;
     }
+    _renames++;
     if (isClosed) return;
     final wasSelected = state.selectedKey == item.key;
     final next = state.copyWith(

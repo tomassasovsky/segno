@@ -1512,7 +1512,7 @@ class PerformanceRepository {
     } finally {
       guard.release();
     }
-    return _readCapture(target, recovered: capture.recovered)!;
+    return capture.movedTo(target, name: slug);
   }
 
   /// Throws [ArgumentError] unless [dir] is a finished take in the exports

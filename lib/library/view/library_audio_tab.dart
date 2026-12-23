@@ -837,16 +837,16 @@ class LibraryRecordingActions extends StatelessWidget {
 Future<void> renameLibraryRecording(BuildContext context) async {
   final l10n = context.l10n;
   final cubit = context.read<LibraryAudioCubit>();
-  final name = cubit.state.selected?.name;
-  if (name == null) return;
+  final item = cubit.state.selected;
+  if (item is! LibraryRecording) return;
   await showConsoleRenameSheet(
     context,
     title: l10n.libraryAudioName,
-    subtitle: name,
-    current: name,
+    subtitle: item.name,
+    current: item.name,
     fieldLabel: l10n.libraryAudioName,
     onSave: (raw) async {
-      await cubit.renameRecording(raw);
+      await cubit.renameRecording(item, raw);
       return switch (cubit.state.renameProblem) {
         null => null,
         LibraryRenameProblem.invalid => l10n.libraryAudioNameInvalid,
