@@ -2192,6 +2192,17 @@ void main() {
     await undo();
     verifyNever(() => bloc.add(const LooperUndoPressed(0)));
     verify(() => repository.undo(channel: 1, restoresClear: false)).called(1);
+
+    // Redo goes through the controls too, which see what it peels again.
+    when(() => repository.redo(channel: any(named: 'channel')))
+        .thenReturn(EngineResult.ok);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    verifyNever(() => bloc.add(const LooperRedoPressed(0)));
+    verify(() => repository.redo()).called(1);
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
