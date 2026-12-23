@@ -67,8 +67,10 @@ jobs:
             # The appliance shell suites also build the console and ring
             # firmware's link code, read the engine's real-time priorities,
             # and compare exit codes with appliance_client's appliance_env.dart.
+            # Two suites run steps of the release workflow itself.
             deploy:
               - '.github/workflows/main.yaml'
+              - '.github/workflows/appliance-release.yml'
               - 'deploy/**'
               - 'firmware/**'
               - 'packages/segno_engine/src/**'
@@ -808,6 +810,8 @@ jobs:
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_slots_tests.sh
       - name: Run bundle collection tests
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_collection_tests.sh
+      - name: Run mirror sync step tests
+        run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_mirror_sync_tests.sh
       - name: Run update bundle hook tests
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_hook_tests.sh
       - name: Run boot-slot recipe tests

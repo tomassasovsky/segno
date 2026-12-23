@@ -60,7 +60,20 @@ void main() {
       }
       expect(before, greaterThan(1));
 
+      SnapshotController picture() => tester
+          .widget<SnapshotWidget>(
+            find
+                .ancestor(of: page, matching: find.byType(SnapshotWidget))
+                .first,
+          )
+          .controller;
+      expect(picture().allowSnapshotting, isFalse);
       await tester.pump(const Duration(seconds: 1));
+      expect(
+        picture().allowSnapshotting,
+        isTrue,
+        reason: 'the last frame is the picture its way in needs',
+      );
       await tester.pump();
       expect(page, findsNothing);
       await tester.pump(const Duration(seconds: 10));
