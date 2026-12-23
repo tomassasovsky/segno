@@ -1923,6 +1923,40 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('a tempo a MIDI clock sets is not changed here, and why is '
+        'said', (tester) async {
+      await pump(
+        tester,
+        initial: LoopSettingsTab.tempo,
+        state: const LooperState(
+          tracks: [Track()],
+          transport: TransportState(
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: ClockState.synced, bpm: 124),
+          ),
+        ),
+      );
+      expect(
+        find.textContaining('Another device sets the tempo'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('loop_tempo_readout')));
+      await tester.pumpAndSettle();
+      expect(sheet(), findsNothing);
+      for (final key in ['loop_tempo_tap', 'loop_tempo_clear']) {
+        final button = find.byKey(Key(key));
+        await tester.ensureVisible(button);
+        expect(tester.widget<SetupButton>(button).onTap, isNull);
+      }
+      expect(
+        tester
+            .widget<SetupSlider>(find.byKey(const Key('loop_tempo_slider')))
+            .onChanged,
+        isNull,
+      );
+    });
+
     testWidgets('click, count-in and tap reach the tempo cubit', (
       tester,
     ) async {

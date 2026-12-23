@@ -3,6 +3,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -177,6 +178,34 @@ final noticeCopies = <NoticeCopy>[
     'MIDI clock unreadable',
     (l) => l.midiSyncUnreadableTitle,
     body: (l) => l.midiSyncUnreadableBody,
+  ),
+  for (final (name, body) in <(String, String Function(AppLocalizations))>[
+    ('cut', (l) => l.midiClockLostCut),
+    ('ended', (l) => l.midiClockLostEnded),
+    ('cancelled', (l) => l.midiClockLostCancelled),
+    ('playing', (l) => l.midiClockLostPlaying),
+    ('stopped', (l) => l.midiClockLostStopped),
+  ])
+    _copy('MIDI clock lost, $name', (l) => l.midiClockLostTitle, body: body),
+  _copy(
+    'tempo source locked',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceLockedBody,
+  ),
+  _copy(
+    'tempo source refused',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceRefusedBody,
+  ),
+  _copy(
+    'session tempo skipped',
+    (l) => l.midiSyncSessionTempoTitle,
+    body: (l) => l.midiSyncSessionTempoBody('119.97'),
+  ),
+  _copy(
+    'track off the MIDI clock',
+    (l) => l.midiClockDetachedTitle,
+    body: (l) => l.midiClockDetachedBody,
   ),
   _copy(
     'midi lost',

@@ -7238,7 +7238,7 @@
     "@readoutPanelBusy": {
         "description": "Why the tempo is locked: a take is armed, counting in or recording."
     },
-    "readoutPanelClock": "MIDI clock sets the tempo.",
+    "readoutPanelClock": "MIDI clock sets the tempo. See Setup › MIDI.",
     "@readoutPanelClock": {
         "description": "Why the tempo is locked: an external MIDI clock sets it."
     },
@@ -12251,7 +12251,7 @@
     "@setupMidiClock": {
         "description": "MIDI page: the block that leads to Clock & sync. The usual name on other loopers."
     },
-    "setupMidiClockHelp": "Keeps drum machines, synths and other loopers in time with Segno.",
+    "setupMidiClockHelp": "Keeps Segno and drum machines, synths or other loopers in time.",
     "@setupMidiClockHelp": {
         "description": "MIDI page: what the MIDI clock is for, for a performer who does not know MIDI."
     },
@@ -12346,6 +12346,200 @@
     "midiSyncUnreadableBody": "No clock is sent. Set it again in Setup › MIDI.",
     "@midiSyncUnreadableBody": {
         "description": "Notice body: the saved Clock & sync settings are damaged."
+    },
+    "midiSyncExternalTitle": "{device} sets the tempo",
+    "@midiSyncExternalTitle": {
+        "description": "Clock & sync: the title while another device sets the tempo.",
+        "placeholders": {
+            "device": {
+                "type": "String",
+                "example": "Drum machine"
+            }
+        }
+    },
+    "midiSyncSyncedHelp": "The loops follow it. To change the tempo, change it on that device.",
+    "@midiSyncSyncedHelp": {
+        "description": "Clock & sync: the clock arrives and is followed."
+    },
+    "midiSyncWaitingHelp": "Waiting for its clock. Press Play on it, and check that it sends MIDI clock.",
+    "@midiSyncWaitingHelp": {
+        "description": "Clock & sync: the device is connected but sends no clock."
+    },
+    "midiSyncAwayHelp": "It is disconnected. Reconnect it, or choose Segno below.",
+    "@midiSyncAwayHelp": {
+        "description": "Clock & sync: the device that sets the tempo is unplugged."
+    },
+    "midiSyncLostPlayHelp": "Its clock was lost. The loops keep the last tempo until it is back.",
+    "@midiSyncLostPlayHelp": {
+        "description": "Clock & sync: the clock stopped arriving, and the loops play on."
+    },
+    "midiSyncLostStopHelp": "Its clock was lost, so the loops stopped. When it is back, press Play.",
+    "@midiSyncLostStopHelp": {
+        "description": "Clock & sync: the clock stopped arriving, and the loops stopped."
+    },
+    "midiSyncRangeHelp": "Its tempo is outside 30 to 300 BPM, so the loops do not follow it.",
+    "@midiSyncRangeHelp": {
+        "description": "Clock & sync: the clock is too slow or too fast."
+    },
+    "midiSyncHeldHelp": "It is at {bpm} BPM. The loops change once nothing records or waits to, if they can play at that tempo.",
+    "@midiSyncHeldHelp": {
+        "description": "Clock & sync: the loops do not run at the clock tempo yet.",
+        "placeholders": {
+            "bpm": {
+                "type": "String",
+                "example": "124"
+            }
+        }
+    },
+    "midiSyncSource": "Tempo comes from",
+    "@midiSyncSource": {
+        "description": "Clock & sync: the choice of what sets the tempo."
+    },
+    "midiSyncSourceHelp": "Choose a device to make the loops follow its MIDI clock.",
+    "@midiSyncSourceHelp": {
+        "description": "Clock & sync: help under Tempo comes from."
+    },
+    "midiSyncSourceLockedHelp": "End the recording first: a track is recording or waiting to.",
+    "@midiSyncSourceLockedHelp": {
+        "description": "Clock & sync: why the source cannot change now."
+    },
+    "midiSyncSourceSegno": "Segno",
+    "@midiSyncSourceSegno": {
+        "description": "Clock & sync: the choice that Segno sets its own tempo."
+    },
+    "midiSyncSourceSegnoSub": "Its own tempo",
+    "@midiSyncSourceSegnoSub": {
+        "description": "Clock & sync: under Segno, the choice."
+    },
+    "midiSyncFollow": "Follow its Play and Stop",
+    "@midiSyncFollow": {
+        "description": "Clock & sync: whether the other device starts and stops the loops."
+    },
+    "midiSyncFollowHelp": "They start and stop the loops. They also end a recording, which is kept.",
+    "@midiSyncFollowHelp": {
+        "description": "Clock & sync: help under Follow its Play and Stop."
+    },
+    "midiSyncLoss": "If its clock is lost",
+    "@midiSyncLoss": {
+        "description": "Clock & sync: what the loops do when the clock is lost."
+    },
+    "midiSyncLossHelp": "A recording ends either way, and is kept.",
+    "@midiSyncLossHelp": {
+        "description": "Clock & sync: help under If its clock is lost."
+    },
+    "midiSyncLossKeep": "Keep playing",
+    "@midiSyncLossKeep": {
+        "description": "Clock & sync: the loops play on when the clock is lost."
+    },
+    "midiSyncLossStop": "Stop the loops",
+    "@midiSyncLossStop": {
+        "description": "Clock & sync: the loops stop when the clock is lost."
+    },
+    "midiSyncRelayHelp": "{device}'s clock is passed on to each device with Clock on, as it arrives. The offsets apply only when Segno sets the tempo.",
+    "@midiSyncRelayHelp": {
+        "description": "Clock & sync: help under Send MIDI clock while another device sets the tempo.",
+        "placeholders": {
+            "device": {
+                "type": "String",
+                "example": "Drum machine"
+            }
+        }
+    },
+    "midiSyncOutputSource": "Sets the tempo, so nothing is sent to it",
+    "@midiSyncOutputSource": {
+        "description": "Clock & sync: under the output of the device that sets the tempo."
+    },
+    "midiClockLostTitle": "MIDI clock lost",
+    "@midiClockLostTitle": {
+        "description": "Notice: the clock that set the tempo stopped arriving."
+    },
+    "midiClockLostCut": "The end of the recording was cut",
+    "@midiClockLostCut": {
+        "description": "Notice body: no loop length could hold the whole recording."
+    },
+    "midiClockLostEnded": "The recording ended and was kept",
+    "@midiClockLostEnded": {
+        "description": "Notice body: the lost clock ended a recording."
+    },
+    "midiClockLostCancelled": "The recording did not start",
+    "@midiClockLostCancelled": {
+        "description": "Notice body: the lost clock cancelled a recording that was waiting to start."
+    },
+    "midiClockLostPlaying": "The loops keep the last tempo",
+    "@midiClockLostPlaying": {
+        "description": "Notice body: the loops play on."
+    },
+    "midiClockLostStopped": "The loops stopped",
+    "@midiClockLostStopped": {
+        "description": "Notice body: the loops stopped."
+    },
+    "midiSyncSourceKeptTitle": "The tempo source did not change",
+    "@midiSyncSourceKeptTitle": {
+        "description": "Notice: another device could not be chosen to set the tempo."
+    },
+    "midiSyncSourceLockedBody": "End the recording first",
+    "@midiSyncSourceLockedBody": {
+        "description": "Notice body: a track records or waits to."
+    },
+    "midiSyncSourceRefusedBody": "That device can't be used now",
+    "@midiSyncSourceRefusedBody": {
+        "description": "Notice body: the engine refused the device."
+    },
+    "midiSyncSessionTempoTitle": "The session plays at the MIDI clock's tempo",
+    "@midiSyncSessionTempoTitle": {
+        "description": "Notice: a session opened while another device sets the tempo."
+    },
+    "midiSyncSessionTempoBody": "It was saved at {bpm} BPM",
+    "@midiSyncSessionTempoBody": {
+        "description": "Notice body: the tempo the session was saved at.",
+        "placeholders": {
+            "bpm": {
+                "type": "String",
+                "example": "96"
+            }
+        }
+    },
+    "midiClockDetachedTitle": "The MIDI clock changed the tempo",
+    "@midiClockDetachedTitle": {
+        "description": "Notice: a track that does not follow the tempo is now off it."
+    },
+    "midiClockDetachedBody": "A track set to keep its speed did not follow",
+    "@midiClockDetachedBody": {
+        "description": "Notice body: a track that does not follow the tempo is now off it."
+    },
+    "stageClock": "MIDI",
+    "@stageClock": {
+        "description": "Stage band: over what the other device's clock is doing."
+    },
+    "stageClockSynced": "Sets the tempo",
+    "@stageClockSynced": {
+        "description": "Stage band, under MIDI: another device sets the tempo."
+    },
+    "stageClockWaiting": "Waiting for clock",
+    "@stageClockWaiting": {
+        "description": "Stage band, under MIDI, and a track's cue: no clock arrives yet."
+    },
+    "stageClockLost": "Clock lost",
+    "@stageClockLost": {
+        "description": "Stage band, under MIDI: the clock stopped arriving."
+    },
+    "stageQueueClockPlay": "Waiting for Play",
+    "@stageQueueClockPlay": {
+        "description": "A track's cue: it records when the other device starts."
+    },
+    "loopModeChipClock": "{track} · Record on the MIDI clock",
+    "@loopModeChipClock": {
+        "description": "Loop mode panel: the chip for a record waiting for the MIDI clock.",
+        "placeholders": {
+            "track": {
+                "type": "String",
+                "example": "Track 1"
+            }
+        }
+    },
+    "setupLoopTempoClockHelp": "Another device sets the tempo by MIDI clock. Change it there, or in Setup › MIDI.",
+    "@setupLoopTempoClockHelp": {
+        "description": "Setup > Loop: why the tempo cannot be changed here."
     },
     "midiSyncOffsetValue": "{offset} ms",
     "@midiSyncOffsetValue": {

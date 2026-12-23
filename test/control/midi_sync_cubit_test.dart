@@ -365,26 +365,109 @@ void main() {
     expect(cubit.state.saving, isFalse);
   });
 
-  test('an ignored Song Position and a skipped Session tempo are told once '
-      'each', () async {
-    final cubit = await open();
-    await cubit.selectSource('drums');
-    void publish(int refused) {
-      engine.simulatedClock = le.ClockSyncSnapshot(
-        state: le.ClockState.synced,
+  /// Publishes what the clock did, with [tracks] as they are.
+  Future<void> publish({
+    int losses = 0,
+    int cut = 0,
+    int detaches = 0,
+    int songPositions = 0,
+    List<le.TrackSnapshot>? tracks,
+    bool countingIn = false,
+  }) async {
+    engine
+      ..nextSnapshot = engine.nextSnapshot.copyWith(
+        tracks: tracks,
+        countingIn: countingIn,
+      )
+      ..simulatedClock = le.ClockSyncSnapshot(
+        state: losses == 0 ? le.ClockState.synced : le.ClockState.lost,
         applied: engine.simulatedClock.applied,
         receipt: engine.simulatedClock.receipt,
-        songPositionsRefused: refused,
+        losses: losses,
+        cutFrames: cut,
+        detaches: detaches,
+        songPositionsRefused: songPositions,
       );
-      ticks.add(null);
-    }
+    ticks.add(null);
+    await pumpEventQueue();
+  }
 
-    publish(1);
-    await pumpEventQueue();
-    publish(1);
-    await pumpEventQueue();
+  le.TrackSnapshot track({
+    le.TrackState state = le.TrackState.stopped,
+    bool pending = false,
+  }) => le.TrackSnapshot(
+    state: state,
+    volume: 1,
+    muted: false,
+    lengthFrames: 0,
+    undoDepth: 0,
+    rms: 0,
+    peak: 0,
+    pending: pending,
+  );
+  final stopped = track();
+  for (final (name, before, countingIn, cut, stop, effect) in [
+    (
+      'a take it cut short',
+      track(state: le.TrackState.recording),
+      false,
+      480,
+      false,
+      ClockLossEffect.takeCut,
+    ),
+    (
+      'a take it ended',
+      track(state: le.TrackState.recording),
+      false,
+      0,
+      true,
+      ClockLossEffect.takeEnded,
+    ),
+    (
+      'an overdub it ended',
+      track(state: le.TrackState.overdubbing),
+      false,
+      0,
+      false,
+      ClockLossEffect.takeEnded,
+    ),
+    (
+      'an armed track',
+      track(pending: true),
+      false,
+      0,
+      false,
+      ClockLossEffect.startCancelled,
+    ),
+    ('a count-in', stopped, true, 0, false, ClockLossEffect.startCancelled),
+    ('loops that play on', stopped, false, 0, false, ClockLossEffect.loopsPlay),
+    ('loops that stop', stopped, false, 0, true, ClockLossEffect.loopsStopped),
+  ]) {
+    test('a lost clock tells of $name', () async {
+      final cubit = await open();
+      await cubit.selectSource('drums');
+      await cubit.setStopLoopsOnLoss(on: stop);
+      await publish(tracks: [before], countingIn: countingIn);
+      expect(cubit.state.notice, isNull);
+      await publish(losses: 1, cut: cut, tracks: [stopped]);
+      expect(cubit.state.notice?.kind, MidiSyncNoticeKind.clockLost);
+      expect(cubit.state.notice?.loss, effect);
+      // Told once for each loss.
+      await publish(losses: 1, cut: cut, tracks: [before]);
+      expect(cubit.state.notice?.number, 1);
+    });
+  }
+
+  test('a track off the tempo is told once for each source, a skipped Session '
+      'tempo each time, an ignored Song Position never', () async {
+    final cubit = await open();
+    await cubit.selectSource('drums');
+    await publish(songPositions: 1);
+    expect(cubit.state.notice, isNull);
+    await publish(detaches: 1);
+    await publish(detaches: 2);
     expect(cubit.state.notice?.number, 1);
-    expect(cubit.state.notice?.kind, MidiSyncNoticeKind.songPositionIgnored);
+    expect(cubit.state.notice?.kind, MidiSyncNoticeKind.trackDetached);
 
     await looper.applySession(
       const SessionRig(tempoBpm: 96, tempoSource: TempoSource.manual),

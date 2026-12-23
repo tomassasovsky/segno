@@ -61,6 +61,11 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
   final LogSink _log;
   final _subscriptions = <StreamSubscription<Object?>>[];
 
+  /// Whether a track recorded, and whether one was about to, when the looper
+  /// last published.
+  bool _capturing = false;
+  bool _starting = false;
+
   /// The changes asked for so far, done one after another.
   Future<void> _changes = Future.value();
 
@@ -310,22 +315,41 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     final before = state.clock;
     if (clock != before) {
       emit(state.copyWith(clock: clock));
-      if (clock.songPositionsRefused > before.songPositionsRefused) {
-        _notify(MidiSyncNoticeKind.songPositionIgnored);
+      if (clock.losses > before.losses) {
+        _notify(MidiSyncNoticeKind.clockLost, loss: _lossEffect(clock));
+      }
+      if (clock.detaches > 0 && before.detaches == 0) {
+        _notify(MidiSyncNoticeKind.trackDetached);
       }
     }
+    _capturing = looper.tracks.any((track) => track.isCapturing);
+    _starting =
+        looper.transport.countingIn ||
+        looper.tracks.any((track) => track.pending);
     _followSource();
   }
 
-  void _notify(MidiSyncNoticeKind kind, {double? bpm}) => emit(
-    state.copyWith(
-      notice: MidiSyncNotice(
-        kind,
-        number: (state.notice?.number ?? 0) + 1,
-        bpm: bpm,
-      ),
-    ),
-  );
+  /// What the loss just reported did, from what ran before it.
+  ClockLossEffect _lossEffect(ClockStatus clock) {
+    if (clock.cutFrames > 0) return ClockLossEffect.takeCut;
+    if (_capturing) return ClockLossEffect.takeEnded;
+    if (_starting) return ClockLossEffect.startCancelled;
+    return state.settings.stopLoopsOnLoss
+        ? ClockLossEffect.loopsStopped
+        : ClockLossEffect.loopsPlay;
+  }
+
+  void _notify(MidiSyncNoticeKind kind, {double? bpm, ClockLossEffect? loss}) =>
+      emit(
+        state.copyWith(
+          notice: MidiSyncNotice(
+            kind,
+            number: (state.notice?.number ?? 0) + 1,
+            bpm: bpm,
+            loss: loss,
+          ),
+        ),
+      );
 
   @override
   Future<void> close() {

@@ -1747,6 +1747,38 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
+#### As built, Part 9b
+
+It follows the redesign, not the pen frames named above, and takes in what
+Part 9c still needed.
+
+- The source is chosen on Clock & sync. Setup > MIDI, where the board draws
+  it, names the source on the row that opens the page.
+- Segno is one of the choices, so there is no separate "Use internal tempo".
+- The title says who sets the tempo, and one line below it what the device's
+  clock does: followed, waited for, unplugged, lost, outside 30 to 300 BPM,
+  or not taken yet by the loops. The figure is always the loops' tempo. There
+  is no beat pulse.
+- The choice is locked while a track records or is armed, or a count-in runs.
+- The clock is passed on without offsets, in every loop mode. The source's
+  own output says that nothing is sent to it.
+- The stage band says "MIDI" over "Sets the tempo", "Waiting for clock" or
+  "Clock lost", and a tap opens the page. It makes way for a message, which
+  has no room for its detail beside it.
+- The stage's tempo panel and Setup > Loop say why the tempo is locked. In
+  Setup > Loop the entry, Tap, the slider, ÷2, ×2 and Clear are off.
+- A Record that waits says "Waiting for clock", or "Waiting for Play" once
+  the clock is there.
+- A lost clock is a notice that says what became of a take: its end was cut,
+  it was kept, or it did not start. With none, it says what the loops do.
+  This stands for the cue "Clock lost · Captured / audio kept".
+- A track that keeps its speed and is now off the tempo is told once for each
+  source selected.
+- An ignored Song Position is not told: nothing is lost, and a DAW that loops
+  sends one on every pass.
+- The Follow tempo note stays "Recorded audio follows the session tempo.",
+  which holds under a clock too.
+
 ### Part 9c. Main-view sync status, Loop settings under MIDI clock and track cues (about 400 production lines)
 
 `StageTopBar` chip "MIDI synced" opening the Sync page (`PMu8D`), and the

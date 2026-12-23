@@ -629,6 +629,33 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    testWidgets("another device's tempo $locale", (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.tempo,
+        locale: locale,
+        state: const LooperState(
+          tracks: [Track(state: TrackState.playing, lengthFrames: 96000)],
+          transport: TransportState(
+            deviceRunning: true,
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: ClockState.synced, bpm: 124),
+          ),
+        ),
+      );
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_clock$suffix.png'),
+      );
+      await tester.ensureVisible(find.byKey(const Key('loop_tempo_clear')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_clock_more$suffix.png'),
+      );
+    }, skip: !rendersScreenshots);
+
     testWidgets('locked while a take records $locale', (tester) async {
       await pump(
         tester,

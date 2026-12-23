@@ -13,8 +13,8 @@ import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Setup > MIDI > Clock & sync (#1228): the tempo Segno sets, the devices it
-/// is sent to, and MIDI Thru. Every choice applies as it is made.
+/// Setup > MIDI > Clock & sync (#1228): what sets the tempo, the devices the
+/// clock is sent to, and MIDI Thru. Every choice applies as it is made.
 class MidiSyncPage extends StatefulWidget {
   /// Creates a [MidiSyncPage].
   const new({super.key});
@@ -53,15 +53,22 @@ class _MidiSyncPageState extends State<MidiSyncPage> {
         children: [
           Expanded(
             flex: 4,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const _TempoBlock(),
-                if (din != null) ...[
-                  const SizedBox(height: 12),
-                  _ThruBlock(state: state),
+            // With many devices it scrolls.
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  _TempoBlock(state: state),
+                  _SourceBlock(state: state),
+                  if (state.isExternal) ...[
+                    _FollowBlock(state: state),
+                    _LossBlock(state: state),
+                  ],
+                  if (din != null) _ThruBlock(state: state),
                 ],
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -75,16 +82,53 @@ class _MidiSyncPageState extends State<MidiSyncPage> {
   }
 }
 
-/// Who sets the tempo, the tempo, and the way to its settings.
+/// Who sets the tempo and how that goes, and the tempo the loops have. While
+/// Segno sets it, the way to its settings.
 class _TempoBlock extends StatelessWidget {
-  const new();
+  const new({required this.state});
+
+  final MidiSyncState state;
+
+  /// What the other device's clock is doing, and whether it is a problem.
+  (String, bool) _help(AppLocalizations l10n) {
+    final clock = state.clock;
+    if (clock.outOfRange) return (l10n.midiSyncRangeHelp, true);
+    return switch (clock.state) {
+      ClockState.synced when clock.tempoHeld => (
+        l10n.midiSyncHeldHelp(tempoFigure(clock.bpm)),
+        true,
+      ),
+      ClockState.synced => (l10n.midiSyncSyncedHelp, false),
+      ClockState.lost => (
+        state.settings.stopLoopsOnLoss
+            ? l10n.midiSyncLostStopHelp
+            : l10n.midiSyncLostPlayHelp,
+        true,
+      ),
+      // Also until the engine has taken the choice.
+      ClockState.waiting || ClockState.internal => (
+        state.sourceConnected
+            ? l10n.midiSyncWaitingHelp
+            : l10n.midiSyncAwayHelp,
+        true,
+      ),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final source = state.settings.source;
+    final (help, warns) = source == null
+        ? (l10n.midiSyncInternalHelp, false)
+        : _help(l10n);
     return SetupBlock(
-      title: l10n.midiSyncInternalTitle,
-      help: l10n.midiSyncInternalHelp,
+      key: const Key('midi_sync_status'),
+      title: source == null
+          ? l10n.midiSyncInternalTitle
+          : l10n.midiSyncExternalTitle(source.name),
+      help: help,
+      helpColor: warns ? context.setupPalette.amber : null,
       children: [
         Row(
           children: [
@@ -95,14 +139,138 @@ class _TempoBlock extends StatelessWidget {
                 child: LoopTempoReadout(bpm: liveTempoBpm(context)),
               ),
             ),
-            const SizedBox(width: 18),
-            SetupButton(
-              key: const Key('midi_sync_tempo'),
-              label: l10n.midiSyncTempoSettings,
-              onTap: () =>
-                  unawaited(openLoopSettings(initial: LoopSettingsTab.tempo)),
-            ),
+            if (source == null) ...[
+              const SizedBox(width: 18),
+              SetupButton(
+                key: const Key('midi_sync_tempo'),
+                label: l10n.midiSyncTempoSettings,
+                onTap: () =>
+                    unawaited(openLoopSettings(initial: LoopSettingsTab.tempo)),
+              ),
+            ],
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// What the tempo comes from: Segno, or one of the MIDI devices. It cannot
+/// change while a track records or is about to.
+class _SourceBlock extends StatelessWidget {
+  const new({required this.state});
+
+  final MidiSyncState state;
+
+  static const int _perRow = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<MidiSyncCubit>();
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) =>
+          bloc.state.transport.countingIn ||
+          bloc.state.tracks.any((track) => track.isCapturing || track.pending),
+    );
+    final open = state.loaded && !locked;
+    final options = [
+      (
+        id: null,
+        name: l10n.midiSyncSourceSegno,
+        sub: l10n.midiSyncSourceSegnoSub,
+      ),
+      for (final source in state.sources)
+        (
+          id: source.id,
+          name: source.name,
+          sub: source.connected
+              ? l10n.midiDeviceConnected
+              : l10n.midiDeviceDisconnected,
+        ),
+    ];
+    return SetupBlock(
+      title: l10n.midiSyncSource,
+      help: locked ? l10n.midiSyncSourceLockedHelp : l10n.midiSyncSourceHelp,
+      helpColor: locked ? context.setupPalette.amber : null,
+      children: [
+        Column(
+          spacing: 10,
+          children: [
+            for (var i = 0; i < options.length; i += _perRow)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [
+                    for (final option in options.skip(i).take(_perRow))
+                      Expanded(
+                        child: SetupOption(
+                          key: Key('midi_sync_source_${option.id ?? 'segno'}'),
+                          label: option.name,
+                          sub: option.sub,
+                          selected: option.id == state.settings.source?.id,
+                          onTap: open
+                              ? () => unawaited(cubit.selectSource(option.id))
+                              : null,
+                        ),
+                      ),
+                    if (i + 1 == options.length) const Spacer(),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Whether the other device's Play and Stop also work the loops.
+class _FollowBlock extends StatelessWidget {
+  const new({required this.state});
+
+  final MidiSyncState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SetupBlock(
+      title: l10n.midiSyncFollow,
+      help: l10n.midiSyncFollowHelp,
+      headRight: SetupSwitch(
+        key: const Key('midi_sync_follow'),
+        on: state.settings.followTransport,
+        semanticLabel: l10n.midiSyncFollow,
+        onChanged: (on) =>
+            unawaited(context.read<MidiSyncCubit>().setFollowTransport(on: on)),
+      ),
+    );
+  }
+}
+
+/// What the loops do when the other device's clock is lost.
+class _LossBlock extends StatelessWidget {
+  const new({required this.state});
+
+  final MidiSyncState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SetupBlock(
+      title: l10n.midiSyncLoss,
+      help: l10n.midiSyncLossHelp,
+      children: [
+        SetupChoice<bool>(
+          values: const [false, true],
+          selected: state.settings.stopLoopsOnLoss,
+          label: (stop) => stop ? l10n.midiSyncLossStop : l10n.midiSyncLossKeep,
+          keyOf: (stop) =>
+              Key(stop ? 'midi_sync_loss_stop' : 'midi_sync_loss_keep'),
+          onChanged: (stop) => unawaited(
+            context.read<MidiSyncCubit>().setStopLoopsOnLoss(on: stop),
+          ),
         ),
       ],
     );
@@ -146,16 +314,24 @@ class _SendBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final silentMode = context.select<LooperBloc, bool>(
-      (bloc) => switch (bloc.state.transport.looperMode) {
-        LooperMode.song || LooperMode.free => true,
-        _ => false,
-      },
-    );
+    final source = state.settings.source;
+    // Another device's clock is passed on in every mode.
+    final silentMode =
+        source == null &&
+        context.select<LooperBloc, bool>(
+          (bloc) => switch (bloc.state.transport.looperMode) {
+            LooperMode.song || LooperMode.free => true,
+            _ => false,
+          },
+        );
     final outputs = state.outputs;
     return SetupBlock(
       title: l10n.midiSyncSendTitle,
-      help: silentMode ? l10n.midiSyncSilentMode : l10n.midiSyncSendHelp,
+      help: source != null
+          ? l10n.midiSyncRelayHelp(source.name)
+          : silentMode
+          ? l10n.midiSyncSilentMode
+          : l10n.midiSyncSendHelp,
       helpColor: silentMode ? context.setupPalette.amber : null,
       children: [
         const SizedBox(height: 14),
@@ -181,6 +357,7 @@ class _SendBlock extends StatelessWidget {
                           key: Key('midi_sync_output_${output.id}'),
                           device: output,
                           thru: state.settings.thru && output.id == dinId,
+                          source: source,
                         ),
                     ],
                   ),

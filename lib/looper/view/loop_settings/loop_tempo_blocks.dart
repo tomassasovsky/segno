@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
@@ -28,8 +29,12 @@ double liveTempoBpm(BuildContext context) {
   return engine > 0 ? engine : owner;
 }
 
+/// Whether another device sets the tempo, so nothing here changes it.
+bool _clockOwns(BuildContext context) =>
+    context.select<LooperBloc, bool>((bloc) => clockOwnsTempo(bloc.state));
+
 /// A tempo as the page writes it: whole, or with the hundredths it has.
-String _bpmText(double bpm) {
+String tempoFigure(double bpm) {
   final whole = bpm.roundToDouble();
   return (bpm - whole).abs() < 0.005
       ? whole.toStringAsFixed(0)
@@ -73,9 +78,10 @@ class LoopTempoBlock extends StatelessWidget {
       (bloc) => (bloc.state.transport.tsNum, bloc.state.transport.tsDen),
     );
     final signatureText = timeSignatureLabel(signature.$1, signature.$2);
+    final clock = _clockOwns(context);
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
-      help: l10n.setupLoopTempoHelp,
+      help: clock ? l10n.setupLoopTempoClockHelp : l10n.setupLoopTempoHelp,
       children: [
         LoopBlockFoot(
           ownHeight: true,
@@ -85,15 +91,17 @@ class LoopTempoBlock extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Semantics(
-                    button: true,
+                    button: !clock,
                     label: l10n.loopTempoEdit,
                     value: bpm > 0
-                        ? '${_bpmText(bpm)} ${l10n.loopTempoBpmUnit}'
+                        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
                         : l10n.loopTempoUnset,
                     excludeSemantics: true,
                     child: SetupFocusable(
                       key: const Key('loop_tempo_entry'),
-                      onActivate: () => unawaited(_enterTempo(context, bpm)),
+                      onActivate: clock
+                          ? null
+                          : () => unawaited(_enterTempo(context, bpm)),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
@@ -108,7 +116,7 @@ class LoopTempoBlock extends StatelessWidget {
                 key: const Key('loop_tempo_tap'),
                 label: l10n.loopTempoTap,
                 autofocus: autofocus,
-                onTap: context.read<TempoCubit>().tapTempo,
+                onTap: clock ? null : context.read<TempoCubit>().tapTempo,
               ),
               const SizedBox(width: 10),
               Semantics(
@@ -156,7 +164,7 @@ class LoopTempoReadout extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          _bpmText(bpm),
+          tempoFigure(bpm),
           key: const Key('loop_tempo_readout'),
           style: TextStyle(
             fontSize: 76,
@@ -363,13 +371,14 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final live = liveTempoBpm(context);
+    final clock = _clockOwns(context);
     _opening ??= live > 0 ? live : 120;
-    final bpm = _draft ?? live;
+    final bpm = clock ? live : _draft ?? live;
     final fraction = bpm <= 0
         ? 0.0
         : ((bpm - _min) / (_max - _min)).clamp(0.0, 1.0);
     String words(double bpm) => bpm > 0
-        ? '${_bpmText(bpm)} ${l10n.loopTempoBpmUnit}'
+        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
         : l10n.loopTempoUnset;
     return SetupBlock(
       title: l10n.setupLoopTempoMoveTitle,
@@ -398,12 +407,16 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
             step: (_fine ? 0.01 : 1) / (_max - _min),
             low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
             high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-            onChanged: (fraction) => setState(() => _draft = _bpmOf(fraction)),
+            onChanged: clock
+                ? null
+                : (fraction) => setState(() => _draft = _bpmOf(fraction)),
             onChangeEnd: _commit,
-            onDoubleTap: () {
-              setState(() => _draft = null);
-              unawaited(context.read<TempoCubit>().setTempo(_opening!));
-            },
+            onDoubleTap: clock
+                ? null
+                : () {
+                    setState(() => _draft = null);
+                    unawaited(context.read<TempoCubit>().setTempo(_opening!));
+                  },
           ),
         ),
       ],
@@ -470,7 +483,9 @@ class LoopTempoToolsBlock extends StatelessWidget {
               SetupButton(
                 key: const Key('loop_tempo_clear'),
                 label: l10n.loopTempoClear,
-                onTap: bpm > 0 ? () => unawaited(_clear(context)) : null,
+                onTap: bpm > 0 && !_clockOwns(context)
+                    ? () => unawaited(_clear(context))
+                    : null,
               ),
             ],
           ),

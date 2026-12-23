@@ -52,6 +52,9 @@ enum QueueTiming {
 
   /// Sound start: the arm fires on signal at the recording input.
   sound,
+
+  /// The other device's MIDI clock, or its Start.
+  clock,
 }
 
 /// What a queued (pending) action will do when its boundary comes.
@@ -95,8 +98,8 @@ QueueTiming queueTimingOf(Track track, GridDivision division) {
     // A Song or Band Record waits for the sounding section's end (#1323).
     case ArmTrigger.handoff:
       return QueueTiming.loopStart;
-    // The MIDI clock's own cue comes with its settings page (#1228).
     case ArmTrigger.clock:
+      return QueueTiming.clock;
     case ArmTrigger.grid:
     case null:
       break;
@@ -478,6 +481,7 @@ String queueTimingLabel(AppLocalizations l10n, QueueTiming timing) =>
       QueueTiming.eighth => l10n.stageQueueEighth,
       QueueTiming.sixteenth => l10n.stageQueueSixteenth,
       QueueTiming.sound => l10n.stageQueueSound,
+      QueueTiming.clock => l10n.stageClockWaiting,
     };
 
 /// The column's ground, edge and selection ring by state (the boards'
@@ -1502,6 +1506,15 @@ class _QueuedWhen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    if (timing == QueueTiming.clock) {
+      // With the clock there, what is left to come is the device's Play.
+      final synced = context.select<LooperBloc, bool>(
+        (bloc) => bloc.state.transport.clock.state == ClockState.synced,
+      );
+      return builder(
+        synced ? l10n.stageQueueClockPlay : l10n.stageClockWaiting,
+      );
+    }
     final grid = context.select<LooperBloc, (int, int, int, int, bool)>((bloc) {
       final transport = bloc.state.transport;
       return (

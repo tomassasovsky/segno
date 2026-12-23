@@ -65,6 +65,7 @@ import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -1486,29 +1487,61 @@ class _AppViewState extends State<_AppView> {
     }
   }
 
-  /// What went wrong with the MIDI clock settings. The kinds about a tempo
-  /// source are said where one can be chosen (#1228, Part 9b).
+  /// What the MIDI clock and its settings have to say (#1228).
   void _showMidiSync(MidiSyncNotice? notice) {
-    final (title, body) = switch (notice?.kind) {
-      MidiSyncNoticeKind.saveFailed => (
-        (AppLocalizations l10n) => l10n.midiSyncSaveFailedTitle,
-        (AppLocalizations l10n) => l10n.midiSyncSaveFailedBody,
-      ),
-      MidiSyncNoticeKind.settingsUnreadable => (
-        (AppLocalizations l10n) => l10n.midiSyncUnreadableTitle,
-        (AppLocalizations l10n) => l10n.midiSyncUnreadableBody,
-      ),
-      _ => (null, null),
-    };
-    if (title == null) return;
-    _notices.show(
-      Notice(
+    if (notice == null) return;
+    final bpm = notice.bpm ?? 0;
+    _notices.show(switch (notice.kind) {
+      MidiSyncNoticeKind.saveFailed => Notice(
         id: AppNoticeId.midiSyncSettings,
         tone: NoticeTone.warning,
-        title: title,
-        body: body,
+        title: (l10n) => l10n.midiSyncSaveFailedTitle,
+        body: (l10n) => l10n.midiSyncSaveFailedBody,
       ),
-    );
+      MidiSyncNoticeKind.settingsUnreadable => Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncUnreadableTitle,
+        body: (l10n) => l10n.midiSyncUnreadableBody,
+      ),
+      MidiSyncNoticeKind.sourceLocked => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceLockedBody,
+      ),
+      MidiSyncNoticeKind.sourceRefused => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceRefusedBody,
+      ),
+      MidiSyncNoticeKind.sessionTempoSkipped => Notice(
+        id: AppNoticeId.midiSyncSessionTempo,
+        title: (l10n) => l10n.midiSyncSessionTempoTitle,
+        body: (l10n) => l10n.midiSyncSessionTempoBody(tempoFigure(bpm)),
+      ),
+      MidiSyncNoticeKind.clockLost => Notice(
+        id: AppNoticeId.midiClockLost,
+        tone: NoticeTone.warning,
+        // Audio is missing: it stays up the longest.
+        detailed: notice.loss == ClockLossEffect.takeCut,
+        title: (l10n) => l10n.midiClockLostTitle,
+        body: (l10n) => switch (notice.loss) {
+          ClockLossEffect.takeCut => l10n.midiClockLostCut,
+          ClockLossEffect.takeEnded => l10n.midiClockLostEnded,
+          ClockLossEffect.startCancelled => l10n.midiClockLostCancelled,
+          ClockLossEffect.loopsStopped => l10n.midiClockLostStopped,
+          ClockLossEffect.loopsPlay || null => l10n.midiClockLostPlaying,
+        },
+      ),
+      MidiSyncNoticeKind.trackDetached => Notice(
+        id: AppNoticeId.midiClockDetached,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiClockDetachedTitle,
+        body: (l10n) => l10n.midiClockDetachedBody,
+      ),
+    });
   }
 
   /// Takes the loss warning down once every device it was for is back;
