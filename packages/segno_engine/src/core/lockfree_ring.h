@@ -30,6 +30,9 @@ extern "C" {
  * named arms carry the addressed commands that previously field-packed their
  * arguments. For the monitor-lane commands, the `channel` field holds the input
  * index. Exactly one arm is valid per `code`; see apply_command. */
+/* evt.frame of a retire no armed capture logged. */
+#define LE_RETIRE_UNLOGGED UINT64_MAX
+
 typedef struct le_command {
   int32_t code;
   union {
@@ -79,6 +82,10 @@ typedef struct le_command {
     struct { /* LE_EVT_LAYER_RETIRED (audio -> control, on the evt_ring) */
       int32_t channel, slot;
       uint32_t generation;
+      int32_t frames; /* the retired image's length: the track's own may be
+                       * gone by the time the event is handled (a Clear) */
+      uint64_t frame; /* the capture frame of the logged retire, or
+                       * LE_RETIRE_UNLOGGED when no capture was armed */
     } evt;
     struct { /* LE_PLOG_RECORD_END (#819): which take on this channel finalized.
               * `channel` aliases the generic arm's arg_i, so the per-channel
