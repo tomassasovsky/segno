@@ -5518,13 +5518,190 @@ static int le_bounce_blocked(le_engine* e, le_track* t) {
          e->launch_action[t - e->tracks] != 0;
 }
 
+/* The rig's loop becomes `master` frames with [b]'s target; `reclocks` when
+ * that replaces a running loop. */
+static void le_bounce_set_loop(le_engine* e, const le_bounce_bundle* b,
+                               int32_t master, int reclocks, uint64_t frame) {
+  const le_hist_entry* g = &b->target;
+  /* The rig keeps running at the same song position: only the master
+   * length changes, and the iteration count carries on. */
+  /* Frames since the top of the iteration the target's segment 0
+   * starts at: the render's frame 0 for a bounce. */
+  int64_t elapsed = 0;
+  if (e->clock.length > 0 && b->op == LE_BOUNCE_APPLY) {
+    elapsed = ((int64_t)e->loop_iteration - (int64_t)g->start_iter) *
+                  e->clock.length +
+              e->clock.position;
+    if (elapsed < 0) elapsed = e->clock.position;
+  } else if (e->clock.length > 0) {
+    /* Undo or Redo across a re-clock: the iterations since the entry
+     * was filed were counted at another master length, so they do not
+     * convert. The position in the current loop does: the restored
+     * master carries on from it (review L1 of Part 4a). */
+    elapsed = e->clock.position;
+  }
+  le_plog_push(e, frame,
+               (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                            .lock_log = {master,
+                                         (int32_t)(elapsed % master)}});
+  le_back_laps_move(e, e->clock.length, master);
+  le_loop_clock_set_length(&e->clock, master);
+  e->clock.position = (int32_t)(elapsed % master);
+  store_i32(&e->a_master_len, master);
+  sync_grid_to_loop(e, master);
+  /* The recorded reference moves with the loop: to the one the restored
+   * side was filed under while the loop is a retime of it, else to this
+   * loop at the tempo in force. */
+  if (reclocks && g->rec_len > 0 && g->rec_len != master) {
+    le_tempo_refer(e, g->rec_bpm, g->rec_len);
+  } else {
+    le_tempo_latch(e);
+  }
+}
+
+/* Whether a listener hears [t]: playing, with a lane that is not muted. The
+ * pedal's Stop mutes the tracks and leaves them playing, so the state alone
+ * would start a Bounce into a silent rig. */
+static int le_bounce_heard(le_track* t) {
+  if (load_i32(&t->a_state) != LE_TRACK_PLAYING) return 0;
+  for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+    if (!load_i32(&t->lanes[l].a_muted)) return 1;
+  }
+  return 0;
+}
+
+/* One take hands over to another in this drain: [t]'s gains stand at their
+ * gates instead of fading, so the material sounds on without a dip. */
+static void le_bounce_gates_settle(le_engine* e, le_track* t) {
+  const int32_t ch = (int32_t)(t - e->tracks);
+  e->trk_play_gain[ch] =
+      load_i32(&t->a_state) == LE_TRACK_PLAYING ? 1.0f : 0.0f;
+  e->trk_tail_gain[ch] = 0.0f; /* it would read the outgoing take's place */
+  e->trk_gate_stale[ch] = 1;
+}
+
+/* Sets [t]'s mutes to `mask`, for the listener and the log. */
+static void le_bounce_set_mutes(le_engine* e, le_track* t, uint32_t mask,
+                                uint64_t frame) {
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    const int32_t muted = (mask >> l) & 1u;
+    t->lanes[l].pending_mute = 0;
+    if (load_i32(&t->lanes[l].a_muted) == muted) continue;
+    le_lane_store_muted(t, l, muted);
+    le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_MUTE,
+                                       .lanef = {(int32_t)(t - e->tracks), l,
+                                                 (float)muted}});
+  }
+}
+
+/* The Fade amount and direction a filed side comes back with. */
+static void le_bounce_set_transforms(le_engine* e, le_track* t,
+                                     const le_hist_entry* g, uint64_t frame) {
+  if (g->reversed) {
+    /* Origin 0 (le_reset_track_playback): a reversed lap starts at len - 1
+     * where a forward lap starts at 0 (engine_read_head.h). */
+    t->head.reversed = 1;
+    le_track_disengage_prints(t);
+    store_i32(&t->a_reversed, 1);
+    le_reverse_log(e, t, frame, (int32_t)le_track_read_index(e, t), 0);
+  }
+  le_head_follow(e, t, frame, 0); /* its span's rate */
+  t->fade = (le_fade){g->fade_amount, g->fade_amount, 0};
+  t->fade_sample = g->fade_amount;
+  if (t->fade_generation != UINT64_MAX) ++t->fade_generation;
+  le_fade_log(e, (int32_t)(t - e->tracks), frame);
+}
+
+/* Clear sources: what brings the source [t] back, read before anything moves
+ * (le_build_restore_point's point, complete at once). */
+static le_hist_entry le_bounce_source_entry(le_engine* e, le_track* t,
+                                            uint32_t group_id) {
+  le_hist_entry m = {LE_HIST_CLEAR, load_i32(&t->lanes[0].a_live)};
+  m.len = load_i32(&t->lanes[0].a_len);
+  m.span = le_track_lap(e, t);
+  m.state = load_i32(&t->a_state);
+  m.anchor = le_track_anchor(t);
+  m.fade_amount = (float)t->fade.amount;
+  m.fade_ready = 1;
+  m.reversed = t->head.reversed;
+  m.group_id = group_id;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    if (load_i32(&t->lanes[l].a_muted)) m.muted_mask |= 1u << l;
+  }
+  return m;
+}
+
+/* Clears [b]'s sources, once the destination holds content: the Clear that
+ * empties the rig would drop its loop. `from` is the loop before the install. */
+static void le_bounce_clear_sources(le_engine* e, le_bounce_bundle* b,
+                                    int32_t from, uint64_t frame) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (!(b->target.members & (1u << c))) continue;
+    le_track* t = &e->tracks[c];
+    if (b->target.bounce_flags & LE_BOUNCE_WRAP) {
+      /* The result's first lap carries these tails (plan 5.3, H3). */
+      for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+        le_fx_state_clear_tails(&t->lanes[l].fx, t->lanes[l].a_fx_type,
+                                e->fx_delay_frames);
+      }
+      le_fx_state_clear_tails(&t->bus.fx, t->bus.a_fx_type,
+                              e->fx_delay_frames);
+    }
+    le_plog_push(e, frame, (le_command){.code = LE_CMD_CLEAR, .arg_i = c});
+    handle_clear(e, c, 0, frame);
+    /* Its lap as it was before the install moved the loop, in the loop the
+     * rig has now (a_back_lap). */
+    store_i32(&t->a_back_lap,
+              le_lap_move(b->member[c].span, from, e->clock.length));
+  }
+}
+
+/* Brings [b]'s cleared sources back as LE_CMD_RESTORE_CLEAR does, each with
+ * its mutes and direction. `held`: nothing played before this drain.
+ * `exact_laps`: the rig is back on the very loop they were cleared on. */
+static void le_bounce_restore_sources(le_engine* e, le_bounce_bundle* b,
+                                      int held, int exact_laps,
+                                      uint64_t frame) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (!(b->target.members & (1u << c))) continue;
+    const le_hist_entry* m = &b->member[c];
+    le_track* t = &e->tracks[c];
+    le_dub_drop_armed(t); /* control reclaims them when it files the result */
+    if (exact_laps) store_i32(&t->a_back_lap, m->span);
+    le_restore_track_clock(e, t, m->len, m->span, frame);
+    le_track_publish_live(t, m->slot, 0);
+    le_track_set_len(t, m->len);
+    le_track_anchor_set(t, m->anchor);
+    le_bounce_set_transforms(e, t, m, frame);
+    if (held) le_track_park_head_logged(e, t, frame);
+    le_bounce_set_mutes(e, t, m->muted_mask, frame);
+    store_i32(&t->a_state, le_handoff_restore_state(e, c, m->state));
+    reset_track_viz(e, c);
+    le_plog_push(e, frame, (le_command){.code = LE_PLOG_UNDO, .arg_i = c});
+    atomic_fetch_add_explicit(&t->a_state_acks, 1, memory_order_release);
+  }
+}
+
+/* Whether the callback must refuse [b] right now: the destination or one of
+ * its sources is being written, or is not as admission found it. */
+static int le_bounce_refused(le_engine* e, const le_bounce_bundle* b) {
+  if (le_bounce_blocked(e, &e->tracks[b->channel])) return 1;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (!(b->target.members & (1u << c))) continue;
+    le_track* t = &e->tracks[c];
+    const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
+    if (le_bounce_blocked(e, t) || empty != (b->op == LE_BOUNCE_UNDO)) return 1;
+  }
+  return 0;
+}
+
 static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
                                  uint64_t frame) {
   const int32_t ch = b->channel;
   if (!valid_channel(e, ch)) return LE_ERR_INVALID;
   le_track* t = &e->tracks[ch];
   const int32_t st = load_i32(&t->a_state);
-  if (le_bounce_blocked(e, t)) return LE_ERR_NOT_READY;
+  if (le_bounce_refused(e, b)) return LE_ERR_NOT_READY;
   /* Where the target sits in the song, measured against the takes as they
    * are before anything moves. */
   const int32_t lap = le_bounce_target_lap(e, b);
@@ -5543,6 +5720,8 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   prev.fade_amount = (float)t->fade.amount;
   prev.master_len = b->reclock_to > 0 ? e->clock.length : 0;
   prev.group_id = b->target.group_id;
+  prev.members = b->target.members;
+  prev.bounce_flags = b->target.bounce_flags;
   prev.lap = le_track_lap(e, t);
   prev.rec_len = e->rec_master_len;
   prev.rec_bpm = e->rec_bpm;
@@ -5555,6 +5734,26 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   b->prev = prev;
 
   const le_hist_entry* g = &b->target;
+  /* Clear sources: the sources go with the result and come back without it.
+   * `sounding`: what this drain takes away is heard, so what it puts in its
+   * place carries on from it. */
+  const int32_t loop_was = e->clock.length;
+  const int clears = (g->bounce_flags & LE_BOUNCE_CLEARS) != 0;
+  const int takes = clears && b->op != LE_BOUNCE_UNDO;
+  const int gives = clears && b->op == LE_BOUNCE_UNDO;
+  const int held = le_transport_held(e);
+  const int exact_laps = reclock > 0 && loop_was == g->over_clock &&
+                         reclock == b->reclock_to;
+  const int was_heard = le_bounce_heard(t);
+  int sounding = gives && was_heard;
+  if (takes) {
+    sounding = (g->bounce_flags & LE_BOUNCE_DEST_SOURCE) && was_heard;
+    for (int32_t c = 0; c < e->track_count; ++c) {
+      if (!(g->members & (1u << c))) continue;
+      b->member[c] = le_bounce_source_entry(e, &e->tracks[c], g->group_id);
+      sounding |= le_bounce_heard(&e->tracks[c]);
+    }
+  }
   if (g->state == LE_TRACK_EMPTY) {
     /* Back to an empty track: the Clear body (transport, Fade, direction,
      * clocks, mutes, and the master when the rig is now empty), then its own
@@ -5567,12 +5766,25 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     const int32_t back = now > 0 && g->lap > 0 && g->over_lap > 0
                              ? le_scaled_frames(g->lap, now, g->over_lap)
                              : load_i32(&t->a_back_lap);
+    if (gives) {
+      /* The sources come back before the result goes, so the rig is never
+       * empty and keeps its loop. The result no longer sounds: Song and Band
+       * would hold a section back beside it. */
+      store_i32(&t->a_state, LE_TRACK_STOPPED);
+      if (reclock > 0) le_bounce_set_loop(e, b, reclock, 1, frame);
+      le_bounce_restore_sources(e, b, held, exact_laps, frame);
+    }
+    const int32_t loop = e->clock.length;
     handle_clear(e, ch, 0, frame);
-    store_i32(&t->a_back_lap, back);
-    store_i32(&e->a_bounce_lap[ch], now);
+    store_i32(&t->a_back_lap, gives ? le_lap_move(back, loop_was, loop) : back);
+    store_i32(&e->a_bounce_lap[ch],
+              gives ? le_lap_move(now, loop_was, loop) : now);
     b->prev.lap = now;
     le_dub_drop_armed(t); /* control reclaims them when it files the result */
     if (g->slot >= 0) le_track_publish_live(t, g->slot, 0);
+    for (int32_t c = 0; sounding && c < e->track_count; ++c) {
+      if (g->members & (1u << c)) le_bounce_gates_settle(e, &e->tracks[c]);
+    }
     return LE_OK;
   }
   /* The armed overdub shadows are sized for the old length: dropped here,
@@ -5599,40 +5811,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
        * take does (SEG-211). */
       le_shared_clock_return(e, &e->a_bounce_lap[ch], lap, frame);
     } else if (master > 0) {
-      /* The rig keeps running at the same song position: only the master
-       * length changes, and the iteration count carries on. */
-      /* Frames since the top of the iteration the target's segment 0
-       * starts at: the render's frame 0 for a bounce. */
-      int64_t elapsed = 0;
-      if (e->clock.length > 0 && b->op == LE_BOUNCE_APPLY) {
-        elapsed = ((int64_t)e->loop_iteration - (int64_t)g->start_iter) *
-                      e->clock.length +
-                  e->clock.position;
-        if (elapsed < 0) elapsed = e->clock.position;
-      } else if (e->clock.length > 0) {
-        /* Undo or Redo across a re-clock: the iterations since the entry
-         * was filed were counted at another master length, so they do not
-         * convert. The position in the current loop does: the restored
-         * master carries on from it (review L1 of Part 4a). */
-        elapsed = e->clock.position;
-      }
-      le_plog_push(e, frame,
-                   (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                                .lock_log = {master,
-                                             (int32_t)(elapsed % master)}});
-      le_back_laps_move(e, e->clock.length, master);
-      le_loop_clock_set_length(&e->clock, master);
-      e->clock.position = (int32_t)(elapsed % master);
-      store_i32(&e->a_master_len, master);
-      sync_grid_to_loop(e, master);
-      /* The recorded reference moves with the loop: to the one the restored
-       * side was filed under while the loop is a retime of it, else to this
-       * loop at the tempo in force. */
-      if (reclock > 0 && g->rec_len > 0 && g->rec_len != master) {
-        le_tempo_refer(e, g->rec_bpm, g->rec_len);
-      } else {
-        le_tempo_latch(e);
-      }
+      le_bounce_set_loop(e, b, master, reclock > 0, frame);
     }
     const int32_t clock = e->clock.length;
     le_span_set(t, lap == clock ? 0 : lap);
@@ -5642,15 +5821,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
      * Stop-all since it was filed restarted the lap count below it. */
     if (master == 0) le_track_anchor_rebase(t);
   }
-  if (g->reversed) {
-    /* Origin 0 (le_reset_track_playback above): a reversed lap starts at
-     * len - 1 where a forward lap starts at 0 (engine_read_head.h). */
-    t->head.reversed = 1;
-    le_track_disengage_prints(t);
-    store_i32(&t->a_reversed, 1);
-    le_reverse_log(e, t, frame, (int32_t)le_track_read_index(e, t), 0);
-  }
-  le_head_follow(e, t, frame, 0); /* its span's rate */
+  le_bounce_set_transforms(e, t, g, frame);
   b->prev.over_lap = le_track_lap(e, t);
   if (st == LE_TRACK_EMPTY) {
     b->prev.lap = load_i32(&t->a_back_lap);
@@ -5658,18 +5829,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     store_i32(&e->a_bounce_lap[ch], b->prev.over_lap);
   }
   b->prev.over_clock = e->clock.length;
-  t->fade = (le_fade){g->fade_amount, g->fade_amount, 0};
-  t->fade_sample = g->fade_amount;
-  if (t->fade_generation != UINT64_MAX) ++t->fade_generation;
-  le_fade_log(e, ch, frame);
-  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
-    const int32_t muted = (g->muted_mask >> l) & 1u;
-    t->lanes[l].pending_mute = 0;
-    if (load_i32(&t->lanes[l].a_muted) == muted) continue;
-    le_lane_store_muted(t, l, muted);
-    le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_MUTE,
-                                       .lanef = {ch, l, (float)muted}});
-  }
+  le_bounce_set_mutes(e, t, g->muted_mask, frame);
   if (b->op != LE_BOUNCE_UNDO) {
     /* The destination reset: the result already carries its sources'
      * levels and pans, so nothing applies them twice. */
@@ -5686,10 +5846,28 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
       le_publish_lane_mix(e, ch, l, frame, 1, 1);
     }
   }
-  store_i32(&t->a_state, g->state);
+  store_i32(&t->a_state, takes ? LE_TRACK_STOPPED : g->state);
   reset_track_viz(e, ch);
   e->trk_play_pos[ch] = le_track_read_index(e, t);
   le_primary_reconcile(e);
+  if (takes) {
+    le_bounce_clear_sources(e, b, loop_was, frame);
+    if (sounding) {
+      store_i32(&t->a_state, le_handoff_restore_state(e, ch, LE_TRACK_PLAYING));
+    }
+  } else if (gives) {
+    le_bounce_restore_sources(e, b, held, exact_laps, frame);
+    le_primary_reconcile(e);
+    for (int32_t c = 0; sounding && c < e->track_count; ++c) {
+      if (g->members & (1u << c)) le_bounce_gates_settle(e, &e->tracks[c]);
+    }
+  }
+  /* A track that stops here has nothing left to fade out: its tail would read
+   * the image that replaced the one it was fading. */
+  if (sounding || (load_i32(&t->a_state) != LE_TRACK_PLAYING &&
+                   (clears || !was_heard))) {
+    le_bounce_gates_settle(e, t);
+  }
   return LE_OK;
 }
 
@@ -5704,6 +5882,12 @@ static void le_bounce_finish(le_engine* e, le_bounce_bundle* b, int32_t slot,
   const int cleared = result == LE_OK && b->target.state == LE_TRACK_EMPTY;
   if (!cleared && valid_channel(e, b->channel)) {
     atomic_fetch_add_explicit(&e->tracks[b->channel].a_state_acks, 1,
+                              memory_order_release);
+  }
+  /* A source's own Clear or restore acknowledged it. */
+  for (int32_t c = 0; result != LE_OK && c < e->track_count; ++c) {
+    if (!(b->target.members & (1u << c))) continue;
+    atomic_fetch_add_explicit(&e->tracks[c].a_state_acks, 1,
                               memory_order_release);
   }
   /* Last: control frees the bundle once it reads this. */
@@ -5724,13 +5908,21 @@ static int le_track_has_chain(le_track* t) {
  * which a Stop of the same track does not do. The callback stops the track
  * the way a Stop does instead — the dry ends, the tails drain on the old
  * chains — and holds the bundle until le_bounce_park_tick installs it.
+ * Clear sources goes in at once where the destination is what plays, as its
+ * Undo does: waiting would leave a gap in the music. Over a destination that
+ * is no source it waits, and the sources play on until the result takes over.
  * Returns 1 when [b] was parked. */
 static int le_bounce_park(le_engine* e, le_bounce_bundle* b, int32_t slot,
                           uint64_t frame) {
   if (!valid_channel(e, b->channel)) return 0;
   le_track* t = &e->tracks[b->channel];
   const int32_t st = load_i32(&t->a_state);
-  if (st != LE_TRACK_PLAYING || le_bounce_blocked(e, t) ||
+  if ((b->target.bounce_flags & LE_BOUNCE_CLEARS) &&
+      (b->op == LE_BOUNCE_UNDO ||
+       (b->target.bounce_flags & LE_BOUNCE_DEST_SOURCE))) {
+    return 0;
+  }
+  if (st != LE_TRACK_PLAYING || le_bounce_refused(e, b) ||
       t->bounce_parked != NULL || !le_track_has_chain(t)) {
     return 0;
   }
