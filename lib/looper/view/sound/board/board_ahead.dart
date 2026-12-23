@@ -47,8 +47,12 @@ class BoardAhead extends StatefulWidget {
   State<BoardAhead> createState() => _BoardAheadState();
 }
 
-/// One thing to prepare. `key` says what it looks like.
-typedef _Piece = ({Object key, int pictures, Widget child});
+/// What a close-up shows that is prepared by itself.
+enum _Part { thumbs, pedal, controls }
+
+/// One thing to prepare: a [_Part] of the close-up of each of these pedals.
+/// `key` says what it looks like.
+typedef _Piece = ({_Part part, List<BoardPedal> pedals, String key});
 
 class _BoardAheadState extends State<BoardAhead> {
   /// How long the board has to be at rest first.
@@ -58,7 +62,7 @@ class _BoardAheadState extends State<BoardAhead> {
   /// laid out, found to be at rest, and drawn once whole.
   static const _frames = 5;
 
-  final Set<Object> _done = {};
+  final Set<String> _done = {};
   Timer? _rests;
   int? _frame;
   int _left = 0;
@@ -99,37 +103,30 @@ class _BoardAheadState extends State<BoardAhead> {
   }
 
   /// The first piece that is not prepared.
-  _Piece? get _missing {
-    for (final run in widget.pedals) {
-      final ids = [for (final pedal in run) (pedal.id, pedal.fx.typeCode)];
-      final small = (#small, ids.join());
-      if (run.length > 1 && !_done.contains(small)) {
-        return (
-          key: small,
-          pictures: run.length,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: BoardThumbs(
-              pedals: run,
-              selected: run.first.id,
-              onTap: (_) {},
+  _Piece? get _missing =>
+      [
+            for (final run in widget.pedals) ...[
+              // A pedal alone has no others along the bottom.
+              if (run.length > 1) (_Part.thumbs, run),
+              for (final pedal in run) ...[
+                (_Part.pedal, [pedal]),
+                (_Part.controls, [pedal]),
+              ],
+            ],
+          ]
+          .map(
+            (each) => (
+              part: each.$1,
+              pedals: each.$2,
+              key: [
+                each.$1.name,
+                for (final pedal in each.$2)
+                  '${pedal.id} ${pedal.fx.typeCode} ${pedal.on}',
+              ].join(' '),
             ),
-          ),
-        );
-      }
-      for (final pedal in run) {
-        final large = (#large, pedal.id, pedal.fx.typeCode);
-        if (!_done.contains(large)) {
-          return (key: large, pictures: 1, child: _Large(pedal: pedal));
-        }
-        final controls = (#controls, pedal.id, pedal.fx.typeCode);
-        if (!_done.contains(controls)) {
-          return (key: controls, pictures: 1, child: _Controls(pedal: pedal));
-        }
-      }
-    }
-    return null;
-  }
+          )
+          .where((piece) => !_done.contains(piece.key))
+          .firstOrNull;
 
   /// Leaves the piece that is ready, and starts on the next.
   void _next() {
@@ -140,7 +137,7 @@ class _BoardAheadState extends State<BoardAhead> {
       _rests = null;
       return;
     }
-    _left = _frames + next.pictures;
+    _left = _frames + next.pedals.length;
     _count();
   }
 
@@ -158,9 +155,22 @@ class _BoardAheadState extends State<BoardAhead> {
   Widget build(BuildContext context) {
     final piece = _now;
     if (piece == null) return const SizedBox.shrink();
+    final (:part, :pedals, :key) = piece;
     return LaidUnseen(
       child: StillPicturesInTurn(
-        child: KeyedSubtree(key: ValueKey(piece.key), child: piece.child),
+        key: ValueKey(key),
+        child: switch (part) {
+          _Part.thumbs => Align(
+            alignment: Alignment.bottomCenter,
+            child: BoardThumbs(
+              pedals: pedals,
+              selected: pedals.first.id,
+              onTap: (_) {},
+            ),
+          ),
+          _Part.pedal => _Large(pedal: pedals.single),
+          _Part.controls => _Controls(pedal: pedals.single),
+        },
       ),
     );
   }
