@@ -11,16 +11,21 @@ import 'package:looper_repository/looper_repository.dart'
         FxStage,
         LiveSource,
         LooperState,
+        MonitorMode,
         ReopenOutcome,
         outputMaskDrivesBus;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/notices/notices.dart';
 
@@ -103,12 +108,65 @@ class _StandingNoticesState extends State<StandingNotices> {
     _syncMissingPorts(looper);
   }
 
+  /// What [_backingMissing] was when the player dismissed the notice.
+  _BackingMissing? _backingDismissed;
+
+  /// The outputs the loaded backing file plays through that the open device
+  /// lacks. The backing's outputs are the app's, not the repository's
+  /// ([LooperState.missingOutputs]).
+  _BackingMissing? _backingMissing(LooperState looper) {
+    final loaded = context.read<BackingCubit>().state.backing.loaded;
+    final buses = looper.outputBusCount;
+    if (loaded == null || !looper.status.isConnected || buses <= 0) return null;
+    final mask = context.read<BackingMixCubit>().state.mix.outputMask;
+    final outputs = [
+      for (final bus in soundBuses(mask, buses: buses))
+        if (bus >= buses) bus,
+    ];
+    return outputs.isEmpty
+        ? null
+        : _BackingMissing(
+            outputs,
+            loaded.digest,
+            looper.status.deviceName,
+            buses,
+          );
+  }
+
+  void _openMissingPorts(List<int> inputs, List<int> outputs) {
+    final looper = context.read<LooperBloc>().state;
+    final monitors = context.read<MonitorCubit>().state;
+    final where = missingPortsSpot(
+      looper,
+      inputs: inputs,
+      outputs: outputs,
+      liveMasks: {
+        for (final input in monitors.inputs.keys)
+          if (monitors.forInput(input).mode != MonitorMode.off)
+            input: monitors.forInput(input).outputMask,
+      },
+      clickMask: context.read<TempoCubit>().state.clickOutputMask,
+      backingMask: _backingMissing(looper) == null
+          ? 0
+          : context.read<BackingMixCubit>().state.mix.outputMask,
+    );
+    unawaited(switch (where) {
+      ChainSpot(:final destination) => openSound(item: destination),
+      PlayerSpot(:final player) => openSound(player: player),
+      null => openSound(),
+    });
+  }
+
   /// Inputs and outputs the rig uses that the open device lacks (#1421): named
   /// once per device and session, logged when named, until the player
   /// dismisses them. What uses them is kept.
   void _syncMissingPorts(LooperState looper) {
     final inputs = looper.missingInputs;
-    final outputs = looper.missingOutputs;
+    final backing = _backingMissing(looper);
+    final outputs = {
+      ...looper.missingOutputs,
+      if (backing != _backingDismissed) ...?backing?.outputs,
+    }.toList()..sort();
     if (inputs.isEmpty && outputs.isEmpty) {
       _set(AppNoticeId.missingPorts, null);
       return;
@@ -152,22 +210,18 @@ class _StandingNoticesState extends State<StandingNotices> {
         action: NoticeAction(
           id: AppNoticeId.missingPortsOpen,
           label: (l10n) => l10n.missingPortsOpen,
-          onPressed: () => unawaited(
-            openFx(
-              destination: missingPortsDestination(
-                context.read<LooperBloc>().state,
-                inputs: inputs,
-                outputs: outputs,
-              ),
-            ),
-          ),
+          onPressed: () => _openMissingPorts(inputs, outputs),
         ),
         secondary: NoticeAction(
           id: AppNoticeId.missingPortsDismiss,
           label: (l10n) => l10n.dismiss,
-          onPressed: () => context.read<LooperBloc>().add(
-            const LooperMissingPortsDismissed(),
-          ),
+          onPressed: () {
+            _backingDismissed = _backingMissing(
+              context.read<LooperBloc>().state,
+            );
+            context.read<LooperBloc>().add(const LooperMissingPortsDismissed());
+            _sync();
+          },
         ),
       ),
     );
@@ -336,6 +390,16 @@ class _StandingNoticesState extends State<StandingNotices> {
         listenWhen: (previous, current) => previous.names != current.names,
         listener: (_, _) => _sync(),
       ),
+      BlocListener<BackingCubit, BackingCubitState>(
+        listenWhen: (previous, current) =>
+            previous.backing.loaded != current.backing.loaded,
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<BackingMixCubit, BackingMixState>(
+        listenWhen: (previous, current) =>
+            previous.mix.outputMask != current.mix.outputMask,
+        listener: (_, _) => _sync(),
+      ),
       BlocListener<InputsCubit, InputsState>(listener: (_, _) => _sync()),
       BlocListener<OutputsCubit, OutputsState>(listener: (_, _) => _sync()),
     ],
@@ -361,6 +425,20 @@ class _MissingPorts extends Equatable {
 
   @override
   List<Object?> get props => [inputs, outputs, names];
+}
+
+/// The outputs the backing file plays through that a device lacks: another
+/// file or another device is named again after a dismissal.
+class _BackingMissing extends Equatable {
+  const new(this.outputs, this.file, this.device, this.buses);
+
+  final List<int> outputs;
+  final String file;
+  final String device;
+  final int buses;
+
+  @override
+  List<Object?> get props => [outputs, file, device, buses];
 }
 
 class _FxHeld extends Equatable {
@@ -423,21 +501,35 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
         labels.last,
       );
 
-/// Where Sound opens for the missing [inputs] and [outputs]: the first track
-/// that uses one of them, else the first track.
-FxDestination missingPortsDestination(
+/// The board Sound opens on for the missing [inputs] and [outputs]: the first
+/// track that uses one of them, else the first live input, the click or the
+/// backing that plays through one. Null when only what the device lacks uses
+/// them, such as a missing input's own effects: it has no board until it is
+/// back.
+SoundSpot? missingPortsSpot(
   LooperState looper, {
   required List<int> inputs,
   required List<int> outputs,
+  Map<int, int> liveMasks = const {},
+  int clickMask = 0,
+  int backingMask = 0,
 }) {
+  bool plays(int mask) => outputs.any((bus) => outputMaskDrivesBus(mask, bus));
   for (final track in looper.tracks) {
     final route = TrackRoute.of(looper, track.channel);
-    if (route.inputs.any(inputs.contains) ||
-        outputs.any((bus) => outputMaskDrivesBus(route.mask, bus))) {
-      return FxDestination.recordedTrack(track.channel);
+    if (route.inputs.any(inputs.contains) || plays(route.mask)) {
+      return ChainSpot(FxDestination.recordedTrack(track.channel));
     }
   }
-  return const FxDestination.recordedTrack(0);
+  final rig = SoundRig.of(looper);
+  for (final source in [...rig.inputs, ...rig.instruments]) {
+    if (plays(liveMasks[source.input] ?? 0)) {
+      return ChainSpot(FxDestination.liveInput(source.input));
+    }
+  }
+  if (plays(clickMask)) return const PlayerSpot(SoundPlayer.click);
+  if (plays(backingMask)) return const PlayerSpot(SoundPlayer.backing);
+  return null;
 }
 
 /// The Effects page's destination for the chain at [address].
