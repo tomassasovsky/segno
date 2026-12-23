@@ -80,6 +80,47 @@ final _playing = le.EngineSnapshot(
   ],
 );
 
+/// Two empty tracks on input 0, the first waiting for its start if
+/// [waiting].
+le.EngineSnapshot _twoEmpty({required bool waiting}) => le.EngineSnapshot(
+  isRunning: true,
+  sampleRate: 96000,
+  bufferFrames: 64,
+  inputChannels: 8,
+  outputChannels: 4,
+  framesProcessed: 0,
+  xrunCount: 0,
+  inputRms: 0,
+  inputPeak: 0,
+  outputRms: 0,
+  latencyState: le.LatencyState.idle,
+  measuredLatencyMs: -1,
+  tracks: [
+    for (var t = 0; t < 2; t++)
+      le.TrackSnapshot(
+        state: le.TrackState.empty,
+        volume: 1,
+        muted: false,
+        lengthFrames: 0,
+        undoDepth: 0,
+        rms: 0,
+        peak: 0,
+        pending: waiting && t == 0,
+        lanes: const [
+          le.LaneSnapshot(
+            inputChannel: 0,
+            outputMask: 3,
+            volume: 1,
+            muted: false,
+            lengthFrames: 0,
+            rms: 0,
+            peak: 0,
+          ),
+        ],
+      ),
+  ],
+);
+
 FxAddress _input(int index) => FxAddress(stage: FxStage.input, index: index);
 
 FxAddress _lane(int track, [int lane = 0]) =>
@@ -435,6 +476,31 @@ void main() {
         expect(repo.laneEffects(1, 0), hasLength(10));
         await pumpEventQueue();
         expect(printed, [1]);
+      });
+
+      test('a press that moves the wait for a sound does not count the take '
+          'it replaces', () {
+        final post = [
+          for (final fx in _rack())
+            (fx as BuiltInEffect).copyWith(placement: FxPlacement.post),
+        ];
+        engine
+          ..publishRecordImages = false
+          ..nextSnapshot = _twoEmpty(waiting: false);
+        repo
+          ..setRecordStartSettings(
+            countInBars: 0,
+            soundStart: true,
+            editKind: RecordStartEditKind.sound,
+          )
+          ..setLaneInput(channel: 1, lane: 0, inputChannel: 0)
+          ..setMonitorEffects(input: 0, effects: post);
+        expect(repo.record(), EngineResult.ok);
+        engine.nextSnapshot = _twoEmpty(waiting: true);
+        // The rack fits beside the input's once, not twice. The engine drops
+        // the first track's wait, so the second's rack runs live.
+        expect(repo.record(channel: 1), EngineResult.ok);
+        expect(engine.lastRecordImage!.laneFx[0]!.preCount, 0);
       });
 
       test("R2 never holds a heard take's Post entries", () {
