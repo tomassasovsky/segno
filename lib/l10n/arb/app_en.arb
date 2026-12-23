@@ -2371,6 +2371,10 @@
     "@stageNoBars": {
         "description": "Bars figure of a track with no counted bars."
     },
+    "stageReverseMarker": "REV",
+    "@stageReverseMarker": {
+        "description": "The mark on a track that plays in reverse."
+    },
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Track effects active",
     "a11yStageFxBypassed": "Track effects bypassed",
