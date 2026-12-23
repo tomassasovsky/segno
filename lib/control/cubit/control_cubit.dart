@@ -462,6 +462,7 @@ class ControlCubit({
   late final _midiEngine = MidiMappingEngine(
     read: _readMidiValue,
     step: _midiStep,
+    asksOn: _midiAsksOn,
   );
   StreamSubscription<MidiInputMessage>? _midiMessageSub;
 
@@ -4904,10 +4905,11 @@ class ControlCubit({
       ? FootFxRefusal.noRoom
       : FootFxRefusal.failed;
 
-  /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
-  /// binding the rig can no longer resolve, or a write the rig refused.
+  /// Notifies a refused FX-mode stomp, or a MIDI toggle in any mode, once
+  /// (§3 of the foot surfaces plan): a binding the rig can no longer resolve,
+  /// or a write the rig refused.
   void _reportFxRefusal(FootFxRefusal refusal) {
-    if (isClosed || state.mode != InteractionMode.fx) return;
+    if (isClosed) return;
     emit(
       state.copyWith(
         footFxFailure: state.footFxFailure + 1,

@@ -601,6 +601,13 @@ extension MidiControlEditing on ControlCubit {
         : 0;
   }
 
+  /// Whether a MIDI toggle on [key] asks for on: a chain held off for room
+  /// reads off, as it does to a pedal, though the toggle left it on.
+  bool _midiAsksOn(String key) => switch (FxBindingTarget.tryParse(key)) {
+    FxChainTarget(:final address) => _looper.fxChainHeld(address),
+    _ => false,
+  };
+
   double _midiStep(String key) {
     final target = ControlValueTarget.tryParse(key);
     // Master uses the hardware encoder's established 1/64 normalized step.
@@ -874,6 +881,17 @@ extension MidiControlEditing on ControlCubit {
           activations: powers,
           parameters: fx,
         );
+        if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
+            MidiBehavior.toggle) {
+          for (final MapEntry(key: target, value: on) in powers.entries) {
+            if (on &&
+                !admitted.contains(target.address) &&
+                _switchRefusal(target) == FootFxRefusal.noRoom) {
+              _reportFxRefusal(FootFxRefusal.noRoom);
+              break;
+            }
+          }
+        }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
           final receipt = await _looper.settleFxRecipes(

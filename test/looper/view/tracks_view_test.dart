@@ -3593,6 +3593,28 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('a chain switch refused for room says so outside FX mode, where '
+      'a MIDI toggle can ask for it', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
+    await pump(tester);
+    expect(control.state.mode, isNot(InteractionMode.fx));
+    control.toggleTrackChain(1);
+    await tester.pump();
+    expect(
+      said.titles,
+      contains('Not enough processing left to turn this on.'),
+    );
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('a number key runs its track switch binding in FX mode, bank '
       'B on 5 to 8 (#1229 review L2)', (tester) async {
     seed(
