@@ -175,21 +175,21 @@ class _Fact extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 78),
       decoration: last
           ? null
-          : const BoxDecoration(
+          : BoxDecoration(
               border: Border(
-                bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                bottom: BorderSide(color: context.setupPalette.rule, width: 2),
               ),
             ),
       child: Row(
         children: [
-          Text(label, style: SetupText.rowLabel),
+          Text(label, style: SetupText.rowLabel(context)),
           const SizedBox(width: 18),
           Expanded(
             child: Text(
               value,
               key: const Key('setup_fact_value'),
               textAlign: TextAlign.end,
-              style: SetupText.rowValue,
+              style: SetupText.rowValue(context),
             ),
           ),
         ],

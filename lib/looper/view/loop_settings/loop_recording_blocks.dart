@@ -175,12 +175,16 @@ class _TakeStartPicture extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 100,
     height: 32,
-    child: CustomPaint(painter: _TakeStartPainter(at: at)),
+    child: CustomPaint(
+      painter: _TakeStartPainter(at: at, setupPalette: context.setupPalette),
+    ),
   );
 }
 
 class _TakeStartPainter extends CustomPainter {
-  const new({required this.at});
+  const new({required this.at, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final double at;
 
@@ -191,28 +195,29 @@ class _TakeStartPainter extends CustomPainter {
         const Rect.fromLTWH(0, 22, 100, 3),
         const Radius.circular(1.5),
       ),
-      Paint()..color = SetupPalette.trackFill,
+      Paint()..color = setupPalette.trackFill,
     );
-    final tick = Paint()..color = SetupPalette.muted;
+    final tick = Paint()..color = setupPalette.muted;
     for (final x in const [1.0, 34.0, 67.0, 98.0]) {
       canvas.drawRect(Rect.fromLTWH(x - 1, 14, 2, 16), tick);
     }
     canvas
       ..drawRect(
         const Rect.fromLTWH(44, 4, 3, 26),
-        Paint()..color = SetupPalette.ink,
+        Paint()..color = setupPalette.ink,
       )
       ..drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(at, 18, 100 - at, 11),
           const Radius.circular(3),
         ),
-        Paint()..color = SetupPalette.red.withValues(alpha: 0.85),
+        Paint()..color = setupPalette.red.withValues(alpha: 0.85),
       );
   }
 
   @override
-  bool shouldRepaint(_TakeStartPainter oldDelegate) => oldDelegate.at != at;
+  bool shouldRepaint(_TakeStartPainter oldDelegate) =>
+      oldDelegate.at != at || oldDelegate.setupPalette != setupPalette;
 }
 
 /// Recording starts on: the pedal press, or the first sound after the track
@@ -445,7 +450,9 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
       child: SetupBlock(
         title: l10n.setupLoopLengthTitle,
         help: help,
-        helpColor: _candidateRefused ? SetupPalette.amber : SetupPalette.muted,
+        helpColor: _candidateRefused
+            ? context.setupPalette.amber
+            : context.setupPalette.muted,
         headRight: custom && !locked
             ? LoopUseDefaultButton(
                 key: const Key('loop_length_use_default'),
@@ -512,7 +519,7 @@ class _BarsStepper extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: SetupPalette.line, width: 2),
+          border: Border.all(color: context.setupPalette.line, width: 2),
         ),
         child: Row(
           children: [
@@ -529,10 +536,10 @@ class _BarsStepper extends StatelessWidget {
                   l10n.stageBarsFigure(bars),
                   key: const Key('loop_stepper_value'),
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                     height: 1.2,
                   ),
                 ),
@@ -578,7 +585,7 @@ class _StepButton extends StatelessWidget {
         width: 52,
         height: 52,
         decoration: BoxDecoration(
-          color: SetupPalette.track,
+          color: context.setupPalette.track,
           borderRadius: BorderRadius.circular(10),
         ),
         alignment: Alignment.center,

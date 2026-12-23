@@ -5372,6 +5372,22 @@ void main() {
       expect(windowService.readouts.last.dimmed, isFalse);
     });
 
+    testWidgets('the readout knows when High contrast is on (SEG-250)', (
+      tester,
+    ) async {
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(windowService.readouts.last.highContrast, isFalse);
+
+      final contrast = tester
+          .element(find.byType(LooperPage))
+          .read<HighContrastCubit>();
+      await contrast.setEnabled(value: true);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(windowService.readouts.last.highContrast, isTrue);
+    });
+
     testWidgets('a shutdown phase change reaches an otherwise idle readout', (
       tester,
     ) async {

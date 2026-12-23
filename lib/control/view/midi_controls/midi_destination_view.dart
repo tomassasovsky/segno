@@ -80,7 +80,7 @@ class MidiDestinationView extends StatelessWidget {
                 Text(
                   reason,
                   key: Key('midi_control_disabled_$key'),
-                  style: SetupText.help,
+                  style: SetupText.help(context),
                 ),
             ],
           ),
@@ -135,7 +135,8 @@ class MidiDestinationView extends StatelessWidget {
                   child: Text(
                     conflict,
                     key: Key('midi_control_conflict_$key'),
-                    style: SetupText.help.copyWith(color: SetupPalette.amber),
+                    style: SetupText.help(context)
+                        .copyWith(color: context.setupPalette.amber),
                   ),
                 ),
             ],
@@ -214,17 +215,17 @@ class _Endpoint extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(caption, style: SetupText.rowValue)),
+            Expanded(child: Text(caption, style: SetupText.rowValue(context))),
             if (choices == null)
               Text(
                 readout,
                 maxLines: 1,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
-                  color: SetupPalette.ink,
+                  color: context.setupPalette.ink,
                   height: 1.2,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
           ],

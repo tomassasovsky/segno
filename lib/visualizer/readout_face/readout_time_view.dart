@@ -19,7 +19,7 @@ class ReadoutTimeView extends StatelessWidget {
     final l10n = context.l10n;
     final grid = readout.loopBar > 0;
     final beat = readout.beat + 1;
-    final muted = readoutText(34, color: StagePalette.muted);
+    final muted = readoutText(context, 34, color: context.stagePalette.muted);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -40,6 +40,7 @@ class ReadoutTimeView extends StatelessWidget {
                     key: const Key('readout_time_figure'),
                     textHeightBehavior: kReadoutFigureHeight,
                     style: readoutText(
+                      context,
                       200,
                       weight: FontWeight.w700,
                       height: 0.9,
@@ -59,7 +60,7 @@ class ReadoutTimeView extends StatelessWidget {
                               TextSpan(
                                 text: l10n.stageBarsFigure(readout.loopBars),
                                 style: muted.copyWith(
-                                  color: StagePalette.ink,
+                                  color: context.stagePalette.ink,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -80,12 +81,12 @@ class ReadoutTimeView extends StatelessWidget {
                         height: 72,
                         decoration: BoxDecoration(
                           color: !grid
-                              ? ReadoutPalette.well
+                              ? context.readoutPalette.well
                               : b == beat
-                              ? ReadoutPalette.playing
+                              ? context.readoutPalette.playing
                               : b < beat
-                              ? ReadoutPalette.beatPast
-                              : ReadoutPalette.well,
+                              ? context.readoutPalette.beatPast
+                              : context.readoutPalette.well,
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),

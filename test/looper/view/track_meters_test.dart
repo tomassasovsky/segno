@@ -419,7 +419,7 @@ void main() {
         find.byWidgetPredicate(
           (widget) =>
               widget is ColoredBox &&
-              widget.color == StagePalette.segmentStopped,
+              widget.color == StagePalette.standard.segmentStopped,
         ),
         findsNWidgets(2),
       );

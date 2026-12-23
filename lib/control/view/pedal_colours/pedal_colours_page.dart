@@ -43,12 +43,12 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
     }
 
     return Material(
-      color: StagePalette.ground,
+      color: context.stagePalette.ground,
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
           letterSpacing: 0,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,10 +105,10 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
                                       title: l10n.pedalColoursWhen,
                                       child: AppText(
                                         l10n.pedalColoursWhenNote,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 21,
                                           height: 1.4,
-                                          color: StagePalette.muted,
+                                          color: context.stagePalette.muted,
                                         ),
                                       ),
                                     ),
@@ -196,7 +196,7 @@ class _PedalBoard extends StatelessWidget {
               l10n.pedalColoursModeNote,
               textAlign: TextAlign.center,
               maxLines: 1,
-              style: const TextStyle(fontSize: 16, color: StagePalette.dim),
+              style: TextStyle(fontSize: 16, color: context.stagePalette.dim),
             ),
           ),
           for (final MapEntry(key: pedal, value: at) in _at.entries)
@@ -233,12 +233,12 @@ class _BoardPedal extends StatelessWidget {
   final VoidCallback? onPick;
 
   /// MODE's bar: the foot modes' colours, since it shows the mode.
-  static const LinearGradient _modes = LinearGradient(
+  static LinearGradient _modes(BuildContext context) => LinearGradient(
     colors: [
-      StagePalette.mixerMode,
-      StagePalette.fxMode,
-      StagePalette.customMode,
-      StagePalette.toolMode,
+      context.stagePalette.mixerMode,
+      context.stagePalette.fxMode,
+      context.stagePalette.customMode,
+      context.stagePalette.toolMode,
     ],
   );
 
@@ -253,7 +253,7 @@ class _BoardPedal extends StatelessWidget {
           colour: colour == null
               ? null
               : pedalColorDisplay(colour.r, colour.g, colour.b),
-          gradient: _modes,
+          gradient: _modes(context),
         ),
         if (selected)
           Positioned(
@@ -265,7 +265,7 @@ class _BoardPedal extends StatelessWidget {
               key: Key('pedal_colours_selected_${pedal.name}'),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: StagePalette.focus, width: 4),
+                border: Border.all(color: context.stagePalette.focus, width: 4),
               ),
             ),
           ),
@@ -278,7 +278,7 @@ class _BoardPedal extends StatelessWidget {
         key: Key('pedal_colours_pedal_${pedal.name}'),
         semanticLabel: footPedalName(l10n, pedal),
         selected: selected,
-        focusColor: StagePalette.focus,
+        focusColor: context.stagePalette.focus,
         borderRadius: 16,
         onTap: onPick,
         child: body,
@@ -359,7 +359,7 @@ class _PedalPanel extends StatelessWidget {
               child: _StagePreview(
                 pedal: pedal,
                 colour: own == null
-                    ? StagePalette.ink
+                    ? context.stagePalette.ink
                     : pedalColorDisplay(own.r, own.g, own.b),
               ),
             ),
@@ -401,7 +401,7 @@ class _StagePreview extends StatelessWidget {
       width: 418,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
-        color: StagePalette.previewTile,
+        color: context.stagePalette.previewTile,
         borderRadius: BorderRadius.circular(12),
       ),
       child: IntrinsicHeight(
@@ -441,15 +441,15 @@ class _StagePreview extends StatelessWidget {
                         children: [
                           TextSpan(
                             text: l10n.pedalColoursHold,
-                            style: const TextStyle(color: StagePalette.faint),
+                            style: TextStyle(color: context.stagePalette.faint),
                           ),
                           TextSpan(text: '  ${l10n.footMuteClearTrack(name)}'),
                         ],
                       ),
                       maxLines: 1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 18,
-                        color: StagePalette.dim,
+                        color: context.stagePalette.dim,
                       ),
                     ),
                 ],
@@ -520,7 +520,7 @@ class _SetChoice extends StatelessWidget {
     child: FocusableTapTarget(
       semanticLabel: label,
       selected: chosen,
-      focusColor: StagePalette.focus,
+      focusColor: context.stagePalette.focus,
       borderRadius: 14,
       onTap: onTap,
       child: AnimatedContainer(
@@ -529,10 +529,14 @@ class _SetChoice extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 64),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: chosen ? StagePalette.optionChosen : StagePalette.sheet,
+          color: chosen
+              ? context.stagePalette.optionChosen
+              : context.stagePalette.sheet,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: chosen ? StagePalette.ink : StagePalette.edge,
+            color: chosen
+                ? context.stagePalette.ink
+                : context.stagePalette.edge,
             width: chosen ? 3 : 2,
           ),
         ),
@@ -557,14 +561,16 @@ class _SetChoice extends StatelessWidget {
                   width: 30,
                   height: 30,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: StagePalette.ink,
+                  decoration: BoxDecoration(
+                    color: context.stagePalette.ink,
                     shape: BoxShape.circle,
                   ),
-                  child: const SizedBox.square(
+                  child: SizedBox.square(
                     dimension: 20,
                     child: CustomPaint(
-                      painter: PedalPageCheck(colour: StagePalette.ground),
+                      painter: PedalPageCheck(
+                        colour: context.stagePalette.ground,
+                      ),
                     ),
                   ),
                 ),

@@ -74,8 +74,8 @@ class NewLoopSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    const muted = TextStyle(
-      color: StagePalette.muted,
+    final muted = TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 22,
       height: 1.35,
     );
@@ -89,13 +89,13 @@ class NewLoopSheet extends StatelessWidget {
         width: 1100,
         padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
         decoration: BoxDecoration(
-          color: LibraryPalette.sheet,
+          color: context.libraryPalette.sheet,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: LibraryPalette.sheetEdge, width: 2),
-          boxShadow: const [
+          border: Border.all(color: context.libraryPalette.sheetEdge, width: 2),
+          boxShadow: [
             BoxShadow(
-              color: LibraryPalette.shadow,
-              offset: Offset(0, 30),
+              color: context.libraryPalette.shadow,
+              offset: const Offset(0, 30),
               blurRadius: 80,
             ),
           ],
@@ -106,8 +106,8 @@ class NewLoopSheet extends StatelessWidget {
           children: [
             AppText(
               l10n.libraryNewLoop,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: context.stagePalette.ink,
                 fontSize: 44,
                 fontWeight: FontWeight.w700,
                 height: 1.1,
@@ -116,8 +116,8 @@ class NewLoopSheet extends StatelessWidget {
             const SizedBox(height: 28),
             AppText(
               l10n.libraryNewLoopStartWith,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
               ),
@@ -157,7 +157,7 @@ class NewLoopSheet extends StatelessWidget {
                   key: const Key('new_loop_cancel'),
                   label: l10n.cancel,
                   fontSize: 23,
-                  textColor: LibraryPalette.figure,
+                  textColor: context.libraryPalette.figure,
                   onTap: () => Navigator.of(context).pop(),
                 ),
                 const SizedBox(width: 14),
@@ -279,10 +279,12 @@ class NewLoopStartCard extends StatelessWidget {
               vertical: selected ? 21 : 22,
             ),
             decoration: BoxDecoration(
-              color: selected ? StagePalette.toast : Colors.transparent,
+              color: selected ? context.stagePalette.toast : Colors.transparent,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: selected ? StagePalette.ink : StagePalette.edge,
+                color: selected
+                    ? context.stagePalette.ink
+                    : context.stagePalette.edge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -296,8 +298,8 @@ class NewLoopStartCard extends StatelessWidget {
                     children: [
                       AppText(
                         title,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
                           height: 1.2,
@@ -306,8 +308,8 @@ class NewLoopStartCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       AppText(
                         text,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontSize: 20,
                           height: 1.35,
                         ),
@@ -327,14 +329,14 @@ class NewLoopStartCard extends StatelessWidget {
                       key: selected ? const Key('new_loop_tick') : null,
                       width: 30,
                       height: 30,
-                      decoration: const BoxDecoration(
-                        color: StagePalette.ink,
+                      decoration: BoxDecoration(
+                        color: context.stagePalette.ink,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: const LibraryGlyphView(
+                      child: LibraryGlyphView(
                         glyph: LibraryGlyph.tick,
-                        color: StagePalette.band,
+                        color: context.stagePalette.band,
                         size: 20,
                         stroke: 3,
                       ),
@@ -380,9 +382,9 @@ class NewLoopKeepToggle extends StatelessWidget {
           onTap: flip,
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border.symmetric(
-                horizontal: BorderSide(color: LibraryPalette.sheetRule),
+                horizontal: BorderSide(color: context.libraryPalette.sheetRule),
               ),
             ),
             child: Row(
@@ -390,8 +392,8 @@ class NewLoopKeepToggle extends StatelessWidget {
                 Expanded(
                   child: AppText(
                     label,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
                       fontSize: 24,
                     ),
                   ),
@@ -403,7 +405,9 @@ class NewLoopKeepToggle extends StatelessWidget {
                   height: 52,
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: keep ? StagePalette.ink : StagePalette.edge,
+                    color: keep
+                        ? context.stagePalette.ink
+                        : context.stagePalette.edge,
                     borderRadius: BorderRadius.circular(26),
                   ),
                   child: AnimatedAlign(
@@ -417,7 +421,9 @@ class NewLoopKeepToggle extends StatelessWidget {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: keep ? StagePalette.band : LibraryPalette.label,
+                        color: keep
+                            ? context.stagePalette.band
+                            : context.libraryPalette.label,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -460,7 +466,9 @@ class NewLoopEdsLine extends StatelessWidget {
           EdsSetupStatus.overBudget => l10n.libraryNewLoopEdsOverBudget,
         },
         key: const Key('new_loop_summary'),
-        style: refused ? style.copyWith(color: LibraryPalette.failure) : style,
+        style: refused
+            ? style.copyWith(color: context.libraryPalette.failure)
+            : style,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),

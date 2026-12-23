@@ -129,10 +129,10 @@ class _SoundPedal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const well = DecoratedBox(
+    final well = DecoratedBox(
       decoration: BoxDecoration(
-        color: StagePalette.raised,
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        color: context.stagePalette.raised,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
       ),
     );
     final art = fxEntryArt(entry, live: false);

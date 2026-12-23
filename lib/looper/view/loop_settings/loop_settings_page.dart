@@ -210,7 +210,8 @@ class _LockLine extends StatelessWidget {
       key: const Key('loop_recording_locked'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: SetupText.rowValue.copyWith(color: SetupPalette.amber),
+      style: SetupText.rowValue(context)
+          .copyWith(color: context.setupPalette.amber),
     );
   }
 }

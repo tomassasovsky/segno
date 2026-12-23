@@ -80,7 +80,7 @@ void main() {
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, SystemPalette.ground);
+        expect(box.color, SystemPalette.standard.ground);
       });
 
       testWidgets('starts with every step ahead', (tester) async {
@@ -203,7 +203,7 @@ void main() {
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, SystemPalette.ground);
+        expect(box.color, SystemPalette.standard.ground);
         expect(find.byKey(const Key('power_restarting')), findsNothing);
         expect(find.byType(Text), findsNothing);
       });

@@ -70,7 +70,7 @@ class MidiChangesPanel extends StatelessWidget {
           Text(
             l10n.midiControlsEmpty,
             key: const Key('midi_controls_empty'),
-            style: SetupText.rowValue,
+            style: SetupText.rowValue(context),
           )
         else
           Flexible(
@@ -84,9 +84,9 @@ class MidiChangesPanel extends StatelessWidget {
                     for (final (i, destination) in destinations.indexed) ...[
                       if (i > 0) ...[
                         const SizedBox(height: 16),
-                        const ColoredBox(
-                          color: SetupPalette.rule,
-                          child: SizedBox(height: 2),
+                        ColoredBox(
+                          color: context.setupPalette.rule,
+                          child: const SizedBox(height: 2),
                         ),
                       ],
                       _DestinationRow(
@@ -164,12 +164,12 @@ class _MarkerClip extends CustomClipper<Rect> {
 
 /// The colour of a destination's dot and range: a mix value's blue, an
 /// effect's violet, white for an action.
-Color _colorOf(MidiDestination destination) =>
+Color _colorOf(SetupPalette setupPalette, MidiDestination destination) =>
     destination.control is MidiActionControl
-    ? SetupPalette.ink
+    ? setupPalette.ink
     : destination.activation || destination.target is FxParamTarget
-    ? SetupPalette.fxValue
-    : SetupPalette.mixValue;
+    ? setupPalette.fxValue
+    : setupPalette.mixValue;
 
 class _DestinationRow extends StatelessWidget {
   const new({required this.destination, required this.onTap});
@@ -210,8 +210,8 @@ class _DestinationRow extends StatelessWidget {
                 height: 14,
                 decoration: BoxDecoration(
                   color: available
-                      ? _colorOf(destination)
-                      : SetupPalette.knobOff,
+                      ? _colorOf(context.setupPalette, destination)
+                      : context.setupPalette.knobOff,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -226,17 +226,18 @@ class _DestinationRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: available
-                          ? SetupText.rowLabel
-                          : SetupText.rowLabel.copyWith(
-                              color: SetupPalette.muted,
-                            ),
+                          ? SetupText.rowLabel(context)
+                          : SetupText.rowLabel(context)
+                                .copyWith(color: context.setupPalette.muted),
                     ),
                     if (sub != null) ...[
                       const SizedBox(height: 3),
                       Text(
                         sub,
-                        style: SetupText.rowSub.copyWith(
-                          color: warning == null ? null : SetupPalette.amber,
+                        style: SetupText.rowSub(context).copyWith(
+                          color: warning == null
+                              ? null
+                              : context.setupPalette.amber,
                         ),
                       ),
                     ],
@@ -245,14 +246,14 @@ class _DestinationRow extends StatelessWidget {
               ),
               if (edge != null) ...[
                 const SizedBox(width: 14),
-                Text(edge, maxLines: 1, style: SetupText.rowValue),
+                Text(edge, maxLines: 1, style: SetupText.rowValue(context)),
               ],
               const SizedBox(width: 14),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -287,8 +288,8 @@ class _RangeRow extends StatelessWidget {
     final to = high / top;
     final along = this.along;
     final color = destination.available
-        ? _colorOf(destination)
-        : SetupPalette.knobOff;
+        ? _colorOf(context.setupPalette, destination)
+        : context.setupPalette.knobOff;
     return Row(
       children: [
         if (captions.low case final caption?) ...[
@@ -299,7 +300,12 @@ class _RangeRow extends StatelessWidget {
           child: along == null
               ? CustomPaint(
                   size: const Size.fromHeight(20),
-                  painter: _RangePainter(from: from, to: to, color: color),
+                  painter: _RangePainter(
+                    from: from,
+                    to: to,
+                    color: color,
+                    setupPalette: context.setupPalette,
+                  ),
                 )
               : MidiEasedPosition(
                   position: from + (to - from) * along,
@@ -310,6 +316,7 @@ class _RangeRow extends StatelessWidget {
                       to: to,
                       now: now,
                       color: color,
+                      setupPalette: context.setupPalette,
                     ),
                   ),
                 ),
@@ -336,10 +343,10 @@ class _End extends StatelessWidget {
       child: Text(
         '${caption.toUpperCase()} $value',
         maxLines: 1,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w700,
-          color: SetupPalette.caption,
+          color: context.setupPalette.caption,
           height: 1.2,
         ),
       ),
@@ -352,8 +359,11 @@ class _RangePainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.color,
+    required this.setupPalette,
     this.now,
   });
+
+  final SetupPalette setupPalette;
 
   final double from;
   final double to;
@@ -371,7 +381,7 @@ class _RangePainter extends CustomPainter {
       const Radius.circular(6),
     );
     canvas
-      ..drawRRect(bar(0, 1), Paint()..color = SetupPalette.artFaint)
+      ..drawRRect(bar(0, 1), Paint()..color = setupPalette.artFaint)
       ..drawRRect(
         bar(from, to),
         Paint()..color = color.withValues(alpha: 0.45),
@@ -401,7 +411,8 @@ class _RangePainter extends CustomPainter {
       oldDelegate.from != from ||
       oldDelegate.to != to ||
       oldDelegate.now != now ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.setupPalette != setupPalette;
 }
 
 /// "+ Add another value", as the ExternalExprSet board writes it.
@@ -425,10 +436,10 @@ class _AddRow extends StatelessWidget {
         child: Text(
           label,
           maxLines: 1,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.buttonText,
+            color: context.setupPalette.buttonText,
             height: 1.2,
           ),
         ),

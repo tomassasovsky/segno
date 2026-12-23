@@ -22,11 +22,11 @@ import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-const List<BoxShadow> _raised = [
+List<BoxShadow> _raised(BuildContext context) => [
   BoxShadow(
-    color: SoundBoardPalette.deepShadow,
+    color: context.soundBoardPalette.deepShadow,
     blurRadius: 30,
-    offset: Offset(0, 14),
+    offset: const Offset(0, 14),
   ),
 ];
 
@@ -66,17 +66,20 @@ class BoardSource extends StatelessWidget {
       height: side,
       decoration: onTap != null
           ? null
-          : const BoxDecoration(
+          : BoxDecoration(
               shape: BoxShape.circle,
-              color: SoundBoardPalette.disc,
-              boxShadow: _raised,
+              color: context.soundBoardPalette.disc,
+              boxShadow: _raised(context),
             ),
-      foregroundDecoration: const BoxDecoration(
+      foregroundDecoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
           begin: Alignment.topCenter,
-          end: Alignment(0, -0.94),
-          colors: [SoundBoardPalette.rim, SoundBoardPalette.rimClear],
+          end: const Alignment(0, -0.94),
+          colors: [
+            context.soundBoardPalette.rim,
+            context.soundBoardPalette.rimClear,
+          ],
         ),
       ),
       child: Row(
@@ -86,7 +89,7 @@ class BoardSource extends StatelessWidget {
           for (final glyph in glyphs)
             BoardGlyphView(
               glyph: glyph,
-              color: SoundBoardPalette.ink,
+              color: context.soundBoardPalette.ink,
               size: glyphs.length > 1
                   ? 52
                   : small
@@ -109,9 +112,9 @@ class BoardSource extends StatelessWidget {
               semanticLabel: label,
               borderRadius: side / 2,
               shrink: 0.95,
-              color: SoundBoardPalette.disc,
-              pressedColor: SoundBoardPalette.shelfTab,
-              shadows: _raised,
+              color: context.soundBoardPalette.disc,
+              pressedColor: context.soundBoardPalette.shelfTab,
+              shadows: _raised(context),
               into: boardBack,
               onTap: onTap,
               child: disc,
@@ -124,8 +127,8 @@ class BoardSource extends StatelessWidget {
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: SoundBoardPalette.ink,
+              style: TextStyle(
+                color: context.soundBoardPalette.ink,
                 fontSize: 28,
                 height: 1.2,
                 fontWeight: FontWeight.w600,
@@ -310,6 +313,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
                           child: CustomPaint(
                             painter: _CabinetPainter(
                               level == null ? null : level / most,
+                              soundBoardPalette: context.soundBoardPalette,
                             ),
                           ),
                         ),
@@ -322,7 +326,10 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
                                 spotPeak(levels, spot, channels: channels),
                             builder: (context, peak) => CustomPaint(
                               size: const Size(280, 262),
-                              painter: _ConePainter(peak),
+                              painter: _ConePainter(
+                                peak,
+                                soundBoardPalette: context.soundBoardPalette,
+                              ),
                             ),
                           ),
                         ),
@@ -339,12 +346,12 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
                             child: AppText(
                               boardLevelText(level),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: SoundBoardPalette.ink,
+                              style: TextStyle(
+                                color: context.soundBoardPalette.ink,
                                 fontSize: 44,
                                 height: 1.25,
                                 fontWeight: FontWeight.w700,
-                                shadows: [Shadow(blurRadius: 10)],
+                                shadows: const [Shadow(blurRadius: 10)],
                               ),
                             ),
                           ),
@@ -361,7 +368,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
               key: const Key('board_outputs'),
               semanticLabel: outputs,
               borderRadius: 32,
-              pressedColor: SoundBoardPalette.pressedSoft,
+              pressedColor: context.soundBoardPalette.pressedSoft,
               back: Duration.zero,
               onTap: widget.onOutputs,
               child: Container(
@@ -374,8 +381,8 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
                   child: AppText(
                     outputs,
                     maxLines: 1,
-                    style: const TextStyle(
-                      color: SoundBoardPalette.ink,
+                    style: TextStyle(
+                      color: context.soundBoardPalette.ink,
                       fontSize: 26,
                       fontWeight: FontWeight.w600,
                     ),
@@ -399,7 +406,9 @@ Offset _onRing(double t) {
 }
 
 class _CabinetPainter extends CustomPainter {
-  const new(this.level);
+  const new(this.level, {required this.soundBoardPalette});
+
+  final SoundBoardPalette soundBoardPalette;
 
   final double? level;
 
@@ -409,9 +418,9 @@ class _CabinetPainter extends CustomPainter {
       const Rect.fromLTWH(20, 8, 240, 246),
       const Radius.circular(26),
     );
-    canvas.drawRRect(box, Paint()..color = SoundBoardPalette.cabinet);
+    canvas.drawRRect(box, Paint()..color = soundBoardPalette.cabinet);
     final line = Paint()
-      ..color = SoundBoardPalette.grille
+      ..color = soundBoardPalette.grille
       ..strokeWidth = 2;
     for (var i = 0; i < 9; i++) {
       final y = 26.0 + i * 26;
@@ -421,10 +430,10 @@ class _CabinetPainter extends CustomPainter {
       box.deflate(0.5),
       Paint()
         ..style = PaintingStyle.stroke
-        ..color = SoundBoardPalette.cabinetEdge,
+        ..color = soundBoardPalette.cabinetEdge,
     );
     const centre = Offset(140, 128);
-    canvas.drawCircle(centre, 72, Paint()..color = SoundBoardPalette.coneRing);
+    canvas.drawCircle(centre, 72, Paint()..color = soundBoardPalette.coneRing);
     final level = this.level;
     if (level == null) return;
     final ring = Rect.fromCircle(center: centre, radius: 88);
@@ -441,25 +450,29 @@ class _CabinetPainter extends CustomPainter {
         start,
         whole,
         false,
-        stroke..color = SoundBoardPalette.track,
+        stroke..color = soundBoardPalette.track,
       )
       ..drawArc(
         ring,
         start,
         whole * shown,
         false,
-        stroke..color = SoundBoardPalette.ink,
+        stroke..color = soundBoardPalette.ink,
       )
-      ..drawCircle(_onRing(shown), 13, Paint()..color = SoundBoardPalette.ink);
+      ..drawCircle(_onRing(shown), 13, Paint()..color = soundBoardPalette.ink);
   }
 
   @override
-  bool shouldRepaint(_CabinetPainter oldDelegate) => oldDelegate.level != level;
+  bool shouldRepaint(_CabinetPainter oldDelegate) =>
+      oldDelegate.level != level ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// The cone, which moves with the sound.
 class _ConePainter extends CustomPainter {
-  const new(this.peak);
+  const new(this.peak, {required this.soundBoardPalette});
+
+  final SoundBoardPalette soundBoardPalette;
 
   final double peak;
 
@@ -468,20 +481,22 @@ class _ConePainter extends CustomPainter {
     const centre = Offset(140, 128);
     final radius = 60 + 3 * peak;
     canvas
-      ..drawCircle(centre, radius, Paint()..color = SoundBoardPalette.cone)
+      ..drawCircle(centre, radius, Paint()..color = soundBoardPalette.cone)
       ..drawCircle(
         centre,
         radius,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3
-          ..color = SoundBoardPalette.coneEdge,
+          ..color = soundBoardPalette.coneEdge,
       )
-      ..drawCircle(centre, 24, Paint()..color = SoundBoardPalette.coneCap);
+      ..drawCircle(centre, 24, Paint()..color = soundBoardPalette.coneCap);
   }
 
   @override
-  bool shouldRepaint(_ConePainter oldDelegate) => oldDelegate.peak != peak;
+  bool shouldRepaint(_ConePainter oldDelegate) =>
+      oldDelegate.peak != peak ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// The numbers of the tracks an input records into.
@@ -516,9 +531,12 @@ class BoardRecordsTo extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
         decoration: BoxDecoration(
-          color: SoundBoardPalette.pad,
+          color: context.soundBoardPalette.pad,
           borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: SoundBoardPalette.rim, width: 2),
+          border: Border.all(
+            color: context.soundBoardPalette.outline,
+            width: 2,
+          ),
         ),
         child: Column(
           spacing: 12,
@@ -529,8 +547,8 @@ class BoardRecordsTo extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: AppText(
                   context.l10n.boardRecordsTo,
-                  style: const TextStyle(
-                    color: SoundBoardPalette.muted,
+                  style: TextStyle(
+                    color: context.soundBoardPalette.muted,
                     fontSize: 24,
                     fontWeight: FontWeight.w500,
                   ),
@@ -597,11 +615,15 @@ class _TrackKey extends StatelessWidget {
       height: 68,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: on ? SoundBoardPalette.ink : SoundBoardPalette.padKey,
+        color: on
+            ? context.soundBoardPalette.ink
+            : context.soundBoardPalette.padKey,
         borderRadius: BorderRadius.circular(14),
       ),
       child: BoardTint(
-        color: on ? SoundBoardPalette.onInk : SoundBoardPalette.faint,
+        color: on
+            ? context.soundBoardPalette.onInk
+            : context.soundBoardPalette.faint,
         builder: (context, color) => AppText(
           '$number',
           style: TextStyle(
@@ -660,27 +682,29 @@ class BoardAddButton extends StatelessWidget {
       child: BoardTap(
         semanticLabel: label,
         borderRadius: alone ? 26 : 52,
-        color: alone ? SoundBoardPalette.pad : SoundBoardPalette.button,
-        pressedColor: SoundBoardPalette.buttonPressed,
+        color: alone
+            ? context.soundBoardPalette.pad
+            : context.soundBoardPalette.button,
+        pressedColor: context.soundBoardPalette.buttonPressed,
         shadows: alone
             ? const []
-            : const [
+            : [
                 BoxShadow(
-                  color: SoundBoardPalette.shadow,
+                  color: context.soundBoardPalette.shadow,
                   blurRadius: 24,
-                  offset: Offset(0, 10),
+                  offset: const Offset(0, 10),
                 ),
               ],
         back: Duration.zero,
         onTap: onTap,
         pressedChild: alone
             ? null
-            : const SizedBox.square(
+            : SizedBox.square(
                 dimension: 104,
                 child: Center(
                   child: BoardGlyphView(
                     glyph: BoardGlyph.plus,
-                    color: SoundBoardPalette.ink,
+                    color: context.soundBoardPalette.ink,
                     size: 44,
                   ),
                 ),
@@ -690,16 +714,16 @@ class BoardAddButton extends StatelessWidget {
                 width: 300,
                 height: 440,
                 child: DashedOutline(
-                  color: SoundBoardPalette.dashes,
+                  color: context.soundBoardPalette.dashes,
                   radius: 26,
                   width: 3,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     spacing: 18,
                     children: [
-                      const BoardGlyphView(
+                      BoardGlyphView(
                         glyph: BoardGlyph.plus,
-                        color: SoundBoardPalette.label,
+                        color: context.soundBoardPalette.label,
                         size: 64,
                       ),
                       Padding(
@@ -707,8 +731,8 @@ class BoardAddButton extends StatelessWidget {
                         child: AppText(
                           label,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: SoundBoardPalette.ink,
+                          style: TextStyle(
+                            color: context.soundBoardPalette.ink,
                             fontSize: 30,
                           ),
                         ),
@@ -717,12 +741,12 @@ class BoardAddButton extends StatelessWidget {
                   ),
                 ),
               )
-            : const SizedBox.square(
+            : SizedBox.square(
                 dimension: 104,
                 child: Center(
                   child: BoardGlyphView(
                     glyph: BoardGlyph.plus,
-                    color: SoundBoardPalette.label,
+                    color: context.soundBoardPalette.label,
                     size: 44,
                   ),
                 ),
@@ -802,16 +826,16 @@ class _GapButtonState extends State<_GapButton> {
             scale: _down ? 1 : 0.6,
             duration: _down ? Duration.zero : _back,
             curve: boardEase,
-            child: const DecoratedBox(
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: SoundBoardPalette.knobCap,
+                color: context.soundBoardPalette.knobCap,
                 shape: BoxShape.circle,
               ),
               child: Padding(
-                padding: EdgeInsets.all(12),
+                padding: const EdgeInsets.all(12),
                 child: BoardGlyphView(
                   glyph: BoardGlyph.plus,
-                  color: SoundBoardPalette.ink,
+                  color: context.soundBoardPalette.ink,
                   size: 38,
                 ),
               ),
@@ -936,35 +960,41 @@ class BoardInputsBox extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(30),
-            gradient: const LinearGradient(
-              colors: [SoundBoardPalette.raised, SoundBoardPalette.pad],
+            gradient: LinearGradient(
+              colors: [
+                context.soundBoardPalette.raised,
+                context.soundBoardPalette.pad,
+              ],
             ),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
-                color: SoundBoardPalette.shadow,
+                color: context.soundBoardPalette.shadow,
                 blurRadius: 34,
-                offset: Offset(0, 16),
+                offset: const Offset(0, 16),
               ),
             ],
           ),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: SoundBoardPalette.rim, width: 2),
+            border: Border.all(
+              color: context.soundBoardPalette.outline,
+              width: 2,
+            ),
           ),
           child: plan.over == 0
               ? rows
               : ShaderMask(
                   blendMode: BlendMode.dstIn,
-                  shaderCallback: (rect) => const LinearGradient(
+                  shaderCallback: (rect) => LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      SoundBoardPalette.maskOut,
-                      SoundBoardPalette.maskIn,
-                      SoundBoardPalette.maskIn,
-                      SoundBoardPalette.maskOut,
+                      context.soundBoardPalette.maskOut,
+                      context.soundBoardPalette.maskIn,
+                      context.soundBoardPalette.maskIn,
+                      context.soundBoardPalette.maskOut,
                     ],
-                    stops: [0, 0.065, 0.935, 1],
+                    stops: const [0, 0.065, 0.935, 1],
                   ).createShader(rect),
                   child: rows,
                 ),
@@ -1033,24 +1063,24 @@ class _BoxedInputState extends State<_BoxedInput> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: target
-                      ? SoundBoardPalette.sky
+                      ? context.soundBoardPalette.sky
                       : on
-                      ? SoundBoardPalette.ink
-                      : SoundBoardPalette.disc,
-                  boxShadow: const [
+                      ? context.soundBoardPalette.ink
+                      : context.soundBoardPalette.disc,
+                  boxShadow: [
                     BoxShadow(
-                      color: SoundBoardPalette.deepShadow,
+                      color: context.soundBoardPalette.deepShadow,
                       blurRadius: 22,
-                      offset: Offset(0, 10),
+                      offset: const Offset(0, 10),
                     ),
                   ],
                 ),
                 child: BoardTint(
                   color: target
-                      ? SoundBoardPalette.onSky
+                      ? context.soundBoardPalette.onSky
                       : on
-                      ? SoundBoardPalette.onInk
-                      : SoundBoardPalette.muted,
+                      ? context.soundBoardPalette.onInk
+                      : context.soundBoardPalette.muted,
                   builder: (context, color) =>
                       BoardGlyphView(glyph: glyph, size: 50, color: color),
                 ),
@@ -1065,7 +1095,9 @@ class _BoxedInputState extends State<_BoxedInput> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 230),
                   child: BoardTint(
-                    color: on ? SoundBoardPalette.ink : SoundBoardPalette.muted,
+                    color: on
+                        ? context.soundBoardPalette.ink
+                        : context.soundBoardPalette.muted,
                     builder: (context, color) => AppText(
                       name,
                       maxLines: 1,
@@ -1126,8 +1158,8 @@ class BoardOwnLabel extends StatelessWidget {
           child: AppText(
             text,
             maxLines: 1,
-            style: const TextStyle(
-              color: SoundBoardPalette.ink,
+            style: TextStyle(
+              color: context.soundBoardPalette.ink,
               fontSize: 26,
               fontWeight: FontWeight.w600,
             ),
@@ -1172,15 +1204,15 @@ class BoardLoomLabel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 22),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: SoundBoardPalette.loom,
+            color: context.soundBoardPalette.loom,
             borderRadius: BorderRadius.circular(21),
-            border: Border.all(color: SoundBoardPalette.shadow),
+            border: Border.all(color: context.soundBoardPalette.shadow),
           ),
           child: AppText(
             text,
             maxLines: 1,
-            style: const TextStyle(
-              color: SoundBoardPalette.caption,
+            style: TextStyle(
+              color: context.soundBoardPalette.caption,
               fontSize: 24,
               fontWeight: FontWeight.w600,
             ),

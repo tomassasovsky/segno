@@ -143,8 +143,8 @@ class _Head extends StatelessWidget {
           child: AppText(
             l10n.stageBackingTitle,
             maxLines: 1,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 34,
               fontWeight: FontWeight.w700,
             ),
@@ -207,8 +207,8 @@ class _Files extends StatelessWidget {
                   child: AppText(
                     l10n.stageBackingEmpty,
                     key: const Key('stage_backing_empty'),
-                    style: const TextStyle(
-                      color: StagePalette.muted,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
                       fontSize: 22,
                     ),
                   ),
@@ -229,7 +229,7 @@ class _Files extends StatelessWidget {
         ),
         AppText(
           l10n.stageBackingAddHint,
-          style: const TextStyle(color: StagePalette.muted, fontSize: 20),
+          style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
         ),
       ],
     );
@@ -283,10 +283,12 @@ class _FileRow extends StatelessWidget {
         height: _Files._row,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: loaded ? StagePanelPalette.loadedRow : null,
+          color: loaded ? context.stagePanelPalette.loadedRow : null,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: loaded ? StagePanelPalette.pillEdge : Colors.transparent,
+            color: loaded
+                ? context.stagePanelPalette.pillEdge
+                : Colors.transparent,
             width: 2,
           ),
         ),
@@ -300,7 +302,10 @@ class _FileRow extends StatelessWidget {
                     ? SizedBox.square(
                         dimension: 24,
                         child: CustomPaint(
-                          painter: StageTransportGlyph(playing: playing),
+                          painter: StageTransportGlyph(
+                            playing: playing,
+                            stagePalette: context.stagePalette,
+                          ),
                         ),
                       )
                     : selected
@@ -309,7 +314,10 @@ class _FileRow extends StatelessWidget {
                         height: 14,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: StagePalette.ink, width: 2),
+                          border: Border.all(
+                            color: context.stagePalette.ink,
+                            width: 2,
+                          ),
                         ),
                       )
                     : null,
@@ -321,7 +329,9 @@ class _FileRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: missing ? StagePanelPalette.faint : StagePalette.ink,
+                  color: missing
+                      ? context.stagePanelPalette.faint
+                      : context.stagePalette.ink,
                   fontSize: 26,
                   fontWeight: FontWeight.w600,
                 ),
@@ -330,8 +340,8 @@ class _FileRow extends StatelessWidget {
             if (missing)
               AppText(
                 l10n.stageBackingMissing.toUpperCase(),
-                style: const TextStyle(
-                  color: StagePanelPalette.faint,
+                style: TextStyle(
+                  color: context.stagePanelPalette.faint,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
@@ -340,10 +350,10 @@ class _FileRow extends StatelessWidget {
             else
               AppText(
                 _length(),
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 20,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
           ],
@@ -452,8 +462,8 @@ class _Foot extends StatelessWidget {
     ];
     return Container(
       padding: const EdgeInsets.only(top: 18),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: StagePanelPalette.rule)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.stagePanelPalette.rule)),
       ),
       child: Row(
         children: [
@@ -470,8 +480,8 @@ class _Foot extends StatelessWidget {
                       : l10n.stageBackingRoute(outputs.join(', ')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 22,
                   ),
                 ),

@@ -276,9 +276,12 @@ class _InputRow extends StatelessWidget {
           height: last ? 96 : 98,
           decoration: last
               ? null
-              : const BoxDecoration(
+              : BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                    bottom: BorderSide(
+                      color: context.setupPalette.rule,
+                      width: 2,
+                    ),
                   ),
                 ),
           padding: EdgeInsets.only(bottom: last ? 0 : 2),
@@ -288,9 +291,9 @@ class _InputRow extends StatelessWidget {
                 width: 90,
                 child: Text(
                   l10n.setupInputsIn(input + 1),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
-                    color: SetupPalette.muted,
+                    color: context.setupPalette.muted,
                     height: 1.2,
                   ),
                 ),
@@ -302,10 +305,10 @@ class _InputRow extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                     height: 1.2,
                   ),
                 ),
@@ -349,9 +352,9 @@ class _InputRow extends StatelessWidget {
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.clip,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 20,
-                                color: SetupPalette.muted,
+                                color: context.setupPalette.muted,
                                 height: 1.2,
                               ),
                             ),
@@ -372,7 +375,7 @@ class _InputRow extends StatelessWidget {
                       ),
               ),
               const SizedBox(width: 20),
-              const SizedBox(
+              SizedBox(
                 width: 40,
                 child: Align(
                   alignment: Alignment.centerLeft,
@@ -380,7 +383,7 @@ class _InputRow extends StatelessWidget {
                     SetupGlyph.chevron,
                     size: 26,
                     stroke: 2.6,
-                    color: SetupPalette.dim,
+                    color: context.setupPalette.dim,
                   ),
                 ),
               ),

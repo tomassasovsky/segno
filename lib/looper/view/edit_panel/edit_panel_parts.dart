@@ -220,15 +220,20 @@ class _EditTileState extends State<_EditTile> {
             curve: Curves.easeOut,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
-              color: StagePalette.surface,
+              color: context.stagePalette.surface,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: focused ? StagePalette.sky : StagePalette.tileEdge,
+                color: focused
+                    ? context.stagePalette.sky
+                    : context.stagePalette.tileEdge,
                 width: 2,
               ),
               boxShadow: [
                 if (focused)
-                  const BoxShadow(color: StagePalette.skyGlow, spreadRadius: 3),
+                  BoxShadow(
+                    color: context.stagePalette.skyGlow,
+                    spreadRadius: 3,
+                  ),
               ],
             ),
             child: Column(
@@ -237,8 +242,8 @@ class _EditTileState extends State<_EditTile> {
               children: [
                 FitText(
                   tile.name,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
                   ),
@@ -246,7 +251,9 @@ class _EditTileState extends State<_EditTile> {
                 FitText(
                   tile.value,
                   style: TextStyle(
-                    color: tile.off ? StagePalette.bar : StagePalette.ink,
+                    color: tile.off
+                        ? context.stagePalette.bar
+                        : context.stagePalette.ink,
                     fontSize: 36,
                     fontWeight: FontWeight.w800,
                     height: 1,
@@ -256,7 +263,9 @@ class _EditTileState extends State<_EditTile> {
                 if (tile.fraction case final fraction?)
                   _ValueBar(
                     fraction: fraction,
-                    color: focused ? StagePalette.sky : StagePalette.bar,
+                    color: focused
+                        ? context.stagePalette.sky
+                        : context.stagePalette.bar,
                   )
                 else
                   const SizedBox(height: 8),
@@ -281,7 +290,7 @@ class _ValueBar extends StatelessWidget {
     child: SizedBox(
       height: 8,
       child: ColoredBox(
-        color: StagePalette.meterTrack,
+        color: context.stagePalette.meterTrack,
         child: Align(
           alignment: Alignment.centerLeft,
           child: FractionallySizedBox(
@@ -321,26 +330,31 @@ class EncoderStrip extends StatelessWidget {
     height: 76,
     padding: const EdgeInsets.symmetric(horizontal: 18),
     decoration: BoxDecoration(
-      color: StagePalette.skyGround,
+      color: context.stagePalette.skyGround,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: StagePalette.sky, width: 2),
+      border: Border.all(color: context.stagePalette.sky, width: 2),
     ),
     child: Row(
       spacing: 18,
       children: [
         SizedBox.square(
           dimension: 44,
-          child: CustomPaint(painter: _RingPainter(fraction ?? 0)),
+          child: CustomPaint(
+            painter: _RingPainter(
+              fraction ?? 0,
+              stagePalette: context.stagePalette,
+            ),
+          ),
         ),
         AppText(
           context.l10n.editPanelEncoder,
-          style: const TextStyle(color: StagePalette.muted, fontSize: 24),
+          style: TextStyle(color: context.stagePalette.muted, fontSize: 24),
         ),
         Expanded(
           child: FitText(
             label,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 28,
               fontWeight: FontWeight.w700,
             ),
@@ -349,7 +363,7 @@ class EncoderStrip extends StatelessWidget {
         AppText(
           hint,
           maxLines: 1,
-          style: const TextStyle(color: StagePalette.muted, fontSize: 22),
+          style: TextStyle(color: context.stagePalette.muted, fontSize: 22),
         ),
       ],
     ),
@@ -357,7 +371,9 @@ class EncoderStrip extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  const new(this.fraction);
+  const new(this.fraction, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double fraction;
 
@@ -369,7 +385,7 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6
       ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(center, 17, paint..color = StagePalette.skyTrack);
+    canvas.drawCircle(center, 17, paint..color = stagePalette.skyTrack);
     final sweep = 2 * math.pi * fraction.clamp(0.0, 1.0);
     if (sweep > 0) {
       canvas.drawArc(
@@ -377,14 +393,15 @@ class _RingPainter extends CustomPainter {
         -math.pi / 2,
         sweep,
         false,
-        paint..color = StagePalette.sky,
+        paint..color = stagePalette.sky,
       );
     }
   }
 
   @override
   bool shouldRepaint(_RingPainter oldDelegate) =>
-      oldDelegate.fraction != fraction;
+      oldDelegate.fraction != fraction ||
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// The panel's tabs in their dark pill, the chosen one white.
@@ -410,7 +427,7 @@ class EditPanelTabs<T> extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(4),
     decoration: BoxDecoration(
-      color: StagePalette.well,
+      color: context.stagePalette.well,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Row(
@@ -429,14 +446,18 @@ class EditPanelTabs<T> extends StatelessWidget {
               curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
               decoration: BoxDecoration(
-                color: tab == value ? StagePalette.ink : StagePalette.clear,
+                color: tab == value
+                    ? context.stagePalette.ink
+                    : context.stagePalette.clear,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOut,
                 style: TextStyle(
-                  color: tab == value ? StagePalette.band : StagePalette.muted,
+                  color: tab == value
+                      ? context.stagePalette.band
+                      : context.stagePalette.muted,
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
                   fontFamily: SurfaceTheme.displayFont,
@@ -468,14 +489,14 @@ class EditPanelCloseButton extends StatelessWidget {
       width: 64,
       height: 64,
       decoration: BoxDecoration(
-        color: StagePalette.surface,
+        color: context.stagePalette.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StagePalette.edge, width: 2),
+        border: Border.all(color: context.stagePalette.edge, width: 2),
       ),
-      child: const Center(
+      child: Center(
         child: StageGlyphView(
           glyph: StageGlyph.close,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
           size: 28,
           stroke: 2.4,
         ),
@@ -520,8 +541,11 @@ class EditOptionRow extends StatelessWidget {
       decoration: BoxDecoration(
         border: last
             ? null
-            : const Border(
-                bottom: BorderSide(color: StagePalette.divider, width: 2),
+            : Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.divider,
+                  width: 2,
+                ),
               ),
       ),
       child: Row(
@@ -533,7 +557,9 @@ class EditOptionRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: destructive ? context.surface.rec : StagePalette.ink,
+                color: destructive
+                    ? context.surface.rec
+                    : context.stagePalette.ink,
                 fontSize: 26,
                 fontWeight: FontWeight.w600,
               ),
@@ -712,10 +738,10 @@ class EdgeFadeMask extends StatelessWidget {
         begin: across ? Alignment.centerLeft : Alignment.topCenter,
         end: across ? Alignment.centerRight : Alignment.bottomCenter,
         colors: [
-          StagePalette.ink.withValues(alpha: 1 - start),
-          StagePalette.ink,
-          StagePalette.ink,
-          StagePalette.ink.withValues(alpha: 1 - end),
+          context.stagePalette.ink.withValues(alpha: 1 - start),
+          context.stagePalette.ink,
+          context.stagePalette.ink,
+          context.stagePalette.ink.withValues(alpha: 1 - end),
         ],
         stops: [0, edge, 1 - edge, 1],
       ).createShader(bounds);

@@ -67,8 +67,8 @@ class LibraryBackupProgress extends StatelessWidget {
                   : l10n.libraryBackingUp(backup.name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 22,
                 height: 1.2,
               ),
@@ -83,8 +83,8 @@ class LibraryBackupProgress extends StatelessWidget {
               child: LinearProgressIndicator(
                 key: const Key('library_backup_bar'),
                 value: backup.fraction,
-                backgroundColor: StagePalette.edge,
-                color: StagePalette.ink,
+                backgroundColor: context.stagePalette.edge,
+                color: context.stagePalette.ink,
               ),
             ),
           ),
@@ -295,7 +295,7 @@ class LibraryBackupsPage extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: ColoredBox(
-          color: StagePalette.band,
+          color: context.stagePalette.band,
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -360,9 +360,9 @@ class LibraryBackupSection extends StatelessWidget {
       key: const Key('library_backups'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: LibraryPalette.well,
+        color: context.libraryPalette.well,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: StagePalette.bandRule, width: 2),
+        border: Border.all(color: context.stagePalette.bandRule, width: 2),
       ),
       child: switch ((readable, unusable)) {
         (true, _) => const LibraryBackupList(),
@@ -408,8 +408,8 @@ class LibraryBackupList extends StatelessWidget {
                 key: const Key('library_backups_heading'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
                   height: 1.2,
@@ -420,8 +420,8 @@ class LibraryBackupList extends StatelessWidget {
               AppText(
                 l10n.storageFreeGigabytes(free / 1000000000),
                 key: const Key('library_backups_free'),
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 20,
                   height: 1.2,
                 ),
@@ -433,8 +433,8 @@ class LibraryBackupList extends StatelessWidget {
           AppText(
             l10n.libraryBackupsEmpty,
             key: const Key('library_backups_empty'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 22,
               height: 1.4,
             ),
@@ -470,8 +470,8 @@ class LibraryBackupList extends StatelessWidget {
                 key: const Key('library_restore_line'),
                 style: TextStyle(
                   color: state.restoreError == null
-                      ? StagePalette.muted
-                      : LibraryPalette.failure,
+                      ? context.stagePalette.muted
+                      : context.libraryPalette.failure,
                   fontSize: 22,
                   height: 1.3,
                 ),
@@ -549,10 +549,14 @@ class LibraryBackupRow extends StatelessWidget {
               vertical: selected ? 9 : 10,
             ),
             decoration: BoxDecoration(
-              color: selected ? StagePalette.toast : StagePalette.sheet,
+              color: selected
+                  ? context.stagePalette.toast
+                  : context.stagePalette.sheet,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected ? StagePalette.ink : StagePalette.edge,
+                color: selected
+                    ? context.stagePalette.ink
+                    : context.stagePalette.edge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -565,8 +569,8 @@ class LibraryBackupRow extends StatelessWidget {
                   backup.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -576,8 +580,8 @@ class LibraryBackupRow extends StatelessWidget {
                   meta,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 20,
                     height: 1.2,
                   ),
@@ -665,8 +669,8 @@ class LibraryBackupNotice extends StatelessWidget {
     children: [
       AppText(
         title,
-        style: const TextStyle(
-          color: StagePalette.ink,
+        style: TextStyle(
+          color: context.stagePalette.ink,
           fontSize: 26,
           fontWeight: FontWeight.w700,
           height: 1.2,
@@ -674,8 +678,8 @@ class LibraryBackupNotice extends StatelessWidget {
       ),
       AppText(
         body,
-        style: const TextStyle(
-          color: StagePalette.muted,
+        style: TextStyle(
+          color: context.stagePalette.muted,
           fontSize: 22,
           height: 1.4,
         ),

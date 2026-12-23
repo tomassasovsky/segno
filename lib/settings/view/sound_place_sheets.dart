@@ -62,8 +62,8 @@ Future<void> _showPlacesSheet(
   required WidgetBuilder builder,
 }) => showModalBottomSheet<void>(
   context: context,
-  barrierColor: SetupPalette.bottomSheetScrim,
-  backgroundColor: StagePalette.clear,
+  barrierColor: context.setupPalette.bottomSheetScrim,
+  backgroundColor: context.stagePalette.clear,
   elevation: 0,
   enableDrag: false,
   isScrollControlled: true,
@@ -430,18 +430,20 @@ class _PlacesSheet extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
         ),
         child: Container(
           height: 620,
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(28, 28, 28, 28),
-          decoration: const BoxDecoration(
-            color: StagePalette.panel,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(top: BorderSide(color: StagePalette.edge, width: 2)),
+          decoration: BoxDecoration(
+            color: context.stagePalette.panel,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(
+              top: BorderSide(color: context.stagePalette.edge, width: 2),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -468,8 +470,8 @@ class _PlacesSheet extends StatelessWidget {
                           SoundLine(
                             [title],
                             minSize: 28,
-                            style: const TextStyle(
-                              color: StagePalette.ink,
+                            style: TextStyle(
+                              color: context.stagePalette.ink,
                               fontSize: 38,
                               fontWeight: FontWeight.w700,
                             ),
@@ -477,8 +479,8 @@ class _PlacesSheet extends StatelessWidget {
                           SoundLine(
                             [hint],
                             minSize: 20,
-                            style: const TextStyle(
-                              color: StagePalette.muted,
+                            style: TextStyle(
+                              color: context.stagePalette.muted,
                               fontSize: 24,
                             ),
                           ),
@@ -566,8 +568,8 @@ class _PlaceColumn extends StatelessWidget {
           child: SoundLine(
             [title.toUpperCase()],
             minSize: 14,
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 18,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.4,
@@ -689,15 +691,22 @@ class _PlaceTile extends StatelessWidget {
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: chosen ? StagePalette.skyGround : StagePalette.surface,
+            color: chosen
+                ? context.stagePalette.skyGround
+                : context.stagePalette.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: chosen ? StagePalette.sky : StagePalette.tileEdge,
+              color: chosen
+                  ? context.stagePalette.sky
+                  : context.stagePalette.tileEdge,
               width: 2,
             ),
             boxShadow: chosen
-                ? const [
-                    BoxShadow(color: StagePalette.skyGlow, spreadRadius: 3),
+                ? [
+                    BoxShadow(
+                      color: context.stagePalette.skyGlow,
+                      spreadRadius: 3,
+                    ),
                   ]
                 : null,
           ),
@@ -712,8 +721,8 @@ class _PlaceTile extends StatelessWidget {
                   [name],
                   minSize: 18,
                   maxLines: 2,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 25,
                     fontWeight: FontWeight.w700,
                     height: 1.1,
@@ -723,8 +732,8 @@ class _PlaceTile extends StatelessWidget {
               SoundLine(
                 effects,
                 minSize: 16,
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 20,
                   height: 1.1,
                 ),
@@ -876,11 +885,11 @@ class _PlayingLine extends StatelessWidget {
       spacing: 14,
       children: [
         if (playing)
-          const SizedBox.square(
+          SizedBox.square(
             dimension: 14,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: StagePalette.sky,
+                color: context.stagePalette.sky,
                 shape: BoxShape.circle,
               ),
             ),
@@ -889,13 +898,13 @@ class _PlayingLine extends StatelessWidget {
           child: AppText.rich(
             key: const Key('sound_sheet_status'),
             TextSpan(
-              style: const TextStyle(color: StagePalette.muted, fontSize: 26),
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
               children: [
                 TextSpan(text: sentence.first),
                 TextSpan(
                   text: sound,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -951,11 +960,11 @@ class SoundButton extends StatelessWidget {
       height: 64,
       padding: const EdgeInsets.symmetric(horizontal: 30),
       decoration: BoxDecoration(
-        color: primary ? StagePalette.ink : null,
+        color: primary ? context.stagePalette.ink : null,
         borderRadius: BorderRadius.circular(radius),
         border: primary
             ? null
-            : Border.all(color: StagePalette.sheetEdge, width: 2),
+            : Border.all(color: context.stagePalette.sheetEdge, width: 2),
       ),
       child: Center(
         widthFactor: 1,
@@ -966,10 +975,10 @@ class SoundButton extends StatelessWidget {
             maxLines: 1,
             style: TextStyle(
               color: primary
-                  ? StagePalette.ground
+                  ? context.stagePalette.ground
                   : destructive
                   ? context.surface.rec
-                  : StagePalette.soft,
+                  : context.stagePalette.soft,
               fontSize: 24,
               fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
             ),

@@ -150,16 +150,16 @@ class BoardPedalView extends StatelessWidget {
                           right: body,
                           top: 40,
                           bottom: 10,
-                          child: const DecoratedBox(
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.all(
+                              borderRadius: const BorderRadius.all(
                                 Radius.circular(40),
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: SoundBoardPalette.pedalShadow,
+                                  color: context.soundBoardPalette.pedalShadow,
                                   blurRadius: 80,
-                                  offset: Offset(0, 80),
+                                  offset: const Offset(0, 80),
                                 ),
                               ],
                             ),
@@ -169,17 +169,23 @@ class BoardPedalView extends StatelessWidget {
                       Positioned(
                         left: body - 28,
                         top: jack,
-                        child: const CustomPaint(
-                          size: Size(30, 60),
-                          painter: BoardSocketPainter(right: false),
+                        child: CustomPaint(
+                          size: const Size(30, 60),
+                          painter: BoardSocketPainter(
+                            right: false,
+                            soundBoardPalette: context.soundBoardPalette,
+                          ),
                         ),
                       ),
                       Positioned(
                         left: size.width - body - 2,
                         top: jack,
-                        child: const CustomPaint(
-                          size: Size(30, 60),
-                          painter: BoardSocketPainter(right: true),
+                        child: CustomPaint(
+                          size: const Size(30, 60),
+                          painter: BoardSocketPainter(
+                            right: true,
+                            soundBoardPalette: context.soundBoardPalette,
+                          ),
                         ),
                       ),
                     ],
@@ -211,9 +217,9 @@ class BoardPedalArt extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: SoundBoardPalette.cabinet,
+          color: context.soundBoardPalette.cabinet,
           borderRadius: BorderRadius.circular(34),
-          border: Border.all(color: SoundBoardPalette.dashes, width: 3),
+          border: Border.all(color: context.soundBoardPalette.dashes, width: 3),
         ),
         child: Padding(
           padding: const EdgeInsets.all(30),
@@ -223,8 +229,8 @@ class BoardPedalArt extends StatelessWidget {
               textAlign: TextAlign.center,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: SoundBoardPalette.ink,
+              style: TextStyle(
+                color: context.soundBoardPalette.ink,
                 fontSize: 48,
                 fontWeight: FontWeight.w700,
               ),

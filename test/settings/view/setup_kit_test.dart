@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/theme/app_theme.dart';
 
 void main() {
   group('SetupFocusable pressed feedback', () {
     Future<void> pump(WidgetTester tester, {VoidCallback? onTap}) =>
         tester.pumpWidget(
           MaterialApp(
+            theme: AppTheme.neon,
             home: Scaffold(
               body: Center(
                 child: SetupButton(
@@ -92,6 +94,7 @@ void main() {
     setUp(() => calls = []);
 
     Widget slider({Key? key}) => MaterialApp(
+      theme: AppTheme.neon,
       home: Scaffold(
         body: Center(
           child: SizedBox(

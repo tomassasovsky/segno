@@ -244,7 +244,7 @@ class _OnScreenKeyboardHostState extends State<OnScreenKeyboardHost> {
               skipTraversal: true,
               child: Material(
                 key: const Key('onScreenKeyboard'),
-                color: SetupPalette.sheet,
+                color: context.setupPalette.sheet,
                 child: SafeArea(
                   top: false,
                   child: SizedBox(

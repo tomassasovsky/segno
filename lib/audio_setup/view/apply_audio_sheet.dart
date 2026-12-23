@@ -135,7 +135,7 @@ class ApplyAudioSheet extends StatelessWidget {
             ),
           AppText(
             l10n.audioApplyBody,
-            style: const TextStyle(color: StagePalette.muted, fontSize: 26),
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
           ),
         ],
       ),
@@ -154,16 +154,16 @@ class _ChangeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bold = TextStyle(
-      color: StagePalette.ink,
+    final bold = TextStyle(
+      color: context.stagePalette.ink,
       fontSize: 26,
       fontWeight: FontWeight.w700,
     );
     return Container(
       height: 76,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: SystemPalette.sheetRule, width: 2),
+          bottom: BorderSide(color: context.systemPalette.sheetRule, width: 2),
         ),
       ),
       child: Row(
@@ -184,15 +184,18 @@ class _ChangeRow extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: _valueWidth),
             child: AppText(
               change.was,
-              style: const TextStyle(color: SystemPalette.faint, fontSize: 26),
+              style: TextStyle(
+                color: context.systemPalette.faint,
+                fontSize: 26,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SystemGlyphIcon(
+          SystemGlyphIcon(
             SystemGlyph.arrow,
             size: 28,
-            color: StagePalette.muted,
+            color: context.stagePalette.muted,
           ),
           ConstrainedBox(
             constraints: const BoxConstraints(

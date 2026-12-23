@@ -75,10 +75,10 @@ void main() {
       tester,
       BlocProvider.value(
         value: power,
-        child: const ColoredBox(
-          key: Key('power_ground'),
-          color: SystemPalette.ground,
-          child: SizedBox.expand(),
+        child: ColoredBox(
+          key: const Key('power_ground'),
+          color: SystemPalette.standard.ground,
+          child: const SizedBox.expand(),
         ),
       ),
     );
@@ -140,10 +140,10 @@ void main() {
       tester,
       BlocProvider.value(
         value: power,
-        child: const ColoredBox(
-          key: Key('power_ground'),
-          color: SystemPalette.ground,
-          child: SizedBox.expand(),
+        child: ColoredBox(
+          key: const Key('power_ground'),
+          color: SystemPalette.standard.ground,
+          child: const SizedBox.expand(),
         ),
       ),
     );

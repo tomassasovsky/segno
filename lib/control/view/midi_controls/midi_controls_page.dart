@@ -1196,10 +1196,10 @@ class _ListBody extends StatelessWidget {
                   // The rows start 14 under the head, as the block's gap.
                   padding: const EdgeInsets.only(top: 14),
                   child: !loaded
-                      ? const Center(
+                      ? Center(
                           child: CircularProgressIndicator(
-                            key: Key('midi_loading'),
-                            color: SetupPalette.ink,
+                            key: const Key('midi_loading'),
+                            color: context.setupPalette.ink,
                           ),
                         )
                       : unavailable
@@ -1210,9 +1210,8 @@ class _ListBody extends StatelessWidget {
                               l10n.midiConfigurationUnavailable,
                               key: const Key('midi_configuration_unavailable'),
                               textAlign: TextAlign.center,
-                              style: SetupText.rowLabel.copyWith(
-                                color: SetupPalette.amber,
-                              ),
+                              style: SetupText.rowLabel(context)
+                                  .copyWith(color: context.setupPalette.amber),
                             ),
                             const SizedBox(height: 18),
                             SetupButton(
@@ -1227,7 +1226,7 @@ class _ListBody extends StatelessWidget {
                           child: Text(
                             l10n.midiNoMappings,
                             key: const Key('midi_no_mappings'),
-                            style: SetupText.rowValue,
+                            style: SetupText.rowValue(context),
                           ),
                         )
                       : MidiMappingRows(
@@ -1398,7 +1397,8 @@ class _Notice extends StatelessWidget {
     liveRegion: true,
     child: Text(
       text,
-      style: SetupText.help.copyWith(color: SetupPalette.amber),
+      style: SetupText.help(context)
+          .copyWith(color: context.setupPalette.amber),
     ),
   );
 }

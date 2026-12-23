@@ -195,7 +195,11 @@ class _FxChain extends StatelessWidget {
       spacing: _gap,
       children: [
         if (effects.isEmpty)
-          FootSoft(l10n.footFxNoEffects, size: 26, colour: StagePalette.muted)
+          FootSoft(
+            l10n.footFxNoEffects,
+            size: 26,
+            colour: context.stagePalette.muted,
+          )
         else
           FootStateStrip((
             words: pedal.chainOn ? l10n.footFxChainOn : l10n.footFxChainOff,
@@ -214,7 +218,7 @@ class _FxChain extends StatelessWidget {
               l10n.footFxMore(more),
               key: const Key('foot_fx_more'),
               size: 24,
-              colour: StagePalette.muted,
+              colour: context.stagePalette.muted,
               maxLines: 1,
             ),
           ),
@@ -259,7 +263,7 @@ class _DrivenTarget extends StatelessWidget {
             child: FootSoft(
               place,
               size: 24,
-              colour: StagePalette.muted,
+              colour: context.stagePalette.muted,
               maxLines: 1,
             ),
           ),
@@ -344,10 +348,10 @@ class _EffectRow extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.end,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 24,
                   height: 1.2,
-                  color: StagePalette.muted,
+                  color: context.stagePalette.muted,
                 ),
               ),
             ),
@@ -369,9 +373,9 @@ class _NoArt extends StatelessWidget {
       width: 48,
       height: 76,
       decoration: BoxDecoration(
-        color: StagePalette.tile,
+        color: context.stagePalette.tile,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: StagePalette.edge, width: 2),
+        border: Border.all(color: context.stagePalette.edge, width: 2),
       ),
     ),
   );

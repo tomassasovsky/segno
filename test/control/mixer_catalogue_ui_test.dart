@@ -8,6 +8,8 @@ import 'package:segno/control/view/midi_controls/midi_destination_view.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../helpers/standard_palettes.dart';
+
 void main() {
   Future<void> pumpPanel(WidgetTester tester, Widget child) async {
     tester.view
@@ -21,6 +23,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

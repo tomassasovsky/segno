@@ -101,7 +101,7 @@ class _AudioInterfacePageState extends State<AudioInterfacePage> {
                   Expanded(
                     child: Text(
                       l10n.audioChooseFoot,
-                      style: SetupText.help.copyWith(fontSize: 21),
+                      style: SetupText.help(context).copyWith(fontSize: 21),
                     ),
                   ),
                   const SizedBox(width: 24),

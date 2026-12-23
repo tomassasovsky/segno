@@ -218,8 +218,8 @@ class LoopModePicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fill = selected
-        ? SetupPalette.loopModePicture
-        : SetupPalette.trackFill;
+        ? context.setupPalette.loopModePicture
+        : context.setupPalette.trackFill;
     return SizedBox(
       width: 180,
       height: 62,
@@ -590,9 +590,9 @@ class _LoopModeSheetState extends State<LoopModeSheet> {
                   child: Text(
                     copy.body,
                     key: const Key('loop_mode_panel_body'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 23,
-                      color: SetupPalette.muted,
+                      color: context.setupPalette.muted,
                       height: 1.45,
                     ),
                   ),
@@ -696,7 +696,7 @@ class _LengthRow extends StatelessWidget {
         ? l10n.loopModeLengthSeconds(seconds.toStringAsFixed(1))
         : '';
     final text = TextStyle(
-      color: clears ? SetupPalette.ink : SetupPalette.muted,
+      color: clears ? context.setupPalette.ink : context.setupPalette.muted,
       fontSize: height < 40 ? 20 : 22,
       fontWeight: clears ? FontWeight.w700 : FontWeight.w400,
       height: 1,
@@ -727,10 +727,13 @@ class _LengthRow extends StatelessWidget {
                   heightFactor: 1,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: clears ? null : SetupPalette.trackFill,
+                      color: clears ? null : context.setupPalette.trackFill,
                       borderRadius: BorderRadius.circular(4),
                       border: clears
-                          ? Border.all(color: SetupPalette.ink, width: 2)
+                          ? Border.all(
+                              color: context.setupPalette.ink,
+                              width: 2,
+                            )
                           : null,
                     ),
                   ),
@@ -789,7 +792,9 @@ class _TrackChips extends StatelessWidget {
                 width: width,
                 child: _TrackChip(
                   key: Key('loop_mode_chip_$channel'),
-                  dot: capturing ? SetupPalette.red : SetupPalette.ink,
+                  dot: capturing
+                      ? context.setupPalette.red
+                      : context.setupPalette.ink,
                   label: _label(
                     l10n,
                     _trackName(names, channel),
@@ -829,9 +834,9 @@ class _TrackChip extends StatelessWidget {
     height: 58,
     padding: const EdgeInsets.symmetric(horizontal: 20),
     decoration: BoxDecoration(
-      color: SetupPalette.option,
+      color: context.setupPalette.option,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: SetupPalette.line, width: 2),
+      border: Border.all(color: context.setupPalette.line, width: 2),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -847,7 +852,7 @@ class _TrackChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: SetupText.rowLabel,
+            style: SetupText.rowLabel(context),
           ),
         ),
       ],

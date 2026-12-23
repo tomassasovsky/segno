@@ -53,9 +53,9 @@ class FxRackOptions extends StatelessWidget {
     final l10n = context.l10n;
     final fx = context.read<FxCubit>();
     final rack = group.rack!;
-    const chevron = StageGlyphView(
+    final chevron = StageGlyphView(
       glyph: StageGlyph.chevron,
-      color: StagePalette.faintText,
+      color: context.stagePalette.faintText,
       size: 24,
     );
     return Stack(
@@ -66,13 +66,16 @@ class FxRackOptions extends StatelessWidget {
           width: width,
           padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
           decoration: BoxDecoration(
-            color: StagePalette.popover,
+            color: context.stagePalette.popover,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: StagePalette.popoverEdge, width: 2),
-            boxShadow: const [
+            border: Border.all(
+              color: context.stagePalette.popoverEdge,
+              width: 2,
+            ),
+            boxShadow: [
               BoxShadow(
-                color: StagePalette.softShadow,
-                offset: Offset(0, 12),
+                color: context.stagePalette.softShadow,
+                offset: const Offset(0, 12),
                 blurRadius: 36,
               ),
             ],
@@ -141,11 +144,17 @@ class FxRackOptions extends StatelessWidget {
               child: Container(
                 width: 30,
                 height: 30,
-                decoration: const BoxDecoration(
-                  color: StagePalette.popover,
+                decoration: BoxDecoration(
+                  color: context.stagePalette.popover,
                   border: Border(
-                    left: BorderSide(color: StagePalette.popoverEdge, width: 2),
-                    top: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                    left: BorderSide(
+                      color: context.stagePalette.popoverEdge,
+                      width: 2,
+                    ),
+                    top: BorderSide(
+                      color: context.stagePalette.popoverEdge,
+                      width: 2,
+                    ),
                   ),
                 ),
               ),

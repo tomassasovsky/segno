@@ -598,7 +598,7 @@ class _LoopSliderState extends State<LoopSlider> {
                     height: widget.trackHeight,
                     decoration: BoxDecoration(
                       color: board
-                          ? StagePalette.tile
+                          ? context.stagePalette.tile
                           : panel
                           ? surface.panelSliderGround
                           : surface.surface,
@@ -626,7 +626,7 @@ class _LoopSliderState extends State<LoopSlider> {
                               (width - 2) * (clamped - widget.fillFrom).abs(),
                           child: ColoredBox(
                             color: board
-                                ? StagePalette.sliderFill
+                                ? context.stagePalette.sliderFill
                                 : panel
                                 ? surface.panelSliderFill
                                 : surface.controlStrong,
@@ -641,7 +641,7 @@ class _LoopSliderState extends State<LoopSlider> {
                           width: board ? 4 : 2,
                           child: ColoredBox(
                             color: board
-                                ? StagePalette.ink
+                                ? context.stagePalette.ink
                                 : panel
                                 ? surface.panelSliderEdge
                                 : surface.textSecondary,

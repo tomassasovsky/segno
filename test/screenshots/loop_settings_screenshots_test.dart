@@ -25,6 +25,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -387,6 +388,7 @@ void main() {
               fontFamily: SurfaceTheme.displayFont,
               splashFactory: NoSplash.splashFactory,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 SpacingTheme.standard,
                 NoticeTheme.standard,

@@ -421,7 +421,7 @@ class _ThisVersion extends StatelessWidget {
                       title,
                       key: const Key('updates_status_title'),
                       textAlign: TextAlign.center,
-                      style: SetupText.blockTitle,
+                      style: SetupText.blockTitle(context),
                     ),
                     const SizedBox(height: 8),
                   ],
@@ -444,7 +444,9 @@ class _ThisVersion extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 24,
                           height: 1.3,
-                          color: failed ? SetupPalette.red : SetupPalette.muted,
+                          color: failed
+                              ? context.setupPalette.red
+                              : context.setupPalette.muted,
                         ),
                       ),
                     ),
@@ -523,9 +525,9 @@ class _StatusMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (color, glyph) = switch (mark) {
-      _Mark.upToDate => (SetupPalette.green, SetupGlyph.tick),
-      _Mark.download => (SetupPalette.ink, SetupGlyph.download),
-      _Mark.failed => (SetupPalette.red, SetupGlyph.alert),
+      _Mark.upToDate => (context.setupPalette.green, SetupGlyph.tick),
+      _Mark.download => (context.setupPalette.ink, SetupGlyph.download),
+      _Mark.failed => (context.setupPalette.red, SetupGlyph.alert),
     };
     return Container(
       key: Key('updates_mark_${mark.name}'),
@@ -562,14 +564,14 @@ class _ProgressBar extends StatelessWidget {
               child: SizedBox(
                 height: 12,
                 child: ColoredBox(
-                  color: SetupPalette.track,
+                  color: context.setupPalette.track,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: FractionallySizedBox(
                       key: const Key('updates_progress'),
                       widthFactor: progress.clamp(0.0, 1.0),
                       heightFactor: 1,
-                      child: const ColoredBox(color: SetupPalette.ink),
+                      child: ColoredBox(color: context.setupPalette.ink),
                     ),
                   ),
                 ),

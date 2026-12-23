@@ -120,7 +120,7 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
           ..pop();
       },
       child: Scaffold(
-        backgroundColor: StagePalette.editor,
+        backgroundColor: context.stagePalette.editor,
         body: EditorEncoderScope(
           encoder: _encoder,
           child: Actions(
@@ -297,14 +297,14 @@ class _Header extends StatelessWidget {
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: pressed ? StagePalette.buttonPressed : null,
+                color: pressed ? context.stagePalette.buttonPressed : null,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: StagePalette.edge, width: 2),
+                border: Border.all(color: context.stagePalette.edge, width: 2),
               ),
-              child: const Center(
+              child: Center(
                 child: BoardGlyphView(
                   glyph: BoardGlyph.back,
-                  color: StagePalette.ink,
+                  color: context.stagePalette.ink,
                   size: 28,
                 ),
               ),
@@ -327,7 +327,9 @@ class _Header extends StatelessWidget {
                   subtitle,
                   key: const Key('editor_subtitle'),
                   size: 20,
-                  color: warning ? StagePalette.record : StagePalette.muted,
+                  color: warning
+                      ? context.stagePalette.record
+                      : context.stagePalette.muted,
                 ),
               ],
             ),
@@ -362,7 +364,9 @@ class _Header extends StatelessWidget {
                             : l10n.deviceEditorMoreSettings,
                         size: 22,
                         weight: FontWeight.w700,
-                        color: more ? StagePalette.ink : StagePalette.buttonInk,
+                        color: more
+                            ? context.stagePalette.ink
+                            : context.stagePalette.buttonInk,
                       ),
                     ),
                   ),
@@ -433,7 +437,7 @@ class _TabsState extends State<_Tabs> {
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: StagePalette.block,
+        color: context.stagePalette.block,
         borderRadius: BorderRadius.circular(16),
       ),
       child: SingleChildScrollView(
@@ -460,9 +464,9 @@ class _TabsState extends State<_Tabs> {
                   ),
                   decoration: BoxDecoration(
                     color: i == widget.selected
-                        ? StagePalette.ink
+                        ? context.stagePalette.ink
                         : pressed
-                        ? StagePalette.buttonPressed
+                        ? context.stagePalette.buttonPressed
                         : null,
                     borderRadius: BorderRadius.circular(11),
                   ),
@@ -471,8 +475,8 @@ class _TabsState extends State<_Tabs> {
                     size: 24,
                     weight: FontWeight.w800,
                     color: i == widget.selected
-                        ? StagePalette.band
-                        : StagePalette.muted,
+                        ? context.stagePalette.band
+                        : context.stagePalette.muted,
                   ),
                 ),
               ),
@@ -649,9 +653,9 @@ class _EncoderStrip extends StatelessWidget {
       height: 72,
       padding: const EdgeInsets.symmetric(horizontal: 18),
       decoration: BoxDecoration(
-        color: StagePalette.focusFill,
+        color: context.stagePalette.focusFill,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StagePalette.accent, width: 2),
+        border: Border.all(color: context.stagePalette.accent, width: 2),
       ),
       child: Row(
         spacing: 18,
@@ -661,13 +665,14 @@ class _EncoderStrip extends StatelessWidget {
             child: CustomPaint(
               painter: _RingPainter(
                 target == null ? 0 : target.positionOf(state),
+                stagePalette: context.stagePalette,
               ),
             ),
           ),
           BoardText(
             l10n.deviceEditorEncoder,
             size: 24,
-            color: StagePalette.muted,
+            color: context.stagePalette.muted,
           ),
           Flexible(
             child: BoardText(
@@ -675,7 +680,9 @@ class _EncoderStrip extends StatelessWidget {
               key: const Key('editor_feedback'),
               size: 28,
               weight: FontWeight.w700,
-              color: target == null ? StagePalette.muted : StagePalette.ink,
+              color: target == null
+                  ? context.stagePalette.muted
+                  : context.stagePalette.ink,
             ),
           ),
           Expanded(
@@ -683,7 +690,7 @@ class _EncoderStrip extends StatelessWidget {
               hint,
               key: const Key('editor_reasons'),
               size: 22,
-              color: StagePalette.muted,
+              color: context.stagePalette.muted,
               align: TextAlign.end,
             ),
           ),
@@ -705,7 +712,9 @@ class _EncoderStrip extends StatelessWidget {
 
 /// The encoder's ring: a 6 px track with the arc to [position].
 class _RingPainter extends CustomPainter {
-  const new(this.position);
+  const new(this.position, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double position;
 
@@ -716,7 +725,7 @@ class _RingPainter extends CustomPainter {
       rect.center,
       17,
       Paint()
-        ..color = StagePalette.focusTrack
+        ..color = stagePalette.focusTrack
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6,
     );
@@ -727,7 +736,7 @@ class _RingPainter extends CustomPainter {
       2 * math.pi * position.clamp(0.0, 1.0),
       false,
       Paint()
-        ..color = StagePalette.accent
+        ..color = stagePalette.accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
         ..strokeCap = StrokeCap.round,
@@ -735,5 +744,6 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.position != position;
+  bool shouldRepaint(_RingPainter old) =>
+      old.position != position || old.stagePalette != stagePalette;
 }

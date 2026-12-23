@@ -130,11 +130,11 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                     selected: package == picked,
                     minHeight: 104,
                     labelSize: 30,
-                    leading: const SetupGlyphIcon(
+                    leading: SetupGlyphIcon(
                       SetupGlyph.usb,
                       size: 32,
                       stroke: 2.2,
-                      color: SetupPalette.muted,
+                      color: context.setupPalette.muted,
                     ),
                     // While a package copies or installs only it stays lit.
                     onTap: !installs(package) || (locked && package != picked)
@@ -155,11 +155,11 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                           Text(
                             line,
                             key: const Key('usb_update_line'),
-                            style: SetupText.help.copyWith(
+                            style: SetupText.help(context).copyWith(
                               fontSize: 21,
                               color: problem
-                                  ? SetupPalette.amber
-                                  : SetupPalette.muted,
+                                  ? context.setupPalette.amber
+                                  : context.setupPalette.muted,
                             ),
                           ),
                           if (working) ...[
@@ -172,8 +172,8 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                                 // The copy cannot say how far it is; the
                                 // install can.
                                 value: copying ? null : state.progress,
-                                color: SetupPalette.ink,
-                                backgroundColor: SetupPalette.track,
+                                color: context.setupPalette.ink,
+                                backgroundColor: context.setupPalette.track,
                               ),
                             ),
                           ],

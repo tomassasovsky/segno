@@ -163,11 +163,11 @@ class _Reading extends StatelessWidget {
         : '${pitch.cents < 0 ? l10n.footTunerFlat : l10n.footTunerSharp}'
               ' · ${l10n.footTunerCents('${pitch.cents.abs().round()}')}';
     final noteColour = pitch != null && tuner.isStale
-        ? StagePalette.dim
-        : StagePalette.ink;
+        ? context.stagePalette.dim
+        : context.stagePalette.ink;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: StagePalette.column,
+        color: context.stagePalette.column,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Stack(
@@ -185,7 +185,7 @@ class _Reading extends StatelessWidget {
                       text:
                           '$source · '
                           '${l10n.inputChannelLabel(projection.source + 1)}',
-                      style: const TextStyle(color: StagePalette.ink),
+                      style: TextStyle(color: context.stagePalette.ink),
                     ),
                     TextSpan(
                       text: projection.muted
@@ -197,7 +197,7 @@ class _Reading extends StatelessWidget {
                 key: const Key('foot_tuner_source_status'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 20, color: StagePalette.dim),
+                style: TextStyle(fontSize: 20, color: context.stagePalette.dim),
               ),
             ),
           PositionedDirectional(
@@ -217,11 +217,14 @@ class _Reading extends StatelessWidget {
                         text:
                             '${projection.referenceHz} '
                             '${l10n.footTunerHzUnit}',
-                        style: const TextStyle(color: StagePalette.ink),
+                        style: TextStyle(color: context.stagePalette.ink),
                       ),
                     ],
                   ),
-                  style: const TextStyle(fontSize: 20, color: StagePalette.dim),
+                  style: TextStyle(
+                    fontSize: 20,
+                    color: context.stagePalette.dim,
+                  ),
                 ),
               ),
             ),
@@ -252,9 +255,9 @@ class _Reading extends StatelessWidget {
                       AppText(
                         '${pitch.octave}',
                         key: const Key('foot_tuner_octave'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 56,
-                          color: StagePalette.dim,
+                          color: context.stagePalette.dim,
                         ),
                       ),
                   ],
@@ -305,7 +308,9 @@ class _Needle extends StatelessWidget {
               width: 2,
               height: tick % 5 == 0 ? 80 : 40,
               child: ColoredBox(
-                color: tick == 10 ? StagePalette.dim : StagePalette.tickOn,
+                color: tick == 10
+                    ? context.stagePalette.dim
+                    : context.stagePalette.tickOn,
               ),
             ),
           Positioned(
@@ -316,7 +321,10 @@ class _Needle extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(width: 2, color: StagePalette.tickOn),
+                border: Border.all(
+                  width: 2,
+                  color: context.stagePalette.tickOn,
+                ),
               ),
             ),
           ),
@@ -329,10 +337,10 @@ class _Needle extends StatelessWidget {
               top: 0,
               width: 6,
               height: height,
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: StagePalette.ink,
-                  borderRadius: BorderRadius.all(Radius.circular(3)),
+                  color: context.stagePalette.ink,
+                  borderRadius: const BorderRadius.all(Radius.circular(3)),
                 ),
               ),
             ),
@@ -380,11 +388,11 @@ class _InputColumn extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
         decoration: BoxDecoration(
-          color: StagePalette.column,
+          color: context.stagePalette.column,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             width: 2,
-            color: tuned ? StagePalette.muted : Colors.transparent,
+            color: tuned ? context.stagePalette.muted : Colors.transparent,
           ),
         ),
         child: Column(
@@ -394,18 +402,18 @@ class _InputColumn extends StatelessWidget {
             AppText(
               l10n.footTunerInputsOne(number).toUpperCase(),
               maxLines: 1,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 1.4,
-                color: StagePalette.faint,
+                color: context.stagePalette.faint,
               ),
             ),
             Expanded(
               child: input == null
                   ? FootSoft(
                       l10n.footTunerNoInput,
-                      colour: StagePalette.faint,
+                      colour: context.stagePalette.faint,
                       maxLines: 2,
                     )
                   : Align(
@@ -413,7 +421,9 @@ class _InputColumn extends StatelessWidget {
                       child: FootFigure(
                         text: name!,
                         size: 40,
-                        colour: tuned ? StagePalette.ink : StagePalette.muted,
+                        colour: tuned
+                            ? context.stagePalette.ink
+                            : context.stagePalette.muted,
                         sub: [
                           l10n.inputChannelLabel(input + 1),
                           if (tuned) l10n.footTunerTuningNow,

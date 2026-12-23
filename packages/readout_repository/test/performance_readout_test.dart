@@ -130,6 +130,13 @@ void main() {
       );
     });
 
+    test('High contrast crosses the channel; a sender without it means '
+        'standard', () {
+      const readout = PerformanceReadout(highContrast: true);
+      expect(PerformanceReadout.fromMap(readout.toMap()), readout);
+      expect(PerformanceReadout.fromMap(const {}).highContrast, isFalse);
+    });
+
     test('a garbled dim reads as none', () {
       expect(PerformanceReadout.fromMap(const {'dimmed': 1}).dimmed, isFalse);
     });

@@ -287,7 +287,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                       onTap: _close,
                       child: FadeTransition(
                         opacity: _eased,
-                        child: const Align(
+                        child: Align(
                           alignment: Alignment.bottomCenter,
                           child: SizedBox(
                             height: 260,
@@ -298,8 +298,8 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    StagePalette.panelFadeTop,
-                                    StagePalette.panelFadeBottom,
+                                    context.stagePalette.panelFadeTop,
+                                    context.stagePalette.panelFadeBottom,
                                   ],
                                 ),
                               ),

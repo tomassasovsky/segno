@@ -85,8 +85,8 @@ class StageCountInBeats extends StatelessWidget {
                       AppText(
                         context.l10n.loopTempoCountIn.toUpperCase(),
                         maxLines: 1,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontFamily: SurfaceTheme.displayFont,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -118,10 +118,10 @@ class _Beat extends StatelessWidget {
     height: 22,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: lit ? StagePalette.ink : null,
+      color: lit ? context.stagePalette.ink : null,
       border: lit
           ? null
-          : Border.all(color: StagePanelPalette.beatEdge, width: 2),
+          : Border.all(color: context.stagePanelPalette.beatEdge, width: 2),
     ),
   );
 }
@@ -503,12 +503,12 @@ class _TimerPill extends StatelessWidget {
     final saving = face == _RecFace.saving;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final ease = reduced ? Duration.zero : StageMorph.duration;
-    const figure = TextStyle(
+    final figure = TextStyle(
       fontFamily: SurfaceTheme.displayFont,
-      color: StagePalette.ink,
+      color: context.stagePalette.ink,
       fontSize: 30,
       fontWeight: FontWeight.w600,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
     final contents = saving
         ? Row(
@@ -516,7 +516,10 @@ class _TimerPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: _gap - _TimerWord.tracking,
             children: [
-              _TimerWord(l10n.stageSavingLabel, color: StagePalette.muted),
+              _TimerWord(
+                l10n.stageSavingLabel,
+                color: context.stagePalette.muted,
+              ),
               _SavingPercent(shown: shown, style: figure),
             ],
           )
@@ -525,11 +528,11 @@ class _TimerPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
-              const SizedBox.square(
+              SizedBox.square(
                 dimension: 14,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: StagePalette.record,
+                    color: context.stagePalette.record,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -538,7 +541,7 @@ class _TimerPill extends StatelessWidget {
                 face == _RecFace.recording
                     ? l10n.stageRecLabel
                     : l10n.stageSavingLabel,
-                color: StagePalette.record,
+                color: context.stagePalette.record,
               ),
               AppText(
                 time,
@@ -559,10 +562,14 @@ class _TimerPill extends StatelessWidget {
         height: 60,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: saving ? Colors.transparent : StagePanelPalette.recTint,
+          color: saving
+              ? Colors.transparent
+              : context.stagePanelPalette.recTint,
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
-            color: saving ? StagePanelPalette.pillEdge : StagePalette.record,
+            color: saving
+                ? context.stagePanelPalette.pillEdge
+                : context.stagePalette.record,
             width: _edge,
           ),
         ),
@@ -582,8 +589,8 @@ class _TimerPill extends StatelessWidget {
                       heightFactor: 1,
                       child: child,
                     ),
-                    child: const ColoredBox(
-                      color: StagePanelPalette.savingFill,
+                    child: ColoredBox(
+                      color: context.stagePanelPalette.savingFill,
                     ),
                   ),
                 ),
@@ -634,7 +641,10 @@ class _FillPill extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: padding),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: StagePanelPalette.pillEdge, width: edge),
+        border: Border.all(
+          color: context.stagePanelPalette.pillEdge,
+          width: edge,
+        ),
         gradient: LinearGradient(
           colors: [fill, fill, Colors.transparent, Colors.transparent],
           stops: [0, at, at, 1],
@@ -681,18 +691,18 @@ class StageBackingPill extends StatefulWidget {
   static const double _spacing = 14;
   static const double _glyph = 20;
 
-  static const TextStyle _nameStyle = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _nameStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontFamily: SurfaceTheme.displayFont,
     fontSize: 24,
     fontWeight: FontWeight.w600,
   );
 
-  static const TextStyle _timeStyle = TextStyle(
-    color: StagePalette.muted,
+  static TextStyle _timeStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.muted,
     fontFamily: SurfaceTheme.displayFont,
     fontSize: 22,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
 
   static _Backing _of(BuildContext context) =>
@@ -716,13 +726,17 @@ class StageBackingPill extends StatefulWidget {
     if (name == null) return null;
     final nameRoom = math.min(
       nameWidth,
-      noticeTextWidth(context, name, _nameStyle).ceilToDouble(),
+      noticeTextWidth(context, name, _nameStyle(context)).ceilToDouble(),
     );
     const mark = 2 * (_pad + _FillPill.edge) + _glyph + StageBandStatus.gap;
     final timed =
         mark +
         _spacing +
-        noticeTextWidth(context, _timeOf(backing), _timeStyle).ceilToDouble();
+        noticeTextWidth(
+          context,
+          _timeOf(backing),
+          _timeStyle(context),
+        ).ceilToDouble();
     return (
       full: timed + _spacing + nameRoom,
       named: timed + _spacing + math.min(nameRoom, _leastName),
@@ -760,7 +774,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
                 fraction: length > Duration.zero
                     ? backing.at.inMilliseconds / length.inMilliseconds
                     : 0,
-                fill: StagePanelPalette.backingFill,
+                fill: context.stagePanelPalette.backingFill,
                 padding: StageBackingPill._pad,
                 child: _BackingContents(backing: backing, name: name),
               ),
@@ -783,7 +797,7 @@ class _BackingContents extends StatelessWidget {
     final timed =
         StageBackingPill._glyph +
         StageBackingPill._spacing +
-        noticeTextWidth(context, time, StageBackingPill._timeStyle);
+        noticeTextWidth(context, time, StageBackingPill._timeStyle(context));
     return LayoutBuilder(
       builder: (context, box) => Row(
         mainAxisSize: MainAxisSize.min,
@@ -791,7 +805,10 @@ class _BackingContents extends StatelessWidget {
           SizedBox.square(
             dimension: StageBackingPill._glyph,
             child: CustomPaint(
-              painter: StageTransportGlyph(playing: backing.playing),
+              painter: StageTransportGlyph(
+                playing: backing.playing,
+                stagePalette: context.stagePalette,
+              ),
             ),
           ),
           if (box.maxWidth >= timed) ...[
@@ -806,7 +823,7 @@ class _BackingContents extends StatelessWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: StageBackingPill._nameStyle,
+                    style: StageBackingPill._nameStyle(context),
                   ),
                 ),
               ),
@@ -816,7 +833,7 @@ class _BackingContents extends StatelessWidget {
               time,
               maxLines: 1,
               softWrap: false,
-              style: StageBackingPill._timeStyle,
+              style: StageBackingPill._timeStyle(context),
             ),
           ],
         ],
@@ -829,7 +846,9 @@ class _BackingContents extends StatelessWidget {
 /// 12 × 12 at (6, 6), radius 2, muted), in a 24-unit box.
 class StageTransportGlyph extends CustomPainter {
   /// Creates a [StageTransportGlyph].
-  const new({required this.playing});
+  const new({required this.playing, required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   /// The triangle; else the square.
   final bool playing;
@@ -844,16 +863,17 @@ class StageTransportGlyph extends CustomPainter {
           ..lineTo(7, 20)
           ..lineTo(20, 12)
           ..close(),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       );
     } else {
       canvas.drawRRect(
         RRect.fromLTRBR(6, 6, 18, 18, const Radius.circular(2)),
-        Paint()..color = StagePalette.muted,
+        Paint()..color = stagePalette.muted,
       );
     }
   }
 
   @override
-  bool shouldRepaint(StageTransportGlyph old) => old.playing != playing;
+  bool shouldRepaint(StageTransportGlyph old) =>
+      old.playing != playing || old.stagePalette != stagePalette;
 }

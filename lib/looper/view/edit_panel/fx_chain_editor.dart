@@ -747,8 +747,8 @@ class _FxChainEditorState extends State<FxChainEditor> {
                           ? Center(
                               child: AppText(
                                 l10n.editPanelEmpty,
-                                style: const TextStyle(
-                                  color: StagePalette.muted,
+                                style: TextStyle(
+                                  color: context.stagePalette.muted,
                                   fontSize: 24,
                                 ),
                               ),
@@ -942,9 +942,13 @@ class _RackHeadLine extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     spacing: 12,
     children: [
-      const SizedBox(
+      SizedBox(
         width: 16,
-        child: Divider(color: StagePalette.edge, thickness: 2, height: 2),
+        child: Divider(
+          color: context.stagePalette.edge,
+          thickness: 2,
+          height: 2,
+        ),
       ),
       StageTap(
         semanticLabel: name,
@@ -957,10 +961,14 @@ class _RackHeadLine extends StatelessWidget {
           height: 40,
           padding: EdgeInsets.fromLTRB(14, 0, selected ? 4 : 14, 0),
           decoration: BoxDecoration(
-            color: selected ? StagePalette.skyGround : StagePalette.clear,
+            color: selected
+                ? context.stagePalette.skyGround
+                : context.stagePalette.clear,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected ? StagePalette.sky : StagePalette.clear,
+              color: selected
+                  ? context.stagePalette.sky
+                  : context.stagePalette.clear,
               width: 2,
             ),
           ),
@@ -972,7 +980,9 @@ class _RackHeadLine extends StatelessWidget {
                 name,
                 maxLines: 1,
                 style: TextStyle(
-                  color: selected ? StagePalette.ink : StagePalette.muted,
+                  color: selected
+                      ? context.stagePalette.ink
+                      : context.stagePalette.muted,
                   fontSize: selected ? 22 : 20,
                   fontWeight: FontWeight.w800,
                 ),
@@ -988,13 +998,13 @@ class _RackHeadLine extends StatelessWidget {
                     height: 32,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: StagePalette.skyBlock,
+                      color: context.stagePalette.skyBlock,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const AppText(
+                    child: AppText(
                       '⋯',
                       style: TextStyle(
-                        color: StagePalette.sky,
+                        color: context.stagePalette.sky,
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                         height: 1,
@@ -1006,8 +1016,12 @@ class _RackHeadLine extends StatelessWidget {
           ),
         ),
       ),
-      const Expanded(
-        child: Divider(color: StagePalette.edge, thickness: 2, height: 2),
+      Expanded(
+        child: Divider(
+          color: context.stagePalette.edge,
+          thickness: 2,
+          height: 2,
+        ),
       ),
     ],
   );
@@ -1030,8 +1044,8 @@ class _ChainSwitch extends StatelessWidget {
       children: [
         FitText(
           on ? l10n.editPanelChainOn : l10n.editPanelChainOff,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 22,
             fontWeight: FontWeight.w700,
           ),
@@ -1062,11 +1076,11 @@ class _ChainOffNote extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
-        const SizedBox.square(
+        SizedBox.square(
           dimension: 12,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: StagePalette.amber,
+              color: context.stagePalette.amber,
               shape: BoxShape.circle,
             ),
           ),
@@ -1075,8 +1089,8 @@ class _ChainOffNote extends StatelessWidget {
           context.l10n.fxChainOffNote(name),
           key: const Key('fx_chain_off_note'),
           maxLines: 1,
-          style: const TextStyle(
-            color: StagePalette.amber,
+          style: TextStyle(
+            color: context.stagePalette.amber,
             fontSize: 24,
             fontWeight: FontWeight.w700,
           ),
@@ -1132,13 +1146,13 @@ class _PartsRow extends StatelessWidget {
             width: 118,
             child: FitText(
               l10n.fxEffectsOn,
-              style: const TextStyle(color: StagePalette.dim, fontSize: 20),
+              style: TextStyle(color: context.stagePalette.dim, fontSize: 20),
             ),
           ),
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -1161,8 +1175,8 @@ class _PartsRow extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: part == destination.part
-                            ? StagePalette.ink
-                            : StagePalette.clear,
+                            ? context.stagePalette.ink
+                            : context.stagePalette.clear,
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: AppText(
@@ -1170,8 +1184,8 @@ class _PartsRow extends StatelessWidget {
                         maxLines: 1,
                         style: TextStyle(
                           color: part == destination.part
-                              ? StagePalette.band
-                              : StagePalette.muted,
+                              ? context.stagePalette.band
+                              : context.stagePalette.muted,
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
                           height: 1,
@@ -1187,8 +1201,8 @@ class _PartsRow extends StatelessWidget {
               l10n.fxInputsNote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.faintText,
+              style: TextStyle(
+                color: context.stagePalette.faintText,
                 fontSize: 20,
               ),
             ),
@@ -1254,18 +1268,20 @@ class _ChainBlock extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
                   color: selected
-                      ? StagePalette.skyGround
-                      : StagePalette.surface,
+                      ? context.stagePalette.skyGround
+                      : context.stagePalette.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: selected ? StagePalette.sky : StagePalette.tileEdge,
+                    color: selected
+                        ? context.stagePalette.sky
+                        : context.stagePalette.tileEdge,
                     width: 2,
                   ),
                   boxShadow: [
-                    if (lifted) ...const [
+                    if (lifted) ...[
                       BoxShadow(
-                        color: StagePalette.panelShadow,
-                        offset: Offset(0, 18),
+                        color: context.stagePalette.panelShadow,
+                        offset: const Offset(0, 18),
                         blurRadius: 40,
                       ),
                     ],
@@ -1291,8 +1307,8 @@ class _ChainBlock extends StatelessWidget {
                             lines: 2,
                             style: TextStyle(
                               color: off
-                                  ? StagePalette.faintText
-                                  : StagePalette.ink,
+                                  ? context.stagePalette.faintText
+                                  : context.stagePalette.ink,
                               fontSize: 24,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1302,8 +1318,8 @@ class _ChainBlock extends StatelessWidget {
                               sub,
                               style: TextStyle(
                                 color: off
-                                    ? StagePalette.faintText
-                                    : StagePalette.muted,
+                                    ? context.stagePalette.faintText
+                                    : context.stagePalette.muted,
                                 fontSize: 18,
                                 fontWeight: off
                                     ? FontWeight.w800
@@ -1326,15 +1342,15 @@ class _MovePlaceholder extends StatelessWidget {
   const new();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
+  Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: StagePalette.skyWash,
-      borderRadius: BorderRadius.all(Radius.circular(12)),
+      color: context.stagePalette.skyWash,
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
     ),
     child: DashedOutline(
-      color: StagePalette.sky,
+      color: context.stagePalette.sky,
       radius: 12,
-      child: SizedBox.expand(),
+      child: const SizedBox.expand(),
     ),
   );
 }
@@ -1361,8 +1377,8 @@ class _AddBlock extends StatelessWidget {
           child: Center(
             child: AppText(
               label,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
               ),

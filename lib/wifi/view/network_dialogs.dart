@@ -11,11 +11,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
 /// A line that says how a network is doing.
-const TextStyle _note = TextStyle(
-  color: StagePalette.muted,
-  fontSize: 24,
-  height: 1.4,
-);
+TextStyle _note(BuildContext context) =>
+    TextStyle(color: context.stagePalette.muted, fontSize: 24, height: 1.4);
 
 /// The bar of a join in flight: 6 px, white on a dark track, sweeping from
 /// side to side, and still when the platform asks for no motion.
@@ -62,7 +59,7 @@ class _NetworkProgressBarState extends State<NetworkProgressBar>
         width: widget.width,
         height: 6,
         decoration: BoxDecoration(
-          color: SystemPalette.track,
+          color: context.systemPalette.track,
           borderRadius: BorderRadius.circular(3),
         ),
         child: AnimatedBuilder(
@@ -73,7 +70,7 @@ class _NetworkProgressBarState extends State<NetworkProgressBar>
               widthFactor: 0.4,
               child: Container(
                 decoration: BoxDecoration(
-                  color: StagePalette.ink,
+                  color: context.stagePalette.ink,
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -178,7 +175,7 @@ class _ConnectingDialogState extends State<_ConnectingDialog> {
                   key: const Key('network_connecting_note'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: _note,
+                  style: _note(context),
                 ),
               ),
             ),
@@ -286,7 +283,7 @@ class _DetailsDialog extends StatelessWidget {
               AppText(
                 line,
                 key: const Key('network_details_status'),
-                style: _note,
+                style: _note(context),
               ),
               if (connected && status.ip.isNotEmpty)
                 NetworkIpChip(ip: status.ip),
@@ -344,8 +341,10 @@ class _SwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: SheetOptionRow.height,
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: StagePalette.divider, width: 2)),
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(color: context.stagePalette.divider, width: 2),
+      ),
     ),
     child: Row(
       spacing: 18,
@@ -355,7 +354,7 @@ class _SwitchRow extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: SheetOptionRow.labelStyle,
+            style: SheetOptionRow.labelStyle(context),
           ),
         ),
         toggle,
@@ -393,6 +392,7 @@ class NetworkIpChip extends StatelessWidget {
   Widget build(BuildContext context) => AppText(
     context.l10n.networkIp(ip),
     key: const Key('network_ip'),
-    style: _note.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    style: _note(context)
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
   );
 }

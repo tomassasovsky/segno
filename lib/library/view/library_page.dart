@@ -216,7 +216,7 @@ class _LibraryViewState extends State<LibraryView> {
       child: Material(
         type: MaterialType.transparency,
         child: ColoredBox(
-          color: StagePalette.band,
+          color: context.stagePalette.band,
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -227,7 +227,7 @@ class _LibraryViewState extends State<LibraryView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     NoticeBar(
-                      restingRule: StagePalette.bandRule,
+                      restingRule: context.stagePalette.bandRule,
                       // The backup shows its progress on the Library's own
                       // view and card, not twice.
                       leaves: const {AppNoticeId.backup},
@@ -496,8 +496,8 @@ class LibraryFailureLine extends StatelessWidget {
       child: AppText(
         message,
         key: const Key('library_failure'),
-        style: const TextStyle(
-          color: LibraryPalette.failure,
+        style: TextStyle(
+          color: context.libraryPalette.failure,
           fontSize: 22,
           height: 1.4,
         ),

@@ -69,9 +69,9 @@ void main() {
               RepositoryProvider(create: (_) => SavedNoticeHold()),
               BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
             ],
-            child: const Scaffold(
-              backgroundColor: StagePalette.ground,
-              body: Center(child: StageRecTimer()),
+            child: Scaffold(
+              backgroundColor: StagePalette.standard.ground,
+              body: const Center(child: StageRecTimer()),
             ),
           ),
         ),

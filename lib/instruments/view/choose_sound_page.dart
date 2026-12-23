@@ -66,7 +66,7 @@ class ChooseSoundPage extends StatelessWidget {
     };
     return Material(
       key: const Key('instruments_sound_dialog'),
-      color: StagePalette.band,
+      color: context.stagePalette.band,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -225,7 +225,7 @@ class _Column extends StatelessWidget {
           title.toUpperCase(),
           size: 18,
           weight: FontWeight.w800,
-          color: StagePalette.keyLabel,
+          color: context.stagePalette.keyLabel,
           spacing: 1.6,
           height: 1.1,
         ),
@@ -339,16 +339,16 @@ class _Listening extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     spacing: 8,
     children: [
-      const BoardGlyphView(
+      BoardGlyphView(
         glyph: BoardGlyph.speaker,
-        color: StagePalette.accent,
+        color: context.stagePalette.accent,
         stroke: 2.2,
       ),
       BoardText(
         context.l10n.instrumentsListening,
         size: 20,
         weight: FontWeight.w700,
-        color: StagePalette.accent,
+        color: context.stagePalette.accent,
       ),
     ],
   );
@@ -371,9 +371,9 @@ class _SoundDetail extends StatelessWidget {
       key: const Key('instruments_library_status'),
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: StagePalette.detail,
+        color: context.stagePalette.detail,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: StagePalette.detailEdge, width: 2),
+        border: Border.all(color: context.stagePalette.detailEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -382,7 +382,7 @@ class _SoundDetail extends StatelessWidget {
             BoardText(
               l10n.instrumentsLibraryUnavailable,
               size: 22,
-              color: StagePalette.muted,
+              color: context.stagePalette.muted,
               maxLines: 3,
             )
           else ...[
@@ -395,17 +395,17 @@ class _SoundDetail extends StatelessWidget {
             BoardText(
               l10n.instrumentsFromSegno(familyName(l10n, sound.family)),
               size: 22,
-              color: StagePalette.muted,
+              color: context.stagePalette.muted,
             ),
             const SizedBox(height: 22),
             for (final (i, parameter) in parameters.indexed)
               if (i < sound.defaults.length)
                 Container(
                   height: 56,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
-                        color: StagePalette.bandRule,
+                        color: context.stagePalette.bandRule,
                         width: 2,
                       ),
                     ),
@@ -416,7 +416,7 @@ class _SoundDetail extends StatelessWidget {
                         child: BoardText(
                           parameterName(l10n, sound.family, parameter.key),
                           size: 22,
-                          color: StagePalette.muted,
+                          color: context.stagePalette.muted,
                         ),
                       ),
                       BoardText(
@@ -432,7 +432,7 @@ class _SoundDetail extends StatelessWidget {
           BoardText(
             l10n.instrumentsPlayToHear,
             size: 20,
-            color: StagePalette.keyLabel,
+            color: context.stagePalette.keyLabel,
             maxLines: 2,
           ),
         ],
@@ -460,7 +460,7 @@ class _ImportedLevel extends StatelessWidget {
               l10n.instrumentsAbletonScanning,
               key: const Key('ableton_scanning'),
               size: 20,
-              color: StagePalette.muted,
+              color: context.stagePalette.muted,
             )
           : const _NoPresets();
     }
@@ -541,7 +541,7 @@ class _Presets extends StatelessWidget {
               ? l10n.instrumentsAbletonChooseDevice
               : l10n.instrumentsAbletonChooseFolder,
           size: 22,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
         ),
       );
     }
@@ -589,14 +589,14 @@ class _NoPresets extends StatelessWidget {
         BoardText(
           l10n.instrumentsAbletonEmptyWhere,
           size: 19,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
           height: 1.3,
           maxLines: 6,
         ),
         BoardText(
           l10n.instrumentsAbletonEmptyDevices,
           size: 19,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
           height: 1.3,
           maxLines: 6,
         ),

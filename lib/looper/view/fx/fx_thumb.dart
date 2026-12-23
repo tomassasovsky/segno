@@ -65,14 +65,14 @@ class _PlainPedal extends StatelessWidget {
       width: height * 0.6,
       height: height * 0.9,
       decoration: BoxDecoration(
-        color: StagePalette.meterTrack,
+        color: context.stagePalette.meterTrack,
         borderRadius: BorderRadius.circular(height * 0.07),
-        border: Border.all(color: StagePalette.numberEdge, width: 2),
+        border: Border.all(color: context.stagePalette.numberEdge, width: 2),
       ),
       child: Center(
         child: StageGlyphView(
           glyph: StageGlyph.sound,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
           size: height * 0.32,
         ),
       ),

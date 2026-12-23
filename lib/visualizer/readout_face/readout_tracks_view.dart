@@ -71,7 +71,12 @@ class _TrackTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final look = readoutStateLookOf(l10n, track, short: true);
+    final look = readoutStateLookOf(
+      context.readoutPalette,
+      l10n,
+      track,
+      short: true,
+    );
     final hasLoop = track.state != 'empty';
     final bars = track.bars > 0 ? l10n.stageBarsFigure(track.bars) : '';
     // The edge insets the content, as the board's border-box does.
@@ -79,10 +84,12 @@ class _TrackTile extends StatelessWidget {
       key: Key('readout_track_tile_${track.channel}'),
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
       decoration: BoxDecoration(
-        color: ReadoutPalette.tile,
+        color: context.readoutPalette.tile,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: selected ? StagePalette.ink : ReadoutPalette.tileEdge,
+          color: selected
+              ? context.stagePalette.ink
+              : context.readoutPalette.tileEdge,
           width: selected ? 3 : 2,
         ),
       ),
@@ -98,8 +105,9 @@ class _TrackTile extends StatelessWidget {
               AppText(
                 '${track.channel + 1}',
                 style: readoutText(
+                  context,
                   30,
-                  color: ReadoutPalette.faint,
+                  color: context.readoutPalette.faint,
                   weight: FontWeight.w700,
                 ),
               ),
@@ -109,6 +117,7 @@ class _TrackTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: readoutText(
+                    context,
                     52,
                     weight: FontWeight.w700,
                     letterSpacing: -0.52,
@@ -125,6 +134,7 @@ class _TrackTile extends StatelessWidget {
                 child: AppText(
                   look.word,
                   style: readoutText(
+                    context,
                     36,
                     color: look.color,
                     weight: FontWeight.w700,
@@ -132,7 +142,14 @@ class _TrackTile extends StatelessWidget {
                   ),
                 ),
               ),
-              AppText(bars, style: readoutText(26, color: StagePalette.muted)),
+              AppText(
+                bars,
+                style: readoutText(
+                  context,
+                  26,
+                  color: context.stagePalette.muted,
+                ),
+              ),
             ],
           ),
           if (hasLoop)
@@ -158,7 +175,7 @@ class _LoopBar extends StatelessWidget {
     child: SizedBox(
       height: 14,
       child: ColoredBox(
-        color: ReadoutPalette.well,
+        color: context.readoutPalette.well,
         child: Align(
           alignment: Alignment.centerLeft,
           child: FractionallySizedBox(

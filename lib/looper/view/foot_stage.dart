@@ -113,7 +113,7 @@ Color footPedalColour(
         ? const PedalColours().of(button)
         : cubit.state.pedalSetup.colours.of(button),
   );
-  if (colour == null) return StagePalette.footMode(mode);
+  if (colour == null) return context.stagePalette.footMode(mode);
   return Color.fromARGB(255, colour.r, colour.g, colour.b);
 }
 
@@ -132,8 +132,8 @@ Color footOverdubColour(BuildContext context) =>
     context.select<AppearanceCubit, bool>(
       (cubit) => cubit.state.overdubColour == OverdubColour.red,
     )
-    ? StagePalette.rec
-    : StagePalette.dub;
+    ? context.stagePalette.rec
+    : context.stagePalette.dub;
 
 /// How long a pedal's card or cell takes to become its next action: its
 /// colours ease and its label swaps in this time (brief rule 7).
@@ -163,9 +163,9 @@ class FootStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final strip = this.strip;
     return DefaultTextStyle.merge(
-      style: const TextStyle(
+      style: TextStyle(
         fontFamily: SurfaceTheme.displayFont,
-        color: StagePalette.ink,
+        color: context.stagePalette.ink,
         fontWeight: FontWeight.w400,
       ),
       child: Column(
@@ -256,11 +256,11 @@ class FootColumn extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
         decoration: BoxDecoration(
-          color: StagePalette.column,
+          color: context.stagePalette.column,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             width: 2,
-            color: selected ? StagePalette.ink : Colors.transparent,
+            color: selected ? context.stagePalette.ink : Colors.transparent,
           ),
         ),
         child: Column(
@@ -269,12 +269,12 @@ class FootColumn extends StatelessWidget {
           children: [
             if (inputName case final name?) ...[
               _InputHeader(number: channel % 4 + 1, name: name),
-              const SizedBox(
+              SizedBox(
                 height: 6,
                 child: _Segments(
                   count: 1,
                   progress: 0,
-                  fill: StagePalette.segment,
+                  fill: context.stagePalette.segment,
                 ),
               ),
             ] else ...[
@@ -319,10 +319,10 @@ class FootLoopHeader extends StatelessWidget {
       children: [
         AppText(
           '${channel % 4 + 1}',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w500,
-            color: StagePalette.faint,
+            color: context.stagePalette.faint,
           ),
         ),
         Expanded(
@@ -335,7 +335,9 @@ class FootLoopHeader extends StatelessWidget {
               fontSize: 34,
               fontWeight: FontWeight.w600,
               letterSpacing: -0.5,
-              color: quiet ? StagePalette.dim : StagePalette.ink,
+              color: quiet
+                  ? context.stagePalette.dim
+                  : context.stagePalette.ink,
             ),
           ),
         ),
@@ -371,7 +373,7 @@ class _LoopCounts extends StatelessWidget {
   Widget build(BuildContext context) => AppText(
     text,
     maxLines: 1,
-    style: const TextStyle(fontSize: 18, color: StagePalette.dim),
+    style: TextStyle(fontSize: 18, color: context.stagePalette.dim),
   );
 }
 
@@ -390,10 +392,10 @@ class _InputHeader extends StatelessWidget {
     children: [
       AppText(
         '$number',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 22,
           fontWeight: FontWeight.w500,
-          color: StagePalette.faint,
+          color: context.stagePalette.faint,
         ),
       ),
       Expanded(
@@ -482,18 +484,18 @@ class FootLoopBar extends StatelessWidget {
     final Color fill;
     if (footLoopColours(context)) {
       fill = facts.muted
-          ? StagePalette.mute
+          ? context.stagePalette.mute
           : switch (facts.state) {
-              TrackState.recording => StagePalette.rec,
+              TrackState.recording => context.stagePalette.rec,
               TrackState.overdubbing => overdub,
-              TrackState.playing => StagePalette.play,
-              TrackState.stopped => StagePalette.ink,
-              TrackState.empty => StagePalette.segmentMuted,
+              TrackState.playing => context.stagePalette.play,
+              TrackState.stopped => context.stagePalette.ink,
+              TrackState.empty => context.stagePalette.segmentMuted,
             };
     } else {
       fill = facts.empty || facts.muted
-          ? StagePalette.segmentMuted
-          : StagePalette.segmentGrey;
+          ? context.stagePalette.segmentMuted
+          : context.stagePalette.segmentGrey;
     }
     if (facts.state == TrackState.recording) {
       return TakeBarSegments(
@@ -535,7 +537,7 @@ class _Segments extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: ColoredBox(
-              color: StagePalette.segment,
+              color: context.stagePalette.segment,
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: FractionallySizedBox(
@@ -568,26 +570,26 @@ class FootMeter extends StatelessWidget {
     final facts = context.select<LooperBloc, _LoopFacts>(
       (bloc) => _LoopFacts.of(bloc.state, channel),
     );
-    final dubMeter = footOverdubColour(context) == StagePalette.rec
-        ? StagePalette.meterRec
-        : StagePalette.meterDub;
+    final dubMeter = footOverdubColour(context) == context.stagePalette.rec
+        ? context.stagePalette.meterRec
+        : context.stagePalette.meterDub;
     final List<Color> colours;
     if (footLoopColours(context)) {
       colours = facts.muted
-          ? StagePalette.meterMute
+          ? context.stagePalette.meterMute
           : facts.state == TrackState.overdubbing
           ? dubMeter
-          : StagePalette.meterPlay;
+          : context.stagePalette.meterPlay;
     } else {
       colours = facts.muted
-          ? StagePalette.meterGreyMuted
-          : StagePalette.meterGrey;
+          ? context.stagePalette.meterGreyMuted
+          : context.stagePalette.meterGrey;
     }
     final overlay = this.overlay;
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: ColoredBox(
-        color: StagePalette.well,
+        color: context.stagePalette.well,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -643,11 +645,11 @@ class FootPanel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: padding,
     decoration: BoxDecoration(
-      color: StagePalette.well,
+      color: context.stagePalette.well,
       borderRadius: BorderRadius.circular(10),
       border: Border.all(
         width: 2,
-        color: selected ? StagePalette.muted : Colors.transparent,
+        color: selected ? context.stagePalette.muted : Colors.transparent,
       ),
     ),
     child: child,
@@ -705,7 +707,9 @@ class FootTrackCard extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: outlined || ringed ? StagePalette.cellDark : colour,
+              color: outlined || ringed
+                  ? context.stagePalette.cellDark
+                  : colour,
               borderRadius: BorderRadius.circular(14),
               border: outlined
                   ? Border.all(width: 2, color: footShade(colour, 0.55))
@@ -721,10 +725,10 @@ class FootTrackCard extends StatelessWidget {
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   color: outlined
-                      ? StagePalette.soft
+                      ? context.stagePalette.soft
                       : ringed
-                      ? StagePalette.ink
-                      : StagePalette.onCard,
+                      ? context.stagePalette.ink
+                      : context.stagePalette.onCard,
                 ),
               ),
             ),
@@ -813,13 +817,15 @@ class FootStateStrip extends StatelessWidget {
     alignment: Alignment.center,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     decoration: BoxDecoration(
-      color: state.on ? StagePalette.ink : StagePalette.well,
+      color: state.on ? context.stagePalette.ink : context.stagePalette.well,
       borderRadius: BorderRadius.circular(
         compact ? FootHoldSize.row.radius : 12,
       ),
       border: Border.all(
         width: compact ? 2 : 3,
-        color: state.on ? StagePalette.ink : StagePalette.edgePressed,
+        color: state.on
+            ? context.stagePalette.ink
+            : context.stagePalette.edgePressed,
       ),
     ),
     child: FootSwap(
@@ -833,7 +839,9 @@ class FootStateStrip extends StatelessWidget {
             fontSize: compact ? 24 : 32,
             height: 1.2,
             fontWeight: FontWeight.w800,
-            color: state.on ? StagePalette.onCard : StagePalette.ink,
+            color: state.on
+                ? context.stagePalette.onCard
+                : context.stagePalette.ink,
           ),
         ),
       ),
@@ -912,10 +920,10 @@ class FootStrip extends StatelessWidget {
               full: full,
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 1,
             height: height - 22,
-            child: ColoredBox(color: StagePalette.segment),
+            child: ColoredBox(color: context.stagePalette.segment),
           ),
           Expanded(
             child: _StripSlot(
@@ -993,12 +1001,20 @@ class FootStripCell extends StatelessWidget {
     final same = !lit && pedal.kind == FootPedalKind.same;
     final ringed = lit && footLoopColours(context);
     final (Color fg, Color sub, Color edge) = ringed
-        ? (StagePalette.ink, StagePalette.muted, colour)
+        ? (context.stagePalette.ink, context.stagePalette.muted, colour)
         : lit
-        ? (StagePalette.onCard, StagePalette.onCard, colour)
+        ? (context.stagePalette.onCard, context.stagePalette.onCard, colour)
         : same
-        ? (StagePalette.soft, StagePalette.muted, footShade(colour, 0.55))
-        : (StagePalette.faint, StagePalette.faint, StagePalette.cellInert);
+        ? (
+            context.stagePalette.soft,
+            context.stagePalette.muted,
+            footShade(colour, 0.55),
+          )
+        : (
+            context.stagePalette.faint,
+            context.stagePalette.faint,
+            context.stagePalette.cellInert,
+          );
     final name = footPedalName(l10n, pedal.button);
     final hold = pedal.hold;
     return Column(
@@ -1012,7 +1028,7 @@ class FootStripCell extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: lit && !ringed ? colour : StagePalette.cellDark,
+            color: lit && !ringed ? colour : context.stagePalette.cellDark,
             borderRadius: BorderRadius.circular(12),
             border: lit && !ringed ? null : Border.all(width: 2, color: edge),
           ),
@@ -1064,7 +1080,9 @@ class FootStripCell extends StatelessWidget {
                   colour: edge,
                   size: FootHoldSize.row,
                   pause: pedal.holdPause,
-                  textColour: lit ? StagePalette.ink : StagePalette.soft,
+                  textColour: lit
+                      ? context.stagePalette.ink
+                      : context.stagePalette.soft,
                 ),
         ),
       ],
@@ -1205,7 +1223,9 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 width: 3,
-                color: _focused ? StagePalette.focus : Colors.transparent,
+                color: _focused
+                    ? context.stagePalette.focus
+                    : Colors.transparent,
               ),
             ),
             // The board draws no pressed fill: the content dims to 40 %.
@@ -1230,7 +1250,7 @@ class FootFigure extends StatelessWidget {
     required this.text,
     this.sub,
     this.size = 56,
-    this.colour = StagePalette.ink,
+    this.colour,
     super.key,
   });
 
@@ -1243,8 +1263,8 @@ class FootFigure extends StatelessWidget {
   /// The figure's size.
   final double size;
 
-  /// The figure's colour.
-  final Color colour;
+  /// The figure's colour, or null for the usual one.
+  final Color? colour;
 
   @override
   Widget build(BuildContext context) {
@@ -1261,7 +1281,7 @@ class FootFigure extends StatelessWidget {
             height: 1,
             fontWeight: FontWeight.w600,
             letterSpacing: -1,
-            color: colour,
+            color: colour ?? context.stagePalette.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -1274,13 +1294,7 @@ class FootFigure extends StatelessWidget {
 /// Quiet words in a column (`soft` on the boards): 22, grey.
 class FootSoft extends StatelessWidget {
   /// Creates a [FootSoft].
-  const new(
-    this.text, {
-    this.size = 22,
-    this.colour = StagePalette.dim,
-    this.maxLines,
-    super.key,
-  });
+  const new(this.text, {this.size = 22, this.colour, this.maxLines, super.key});
 
   /// The words.
   final String text;
@@ -1288,8 +1302,8 @@ class FootSoft extends StatelessWidget {
   /// Their size.
   final double size;
 
-  /// Their colour.
-  final Color colour;
+  /// Their colour, or null for the usual one.
+  final Color? colour;
 
   /// At most this many lines, or null for any.
   final int? maxLines;
@@ -1299,6 +1313,10 @@ class FootSoft extends StatelessWidget {
     text,
     maxLines: maxLines,
     overflow: maxLines == null ? null : TextOverflow.ellipsis,
-    style: TextStyle(fontSize: size, height: 1.35, color: colour),
+    style: TextStyle(
+      fontSize: size,
+      height: 1.35,
+      color: colour ?? context.stagePalette.dim,
+    ),
   );
 }

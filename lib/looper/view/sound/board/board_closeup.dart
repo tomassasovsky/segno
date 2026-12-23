@@ -327,8 +327,8 @@ class _ControlState extends State<_Control> {
                 child: BoardTap(
                   semanticLabel: '${control.label}, $text',
                   borderRadius: 44,
-                  color: SoundBoardPalette.disc,
-                  pressedColor: SoundBoardPalette.choice,
+                  color: context.soundBoardPalette.disc,
+                  pressedColor: context.soundBoardPalette.choice,
                   back: Duration.zero,
                   onTap: () {
                     widget.onSelect();
@@ -343,8 +343,11 @@ class _ControlState extends State<_Control> {
                     padding: const EdgeInsets.symmetric(horizontal: 30),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(44),
-                      border: const Border(
-                        top: BorderSide(color: SoundBoardPalette.rim, width: 2),
+                      border: Border(
+                        top: BorderSide(
+                          color: context.soundBoardPalette.outline,
+                          width: 2,
+                        ),
                       ),
                     ),
                     child: Center(
@@ -354,8 +357,8 @@ class _ControlState extends State<_Control> {
                         child: AppText(
                           text,
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: SoundBoardPalette.ink,
+                          style: TextStyle(
+                            color: context.soundBoardPalette.ink,
                             fontSize: 32,
                             fontWeight: FontWeight.w700,
                           ),
@@ -410,12 +413,12 @@ class _ControlState extends State<_Control> {
                     child: AppText(
                       text,
                       maxLines: 1,
-                      style: const TextStyle(
-                        color: SoundBoardPalette.ink,
+                      style: TextStyle(
+                        color: context.soundBoardPalette.ink,
                         fontSize: 36,
                         height: 1.2,
                         fontWeight: FontWeight.w700,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
@@ -426,10 +429,11 @@ class _ControlState extends State<_Control> {
                     size: Size.square(widget.size),
                     painter: _KnobPainter(
                       setting: control.setting,
-                      ring: spec?.led ?? SoundBoardPalette.ink,
+                      ring: spec?.led ?? context.soundBoardPalette.ink,
                       style: spec?.knob ?? FxStompKnobStyle.black,
                       cap: spec?.knobCap,
-                      accent: spec?.accent ?? SoundBoardPalette.ink,
+                      accent: spec?.accent ?? context.soundBoardPalette.ink,
+                      soundBoardPalette: context.soundBoardPalette,
                     ),
                   ),
                 ),
@@ -473,8 +477,8 @@ class _ControlName extends StatelessWidget {
         border: Border(
           bottom: BorderSide(
             color: selected
-                ? SoundBoardPalette.sky
-                : SoundBoardPalette.skyClear,
+                ? context.soundBoardPalette.sky
+                : context.soundBoardPalette.skyClear,
             width: 5,
           ),
         ),
@@ -486,8 +490,8 @@ class _ControlName extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             color: selected || active
-                ? SoundBoardPalette.ink
-                : SoundBoardPalette.muted,
+                ? context.soundBoardPalette.ink
+                : context.soundBoardPalette.muted,
             fontSize: 26,
             fontWeight: FontWeight.w600,
           ),
@@ -510,7 +514,7 @@ class _NoteOrTime extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: SoundBoardPalette.disc,
+        color: context.soundBoardPalette.disc,
         borderRadius: BorderRadius.circular(30),
       ),
       child: Row(
@@ -526,8 +530,8 @@ class _NoteOrTime extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 22),
                 decoration: BoxDecoration(
                   color: control.onTime == time
-                      ? SoundBoardPalette.ink
-                      : SoundBoardPalette.inkClear,
+                      ? context.soundBoardPalette.ink
+                      : context.soundBoardPalette.inkClear,
                   borderRadius: BorderRadius.circular(26),
                 ),
                 child: Center(
@@ -536,8 +540,8 @@ class _NoteOrTime extends StatelessWidget {
                     context.l10n.fxParamValueText(ways, time ? 1 : 0),
                     style: TextStyle(
                       color: control.onTime == time
-                          ? SoundBoardPalette.onInk
-                          : SoundBoardPalette.muted,
+                          ? context.soundBoardPalette.onInk
+                          : context.soundBoardPalette.muted,
                       fontSize: 24,
                       fontWeight: FontWeight.w600,
                     ),
@@ -559,7 +563,10 @@ class _KnobPainter extends CustomPainter {
     required this.style,
     required this.cap,
     required this.accent,
+    required this.soundBoardPalette,
   });
+
+  final SoundBoardPalette soundBoardPalette;
 
   final double setting;
   final Color ring;
@@ -584,7 +591,7 @@ class _KnobPainter extends CustomPainter {
         start,
         whole,
         false,
-        stroke..color = SoundBoardPalette.dialTrack,
+        stroke..color = soundBoardPalette.dialTrack,
       )
       ..drawArc(
         box,
@@ -612,5 +619,6 @@ class _KnobPainter extends CustomPainter {
       old.ring != ring ||
       old.style != style ||
       old.cap != cap ||
-      old.accent != accent;
+      old.accent != accent ||
+      old.soundBoardPalette != soundBoardPalette;
 }

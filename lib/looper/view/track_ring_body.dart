@@ -215,6 +215,7 @@ class _RingFace extends StatelessWidget {
       ticks: ticks,
       empty: state == LooperMeterState.empty,
       stopped: state == LooperMeterState.stopped,
+      stagePalette: context.stagePalette,
     ),
   );
 }
@@ -247,7 +248,9 @@ class _RingFigure extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: muted ? StagePalette.inkDim : StagePalette.ink,
+            color: muted
+                ? context.stagePalette.inkDim
+                : context.stagePalette.ink,
             fontSize: 88,
             fontWeight: FontWeight.w800,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -260,9 +263,9 @@ class _RingFigure extends StatelessWidget {
           key: Key('tracks_layers_$channel'),
           textAlign: TextAlign.center,
           maxLines: 2,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.muted,
+            color: context.stagePalette.muted,
             fontSize: 22,
             height: 1.2,
           ),
@@ -283,7 +286,10 @@ class TrackRingPainter extends CustomPainter {
     required this.ticks,
     required this.empty,
     required this.stopped,
+    required this.stagePalette,
   });
+
+  final StagePalette stagePalette;
 
   /// The arc's colour.
   final Color colour;
@@ -308,7 +314,7 @@ class TrackRingPainter extends CustomPainter {
     final track = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 28
-      ..color = empty ? StagePalette.ringTrackEmpty : StagePalette.ringTrack;
+      ..color = empty ? stagePalette.ringTrackEmpty : stagePalette.ringTrack;
     if (empty) {
       // The board's 18-on, 14-off dash along the circle.
       const circumference = 2 * math.pi * radius;
@@ -328,7 +334,7 @@ class TrackRingPainter extends CustomPainter {
     }
     canvas.drawCircle(centre, radius, track);
     final tick = Paint()
-      ..color = StagePalette.ground
+      ..color = stagePalette.ground
       ..strokeWidth = 4;
     for (var i = 0; i < ticks; i++) {
       final a = i / ticks * 2 * math.pi - math.pi / 2;
@@ -353,14 +359,14 @@ class TrackRingPainter extends CustomPainter {
       final a = p * 2 * math.pi - math.pi / 2;
       final dot = centre + Offset(radius * math.cos(a), radius * math.sin(a));
       canvas
-        ..drawCircle(dot, 20, Paint()..color = StagePalette.playhead)
+        ..drawCircle(dot, 20, Paint()..color = stagePalette.playhead)
         ..drawCircle(
           dot,
           20,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 4
-            ..color = StagePalette.ground,
+            ..color = stagePalette.ground,
         );
     }
   }
@@ -371,5 +377,6 @@ class TrackRingPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.ticks != ticks ||
       oldDelegate.empty != empty ||
-      oldDelegate.stopped != stopped;
+      oldDelegate.stopped != stopped ||
+      oldDelegate.stagePalette != stagePalette;
 }

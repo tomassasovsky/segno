@@ -351,14 +351,14 @@ class _BoardTileState extends State<_BoardTile> {
         );
     final lit = selected && !levels;
     final ink = target
-        ? SoundBoardPalette.ink
+        ? context.soundBoardPalette.ink
         : got
-        ? SoundBoardPalette.onSky
+        ? context.soundBoardPalette.onSky
         : lit
-        ? SoundBoardPalette.onInk
+        ? context.soundBoardPalette.onInk
         : levels
-        ? SoundBoardPalette.ink
-        : SoundBoardPalette.muted;
+        ? context.soundBoardPalette.ink
+        : context.soundBoardPalette.muted;
     final name = watchSpotName(context, spot);
     final level = watchSpotLevel(context, spot);
     final channels = context.select<LooperBloc, int>(
@@ -393,12 +393,20 @@ class _BoardTileState extends State<_BoardTile> {
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: target
-                  ? SoundBoardPalette.target
+                  ? context.soundBoardPalette.target
                   : got
-                  ? SoundBoardPalette.sky
+                  ? context.soundBoardPalette.sky
                   : lit
-                  ? SoundBoardPalette.ink
-                  : SoundBoardPalette.tile,
+                  ? context.soundBoardPalette.ink
+                  : context.soundBoardPalette.tile,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            // Over the tile, so it takes no room from it.
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(
+                color: context.soundBoardPalette.tileEdge,
+                width: 2,
+              ),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Stack(
@@ -430,7 +438,7 @@ class _BoardTileState extends State<_BoardTile> {
                         child: Center(
                           child: BoardTint(
                             color: empty && !lit && !target
-                                ? SoundBoardPalette.dashes
+                                ? context.soundBoardPalette.dashes
                                 : ink,
                             builder: (context, color) => glyph != null
                                 ? BoardGlyphView(
@@ -473,7 +481,7 @@ class _BoardTileState extends State<_BoardTile> {
                     builder: (context, peak) => FractionallySizedBox(
                       alignment: Alignment.centerLeft,
                       widthFactor: peak.clamp(0.0, 1.0),
-                      child: const ColoredBox(color: SoundBoardPalette.level),
+                      child: ColoredBox(color: context.soundBoardPalette.level),
                     ),
                   ),
                 ),
@@ -483,7 +491,7 @@ class _BoardTileState extends State<_BoardTile> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: SoundBoardPalette.sky,
+                          color: context.soundBoardPalette.sky,
                           width: 3,
                         ),
                       ),
@@ -516,8 +524,8 @@ class _Fader extends StatelessWidget {
           text,
           textAlign: TextAlign.center,
           maxLines: 1,
-          style: const TextStyle(
-            color: SoundBoardPalette.ink,
+          style: TextStyle(
+            color: context.soundBoardPalette.ink,
             fontSize: 38,
             height: 1.2,
             fontWeight: FontWeight.w700,
@@ -531,7 +539,7 @@ class _Fader extends StatelessWidget {
         bottom: 140,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: SoundBoardPalette.button,
+            color: context.soundBoardPalette.button,
             borderRadius: BorderRadius.circular(14),
           ),
           child: FractionallySizedBox(
@@ -540,8 +548,8 @@ class _Fader extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: selected
-                    ? SoundBoardPalette.sky
-                    : SoundBoardPalette.fader,
+                    ? context.soundBoardPalette.sky
+                    : context.soundBoardPalette.fader,
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
@@ -727,8 +735,8 @@ class BoardThumbs extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: pedal.id == selected
-                              ? SoundBoardPalette.rim
-                              : SoundBoardPalette.rimClear,
+                              ? context.soundBoardPalette.rim
+                              : context.soundBoardPalette.rimClear,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: AnimatedOpacity(

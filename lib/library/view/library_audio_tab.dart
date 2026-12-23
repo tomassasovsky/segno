@@ -277,8 +277,8 @@ class LibraryAudioDetail extends StatelessWidget {
           key: const Key('library_audio_name'),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 48,
             fontWeight: FontWeight.w800,
             height: 1.1,
@@ -295,7 +295,7 @@ class LibraryAudioDetail extends StatelessWidget {
         AppText(switch (item) {
           LibraryRecording() => l10n.libraryAudioRecordingKept,
           LibraryMixdown() => l10n.libraryAudioSessionKept,
-        }, style: _line),
+        }, style: _line(context)),
         const LibraryAudioListenLine(),
         const Spacer(),
         LibraryAudioFoot(item: item),
@@ -304,7 +304,8 @@ class LibraryAudioDetail extends StatelessWidget {
   }
 }
 
-const _line = TextStyle(color: StagePalette.muted, fontSize: 22, height: 1.4);
+TextStyle _line(BuildContext context) =>
+    TextStyle(color: context.stagePalette.muted, fontSize: 22, height: 1.4);
 
 /// `1:23 long`, `WAV file` and Listen.
 class LibraryAudioFacts extends StatelessWidget {
@@ -322,8 +323,8 @@ class LibraryAudioFacts extends StatelessWidget {
     final parts = item is LibraryRecording
         ? item.capture.masterParts.length
         : 1;
-    const style = TextStyle(
-      color: StagePalette.muted,
+    final style = TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 24,
       height: 1.2,
     );
@@ -381,11 +382,11 @@ class LibraryAudioListen extends StatelessWidget {
               _at(preview.frames, preview.sampleRate),
             ),
             key: const Key('library_audio_progress'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 24,
               height: 1.2,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(width: 20),
@@ -429,7 +430,7 @@ class LibraryListenButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: StagePalette.edge, width: 2),
+            border: Border.all(color: context.stagePalette.edge, width: 2),
           ),
           child: Stack(
             alignment: Alignment.center,
@@ -448,13 +449,16 @@ class LibraryListenButton extends StatelessWidget {
                     children: [
                       CustomPaint(
                         size: const Size(15, 16),
-                        painter: LibraryListenGlyph(stop: stop),
+                        painter: LibraryListenGlyph(
+                          stop: stop,
+                          libraryPalette: context.libraryPalette,
+                        ),
                       ),
                       AppText(
                         stop ? l10n.libraryListenStop : l10n.libraryListen,
                         maxLines: 1,
-                        style: const TextStyle(
-                          color: LibraryPalette.figure,
+                        style: TextStyle(
+                          color: context.libraryPalette.figure,
                           fontSize: 23,
                           fontWeight: FontWeight.w700,
                           height: 1.2,
@@ -474,7 +478,9 @@ class LibraryListenButton extends StatelessWidget {
 /// The outlined triangle of Listen, or the square of Stop.
 class LibraryListenGlyph extends CustomPainter {
   /// Creates the painter.
-  const new({required this.stop});
+  const new({required this.stop, required this.libraryPalette});
+
+  final LibraryPalette libraryPalette;
 
   /// Whether it is the square.
   final bool stop;
@@ -494,7 +500,7 @@ class LibraryListenGlyph extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = LibraryPalette.figure
+        ..color = libraryPalette.figure
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..strokeJoin = StrokeJoin.round,
@@ -503,7 +509,7 @@ class LibraryListenGlyph extends CustomPainter {
 
   @override
   bool shouldRepaint(LibraryListenGlyph oldDelegate) =>
-      oldDelegate.stop != stop;
+      oldDelegate.stop != stop || oldDelegate.libraryPalette != libraryPalette;
 }
 
 /// The waveform's card, 300 high: the selected file's peaks as rounded bars.
@@ -520,9 +526,9 @@ class LibraryAudioWave extends StatelessWidget {
       height: 300,
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 26),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: LibraryPalette.cardEdge, width: 2),
+        border: Border.all(color: context.libraryPalette.cardEdge, width: 2),
       ),
       child: peaks == null
           ? null
@@ -532,7 +538,10 @@ class LibraryAudioWave extends StatelessWidget {
                 height: 240,
                 child: CustomPaint(
                   key: const Key('library_audio_peaks'),
-                  painter: LibraryWavePainter(peaks),
+                  painter: LibraryWavePainter(
+                    peaks,
+                    libraryPalette: context.libraryPalette,
+                  ),
                 ),
               ),
             ),
@@ -544,7 +553,9 @@ class LibraryAudioWave extends StatelessWidget {
 /// middle.
 class LibraryWavePainter extends CustomPainter {
   /// Creates the painter for [peaks].
-  const new(this.peaks);
+  const new(this.peaks, {required this.libraryPalette});
+
+  final LibraryPalette libraryPalette;
 
   /// Absolute peaks across the file, left to right.
   final List<double> peaks;
@@ -556,7 +567,7 @@ class LibraryWavePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = LibraryPalette.wave;
+    final paint = Paint()..color = libraryPalette.wave;
     final middle = size.height / 2;
     for (final (i, peak) in peaks.indexed) {
       final height = peak.clamp(0.0, 1.0) * size.height;
@@ -577,7 +588,8 @@ class LibraryWavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LibraryWavePainter oldDelegate) =>
-      !identical(oldDelegate.peaks, peaks);
+      !identical(oldDelegate.peaks, peaks) ||
+      oldDelegate.libraryPalette != libraryPalette;
 }
 
 /// Why Listen did not start, or that it plays only the first minutes.
@@ -607,8 +619,8 @@ class LibraryAudioListenLine extends StatelessWidget {
         text,
         key: const Key('library_audio_listen_line'),
         style: failure == null
-            ? _line
-            : _line.copyWith(color: LibraryPalette.failure),
+            ? _line(context)
+            : _line(context).copyWith(color: context.libraryPalette.failure),
       ),
     );
   }
@@ -846,16 +858,16 @@ class LibraryAudioLine extends StatelessWidget {
           text,
           key: const Key('library_audio_line'),
           style: failure == null
-              ? _line
-              : _line.copyWith(color: LibraryPalette.failure),
+              ? _line(context)
+              : _line(context).copyWith(color: context.libraryPalette.failure),
         ),
       ),
     );
   }
 }
 
-const _status = TextStyle(
-  color: StagePalette.ink,
+TextStyle _status(BuildContext context) => TextStyle(
+  color: context.stagePalette.ink,
   fontSize: 26,
   fontWeight: FontWeight.w700,
   height: 1.2,
@@ -890,11 +902,11 @@ class LibraryCopyProgress extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Expanded(child: AppText(text, style: _status)),
+                Expanded(child: AppText(text, style: _status(context))),
                 const SizedBox(width: 16),
                 AppText(
                   percent,
-                  style: _status.copyWith(
+                  style: _status(context).copyWith(
                     fontSize: 24,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -905,14 +917,14 @@ class LibraryCopyProgress extends StatelessWidget {
               height: 10,
               alignment: Alignment.centerLeft,
               decoration: BoxDecoration(
-                color: StagePalette.meterTrack,
+                color: context.stagePalette.meterTrack,
                 borderRadius: BorderRadius.circular(5),
               ),
               child: FractionallySizedBox(
                 widthFactor: export.fraction.clamp(0, 1),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: StagePalette.ink,
+                    color: context.stagePalette.ink,
                     borderRadius: BorderRadius.circular(5),
                   ),
                   child: const SizedBox.expand(),
@@ -952,7 +964,7 @@ class LibraryCopyDone extends StatelessWidget {
                   libraryDriveName(l10n, export.drive),
                   export.folder,
                 ),
-                style: _status,
+                style: _status(context),
               ),
             ),
           ],

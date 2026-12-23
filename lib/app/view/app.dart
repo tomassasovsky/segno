@@ -1815,6 +1815,9 @@ class _AppViewState extends State<_AppView> {
               current.areaOf(DisplayRole.track),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<HighContrastCubit, bool>(
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<WaveformWindowCubit, WaveformWindowState>(
           // Two changes re-sync, and deliberately not a third. The preference
           // flipping opens or closes the window; the failure being CLEARED is
@@ -1961,6 +1964,7 @@ WaveformDisplayContext _readoutDisplayContext(
     visibleArea: context.read<VisibleAreaCubit>().state.areaOf(
       DisplayRole.track,
     ),
+    highContrast: context.read<HighContrastCubit>().state,
     names: tracks.names,
     defaultNames: [
       for (var channel = 0; channel < tracks.names.length; channel++)
