@@ -32,6 +32,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
@@ -46,7 +47,6 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
@@ -3692,12 +3692,12 @@ void main() {
     });
   });
 
-  testWidgets('long-pressing a tile stops that channel', (tester) async {
+  testWidgets('a long press on a track does not stop it', (tester) async {
     seed(const LooperState(tracks: [Track()]));
     await pump(tester);
 
     await tester.longPress(find.byKey(const Key('tracks_tile_0')));
-    verify(() => bloc.add(const LooperStopPressed(0))).called(1);
+    verifyNever(() => bloc.add(const LooperStopPressed(0)));
   });
 
   testWidgets('shows one bank of four and switches A/B', (tester) async {

@@ -2563,7 +2563,7 @@
     "setupStorageFreeLegend": "Libre",
     "setupStorageUsbHelp": "Solo se ofrece USB si la unidad es lo bastante rápida.",
     "setupStorageNoDrive": "No hay ninguna unidad conectada",
-    "setupStorageNoDriveBody": "Conecta una para traer audio o para copiar sesiones, tomas y sonidos.",
+    "setupStorageNoDriveBody": "Conecta una para copiar sesiones, tomas y sonidos.",
     "setupStorageSaveTo": "Las grabaciones de actuación se guardan en",
     "setupStorageFreeUp": "Liberar espacio",
     "setupStorageCaptures": "Las capturas son exportaciones y stems. Ocupan {size} en total.",

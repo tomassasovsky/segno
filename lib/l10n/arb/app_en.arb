@@ -10144,7 +10144,7 @@
     "@setupStorageNoDrive": {
         "description": "The USB drive block with no drive."
     },
-    "setupStorageNoDriveBody": "Plug one in to bring audio in or to copy sessions, takes and sounds out.",
+    "setupStorageNoDriveBody": "Plug one in to copy sessions, takes and sounds out.",
     "@setupStorageNoDriveBody": {
         "description": "Under No drive plugged in."
     },
