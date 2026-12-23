@@ -63,9 +63,8 @@ PowerSnapshot powerSnapshotOf({
     currentSessionName: session.currentSessionName,
     automaticName: session.nextAutomaticName,
     sessionHasContent: hasContent,
-    unsaved: session.currentSessionName == null
-        ? hasContent
-        : session.unsavedChanges,
+    unsaved: session.currentSessionSaved ? session.unsavedChanges : hasContent,
+    savedBefore: session.currentSessionSaved,
   );
 }
 
@@ -251,15 +250,16 @@ class _PowerHostState extends State<PowerHost> {
   /// Reads what Power options say of the session before they show: for an
   /// unnamed one, the catalog, whose next name the line gives, and for a named
   /// one, whether it has changes to lose. Neither may show wrong first and
-  /// change. A reading that fails or takes long holds nothing up: the last one
-  /// then stands.
+  /// change. A reading that fails or takes long holds nothing up: the last
+  /// listing then stands, and the session counts as changed.
   Future<void> _readSession() async {
     final session = context.read<SessionCubit>();
     try {
-      await (session.state.currentSessionName == null
-              ? session.refreshSessions()
-              : session.checkUnsavedChanges())
-          .timeout(_readLimit);
+      if (session.state.currentSessionName == null) {
+        await session.refreshSessions().timeout(_readLimit);
+      } else {
+        await session.checkUnsavedChanges(within: _readLimit);
+      }
     } on Object {
       return;
     }

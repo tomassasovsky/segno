@@ -5,6 +5,7 @@ import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:session_repository/session_repository.dart';
 
 void main() {
   group('powerRefusal', () {
@@ -213,25 +214,35 @@ void main() {
 
     test('unsaved: an unnamed session with content, or a named one with '
         'changes', () {
-      bool unsaved({bool loops = false, String? name, bool changes = false}) =>
-          powerSnapshotOf(
-            looper: LooperState(
-              tracks: [
-                if (loops)
-                  const Track(state: TrackState.playing, lengthFrames: 48000),
-              ],
-            ),
-            recorder: const PerformanceRecorderIdle(),
-            session: SessionState(
-              currentSessionName: name,
-              unsavedChanges: changes,
-            ),
-            backing: const BackingState(),
-          ).unsaved;
+      bool unsaved({
+        bool loops = false,
+        String? name,
+        bool changes = false,
+        bool saved = true,
+      }) => powerSnapshotOf(
+        looper: LooperState(
+          tracks: [
+            if (loops)
+              const Track(state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+        recorder: const PerformanceRecorderIdle(),
+        session: SessionState(
+          currentSessionId: name,
+          currentSessionName: name,
+          sessions: [
+            if (saved && name != null) SessionSummary(id: name, name: name),
+          ],
+          unsavedChanges: changes,
+        ),
+        backing: const BackingState(),
+      ).unsaved;
       expect(unsaved(), isFalse);
       expect(unsaved(loops: true), isTrue);
       expect(unsaved(loops: true, name: 'set'), isFalse);
       expect(unsaved(name: 'set', changes: true), isTrue);
+      // A New session whose first save failed.
+      expect(unsaved(loops: true, name: 'set', saved: false), isTrue);
       expect(const PowerSnapshot().unsaved, isFalse);
     });
 

@@ -238,16 +238,16 @@ void main() {
       expect(looper.stopTrack(), EngineResult.ok);
       engine.pump();
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      await session.checkUnsavedChanges();
+      await session.checkUnsavedChanges(within: const Duration(seconds: 1));
       expect(session.state.unsavedChanges, isFalse);
 
       take(1, .25);
-      await session.checkUnsavedChanges();
+      await session.checkUnsavedChanges(within: const Duration(seconds: 1));
       expect(session.state.unsavedChanges, isTrue);
       expect(files(), saved);
 
       await session.save();
-      await session.checkUnsavedChanges();
+      await session.checkUnsavedChanges(within: const Duration(seconds: 1));
       expect(session.state.unsavedChanges, isFalse);
     });
 

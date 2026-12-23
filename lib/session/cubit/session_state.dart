@@ -192,6 +192,10 @@ class SessionState extends Equatable {
   /// when none is loaded. Follows a rename of the open session.
   final String? currentSessionName;
 
+  /// Whether the open session is on disk. A New session whose first save
+  /// failed has a name but no saved version.
+  bool get currentSessionSaved => sessions.any((s) => s.id == currentSessionId);
+
   /// The saved-session catalog, for the picker.
   final List<SessionSummary> sessions;
 
@@ -246,7 +250,7 @@ class SessionState extends Equatable {
 
   /// Whether the live rig had changed since its last save or open, when
   /// [SessionCubit.checkUnsavedChanges] last looked. Durable, and as old as
-  /// that look.
+  /// that look or the save or open since.
   final bool unsavedChanges;
 
   /// How many actions have failed so far. Durable: a later emit that only

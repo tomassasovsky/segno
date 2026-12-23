@@ -66,6 +66,7 @@ void main() {
 
     setUpAll(() {
       registerFallbackValue(const LooperCutSoundPressed());
+      registerFallbackValue(Duration.zero);
     });
 
     setUp(() {
@@ -117,7 +118,8 @@ void main() {
       );
       when(() => session.save()).thenAnswer((_) async {});
       when(() => session.refreshSessions()).thenAnswer((_) async {});
-      when(() => session.checkUnsavedChanges()).thenAnswer((_) async {});
+      when(() => session.checkUnsavedChanges(within: any(named: 'within')))
+          .thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
 
@@ -943,13 +945,15 @@ void main() {
       const set = SessionState(
         currentSessionId: 'set',
         currentSessionName: 'set',
+        sessions: [SessionSummary(id: 'set', name: 'set')],
       );
       whenListen(session, sessions.stream, initialState: set);
-      when(() => session.checkUnsavedChanges()).thenAnswer((_) async {
-        final state = set.copyWith(unsavedChanges: looper.state.hasContent);
-        when(() => session.state).thenReturn(state);
-        sessions.add(state);
-      });
+      when(() => session.checkUnsavedChanges(within: any(named: 'within')))
+          .thenAnswer((_) async {
+            final state = set.copyWith(unsavedChanges: looper.state.hasContent);
+            when(() => session.state).thenReturn(state);
+            sessions.add(state);
+          });
       await openOptions(tester);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
       expect(find.byKey(const Key('power_discard')), findsNothing);

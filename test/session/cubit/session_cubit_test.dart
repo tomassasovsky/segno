@@ -1670,15 +1670,45 @@ void main() {
         await cubit.save();
         clearInteractions(repository);
 
-        await cubit.checkUnsavedChanges();
+        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
         expect(cubit.state.unsavedChanges, isFalse);
         final before = cubit.state;
         liveFingerprint = 'edited';
-        await cubit.checkUnsavedChanges();
+        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
         expect(cubit.state.unsavedChanges, isTrue);
         expect(cubit.state.status, before.status);
         expect(cubit.state.outcome, SessionOutcome.saved);
         verifyNoSave();
+      });
+
+      test('a look that is held up counts as changed until it answers, and a '
+          'save clears it', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        cubit.emit(
+          const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+        );
+        await cubit.save();
+        // Another save, slow on disk, holds the look up.
+        final held = Completer<void>();
+        when(() => repository.listSessions()).thenAnswer((_) async {
+          await held.future;
+          return const [];
+        });
+        final saving = cubit.save();
+        await cubit.checkUnsavedChanges(within: Duration.zero);
+        expect(cubit.state.unsavedChanges, isTrue);
+        held.complete();
+        await saving;
+        await pumpEventQueue();
+        expect(cubit.state.unsavedChanges, isFalse);
+
+        liveFingerprint = 'edited';
+        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        expect(cubit.state.unsavedChanges, isTrue);
+        await cubit.save();
+        expect(cubit.state.unsavedChanges, isFalse);
       });
 
       test('an unchanged named rig is not saved again', () async {

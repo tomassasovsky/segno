@@ -14,6 +14,7 @@ class PowerSnapshot extends Equatable {
     this.automaticName = 'New session 1',
     this.sessionHasContent = true,
     this.unsaved = false,
+    this.savedBefore = true,
   });
 
   /// A take that must not be discarded: capture, punch-tail, count-in, or
@@ -45,9 +46,13 @@ class PowerSnapshot extends Equatable {
   /// Defaults to true, so a snapshot that does not say keeps the save.
   final bool sessionHasContent;
 
-  /// Whether a shutdown without saving would lose something: an unnamed
-  /// session with content, or a named one changed since its last save.
+  /// Whether a shutdown without saving would lose something: a session that
+  /// was never saved and has content, or a saved one changed since.
   final bool unsaved;
+
+  /// Whether a saved version of the session stays after a shutdown without
+  /// saving.
+  final bool savedBefore;
 
   @override
   List<Object?> get props => [
@@ -58,6 +63,7 @@ class PowerSnapshot extends Equatable {
     automaticName,
     sessionHasContent,
     unsaved,
+    savedBefore,
   ];
 }
 

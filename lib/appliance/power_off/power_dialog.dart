@@ -378,7 +378,8 @@ class _ConfirmDiscardSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<PowerCubit>();
-    final name = snapshot().currentSessionName;
+    final reading = snapshot();
+    final name = reading.savedBefore ? reading.currentSessionName : null;
     return SystemSheet(
       key: const Key('power_dialog'),
       title: l10n.powerDiscardTitle,

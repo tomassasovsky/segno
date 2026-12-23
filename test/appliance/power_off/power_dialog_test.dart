@@ -279,19 +279,24 @@ void main() {
       );
     });
 
-    for (final (name, lost) in [
-      ('set', 'Changes to set since it was last saved are lost.'),
-      (null, 'This session was never saved, and it will be lost.'),
+    for (final (name, saved, lost) in [
+      ('set', false, 'This session was never saved, and it will be lost.'),
+      ('set', true, 'Changes to set since it was last saved are lost.'),
+      (null, false, 'This session was never saved, and it will be lost.'),
     ]) {
       testWidgets('Shut down without saving asks first '
-          '(${name ?? 'unnamed'})', (tester) async {
+          '(${name ?? 'unnamed'}, saved: $saved)', (tester) async {
         final log = <String>[];
         final cubit = _cubit(log: log);
         addTearDown(cubit.close);
         await _pump(
           tester,
           cubit,
-          snapshot: PowerSnapshot(currentSessionName: name, unsaved: true),
+          snapshot: PowerSnapshot(
+            currentSessionName: name,
+            unsaved: true,
+            savedBefore: saved,
+          ),
           save: () async => log.add('save'),
           stagedUpdate: '1.1.0',
         );

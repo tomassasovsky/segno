@@ -139,7 +139,11 @@ void main() {
     ),
     (
       'unnamed',
-      const PowerSnapshot(automaticName: 'New session 5', unsaved: true),
+      const PowerSnapshot(
+        automaticName: 'New session 5',
+        unsaved: true,
+        savedBefore: false,
+      ),
       '1.1.0',
     ),
   ]) {

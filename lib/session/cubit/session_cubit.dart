@@ -433,30 +433,39 @@ class SessionCubit({
   }
 
   /// Reads [SessionState.unsavedChanges] again. Writes nothing, and is quiet:
-  /// the last action's result stays as it was.
-  Future<void> checkUnsavedChanges() async {
+  /// the last action's result stays as it was. One that fails or takes over
+  /// [within] counts as changed, so work that may be unsaved is never called
+  /// saved; a late answer still corrects it.
+  Future<void> checkUnsavedChanges({required Duration within}) async {
     if (_closing || isClosed) return;
-    final operation = _captureSettings.runExclusive(() async {
-      final changed = await _changedSinceSaved();
-      if (_closing || isClosed) return;
-      emit(
-        state.copyWith(
-          unsavedChanges: changed,
-          outcome: state.outcome,
-          error: state.error,
-          errorMessage: state.errorMessage,
-          failedSessionId: state.failedSessionId,
-          conversion: state.conversion,
-          refusedBy: state.refusedBy,
-          trackNamesNotSaved: state.trackNamesNotSaved,
-          keptSessionName: state.keptSessionName,
-          droppedAudio: state.droppedAudio,
-          unavailableInstruments: state.unavailableInstruments,
-        ),
-      );
-    });
+    final operation = _captureSettings.runExclusive(
+      () async => _setUnsavedChanges(await _changedSinceSaved()),
+    );
     _track(operation);
-    await operation;
+    try {
+      await operation.timeout(within);
+    } on Object {
+      _setUnsavedChanges(true);
+    }
+  }
+
+  void _setUnsavedChanges(bool changed) {
+    if (_closing || isClosed) return;
+    emit(
+      state.copyWith(
+        unsavedChanges: changed,
+        outcome: state.outcome,
+        error: state.error,
+        errorMessage: state.errorMessage,
+        failedSessionId: state.failedSessionId,
+        conversion: state.conversion,
+        refusedBy: state.refusedBy,
+        trackNamesNotSaved: state.trackNamesNotSaved,
+        keptSessionName: state.keptSessionName,
+        droppedAudio: state.droppedAudio,
+        unavailableInstruments: state.unavailableInstruments,
+      ),
+    );
   }
 
   /// Saves the outgoing rig before an Open replaces it, when it has changed
@@ -1384,6 +1393,14 @@ class SessionCubit({
           keptSessionName: result.keptSessionName,
           droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
+          // What is live is now what is on disk.
+          unsavedChanges: switch (result.outcome) {
+            SessionOutcome.saved ||
+            SessionOutcome.savedAs ||
+            SessionOutcome.loaded ||
+            SessionOutcome.newLoop => false,
+            _ => null,
+          },
         ),
       );
     } on _SessionRefusal catch (refusal) {
