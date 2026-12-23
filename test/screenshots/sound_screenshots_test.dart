@@ -128,6 +128,11 @@ void main() {
       then: (tester) => tester.tap(find.byType(BoardSource)),
     );
     page(
+      'sound_missing_recorded',
+      on: const FxDestination.recordedTrack(2),
+      rig: () => soundPedalRig(inputChannels: 1),
+    );
+    page(
       'sound_missing_output',
       on: const FxDestination.recordedTrack(1),
       rig: () => soundBoardRig(outputChannels: 2),

@@ -143,6 +143,16 @@ int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
   },
 };
 
+/// What the board says under the name of an [input] the interface lacks, or
+/// null. A removed instrument's name already says so. Watched.
+String? watchInputNote(BuildContext context, int input) =>
+    input < kInstrumentSourceBase &&
+        context.select<LooperBloc, bool>(
+          (b) => SoundRig.of(b.state).lacks(soundInputShown(b.state, input)),
+        )
+    ? context.l10n.boardNotOnInterface
+    : null;
+
 /// Every output [mask] can reach here, in order, with its name and whether the
 /// interface has it. Watched.
 List<({int bus, String name, bool here})> watchOutputs(

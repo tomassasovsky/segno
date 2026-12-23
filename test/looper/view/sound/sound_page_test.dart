@@ -147,6 +147,28 @@ void main() {
       ).called(1);
     });
 
+    testSound('a recording from an input the interface lacks says so under '
+        "the input's name", (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(2)),
+      );
+      Finder source(String name) => find.ancestor(
+        of: find.text(name),
+        matching: find.byType(BoardSource),
+      );
+      final note = find.text('Not on this interface');
+      expect(
+        find.descendant(of: source('Vocal mic'), matching: note),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: source('Guitar'), matching: note),
+        findsNothing,
+      );
+    });
+
     testSound('an output the interface lacks is named where a track plays '
         'through it', (tester, sound) async {
       await sound.pump(tester, rig: soundBoardRig(outputChannels: 2));
