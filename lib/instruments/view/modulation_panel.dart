@@ -525,7 +525,7 @@ class _DestinationState extends State<_Destination> {
                 border: Border.all(
                   color: focused
                       ? context.stagePalette.accent
-                      : context.stagePalette.toggleOff,
+                      : context.stagePalette.tileEdge,
                   width: 2,
                 ),
               ),

@@ -639,7 +639,7 @@ class _EditorTileState extends State<EditorTile> {
                   border: Border.all(
                     color: focused
                         ? context.stagePalette.accent
-                        : context.stagePalette.toggleOff,
+                        : context.stagePalette.tileEdge,
                     width: 2,
                   ),
                   boxShadow: focused && !row

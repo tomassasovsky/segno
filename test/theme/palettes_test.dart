@@ -137,6 +137,8 @@ void main() {
         ('its handle', stage.ink, stage.sliderFill),
         ('an off switch', stage.knobOff, stage.toggleOff),
         ('a drop target', board.sky, board.target),
+        ('an editor tile or row edge', stage.tileEdge, stage.sheet),
+        ('a wave choice edge', stage.tileEdge, stage.detail),
       ]) {
         expect(_contrast(fill, ground), greaterThanOrEqualTo(3), reason: name);
       }
@@ -147,6 +149,7 @@ void main() {
       const system = SystemPalette.standard;
       expect(system.destructiveInk, system.destructive);
       expect({stage.keyLabel, stage.faintText, stage.knobOff}, hasLength(1));
+      expect(stage.tileEdge, stage.toggleOff);
     });
   });
 }
