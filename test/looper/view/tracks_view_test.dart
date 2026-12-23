@@ -2868,22 +2868,25 @@ void main() {
       });
     }
 
-    testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
-      seed(
-        const LooperState(
-          transport: TransportState(
-            tempoBpm: 84,
-            tempoSource: TempoSource.external,
-          ),
-          tracks: [Track()],
+    testWidgets('a tempo a MIDI clock sets is locked, also before the clock '
+        'arrives', (tester) async {
+      for (final transport in const [
+        TransportState(tempoBpm: 84, tempoSource: TempoSource.external),
+        TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+          clock: ClockStatus(state: ClockState.waiting),
         ),
-      );
-      await pump(tester);
-      await open(tester);
+      ]) {
+        seed(LooperState(transport: transport, tracks: const [Track()]));
+        await pump(tester);
+        await open(tester);
 
-      expect(button(tester, 'stage_tempo_plus').onTap, isNull);
-      await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
-      verifyNever(() => tempo.setTempo(any()));
+        expect(button(tester, 'stage_tempo_plus').onTap, isNull);
+        await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
+        verifyNever(() => tempo.setTempo(any()));
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('while recorded loops follow, the tempo stays live under '

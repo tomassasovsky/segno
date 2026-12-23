@@ -249,6 +249,21 @@ void main() {
     expect(port(), instruments.midiPortOf('drums'));
   });
 
+  test(
+    'a source selected while the audio device is away stays selected',
+    () async {
+      final cubit = await open();
+      engine.clockSyncAnswers = false;
+      await cubit.selectSource('drums');
+      expect(cubit.state.settings.source?.id, 'drums');
+      expect(cubit.state.notice, isNull);
+      engine.clockSyncAnswers = true;
+      ticks.add(null);
+      await looper.settleClockSettings();
+      expect(port(), instruments.midiPortOf('drums'));
+    },
+  );
+
   test('a write that fails changes nothing', () async {
     final cubit = await open();
     store.failNextWrite = true;

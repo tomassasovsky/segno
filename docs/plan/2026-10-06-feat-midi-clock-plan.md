@@ -1668,6 +1668,9 @@ Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
 - The notices are in the cubit's state (`MidiSyncNoticeKind`). Their toasts are
   drawn with the pages, 9a and 9b, as their text has not been seen yet.
 - An offset is a draft until it is committed, and is not heard before.
+- The source is applied after the saved tempo at launch, as the engine refuses
+  a tempo under it. The tempo panel is locked from when a source is selected,
+  not from its first pulse.
 
 ### Part 9a. Clock & sync page, Internal source: Send sync, offsets, Thru and the tabs (about 450 production lines)
 
