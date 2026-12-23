@@ -375,10 +375,10 @@ channel survives a save.
 `speed` plays every take at one factor. `transposeSemitones` is the pitch the
 player set on a track, -12 to 12, and `transposeBypass` plays every track at
 its recorded pitch with those kept. The layer WAVs are always the takes as
-recorded. Recall sets the bypass first, installs each pitch after the import
-and before the commit (as it does Fade and Reverse), and sets the speed last,
-once the takes are committed and any retime is done. A transposed track plays
-at its recorded pitch until its render is ready. New session drops all three
+recorded. Recall installs each pitch after the import and before the commit (as
+it does Fade and Reverse), sets the speed once the takes are committed and any
+retime is done, and turns the bypass on last. A transposed track plays at its
+recorded pitch until its render is ready. New session drops all three
 with the takes. The mixdown is the takes as recorded: it leaves Speed and
 Transpose out, as it does Reverse.
 

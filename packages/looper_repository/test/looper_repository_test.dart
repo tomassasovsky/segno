@@ -7302,6 +7302,7 @@ void main() {
 
       engine
         ..lastSpeed = null
+        ..lastTransposeBypass = null
         ..transposeResult = le.EngineResult.notReady;
       await expectLater(
         repo.applySession(
@@ -7315,6 +7316,28 @@ void main() {
         hasLength(1),
       );
       expect(engine.lastSpeed, isNull);
+      // The bypass comes last, so the failed load asked for none.
+      expect(engine.lastTransposeBypass, isNull);
+    });
+
+    test('a session applied while stopped gives the next start its bypass, '
+        'once', () async {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      repo.stopEngine();
+      await repo.applySession(
+        const SessionRig(),
+        clearPollInterval: Duration.zero,
+      );
+      expect(engine.lastTransposeBypass, isNull);
+      repo.startEngine(const EngineConfig());
+      expect(engine.lastTransposeBypass, isFalse);
+      engine.lastTransposeBypass = null;
+      repo
+        ..stopEngine()
+        ..startEngine(const EngineConfig());
+      expect(engine.lastTransposeBypass, isNull);
     });
 
     test('a pitch past an octave is refused before the rig is cleared', () {

@@ -437,6 +437,10 @@ class LooperRepository {
   /// recovers a device the user did not deliberately stop.
   bool _intendRunning = false;
 
+  /// The Transpose bypass of a session applied while the engine was stopped,
+  /// for the next start: a reopen keeps the last session's (#1179).
+  bool? _owedTransposeBypass;
+
   /// Single-flight scan behind both recoveries: started the first time a
   /// restored chain surfaces a plugin that cannot be resolved — unavailable
   /// on a lane or a monitor ([_recoverUnavailablePlugins]), unnamed on a bus
@@ -3437,6 +3441,10 @@ class LooperRepository {
         // output against driver clipping. No UI yet — the cache holds the
         // safety default.
         ..setLimiter(enabled: _limiterEnabled, ceiling: _limiterCeiling);
+      if (_owedTransposeBypass case final bypassed?) {
+        _owedTransposeBypass = null;
+        unawaited(setTransposeBypass(bypassed: bypassed));
+      }
       // Re-apply the remembered record offset, 0 included: the audio setup
       // sets the offset the new device, rate and buffer were measured at, or
       // 0 when they never were, and a reopen must not bring back a figure from
@@ -5584,13 +5592,12 @@ class LooperRepository {
       crownPrimary(channel: rig.primaryTrack);
     }
 
-    // The bypass outlives the takes it plays (#1179), so the last session's
-    // is replaced here, before this one's pitches go in.
-    if (_intendRunning &&
-        _engine.snapshot().transposeBypass != rig.transposeBypass) {
-      _requireSessionSetting(
-        await setTransposeBypass(bypassed: rig.transposeBypass),
-      );
+    // The Transpose bypass outlives the takes it plays (#1179): the last
+    // session's goes with them here, and this one's comes last, so a load that
+    // fails leaves none. A stopped engine owes it to the next start.
+    _owedTransposeBypass = _intendRunning ? null : rig.transposeBypass;
+    if (_intendRunning && _engine.snapshot().transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: false));
       requireCurrent();
     }
 
@@ -5848,6 +5855,10 @@ class LooperRepository {
       ),
     );
     requireCurrent();
+    if (_intendRunning && rig.transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: true));
+      requireCurrent();
+    }
 
     // Last, after every import/commit that could throw: [rigReplaced]'s
     // contract is "a NEW rig is on the engine", not "a load was attempted".
