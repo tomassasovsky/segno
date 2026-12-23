@@ -43,6 +43,7 @@ import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
@@ -1168,6 +1169,51 @@ void main() {
       expect(find.text('Input 2'), findsOneWidget);
       expect(find.text('Input 3'), findsNothing);
       expect(find.text('Input 0'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    Future<void> doubleTap(WidgetTester tester, int tile) async {
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(ValueKey(('edit_tile', tile))));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('a double tap on a setting puts it back to how the effect '
+        'comes', (tester) async {
+      final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+      final edits = await openOn(
+        tester,
+        rig(
+          effects: [
+            drive.copyWith(params: [for (final _ in drive.params) 0.9]),
+          ],
+        ),
+      );
+      final index = fxEditorControls(drive).params.first;
+      when(
+        () => repository.setTrackEffectParam(
+          channel: any(named: 'channel'),
+          index: any(named: 'index'),
+          param: any(named: 'param'),
+          value: any(named: 'value'),
+        ),
+      ).thenReturn(EngineResult.unsupported);
+      await doubleTap(tester, 0);
+      verify(
+        () => repository.setTrackEffectParam(
+          channel: 1,
+          index: 0,
+          param: index,
+          value: fxEntryKindSetting(
+            drive,
+            index,
+            fxEntryParam(drive, index).defaultValue,
+          ),
+        ),
+      ).called(1);
+      await tester.pump(const Duration(seconds: 7));
       edits.dismiss();
       await settle(tester);
     });

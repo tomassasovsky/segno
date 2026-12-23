@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/double_tap.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
@@ -229,17 +230,12 @@ class _ControlState extends State<_Control> {
   /// The last value written: what is on show can be a frame behind it.
   double _to = 0;
   Offset _start = Offset.zero;
-  Duration? _tapped;
+  final DoubleTap _taps = DoubleTap();
   bool _turning = false;
 
   void _down(PointerDownEvent event) {
     final control = widget.control;
-    final last = _tapped;
-    _tapped = event.timeStamp;
-    if (widget.selected &&
-        last != null &&
-        event.timeStamp - last < const Duration(milliseconds: 320)) {
-      _tapped = null;
+    if (_taps.pressed(event) && widget.selected) {
       final before = control.entry.params[control.index];
       final to = control.written(control.resting);
       if (to != before) {
@@ -368,6 +364,7 @@ class _ControlState extends State<_Control> {
     final spec = widget.spec;
     final knob = Listener(
       onPointerDown: _down,
+      onPointerMove: _taps.moved,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: widget.sideways ? null : _begin,

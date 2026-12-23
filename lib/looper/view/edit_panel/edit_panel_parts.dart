@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/double_tap.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -87,6 +88,7 @@ class EditTileGrid extends StatelessWidget {
     required this.focused,
     required this.onFocus,
     required this.onDrag,
+    required this.onReset,
     this.onTap,
     this.columns,
     super.key,
@@ -107,6 +109,9 @@ class EditTileGrid extends StatelessWidget {
 
   /// A drag across tile `index` moved it by `delta` of its range.
   final void Function(int index, double delta) onDrag;
+
+  /// A double tap on tile `index`: back to its default.
+  final ValueChanged<int> onReset;
 
   /// How many tiles go across, or null to fit them.
   final int? columns;
@@ -154,6 +159,7 @@ class EditTileGrid extends StatelessWidget {
                       onTap: () => (onTap ?? onFocus)(i),
                       onDragStart: () => onFocus(i),
                       onDrag: (dx) => onDrag(i, dx / width),
+                      onReset: () => onReset(i),
                     ),
                   ),
               ],
@@ -165,13 +171,14 @@ class EditTileGrid extends StatelessWidget {
   );
 }
 
-class _EditTile extends StatelessWidget {
+class _EditTile extends StatefulWidget {
   const new({
     required this.tile,
     required this.focused,
     required this.onTap,
     required this.onDragStart,
     required this.onDrag,
+    required this.onReset,
     super.key,
   });
 
@@ -180,67 +187,86 @@ class _EditTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onDragStart;
   final ValueChanged<double> onDrag;
+  final VoidCallback onReset;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    // A drag only focuses: stepping is a tap's.
-    onHorizontalDragStart: (_) => onDragStart(),
-    onHorizontalDragUpdate: (details) => onDrag(details.delta.dx),
-    child: StageTap(
-      semanticLabel: '${tile.name}, ${tile.value}',
-      selected: focused,
-      borderRadius: 14,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: StagePalette.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: focused ? StagePalette.sky : StagePalette.tileEdge,
-            width: 2,
+  State<_EditTile> createState() => _EditTileState();
+}
+
+class _EditTileState extends State<_EditTile> {
+  final DoubleTap _taps = DoubleTap();
+
+  @override
+  Widget build(BuildContext context) {
+    final _EditTile(:tile, :focused, :onTap) = widget;
+    return Listener(
+      onPointerDown: (event) {
+        if (_taps.pressed(event)) widget.onReset();
+      },
+      onPointerMove: _taps.moved,
+      child: GestureDetector(
+        // A drag only focuses: stepping is a tap's.
+        onHorizontalDragStart: (_) => widget.onDragStart(),
+        onHorizontalDragUpdate: (details) {
+          widget.onDrag(details.delta.dx);
+        },
+        child: StageTap(
+          semanticLabel: '${tile.name}, ${tile.value}',
+          selected: focused,
+          borderRadius: 14,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              color: StagePalette.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: focused ? StagePalette.sky : StagePalette.tileEdge,
+                width: 2,
+              ),
+              boxShadow: [
+                if (focused)
+                  const BoxShadow(color: StagePalette.skyGlow, spreadRadius: 3),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                FitText(
+                  tile.name,
+                  style: const TextStyle(
+                    color: StagePalette.muted,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                FitText(
+                  tile.value,
+                  style: TextStyle(
+                    color: tile.off ? StagePalette.bar : StagePalette.ink,
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (tile.fraction case final fraction?)
+                  _ValueBar(
+                    fraction: fraction,
+                    color: focused ? StagePalette.sky : StagePalette.bar,
+                  )
+                else
+                  const SizedBox(height: 8),
+              ],
+            ),
           ),
-          boxShadow: [
-            if (focused)
-              const BoxShadow(color: StagePalette.skyGlow, spreadRadius: 3),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            FitText(
-              tile.name,
-              style: const TextStyle(
-                color: StagePalette.muted,
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            FitText(
-              tile.value,
-              style: TextStyle(
-                color: tile.off ? StagePalette.bar : StagePalette.ink,
-                fontSize: 36,
-                fontWeight: FontWeight.w800,
-                height: 1,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (tile.fraction case final fraction?)
-              _ValueBar(
-                fraction: fraction,
-                color: focused ? StagePalette.sky : StagePalette.bar,
-              )
-            else
-              const SizedBox(height: 8),
-          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ValueBar extends StatelessWidget {

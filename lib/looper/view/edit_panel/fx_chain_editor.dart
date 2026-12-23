@@ -760,6 +760,14 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                 tiles: tiles,
                                 focused: shownFocus,
                                 onFocus: _focusTile,
+                                onReset: (i) {
+                                  if (entry is! BuiltInEffect) return;
+                                  _setShown(
+                                    entry,
+                                    params[i],
+                                    fxEntryParam(entry, params[i]).defaultValue,
+                                  );
+                                },
                                 onDrag: (i, delta) {
                                   if (entry is! BuiltInEffect) return;
                                   final index = params[i];

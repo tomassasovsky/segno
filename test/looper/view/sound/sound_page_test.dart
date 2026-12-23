@@ -517,6 +517,29 @@ void main() {
       expect(level(), before);
     });
 
+    for (final (where, levels, on) in [
+      ('the speaker', false, () => key('board_speaker')),
+      ('a fader', true, () => trackTile(0)),
+    ]) {
+      testLive('a double tap on $where resets its level, and undo brings it '
+          'back', (tester, sound) async {
+        double level() => sound.bloc.state.tracks.first.volume;
+        if (levels) await tap(tester, key('board_levels'));
+        await tester.drag(on(), const Offset(0, 80));
+        await sound.settle(tester);
+        final turned = level();
+        expect(turned, isNot(1));
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(on());
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await sound.settle(tester);
+        expect(level(), 1);
+        await undo(tester, sound);
+        expect(level(), turned);
+      });
+    }
+
     testLive('a level turned as another board is opened can be undone', (
       tester,
       sound,
