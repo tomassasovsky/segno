@@ -2054,15 +2054,28 @@ void main() {
       unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
       await tester.pumpAndSettle();
       expect(context.read<OutputsCubit>().state.names[1], 'Phones');
+      // The Power screen holds it, and it is said when that goes.
+      noticesOf(tester).setHeld(held: true);
       for (var i = 1; i <= 3; i++) {
         counts(i, i);
         ticks.add(null);
         await tester.pump();
       }
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      noticesOf(tester).setHeld(held: false);
+      await tester.pump();
       expect(saidTitles.where((title) => title.startsWith('Damaged')), [
         'Damaged signal on Outputs 1–2 and Phones',
       ]);
-      await tester.pump(const Duration(seconds: 11));
+      // Another device ends the run, so its first fault is said.
+      engine.runningDeviceName = 'Other Device';
+      ticks.add(null);
+      await tester.pump();
+      counts(4, 3);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles.last, 'Damaged signal on Outputs 1–2');
+      await tester.pump(const Duration(seconds: 31));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });

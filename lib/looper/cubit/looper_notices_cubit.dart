@@ -116,7 +116,7 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
   /// How long an output must be clean before its next fault is news. Longer
   /// than the warning stays up, so a source that is bad now and then does not
   /// repeat it.
-  static const faultRunEnd = Duration(seconds: 10);
+  static const faultRunEnd = Duration(seconds: 30);
 
   /// The outputs with a run of faults on, and the timer that ends each run.
   final _faultRuns = <int, Timer>{};
@@ -138,6 +138,15 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
     );
   }
 
+  /// Ends every run: another device opened, whose outputs are not the ones
+  /// that met the faults.
+  void endOutputFaultRuns() {
+    for (final timer in _faultRuns.values) {
+      timer.cancel();
+    }
+    _faultRuns.clear();
+  }
+
   int get _next => (state?.serial ?? 0) + 1;
 
   @override
@@ -145,9 +154,7 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
     final cancelled = [
       for (final subscription in _subscriptions) subscription.cancel(),
     ];
-    for (final timer in _faultRuns.values) {
-      timer.cancel();
-    }
+    endOutputFaultRuns();
     await Future.wait(cancelled);
     return await super.close();
   }

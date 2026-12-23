@@ -1813,6 +1813,12 @@ class _AppViewState extends State<_AppView> {
           },
         ),
         BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) =>
+              previous.lifetime != current.lifetime,
+          listener: (context, _) =>
+              context.read<LooperNoticesCubit>().endOutputFaultRuns(),
+        ),
+        BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),

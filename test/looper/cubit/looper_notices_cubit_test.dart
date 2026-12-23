@@ -107,9 +107,11 @@ void main() {
     }
 
     group('a damaged signal on an output', () {
+      late LooperNoticesCubit cubit;
+
       void run(void Function(FakeAsync async, List<LooperNotice?> said) body) =>
           fakeAsync((async) {
-            final cubit = build();
+            cubit = build();
             final said = <LooperNotice?>[];
             cubit.stream.listen(said.add);
             body(async, said);
@@ -134,11 +136,11 @@ void main() {
         });
       });
 
-      test('is said once while it comes and goes, and again after ten clean '
-          'seconds', () {
+      test('is said once while it comes and goes, and again after thirty '
+          'clean seconds', () {
         run((async, said) {
-          fault(async, [0], const Duration(seconds: 9));
-          fault(async, [0], const Duration(seconds: 9));
+          fault(async, [0], const Duration(seconds: 29));
+          fault(async, [0], const Duration(seconds: 29));
           expect(said, hasLength(1));
           async.elapse(const Duration(seconds: 1));
           fault(async, [0], Duration.zero);
@@ -151,6 +153,19 @@ void main() {
           fault(async, [0, 2], Duration.zero);
           expect(said, const [
             OutputFaultNotice(serial: 1, outputs: [0, 2]),
+          ]);
+        });
+      });
+
+      test('ends its run with the device: the next fault names only its own '
+          'output', () {
+        run((async, said) {
+          fault(async, [1], const Duration(seconds: 1));
+          cubit.endOutputFaultRuns();
+          fault(async, [0], Duration.zero);
+          expect(said, const [
+            OutputFaultNotice(serial: 1, outputs: [1]),
+            OutputFaultNotice(serial: 2, outputs: [0]),
           ]);
         });
       });

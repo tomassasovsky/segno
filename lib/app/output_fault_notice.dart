@@ -5,6 +5,9 @@ import 'package:segno/notices/notices.dart';
 
 /// The warning for [outputs] that met a damaged signal (SEG-73), called what
 /// the player calls them in [names]. The device has [channels] outputs.
+///
+/// It is said once a run of faults, so it is detail to read in full: it waits
+/// for the Power screen to go and is not lost to a newer message.
 Notice outputFaultNotice(
   List<int> outputs, {
   required Map<int, String> names,
@@ -12,6 +15,7 @@ Notice outputFaultNotice(
 }) => Notice(
   id: AppNoticeId.outputFault,
   tone: NoticeTone.warning,
+  detailed: true,
   title: (l10n) => l10n.outputFaultTitle(
     fxHeldList(l10n, [
       for (final bus in outputs)
