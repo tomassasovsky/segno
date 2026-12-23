@@ -1004,6 +1004,141 @@ static void test_bounce_clear_ended_group_steps(void) {
   le_engine_destroy(e);
 }
 
+/* Once a new take has ended the group, a plain Undo of a source's Clear brings
+ * it back as the Bounce found it: turned around, transposed, muted and in its
+ * place against the rest; and so does an Undo after a Redo. */
+static void test_bounce_clear_ended_group_keeps_transforms(void) {
+  printf("test_bounce_clear_ended_group_keeps_transforms\n");
+  static float ref[2 * BG_C], out[2 * BG_C];
+  le_engine* e = bg_fixture();
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  rr_pump(e, NULL, 1333, 31);
+  uint64_t rq = 0;
+  CHECK(le_engine_toggle_reverse(e, 1, &rq) == LE_OK);
+  rr_pump(e, NULL, BG_C, 64);
+  const double origin = e->tracks[1].head.origin;
+  CHECK(origin != 0.0);
+  /* The take alone, over one cycle from the loop's top. */
+  CHECK(le_engine_set_lane_mute(e, 0, 0, 1) == LE_OK);
+  rr_pump(e, NULL, 2 * BG_C - atomic_load(&e->a_master_pos), 64);
+  CHECK(atomic_load(&e->a_master_pos) == 0);
+  const uint64_t lap = e->loop_iteration % 2;
+  rr_pump(e, ref, BG_C, 64);
+  CHECK(le_engine_set_lane_mute(e, 0, 0, 0) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  CHECK(e->tracks[1].head.reversed == 0);
+  /* A silent take over the other source ends the group. */
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 3 * BG_A);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 2 * BG_C);
+  CHECK(le_engine_set_lane_mute(e, 2, 0, 1) == LE_OK);
+  CHECK(le_engine_set_lane_mute(e, 2, 1, 1) == LE_OK);
+  for (int again = 0; again < 2; ++again) {
+    CHECK(le_engine_bounce_group(e, 1, 0, &(le_bounce_group){0}) != LE_OK);
+    CHECK(le_engine_undo(e, 1) == LE_OK);
+    drain(e);
+    CHECK(e->tracks[1].head.reversed == 1);
+    CHECK(e->tracks[1].head.origin == origin);
+    CHECK(atomic_load(&e->tracks[1].a_reversed) == 1);
+    /* And it sounds as it did. */
+    rr_pump(e, NULL, 2 * BG_C - atomic_load(&e->a_master_pos), 64);
+    if (e->loop_iteration % 2 != lap) rr_pump(e, NULL, BG_A, 64);
+    CHECK(e->loop_iteration % 2 == lap);
+    rr_pump(e, out, BG_C, 64);
+    int bad = 0;
+    for (int i = 0; i < 2 * BG_C; ++i) bad += fabsf(out[i] - ref[i]) > 1e-5f;
+    CHECK(bad == 0);
+    if (again) break;
+    CHECK(le_engine_redo(e, 1) == LE_OK);
+    drain(e);
+    bg_state(e, 1, LE_TRACK_EMPTY, 0, 0, 0);
+    CHECK(le_engine_undo_restores_clear(e, 1) == 1);
+  }
+  le_engine_destroy(e);
+
+  e = bg_fixture();
+  CHECK(le_engine_transpose_step(e, 1, -1, &rq) == LE_OK);
+  CHECK(le_engine_set_lane_mute(e, 1, 0, 1) == LE_OK);
+  drain(e);
+  const uint32_t pitched = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, pitched, 2) == LE_OK);
+  CHECK(atomic_load(&e->tracks[1].a_transpose_st) == 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 3 * BG_A);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 2 * BG_C);
+  for (int again = 0; again < 2; ++again) {
+    CHECK(le_engine_undo(e, 1) == LE_OK);
+    drain(e);
+    CHECK(atomic_load(&e->tracks[1].a_transpose_st) == -1);
+    CHECK(atomic_load(&e->tracks[1].lanes[0].a_muted) == 1);
+    if (again) break;
+    CHECK(le_engine_redo(e, 1) == LE_OK);
+    drain(e);
+  }
+  le_engine_destroy(e);
+}
+
+/* The track files of a capture hold a tail once: a source a Bounce with Wrap
+ * tails cleared goes silent there where it did live, since the result's first
+ * lap carries its echo. With Cut the echo rings out in the source's file. */
+static void test_bounce_clear_tails_in_stems(void) {
+  printf("test_bounce_clear_tails_in_stems\n");
+  enum { LAP = 6000, FRAMES = 3 * LAP };
+  static float source[FRAMES], live[2 * LAP], pcm[LAP];
+  float p[LE_FX_PARAMS] = {0};
+  le_fx_defaults(LE_FX_DELAY, p);
+  p[0] = 2400.0f / (float)(RR_SR - 1);
+  char params[LE_FX_PARAMS * 16], arm[1024], path[700];
+  for (int i = 0, n = 0; i < LE_FX_PARAMS; ++i) {
+    n += snprintf(params + n, sizeof(params) - (size_t)n, "%s%.7g",
+                  i ? "," : "", p[i]);
+  }
+  snprintf(arm, sizeof(arm),
+           "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,"
+           "\"volume\":1,\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":"
+           "\"track.wav\",\"effects\":[{\"type\":%d,\"enabled\":true,"
+           "\"params\":[%s]}]}]}]}", LE_FX_DELAY, params);
+  for (int cut = 0; cut < 2; ++cut) {
+    le_engine* e = rr_delay_fixture(0);
+    CHECK(le_engine_export_track(e, 0, pcm, LAP) == LAP);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    rr_pump(e, NULL, 5 * LAP, 60);
+    const uint32_t job =
+        bg_render(e, 0x1, cut ? LE_RENDER_CUT : LE_RENDER_WRAP);
+    const char* dir = render_test_dir(cut ? "bounce-stem-cut"
+                                          : "bounce-stem-wrap");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    rr_pump(e, NULL, 5400, 60); /* past the impulse, its echo still to come */
+    uint64_t receipt = 0;
+    CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+    rr_pump(e, NULL, 600, 60);
+    CHECK(bg_result(e, receipt) == LE_OK);
+    rr_pump(e, live, LAP, 60);
+    CHECK(rr_energy(live, 1300, 1500) > 0.01f);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    snprintf(path, sizeof(path), "%s/track.wav", dir);
+    test_write_wav_mono(path, pcm, LAP, RR_SR);
+    fade_finalize_manifest(dir, arm);
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 20000);
+    const int frames = test_read_wet_stem(dir, 0, source, FRAMES);
+    CHECK(frames == 2 * LAP);
+    float before = 0.0f, after = 0.0f;
+    for (int f = 0; f < 5400; ++f) before += fabsf(source[f]);
+    for (int f = 5400; f < frames; ++f) after += fabsf(source[f]);
+    printf("  %s: %g before the bounce, %g after\n", cut ? "cut" : "wrap",
+           before, after);
+    CHECK(before > 0.5f);
+    CHECK(cut ? after > 0.01f : after == 0.0f);
+    le_engine_destroy(e);
+  }
+}
+
 /* A take recorded while a Bounce that would move the loop waits keeps its
  * loop: the Bounce is refused, and nothing changes. */
 static void test_bounce_clear_wait_spares_a_new_take(void) {
@@ -1071,5 +1206,7 @@ static void run_bounce_group_tests(void) {
   test_bounce_clear_keeps_the_transpose();
   test_bounce_clear_undone_while_stopped();
   test_bounce_clear_ended_group_steps();
+  test_bounce_clear_ended_group_keeps_transforms();
+  test_bounce_clear_tails_in_stems();
   test_bounce_clear_wait_spares_a_new_take();
 }

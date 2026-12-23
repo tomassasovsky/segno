@@ -3263,6 +3263,12 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   cmd.restore.span = e.span;
   cmd.restore.fade_amount = e.fade_amount;
   cmd.restore.anchor = e.anchor;
+  cmd.restore.transforms = (e.bounce_flags & LE_BOUNCE_SOURCE) != 0;
+  if (cmd.restore.transforms) {
+    cmd.restore.reversed = e.reversed;
+    cmd.restore.transpose_st = e.transpose_st;
+    cmd.restore.head_origin = e.head_origin;
+  }
   /* Staged before the push: the callback may apply this restore before the
    * publish below and looks the slot up at that frame (#1143). */
   const uint32_t image_id = le_stage_source_image(engine, channel, e.slot, e.len);
@@ -3501,8 +3507,20 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
      * so this entry goes either way — but only pop it once the clear is actually
      * posted. Popping first would drop the restore point on a failed push (ring
      * full), leaving the user with neither the redo nor the undo they had. */
+    const le_hist_entry was = t->redo_stack[t->redo_count - 1];
+    const int32_t reversed = load_i32(&t->a_reversed);
+    const int32_t transpose_st = load_i32(&t->a_transpose_st);
     const int32_t rc = le_clear_track(engine, channel, 1);
     if (rc != LE_OK) return rc;
+    if (was.bounce_flags & LE_BOUNCE_SOURCE) {
+      /* A Bounce's source keeps what an ordinary Clear drops (#1202), so the
+       * next Undo brings it back as this one found it. */
+      le_hist_entry* h = &t->undo_stack[t->undo_count - 1];
+      h->bounce_flags = LE_BOUNCE_SOURCE;
+      h->reversed = reversed;
+      h->transpose_st = transpose_st;
+      h->head_origin = reversed == was.reversed ? was.head_origin : 0.0;
+    }
     le_plog_push_ctrl(engine,
                       (le_command){.code = LE_PLOG_REDO, .arg_i = channel});
     return LE_OK;

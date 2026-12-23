@@ -1478,7 +1478,8 @@ typedef struct {
   float rec_bpm;
   /* BOUNCE only: the sources Clear sources cleared (bit per track, never the
    * destination's), and what its Redo must know (the flags below). A grouped
-   * CLEAR uses LE_BOUNCE_SOLOED alone. */
+   * CLEAR uses LE_BOUNCE_SOLOED and LE_BOUNCE_SOURCE alone, and keeps them
+   * when its group ends. */
   uint16_t members;
   uint16_t bounce_flags;
   /* BOUNCE and a grouped CLEAR: the read head's origin on the shared clock, so
@@ -1492,6 +1493,9 @@ typedef struct {
 #define LE_BOUNCE_WRAP 2u        /* the render folded its tails (Wrap) */
 #define LE_BOUNCE_DEST_SOURCE 4u /* the destination was one of the sources */
 #define LE_BOUNCE_SOLOED 8u      /* this side's track was soloed */
+#define LE_BOUNCE_SOURCE 16u     /* a CLEAR a Bounce made of a source: it keeps
+                                  * the take's direction, Transpose and origin,
+                                  * which an ordinary Clear drops */
 
 /* Keep it an initializer rather than member assignments: aggregate init
  * zero-fills members it does not name. The CLEAR restore point (#219) adds

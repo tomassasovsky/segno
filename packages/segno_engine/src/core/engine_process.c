@@ -5655,7 +5655,8 @@ static le_hist_entry le_bounce_source_entry(le_engine* e, le_track* t,
   m.head_origin = t->head.origin;
   m.transpose_st = t->transpose_st;
   m.group_id = group_id;
-  if (load_i32(&t->a_solo)) m.bounce_flags = LE_BOUNCE_SOLOED;
+  m.bounce_flags = LE_BOUNCE_SOURCE;
+  if (load_i32(&t->a_solo)) m.bounce_flags |= LE_BOUNCE_SOLOED;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (load_i32(&t->lanes[l].a_muted)) m.muted_mask |= 1u << l;
   }
@@ -5677,6 +5678,8 @@ static void le_bounce_clear_sources(le_engine* e, le_bounce_bundle* b,
       }
       le_fx_state_clear_tails(&t->bus.fx, t->bus.a_fx_type,
                               e->fx_delay_frames);
+      le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_TAILS_CUT,
+                                         .arg_i = c});
     }
     le_plog_push(e, frame, (le_command){.code = LE_CMD_CLEAR, .arg_i = c});
     handle_clear(e, c, 0, frame);
@@ -6480,16 +6483,27 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         le_restore_track_clock(e, t, len, cmd->restore.span, frame);
         le_track_set_len(t, len);
         le_track_anchor_set(t, cmd->restore.anchor); /* #854 */
-        le_head_follow(e, t, frame, 0); /* its span's rate (#1179) */
+        if (cmd->restore.transforms) {
+          /* A source whose Bounce has ended (#1202): as its own Undo would
+           * have brought it back (le_bounce_restore_sources). */
+          const le_hist_entry g = {.fade_amount = cmd->restore.fade_amount,
+                                   .reversed = cmd->restore.reversed,
+                                   .head_origin = cmd->restore.head_origin,
+                                   .transpose_st = cmd->restore.transpose_st};
+          le_bounce_set_transforms(e, t, &g, frame);
+        } else {
+          le_head_follow(e, t, frame, 0); /* its span's rate (#1179) */
+          t->fade = (le_fade){cmd->restore.fade_amount,
+                              cmd->restore.fade_amount, 0};
+          t->fade_sample = cmd->restore.fade_amount;
+          if (t->fade_generation != UINT64_MAX) t->fade_generation++;
+          le_fade_log(e, ch, frame);
+        }
         /* Into a held rig the take waits at the top: placed like a hold. */
         if (le_transport_held(e)) le_track_park_head_logged(e, t, frame);
-        t->fade = (le_fade){cmd->restore.fade_amount, cmd->restore.fade_amount, 0};
-        t->fade_sample = cmd->restore.fade_amount;
         /* Capture provenance needs nothing here (#1143): the restored slot's
          * staged image is in perf.slot_image, and mix_tracks_frame logs it at
          * the first frame it mixes the slot PLAYING or STOPPED. */
-        if (t->fade_generation != UINT64_MAX) t->fade_generation++;
-        le_fade_log(e, ch, frame);
         store_i32(&t->a_state,
                   le_handoff_restore_state(e, ch, cmd->restore.state));
         le_primary_reconcile(e); /* a restored only take is crowned again */
