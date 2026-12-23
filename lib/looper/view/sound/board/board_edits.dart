@@ -319,30 +319,20 @@ class BoardEdits extends ChangeNotifier {
   /// Plays [spot] through the outputs of [mask], instead of through [before].
   /// An input that was never heard is heard from then on.
   void setOutputs(SoundSpot spot, int mask, {required int before}) {
-    final silent = switch (spot) {
-      ChainSpot(:final destination)
-          when destination.kind == FxDestinationKind.liveInput &&
-              _monitors.state.forInput(destination.index).mode ==
-                  MonitorMode.off =>
-        destination.index,
-      _ => null,
-    };
-    _outputs(spot, mask, hear: true);
-    // Not let through: the inputs were not restored, and are not edited.
-    if (silent != null &&
-        _monitors.state.forInput(silent).mode == MonitorMode.off) {
+    if (spot case ChainSpot(:final destination)
+        when destination.kind == FxDestinationKind.liveInput) {
+      final input = destination.index;
+      _hear(input, () => _monitors.setOutputMask(input, mask, hear: true));
       return;
     }
+    _outputs(spot, mask);
     _push(() {
       _outputs(spot, before);
-      if (silent != null) {
-        unawaited(_monitors.setMode(silent, MonitorMode.off));
-      }
       return true;
     });
   }
 
-  void _outputs(SoundSpot spot, int mask, {bool hear = false}) {
+  void _outputs(SoundSpot spot, int mask) {
     switch (spot) {
       case PlayerSpot(player: SoundPlayer.backing):
         _backing.setOutput(mask);
@@ -350,26 +340,34 @@ class BoardEdits extends ChangeNotifier {
         unawaited(_tempo.setClickOutput(mask));
       case ChainSpot(:final destination):
         switch (destination.kind) {
-          case FxDestinationKind.liveInput:
-            unawaited(
-              _monitors.setOutputMask(destination.index, mask, hear: hear),
-            );
           case FxDestinationKind.recordedTrack:
             _looper.add(LooperTrackOutputChanged(destination.index, mask));
-          case FxDestinationKind.output:
+          case FxDestinationKind.liveInput || FxDestinationKind.output:
             break;
         }
     }
   }
 
   /// Hears [input] live as [mode] says.
-  void setHeard(int input, MonitorMode mode) {
-    final before = _monitors.state.forInput(input).mode;
-    if (before == mode) return;
-    unawaited(_monitors.setMode(input, mode));
-    if (_monitors.state.forInput(input).mode != mode) return;
+  void setHeard(int input, MonitorMode mode) =>
+      _hear(input, () => _monitors.setMode(input, mode));
+
+  /// Does [edit] to how [input], or the pair it is in, is heard. Undo gives
+  /// each input back what it had.
+  void _hear(int input, Future<void> Function() edit) {
+    final before = _monitors.membersOf(input);
+    unawaited(edit());
+    // Only what it changed goes back: nothing when it was not let through.
+    final modes = <int, MonitorMode>{};
+    final masks = <int, int>{};
+    for (final InputMonitor(:input, :mode, :outputMask) in before) {
+      final now = _monitors.state.forInput(input);
+      if (now.mode != mode) modes[input] = mode;
+      if (now.outputMask != outputMask) masks[input] = outputMask;
+    }
+    if (modes.isEmpty && masks.isEmpty) return;
     _push(() {
-      unawaited(_monitors.setMode(input, before));
+      unawaited(_monitors.setEach(modes: modes, masks: masks));
       return true;
     });
   }

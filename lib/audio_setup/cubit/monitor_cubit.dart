@@ -536,45 +536,81 @@ class MonitorCubit({
         _settings,
       );
 
-  /// Enables or disables monitoring of hardware [input], applying and
+  /// [input], or both inputs of the stereo pair it is in: a pair is one input
+  /// to the player. Its left input's settings are the ones on show.
+  List<InputMonitor> membersOf(int input) {
+    final left = _repository.inputSetup.pairOf(input);
+    return [
+      for (final member in left == null ? [input] : [left, left + 1])
+        state.forInput(member),
+    ];
+  }
+
+  /// Sets when [input], or the pair it is in, is heard live, applying and
   /// persisting the change.
-  Future<void> setMode(int input, MonitorMode mode) async {
-    if (!_editable) return;
-    final monitor = state.forInput(input).copyWith(mode: mode);
-    emit(state.withInput(monitor));
-    _repository.setMonitorInputMode(input: input, mode: mode);
-    await _persistMonitor(monitor);
+  Future<void> setMode(int input, MonitorMode mode) =>
+      setEach(modes: {for (final each in membersOf(input)) each.input: mode});
+
+  /// Sets and persists the output bitmask of [input], or of the pair it is in.
+  /// With [hear], for an output the player just chose, an input that was never
+  /// heard is heard from then on.
+  Future<void> setOutputMask(int input, int mask, {bool hear = false}) {
+    final members = membersOf(input);
+    final shown = members.first.mode;
+    final heard = shown == MonitorMode.off ? MonitorMode.on : shown;
+    return setEach(
+      masks: {for (final each in members) each.input: mask},
+      modes: {
+        if (hear)
+          for (final each in members)
+            if (each.mode == MonitorMode.off) each.input: heard,
+      },
+    );
   }
 
-  /// Sets and persists monitor [input]'s output bitmask. With [hear], for an
-  /// output the player just chose, an input that was never heard is heard
-  /// from then on.
-  Future<void> setOutputMask(int input, int mask, {bool hear = false}) async {
+  /// Sets and persists when each input of [modes] is heard and where each of
+  /// [masks] plays, by itself and not as a pair: what an undo puts back.
+  Future<void> setEach({
+    Map<int, MonitorMode> modes = const {},
+    Map<int, int> masks = const {},
+  }) async {
     if (!_editable) return;
-    final before = state.forInput(input);
-    final wakes = hear && before.mode == MonitorMode.off;
-    final next = before.copyWith(
-      outputMask: mask,
-      mode: wakes ? MonitorMode.on : before.mode,
-    );
-    emit(state.withInput(next));
+    final next = [
+      for (final input in {...masks.keys, ...modes.keys})
+        state
+            .forInput(input)
+            .copyWith(mode: modes[input], outputMask: masks[input]),
+    ];
+    emit(next.fold(state, (state, monitor) => state.withInput(monitor)));
     // The outputs first: it is never heard where it played before.
-    _repository.setMonitorOutput(input: input, mask: mask);
-    if (wakes) {
-      _repository.setMonitorInputMode(input: input, mode: next.mode);
+    for (final MapEntry(:key, :value) in masks.entries) {
+      _repository.setMonitorOutput(input: key, mask: value);
     }
-    await _persistMonitor(next);
+    for (final MapEntry(:key, :value) in modes.entries) {
+      _repository.setMonitorInputMode(input: key, mode: value);
+    }
+    await Future.wait([for (final monitor in next) _persistMonitor(monitor)]);
   }
 
-  /// Sets and persists monitor [input]'s output gain (silence to unity).
+  /// Sets and persists the output gain (silence to unity) of [input], or of
+  /// the pair it is in.
   Future<void> setVolume(int input, double volume) async {
-    final result = await _mixSettings.setMonitorVolume(
-      input: input,
-      volume: volume,
-    );
-    if (!result.isOk || isClosed) return;
-    final confirmed = _repository.monitorVolume(input);
-    emit(state.withInput(state.forInput(input).copyWith(volume: confirmed)));
+    final members = [for (final each in membersOf(input)) each.input];
+    final results = await Future.wait([
+      for (final member in members)
+        _mixSettings.setMonitorVolume(input: member, volume: volume),
+    ]);
+    if (isClosed) return;
+    var next = state;
+    for (final (i, member) in members.indexed) {
+      if (!results[i].isOk) continue;
+      next = next.withInput(
+        next
+            .forInput(member)
+            .copyWith(volume: _repository.monitorVolume(member)),
+      );
+    }
+    emit(next);
   }
 
   /// Mutes or unmutes monitor [input].
