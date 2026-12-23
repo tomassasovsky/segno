@@ -7,12 +7,14 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -21,6 +23,8 @@ class _Control extends MockCubit<ControlState> implements ControlCubit;
 class _Looper extends MockBloc<LooperEvent, LooperState> implements LooperBloc;
 
 class _Tracks extends MockCubit<TracksState> implements TracksCubit;
+
+class _Monitor extends MockCubit<MonitorState> implements MonitorCubit;
 
 class _Repository extends Mock implements LooperRepository;
 
@@ -110,6 +114,12 @@ void main() {
       looper,
       const Stream<LooperState>.empty(),
       initialState: LooperState(
+        outputBusCount: 1,
+        outputChains: {
+          0: FxChainEnvelope(
+            entries: [BuiltInEffect(type: TrackEffectType.delay)],
+          ),
+        },
         tracks: [
           // Track 1 has no chain of its own: a pedal bound elsewhere must
           // never read blank because of it (#884).
@@ -138,11 +148,25 @@ void main() {
     initialState: state.copyWith(rig: readControlRig(repository)),
   );
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {bool inputOn = true}) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final monitor = _Monitor();
+    whenListen(
+      monitor,
+      const Stream<MonitorState>.empty(),
+      initialState: MonitorState(
+        inputs: {
+          1: InputMonitor(
+            input: 1,
+            effects: repository.monitorEffects(1),
+            chainEnabled: inputOn,
+          ),
+        },
+      ),
+    );
     await tester.pumpApp(
       RepositoryProvider<LooperRepository>.value(
         value: repository,
@@ -151,6 +175,7 @@ void main() {
             BlocProvider<ControlCubit>.value(value: control),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<MonitorCubit>.value(value: monitor),
           ],
           // Under the band, as on the stage.
           child: const Scaffold(
@@ -170,6 +195,22 @@ void main() {
   Finder within(PedalButton button, String text) =>
       find.descendant(of: pedal(button), matching: find.text(text));
 
+  /// [button]'s card says [name] and [state], and nothing else but a HOLD tag.
+  void expectCard(
+    WidgetTester tester,
+    PedalButton button,
+    String name,
+    String state, {
+    bool held = false,
+  }) {
+    final card = find.descendant(
+      of: pedal(button),
+      matching: find.byType(FootSwitchedCard),
+    );
+    final switched = tester.widget<FootSwitchedCard>(card).switched;
+    expect((switched.name, switched.state, switched.held), (name, state, held));
+  }
+
   testWidgets('a pedal bound to a chain on another stage names that chain '
       'and stage, never a blank cell (#884)', (tester) async {
     given(
@@ -180,14 +221,16 @@ void main() {
       ),
     );
     await pump(tester);
+    expectCard(tester, PedalButton.track1, 'Input 2 chain', 'On');
+    // The column lists that chain, under its name, and not the track's own.
+    expect(within(PedalButton.track1, 'Input 2 chain'), findsNWidgets(2));
+    expect(within(PedalButton.track1, 'Reverb'), findsOneWidget);
+    expect(within(PedalButton.track1, 'No effects'), findsNothing);
+    // A screen reader still hears what a press does.
     expect(
-      within(PedalButton.track1, 'Turn Input 2 chain off'),
+      find.bySemanticsLabel(RegExp('Turn Input 2 chain off')),
       findsOneWidget,
     );
-    // Its state shows over the card, under the column's own empty chain.
-    expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Input 2'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Chain on'), findsOneWidget);
   });
 
   testWidgets('a lane target is named 1-based with its track (#873)', (
@@ -201,11 +244,8 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(
-      within(PedalButton.track2, 'Turn TRACK 2 lane 1 chain on'),
-      findsOneWidget,
-    );
-    expect(within(PedalButton.track2, 'Chain off'), findsOneWidget);
+    expectCard(tester, PedalButton.track2, 'TRACK 2 lane 1 chain', 'Off');
+    expect(within(PedalButton.track2, 'No effects'), findsOneWidget);
     expect(find.textContaining('LANE 0'), findsNothing);
   });
 
@@ -225,13 +265,13 @@ void main() {
       ),
     );
     await pump(tester);
+    expectCard(tester, PedalButton.track3, 'Output 1 chain', 'On', held: true);
+    expect(within(PedalButton.track3, 'HOLD'), findsOneWidget);
     expect(
-      within(PedalButton.track3, 'Hold to turn Output 1 chain on'),
+      find.bySemanticsLabel(RegExp('Hold to turn Output 1 chain on')),
       findsOneWidget,
     );
-    expect(within(PedalButton.track3, 'Output 1'), findsOneWidget);
-    expect(within(PedalButton.track3, 'Chain on'), findsWidgets);
-    expect(within(PedalButton.track4, 'Turn Input 2 chain on'), findsOneWidget);
+    expectCard(tester, PedalButton.track4, 'Input 2 chain', 'Off');
     expect(
       within(PedalButton.track4, 'Turn Output 1 chain off'),
       findsOneWidget,
@@ -299,11 +339,8 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(
-      within(PedalButton.clear, 'Turn Output 1 chain off'),
-      findsOneWidget,
-    );
-    expect(within(PedalButton.clear, 'Chain on'), findsOneWidget);
+    expectCard(tester, PedalButton.clear, 'Output 1 chain', 'On');
+    expect(within(PedalButton.clear, 'CLEAR'), findsOneWidget);
     await tester.tap(pedal(PedalButton.clear));
     await tester.pump();
     verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
@@ -316,8 +353,8 @@ void main() {
     }
   });
 
-  testWidgets('a column says whether its chain is on, and its card what a '
-      'press does next (FootFxStates)', (tester) async {
+  testWidgets('a column lists its chain, and its card says whether it is '
+      'on (FootFxStates)', (tester) async {
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
@@ -342,19 +379,19 @@ void main() {
     );
     given(const ControlState(mode: InteractionMode.fx));
     await pump(tester);
-    // Track 1: no chain, no strip, no card; its pedal has nothing to turn.
+    // Track 1: no chain, no card; its pedal has nothing to turn.
     expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Chain on'), findsNothing);
+    expect(within(PedalButton.track1, 'This track’s chain'), findsNothing);
     expect(find.byKey(const Key('foot_card_track1')), findsNothing);
     await tester.tap(pedal(PedalButton.track1));
     verifyNever(() => control.footFxPressed(PedalButton.track1, any()));
-    expect(within(PedalButton.track3, 'Chain on'), findsOneWidget);
-    expect(within(PedalButton.track3, 'Turn chain off'), findsOneWidget);
+    expect(within(PedalButton.track3, 'This track’s chain'), findsOneWidget);
+    expectCard(tester, PedalButton.track3, 'Chain', 'On');
     // Only the effect that is off reads Off.
     expect(within(PedalButton.track3, 'Off'), findsOneWidget);
-    expect(within(PedalButton.track4, 'Chain off'), findsOneWidget);
-    expect(within(PedalButton.track4, 'Turn chain on'), findsOneWidget);
-    expect(within(PedalButton.track4, 'Off'), findsNothing);
+    expectCard(tester, PedalButton.track4, 'Chain', 'Off');
+    // The card alone says Off: the effect's own switch is on.
+    expect(within(PedalButton.track4, 'Off'), findsOneWidget);
   });
 
   testWidgets('a pedal on one effect of its own track names the effect; its '
@@ -392,13 +429,12 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track1, 'Turn Filter on'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Off'), findsOneWidget);
-    expect(find.byKey(const Key('foot_fx_driven')), findsNothing);
+    expectCard(tester, PedalButton.track1, 'Filter', 'Off');
+    expect(within(PedalButton.track1, 'This track’s chain'), findsOneWidget);
   });
 
   testWidgets('an effect that is on in a chain that is off reads as the '
-      'chain, and its card still names its own switch', (tester) async {
+      'chain on its card', (tester) async {
     const slot = FxSlotTarget(
       address: FxAddress(stage: FxStage.input, index: 1),
       slotId: 'r',
@@ -412,10 +448,9 @@ void main() {
         fxSwitches: {PedalButton.track1: _reading(true, sounds: false)},
       ),
     );
-    await pump(tester);
-    expect(within(PedalButton.track1, 'Turn Reverb off'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Chain off'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Reverb on'), findsNothing);
+    await pump(tester, inputOn: false);
+    expectCard(tester, PedalButton.track1, 'Reverb', 'Chain off');
+    expect(find.bySemanticsLabel(RegExp('Turn Reverb off')), findsOneWidget);
   });
 
   testWidgets('a chain longer than the column lists what fits whole and how '
@@ -503,14 +538,9 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track1, 'Turn Funk Wah off'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Funk Wah on'), findsOneWidget);
-    expect(within(PedalButton.track2, 'Turn Drive off'), findsOneWidget);
-    expect(within(PedalButton.track2, 'Drive on'), findsOneWidget);
-    expect(
-      within(PedalButton.track3, 'Turn Output 1 chain off'),
-      findsOneWidget,
-    );
+    expectCard(tester, PedalButton.track1, 'Funk Wah', 'On');
+    expectCard(tester, PedalButton.track2, 'Drive', 'On');
+    expectCard(tester, PedalButton.track3, 'Output 1 chain', 'On');
   });
 
   testWidgets('a slot target on a rack pedal reads as its module, not the '
@@ -537,7 +567,7 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track2, 'Turn Distortion off'), findsOneWidget);
+    expectCard(tester, PedalButton.track2, 'Distortion', 'On');
   });
 
   test('the projection reads the published switch values', () {

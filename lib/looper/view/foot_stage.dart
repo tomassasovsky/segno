@@ -46,7 +46,7 @@ class FootPedal {
     this.holdPause = Duration.zero,
     this.kind = FootPedalKind.lit,
     this.enabled = true,
-    this.state,
+    this.switched,
   });
 
   /// The pedal.
@@ -68,13 +68,16 @@ class FootPedal {
   /// Whether a touch runs it.
   final bool enabled;
 
-  /// How what the pedal switches reads now, drawn under a strip pedal that
-  /// has no hold; null for a pedal that switches nothing.
-  final FootState? state;
+  /// What the pedal turns on and off, drawn on its card in place of [press]
+  /// (which a screen reader still says); null for a pedal that switches
+  /// nothing.
+  final FootSwitched? switched;
 }
 
-/// Whether what a pedal switches is on, in words: `Chain on`.
-typedef FootState = ({String words, bool on});
+/// What a pedal turns on and off (`FootFxStates`): its name, how it reads in
+/// words (`On`, `Chain off`), whether it is on, and whether it is on only
+/// while the pedal is held.
+typedef FootSwitched = ({String name, String state, bool on, bool held});
 
 /// A foot mode's way into `ControlCubit`: a touch on a pedal on screen is a
 /// timed contact, as a footswitch is.
@@ -698,7 +701,14 @@ class FootTrackCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        if (pedal.press.isNotEmpty)
+        if (pedal.switched case final switched?)
+          FootSwitchedCard(
+            switched,
+            key: Key('foot_card_${pedal.button.name}'),
+            colour: colour,
+            height: cardHeight,
+          )
+        else if (pedal.press.isNotEmpty)
           AnimatedContainer(
             key: Key('foot_card_${pedal.button.name}'),
             duration: footSwapDuration,
@@ -754,10 +764,20 @@ class FootTrackCard extends StatelessWidget {
 /// A card's action, whole: one line, set smaller down to 24 when it is wider
 /// than the card, and on two lines when it still is.
 class _CardWords extends StatelessWidget {
-  const new(this.text, {required this.style, super.key});
+  const new(
+    this.text, {
+    required this.style,
+    this.align = TextAlign.center,
+    this.oneLine = false,
+    super.key,
+  });
 
   final String text;
   final TextStyle style;
+  final TextAlign align;
+
+  /// Whether they stay on one line, smaller than 24 if they must.
+  final bool oneLine;
 
   static const double _smallest = 24;
 
@@ -781,10 +801,10 @@ class _CardWords extends StatelessWidget {
           : (style.fontSize! * constraints.maxWidth / width).floorToDouble();
       return AppText(
         text,
-        maxLines: size < _smallest ? 2 : 1,
-        textAlign: TextAlign.center,
+        maxLines: size < _smallest && !oneLine ? 2 : 1,
+        textAlign: align,
         overflow: TextOverflow.ellipsis,
-        style: size < _smallest
+        style: size < _smallest && !oneLine
             ? style.copyWith(fontSize: _smallest, height: 1.15)
             : style.copyWith(fontSize: size),
       );
@@ -792,61 +812,131 @@ class _CardWords extends StatelessWidget {
   );
 }
 
-/// Whether a chain, a rack or an effect is on (`FootFxStates`): filled white
-/// when it is, outlined when it is not.
-class FootStateStrip extends StatelessWidget {
-  /// Creates a [FootStateStrip].
-  const new(this.state, {this.compact = false, super.key});
+/// A pedal's card when it turns something on and off (`FootFxStates`): the
+/// name at the start, On or Off at the end. Filled in the pedal's colour when
+/// it is on and outlined in it when it is not; on Loop colours, whose cards
+/// are all outlined, an off card is in a darker shade.
+class FootSwitchedCard extends StatelessWidget {
+  /// Creates a [FootSwitchedCard].
+  const new(
+    this.switched, {
+    required this.colour,
+    required this.height,
+    this.size = 32,
+    this.radius = 14,
+    this.label,
+    super.key,
+  });
 
-  /// What it reads.
-  final FootState state;
+  /// What it says.
+  final FootSwitched switched;
 
-  /// In the strip under a pedal's cell, where a hold card would be.
-  final bool compact;
+  /// The pedal's colour.
+  final Color colour;
 
-  /// The height in a column.
-  static const double height = 64;
+  /// The card's height.
+  final double height;
+
+  /// The words' size.
+  final double size;
+
+  /// The corners.
+  final double radius;
+
+  /// The pedal's own name over the rest, as the strip's other pedals say it;
+  /// null in a column, whose head names it.
+  final String? label;
+
+  /// The widest the state is drawn, so a long one leaves the name its room.
+  static const double _stateWidth = 150;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : footSwapDuration,
-    curve: Curves.easeOut,
-    height: compact ? FootHoldSize.row.height : height,
-    alignment: Alignment.center,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(
-      color: state.on ? context.stagePalette.ink : context.stagePalette.well,
-      borderRadius: BorderRadius.circular(
-        compact ? FootHoldSize.row.radius : 12,
+  Widget build(BuildContext context) {
+    final on = switched.on;
+    final loopColours = footLoopColours(context);
+    final (Color fill, Color edge, Color ink) = switch ((loopColours, on)) {
+      (false, true) => (colour, colour, context.stagePalette.onCard),
+      (false, false) => (context.stagePalette.column, colour, colour),
+      (true, true) => (
+        context.stagePalette.cellDark,
+        colour,
+        context.stagePalette.ink,
       ),
-      border: Border.all(
-        width: compact ? 2 : 3,
-        color: state.on
-            ? context.stagePalette.ink
-            : context.stagePalette.edgePressed,
+      (true, false) => (
+        context.stagePalette.cellDark,
+        footShade(colour, 0.55),
+        context.stagePalette.soft,
       ),
-    ),
-    child: FootSwap(
-      child: FittedBox(
-        key: ValueKey(state.words),
-        fit: BoxFit.scaleDown,
-        child: AppText(
-          state.words,
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: compact ? 24 : 32,
-            height: 1.2,
-            fontWeight: FontWeight.w800,
-            color: state.on
-                ? context.stagePalette.onCard
-                : context.stagePalette.ink,
+    };
+    final style = TextStyle(
+      fontSize: size,
+      height: 1.2,
+      fontWeight: FontWeight.w800,
+      color: ink,
+    );
+    final label = this.label;
+    return AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : footSwapDuration,
+      curve: Curves.easeOut,
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(width: 3, color: edge),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (label != null)
+            AppText(
+              label.toUpperCase(),
+              maxLines: 1,
+              style: style.copyWith(
+                fontSize: 13,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+          FootSwap(
+            child: Row(
+              key: ValueKey(switched),
+              spacing: 12,
+              children: [
+                if (switched.held)
+                  AppText(
+                    context.l10n.footHoldTag,
+                    maxLines: 1,
+                    style: style.copyWith(fontSize: 18, letterSpacing: 1),
+                  ),
+                Expanded(
+                  child: _CardWords(
+                    switched.name,
+                    align: TextAlign.start,
+                    oneLine: label != null,
+                    style: style,
+                  ),
+                ),
+                if (switched.state.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: _stateWidth),
+                    child: _CardWords(
+                      switched.state,
+                      align: TextAlign.end,
+                      oneLine: label != null,
+                      style: style,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The other six pedals under the columns, in console order: Rec/Play,
@@ -1021,59 +1111,67 @@ class FootStripCell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        AnimatedContainer(
-          key: Key('foot_cell_${pedal.button.name}'),
-          height: pressHeight,
-          duration: footSwapDuration,
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: lit && !ringed ? colour : context.stagePalette.cellDark,
-            borderRadius: BorderRadius.circular(12),
-            border: lit && !ringed ? null : Border.all(width: 2, color: edge),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 1,
-            children: [
-              if (name.toLowerCase() != pedal.press.toLowerCase())
-                AppText(
-                  name.toUpperCase(),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    color: sub,
-                  ),
-                ),
-              FootSwap(
-                child: FittedBox(
-                  key: ValueKey(pedal.press),
-                  fit: BoxFit.scaleDown,
-                  child: AppText(
-                    pedal.press,
+        if (pedal.switched case final switched?)
+          FootSwitchedCard(
+            switched,
+            key: Key('foot_cell_${pedal.button.name}'),
+            colour: colour,
+            height: pressHeight,
+            size: 26,
+            radius: 12,
+            label: name,
+          )
+        else
+          AnimatedContainer(
+            key: Key('foot_cell_${pedal.button.name}'),
+            height: pressHeight,
+            duration: footSwapDuration,
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: lit && !ringed ? colour : context.stagePalette.cellDark,
+              borderRadius: BorderRadius.circular(12),
+              border: lit && !ringed ? null : Border.all(width: 2, color: edge),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 1,
+              children: [
+                if (name.toLowerCase() != pedal.press.toLowerCase())
+                  AppText(
+                    name.toUpperCase(),
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: 26,
-                      height: 1.1,
+                      fontSize: 13,
+                      height: 1.2,
                       fontWeight: FontWeight.w700,
-                      color: fg,
+                      letterSpacing: 1.2,
+                      color: sub,
+                    ),
+                  ),
+                FootSwap(
+                  child: FittedBox(
+                    key: ValueKey(pedal.press),
+                    fit: BoxFit.scaleDown,
+                    child: AppText(
+                      pedal.press,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 26,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         SizedBox(
           height: FootHoldSize.row.height,
           child: hold == null
-              ? switch (pedal.state) {
-                  null => null,
-                  final state => FootStateStrip(state, compact: true),
-                }
+              ? null
               : FootHoldCard(
                   button: pedal.button,
                   text: hold,
