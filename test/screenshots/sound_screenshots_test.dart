@@ -95,6 +95,12 @@ void main() {
     page('sound_track_many', on: const FxDestination.recordedTrack(1));
     page('sound_track_pair', on: const FxDestination.recordedTrack(2));
     page('sound_track_box', on: const FxDestination.recordedTrack(3));
+    page(
+      'sound_track_box_shared',
+      on: const FxDestination.recordedTrack(3),
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_case', true)))),
+    );
     page('sound_track_empty', on: const FxDestination.recordedTrack(4));
     page('sound_input', on: const FxDestination.liveInput(0));
     page('sound_output', on: const FxDestination.output(0));

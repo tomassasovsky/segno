@@ -88,6 +88,79 @@ void main() {
     }
   });
 
+  test('one group of the box stands and the other is in its case', () {
+    final runs = [_run('a', 10), _run('b', 2), _run('s', 3)];
+    for (final sharedOpen in [false, true]) {
+      final plan = BoardPlan(runs, sharedOpen: sharedOpen);
+      expect(plan.sharedOpen, sharedOpen);
+      final [own, shared] = plan.sections;
+      final (open, folded) = sharedOpen ? (shared, own) : (own, shared);
+      expect(open.fold, isNull);
+      expect(
+        folded.fold,
+        sharedOpen ? BoardPlan.ownCase : BoardPlan.sharedCase,
+      );
+      for (final place in folded.places) {
+        expect(folded.fold!.contains(_rect(place).topLeft), isTrue);
+        expect(folded.fold!.contains(_rect(place).bottomRight), isTrue);
+      }
+      expect(folded.places, hasLength(sharedOpen ? 10 : 3));
+    }
+  });
+
+  test('a group with no pedals has no case', () {
+    final plan = BoardPlan([_run('a', 6), _run('b', 1), []]);
+    expect(plan.shape, BoardShape.box);
+    expect(plan.sections.map((section) => section.fold), [null, null]);
+  });
+
+  test('however many pedals the box has, all are on the board and none '
+      'touches another', () {
+    for (final kind in FxStompFaceKind.values) {
+      for (final sharedOpen in [false, true]) {
+        for (var count = 1; count <= 26; count++) {
+          final plan = BoardPlan([
+            _run('a', count, kind),
+            _run('b', 4, kind),
+            _run('s', count, kind),
+          ], sharedOpen: sharedOpen);
+          if (plan.shape != BoardShape.box) continue;
+          for (final section in plan.sections) {
+            final reason = '$kind $count $sharedOpen ${section.fold}';
+            expect(section.over, 0, reason: reason);
+            expect(section.places, hasLength(count), reason: reason);
+            final things = [
+              for (final place in section.places) _rect(place).deflate(0.01),
+              if (section.fold == null)
+                Rect.fromLTWH(
+                  section.addX,
+                  section.addY - BoardSection.addSize / 2,
+                  BoardSection.addSize,
+                  BoardSection.addSize,
+                ),
+            ];
+            for (final (i, one) in things.indexed) {
+              for (final other in things.skip(i + 1)) {
+                expect(one.overlaps(other), isFalse, reason: reason);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('a pedal let go in a third row, or in a case, finds its place', () {
+    final plan = BoardPlan([_run('a', 12), _run('b', 1), _run('s', 3)]);
+    final [own, shared] = plan.sections;
+    expect(own.rows, 3);
+    for (final (i, place) in own.places.indexed) {
+      final at = _rect(place).center;
+      expect(own.indexAt(at.dx + 1, at.dy, lifted: place.id), i);
+    }
+    expect(shared.indexAt(1449, 475, lifted: 'a0'), 3);
+  });
+
   test('a pedal let go stands where the finger is', () {
     final section = BoardPlan([_run('a', 3)]).sections.single;
     final [first, second, third] = section.places;

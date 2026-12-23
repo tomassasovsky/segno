@@ -38,6 +38,10 @@ int? watchHeardMask(BuildContext context, SoundSpot spot) {
   return mask;
 }
 
+/// What the pedals that all [count] inputs of a track share are called.
+String boardSharedName(AppLocalizations l10n, int count) =>
+    count == 2 ? l10n.boardBothInputs : l10n.boardAllInputs(count);
+
 /// Everything on a board that is not a pedal or a cable: what comes in, where
 /// it goes, and the words that say whose pedals are whose.
 class BoardAround extends StatelessWidget {
@@ -168,17 +172,22 @@ class BoardAround extends StatelessWidget {
                 onOpen: onOpen,
                 onScroll: onScroll,
               ),
-              BoardOwnLabel(
-                text: l10n.boardOnly(names[open]),
-                left: 235,
-                right: plan.junction,
+              // They go with the junction between them.
+              AnimatedBuilder(
+                animation: motion,
+                builder: (context, _) => BoardOwnLabel(
+                  text: l10n.boardOnly(names[open]),
+                  left: 235,
+                  right: motion.value('junction', or: plan.junction),
+                ),
               ),
-              BoardOwnLabel(
-                text: names.length == 2
-                    ? l10n.boardBothInputs
-                    : l10n.boardAllInputs(names.length),
-                left: plan.junction + 20,
-                right: 1540,
+              AnimatedBuilder(
+                animation: motion,
+                builder: (context, _) => BoardOwnLabel(
+                  text: boardSharedName(l10n, names.length),
+                  left: motion.value('junction', or: plan.junction) + 20,
+                  right: 1540,
+                ),
               ),
             ],
           ),

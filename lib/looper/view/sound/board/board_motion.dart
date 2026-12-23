@@ -144,6 +144,24 @@ class BoardMotion extends ChangeNotifier {
   /// The value [key] now, or [or] before it is sent anywhere.
   double value(String key, {double or = 0}) => _eased[key]?.now ?? or;
 
+  /// Sends the button that adds to section [index] to where [section] has it.
+  /// With no section, it stands still wherever it is.
+  void sendAdd(int index, BoardSection? section, {bool jump = false}) {
+    if (section == null) {
+      drop('add x$index');
+      drop('add y$index');
+    } else {
+      send('add x$index', section.addX, jump: jump);
+      send('add y$index', section.addY, jump: jump);
+    }
+  }
+
+  /// Where the left end of the button that adds to section [index] is now.
+  Offset addAt(int index, BoardSection section) => Offset(
+    value('add x$index', or: section.addX) - slide,
+    value('add y$index', or: section.addY),
+  );
+
   /// Whether motion is reduced: everything is at once where it belongs.
   bool reduced = false;
 

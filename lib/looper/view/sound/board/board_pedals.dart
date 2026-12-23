@@ -60,6 +60,7 @@ class BoardPedalView extends StatelessWidget {
     this.close = false,
     this.lifted = false,
     this.slides = false,
+    this.folded = false,
     super.key,
   });
 
@@ -89,6 +90,9 @@ class BoardPedalView extends StatelessWidget {
 
   /// Whether its row slides, and it fades under the row's ends.
   final bool slides;
+
+  /// Whether it is a small picture in a case, which a tap opens.
+  final bool folded;
 
   double get _opacity {
     var opacity = mote.opacity;
@@ -121,72 +125,64 @@ class BoardPedalView extends StatelessWidget {
           child: Opacity(opacity: _opacity, child: child),
         ),
         child: IgnorePointer(
-          ignoring: mote.leaving,
-          child: Semantics(
-            button: true,
-            toggled: pedal.on,
-            label: fxBlockName(context.l10n, pedal.fx),
-            onTap: onOpen,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) => onDown(),
-              child: AnimatedScale(
-                scale: pressed ? 0.97 : 1,
-                duration: pressed
-                    ? Duration.zero
-                    : const Duration(milliseconds: 280),
-                curve: const Cubic(0.2, 0.8, 0.3, 1),
-                child: BoardDimmed(
-                  off: !pedal.on,
-                  close: close,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      if (lifted)
-                        Positioned(
-                          left: body,
-                          right: body,
-                          top: 40,
-                          bottom: 10,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: const BorderRadius.all(
-                                Radius.circular(40),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: context.soundBoardPalette.pedalShadow,
-                                  blurRadius: 80,
-                                  offset: const Offset(0, 80),
+          ignoring: mote.leaving || folded,
+          child: ExcludeSemantics(
+            excluding: folded,
+            child: Semantics(
+              button: true,
+              toggled: pedal.on,
+              label: fxBlockName(context.l10n, pedal.fx),
+              onTap: onOpen,
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => onDown(),
+                child: AnimatedScale(
+                  scale: pressed ? 0.97 : 1,
+                  duration: pressed
+                      ? Duration.zero
+                      : const Duration(milliseconds: 280),
+                  curve: const Cubic(0.2, 0.8, 0.3, 1),
+                  child: BoardDimmed(
+                    off: !pedal.on,
+                    close: close,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        if (lifted)
+                          Positioned(
+                            left: body,
+                            right: body,
+                            top: 40,
+                            bottom: 10,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: const BorderRadius.all(
+                                  Radius.circular(40),
                                 ),
-                              ],
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        context.soundBoardPalette.pedalShadow,
+                                    blurRadius: 80,
+                                    offset: const Offset(0, 80),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
+                        Positioned.fill(child: BoardPedalArt(pedal: pedal)),
+                        Positioned(
+                          left: body - 28,
+                          top: jack,
+                          child: _Socket(right: false, folded: folded),
                         ),
-                      Positioned.fill(child: BoardPedalArt(pedal: pedal)),
-                      Positioned(
-                        left: body - 28,
-                        top: jack,
-                        child: CustomPaint(
-                          size: const Size(30, 60),
-                          painter: BoardSocketPainter(
-                            right: false,
-                            soundBoardPalette: context.soundBoardPalette,
-                          ),
+                        Positioned(
+                          left: size.width - body - 2,
+                          top: jack,
+                          child: _Socket(right: true, folded: folded),
                         ),
-                      ),
-                      Positioned(
-                        left: size.width - body - 2,
-                        top: jack,
-                        child: CustomPaint(
-                          size: const Size(30, 60),
-                          painter: BoardSocketPainter(
-                            right: true,
-                            soundBoardPalette: context.soundBoardPalette,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -196,6 +192,30 @@ class BoardPedalView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One of a pedal's two sockets, which a small picture in a case has not.
+class _Socket extends StatelessWidget {
+  const new({required this.right, required this.folded});
+
+  final bool right;
+  final bool folded;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: folded ? 0 : 1,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : boardBack,
+    curve: boardEase,
+    child: CustomPaint(
+      size: const Size(30, 60),
+      painter: BoardSocketPainter(
+        right: right,
+        soundBoardPalette: context.soundBoardPalette,
+      ),
+    ),
+  );
 }
 
 /// A pedal's own picture, or a plain box with its name.
