@@ -980,9 +980,26 @@ void main() {
         expect(cubit.state.export, LibraryExportNeedsDrive(key));
         expect(drive.copies, isEmpty);
 
-        other.present = true;
+        // Only the other one is in: Try again asks about it.
         await cubit.retryExport();
         expect(cubit.state.export, LibraryExportChoosingDrive(key));
+        expect(drive.copies, isEmpty);
+        await cubit.chooseDrive(drive.generation);
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(drive.copies, hasLength(1));
+      });
+
+      test('Try again with only the chosen drive back in goes on', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        other.present = false;
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        other.present = true;
+        drive.present = false;
+        await cubit.retryExport();
+
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(other.copies, hasLength(1));
       });
 
       test('a second copy asks again', () async {

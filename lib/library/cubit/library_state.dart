@@ -255,6 +255,7 @@ class LibraryState extends Equatable {
     this.restoreError,
     this.restoredId,
     this.driveFreeBytes,
+    this.lastBackupDrive,
   });
 
   /// The section on screen.
@@ -317,6 +318,18 @@ class LibraryState extends Equatable {
   /// it cannot be measured.
   final int? driveFreeBytes;
 
+  /// The drive the last backup went to ([RemovableVolume.generation]), or null
+  /// before the first one.
+  final int? lastBackupDrive;
+
+  /// The drive whose backups show: the one the last backup went to, else the
+  /// first; null when none is readable.
+  RemovableVolume? get backupsVolume {
+    final readable = volumes.where((v) => v.readable);
+    return readable.where((v) => v.generation == lastBackupDrive).firstOrNull ??
+        readable.firstOrNull;
+  }
+
   /// Whether a drive is mounted and readable.
   bool get hasReadableVolume => volumes.any((v) => v.readable);
 
@@ -364,6 +377,7 @@ class LibraryState extends Equatable {
     LibraryRestoreError? restoreError,
     SessionId? restoredId,
     int? driveFreeBytes,
+    int? lastBackupDrive,
     bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
@@ -398,6 +412,7 @@ class LibraryState extends Equatable {
     driveFreeBytes: clearDriveFreeBytes
         ? null
         : (driveFreeBytes ?? this.driveFreeBytes),
+    lastBackupDrive: lastBackupDrive ?? this.lastBackupDrive,
   );
 
   @override
@@ -420,5 +435,6 @@ class LibraryState extends Equatable {
     restoreError,
     restoredId,
     driveFreeBytes,
+    lastBackupDrive,
   ];
 }

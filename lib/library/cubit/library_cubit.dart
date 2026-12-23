@@ -286,6 +286,7 @@ class LibraryCubit({
         query: state.query,
         folderFilter: state.folderFilter,
         volumes: state.volumes,
+        lastBackupDrive: state.lastBackupDrive,
         dismissalRequested: state.dismissalRequested,
       ),
     );
@@ -313,8 +314,7 @@ class LibraryCubit({
   }
 
   /// The drive the Library reads, or null.
-  RemovableVolume? get _readableDrive =>
-      state.volumes.where((v) => v.readable).firstOrNull;
+  RemovableVolume? get _readableDrive => state.backupsVolume;
 
   /// Reads the backups on the readable drive (none without one). The
   /// selection stays while its backup is still there.
@@ -386,6 +386,7 @@ class LibraryCubit({
     if (id == null || state.backup is LibraryBackupRunning) return;
     _backupPurpose = purpose;
     _backupDrive = null;
+    _askedDrive = null;
     await _runBackup(id, name, ConflictPolicy.ask);
   }
 
@@ -396,6 +397,11 @@ class LibraryCubit({
   /// no other drive takes its place unasked.
   int? _backupDrive;
 
+  /// The drive the player chose for it ([RemovableVolume.fingerprint]), or
+  /// null when there was nothing to choose. With only another one left, a
+  /// retry asks again.
+  String? _askedDrive;
+
   /// Which drive [_backupPolicy] was answered about
   /// ([RemovableVolume.fingerprint]).
   String? _policyDrive;
@@ -405,6 +411,12 @@ class LibraryCubit({
     final backup = state.backup;
     if (backup is! LibraryBackupChoosingDrive) return;
     _backupDrive = generation;
+    _askedDrive =
+        _storage.current
+            .where((v) => v.generation == generation)
+            .firstOrNull
+            ?.fingerprint ??
+        '';
     await _runBackup(backup.id, backup.name, _backupPolicy);
   }
 
@@ -415,9 +427,9 @@ class LibraryCubit({
     await _runBackup(backup.id, backup.name, policy);
   }
 
-  /// `Retry` on an interruption: the same backup under the same choice, on
-  /// the only drive or on the one the player chooses again. `Replace` counts
-  /// only for the drive it was answered about.
+  /// `Retry` on an interruption: the same backup under the same choice. It
+  /// asks which drive again, unless the only one in is the one it was for.
+  /// `Replace` counts only for the drive it was answered about.
   Future<void> retryBackup() async {
     final backup = state.backup;
     if (backup is! LibraryBackupInterrupted) return;
@@ -455,7 +467,12 @@ class LibraryCubit({
       for (final v in _storage.current)
         if (v.writable && (chosen == null || v.generation == chosen)) v,
     ];
-    if (writable.length > 1) {
+    final another =
+        chosen == null &&
+        _askedDrive != null &&
+        writable.isNotEmpty &&
+        writable.first.fingerprint != _askedDrive;
+    if (writable.length > 1 || another) {
       emit(
         state.copyWith(
           backup: LibraryBackupChoosingDrive(id: id, name: name),
@@ -542,6 +559,7 @@ class LibraryCubit({
       emit(
         state.copyWith(
           backup: LibraryBackupDone(id: id, name: name),
+          lastBackupDrive: drive.generation,
         ),
       );
       if (state.location == LibraryLocation.usb) loadBackups();

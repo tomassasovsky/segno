@@ -76,6 +76,11 @@ class LibraryAudioCubit({
   /// no other drive takes its place unasked.
   int? _drive;
 
+  /// The drive the player chose for it ([RemovableVolume.fingerprint]), or
+  /// null when there was nothing to choose. With only another one left, a
+  /// retry asks again.
+  String? _askedDrive;
+
   /// Reads both lists. The selection stays when its item is still there. A
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
@@ -323,6 +328,7 @@ class LibraryAudioCubit({
     if (state.export is LibraryExportRunning) return;
     _pending = null;
     _drive = null;
+    _askedDrive = null;
     _askWhatToCopy();
   }
 
@@ -353,7 +359,7 @@ class LibraryAudioCubit({
     final item = state.selected;
     if (item == null || state.export is LibraryExportRunning) return;
     // What to copy is asked once its drive is known.
-    if (state.export is! LibraryExportChoosing) _drive = null;
+    if (state.export is! LibraryExportChoosing) _drive = _askedDrive = null;
     _pending = (item: item, kind: kind, purpose: purpose);
     await _run(ConflictPolicy.ask);
   }
@@ -363,6 +369,12 @@ class LibraryAudioCubit({
   Future<void> chooseDrive(int generation) async {
     if (state.export is! LibraryExportChoosingDrive) return;
     _drive = generation;
+    _askedDrive =
+        _storage.current
+            .where((v) => v.generation == generation)
+            .firstOrNull
+            ?.fingerprint ??
+        '';
     await _resume();
   }
 
@@ -436,7 +448,9 @@ class LibraryAudioCubit({
       for (final v in volumes)
         if (v.writable && (_drive == null || v.generation == _drive)) v,
     ];
-    if (writable case [final drive]) {
+    final asked = _drive == null ? _askedDrive : null;
+    if (writable case [final drive]
+        when asked == null || drive.fingerprint == asked) {
       _drive = drive.generation;
       return drive;
     }

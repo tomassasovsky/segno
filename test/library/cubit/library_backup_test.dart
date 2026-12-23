@@ -292,6 +292,7 @@ void main() {
 
     group('with two drives (SEG-185)', () {
       late FakeDrive other;
+      late FakeDrives both;
       late LibraryCubit cubit;
 
       setUp(() async {
@@ -301,7 +302,8 @@ void main() {
           storageIo: FakeStorageIo(),
           generation: 4,
         );
-        cubit = await selected(storage: FakeDrives([drive, other]));
+        both = FakeDrives([drive, other]);
+        cubit = await selected(storage: both);
       });
 
       tearDown(() => other.close());
@@ -341,6 +343,23 @@ void main() {
           ),
         );
         expect(drive.copies, isEmpty);
+
+        await cubit.retryBackup();
+        expect(cubit.state.backup, asking);
+        expect(drive.copies, isEmpty);
+      });
+
+      test('the Backups page reads the drive the backup went to', () async {
+        both.announce();
+        await pumpEventQueue();
+        expect(cubit.state.backupsVolume?.generation, drive.generation);
+
+        await backUp(cubit);
+        await cubit.chooseBackupDrive(4);
+        cubit.setLocation(LibraryLocation.usb);
+
+        expect(cubit.state.backupsVolume?.generation, 4);
+        verify(() => sessions.listBackups('${other.mount}/Segno/Sessions'));
       });
 
       test('Replace answered about one drive never replaces on '

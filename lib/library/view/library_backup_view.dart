@@ -393,7 +393,7 @@ class LibraryBackupList extends StatelessWidget {
     final l10n = context.l10n;
     final state = context.watch<LibraryCubit>().state;
     final cubit = context.read<LibraryCubit>();
-    final drive = state.volumes.where((v) => v.readable).firstOrNull;
+    final drive = state.backupsVolume;
     final free = state.driveFreeBytes;
     final restoreLine = switch (state.restoreError) {
       null => l10n.libraryRestoreAdds,
