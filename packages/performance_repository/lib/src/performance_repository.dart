@@ -1970,7 +1970,9 @@ class PerformanceRepository {
   /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
   /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
   /// `deferred: true` lane entries instead of exporting (D-SNAP) — its buffer
-  /// is being written by the audio thread and exporting it would tear.
+  /// is being written by the audio thread and exporting it would tear. The
+  /// disarm pass also defers a track whose last overdub is still being
+  /// finished.
   /// [stampTakeId] writes each track's settled take id onto its lane-0 entry
   /// as `takeId` (#819). Only the DISARM pass sets it: the offline renderer
   /// consumes `takeId` solely from `disarmSnapshot.tracks`, so an arm-time
@@ -1989,7 +1991,10 @@ class PerformanceRepository {
       final track = snapshot.tracks[channel];
       final capturing =
           track.state == engine.TrackState.recording ||
-          track.state == engine.TrackState.overdubbing;
+          track.state == engine.TrackState.overdubbing ||
+          // At disarm this is the image the stem ends on, so a pass still
+          // fading out after its punch-out must not be exported (SEG-50).
+          (stampTakeId && track.layerInFlight);
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];

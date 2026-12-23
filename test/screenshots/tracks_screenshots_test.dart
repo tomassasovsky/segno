@@ -1336,6 +1336,10 @@ void main() {
       seed(
         LooperState(
           outputBusCount: 1,
+          outputChains: {
+            if (scene == 'states_long')
+              0: FxChainEnvelope(entries: [boom.first]),
+          },
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
@@ -1448,7 +1452,13 @@ void main() {
       ];
       when(repository.allMonitors).thenReturn({
         for (var input = 0; input < 4; input++)
-          input: InputMonitor(input: input, effects: effects[input]),
+          input: InputMonitor(
+            input: input,
+            effects: effects[input],
+            // Input 1 and 4 are on; a momentary one only while held.
+            chainEnabled:
+                input == 0 || input == 3 || (input == 1 && scene == 'held'),
+          ),
       });
       // A slot target's light also asks whether a hold has the chain.
       when(() => repository.fxChainHeld(const FxAddress(stage: FxStage.input)))
@@ -1515,6 +1525,11 @@ void main() {
             ? const Locale('es')
             : null,
       );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
       final contact = Object();
       if (scene == 'held') {
         when(

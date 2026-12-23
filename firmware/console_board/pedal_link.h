@@ -62,14 +62,14 @@ extern "C" {
  * source max mA LE16]. profile is a PEDAL_PD_PROFILE_* value; the contract
  * fields are zero when the trigger did not answer or holds no PD contract. */
 #define PEDAL_LINK_TYPE_PD_STATUS 0x06u
-/* Once a second, after HELLO (firmware 2.7, #1564): [sensor, level], the
- * light at the plate from the phototransistor on J22 (GP28). sensor is a
- * PEDAL_AMBIENT_* value. level is the smoothed ADC reading on a log scale,
- * counts = 2^(level / PEDAL_AMBIENT_STEPS_PER_DOUBLING) of 4095: 0 is one
- * count or less, 160 is 1024 counts, 188 the top of the range (3500 counts).
- * It is NOT lux: the sensor's gain is the owner's to calibrate (a dark and a
- * bright reading, kept by the app), and swapping the load resistor rescales
- * it. With PEDAL_AMBIENT_NONE the level is 0.
+/* Once a second, after HELLO (#1564, SEG-134): [sensor, level], the light at
+ * the plate from the sensor on J22. sensor is a PEDAL_AMBIENT_* value. level
+ * is the smoothed light on a log scale, lux = 2^(level /
+ * PEDAL_AMBIENT_STEPS_PER_DOUBLING) / PEDAL_AMBIENT_UNITS_PER_LUX: 0 is
+ * 1/16 lux or less, 64 is 1 lux, 128 is 16 lux, 255 is 3900 lux or more. It
+ * is the light behind the plate's diffuser, less than the room's. With
+ * PEDAL_AMBIENT_NONE the level is 0. Firmware 2.7 to 2.9 sent an analog
+ * sensor's uncalibrated reading here.
  *
  * Optional, like CLEAR_HOLD, so PEDAL_LINK_PROTOCOL_VERSION stays 12: an app
  * that predates it rejects the unknown type at its type byte. The sensor
@@ -78,6 +78,7 @@ extern "C" {
 #define PEDAL_LINK_TYPE_AMBIENT 0x07u
 #define PEDAL_LINK_AMBIENT_LEN 2u
 #define PEDAL_AMBIENT_STEPS_PER_DOUBLING 16u
+#define PEDAL_AMBIENT_UNITS_PER_LUX 16u
 /* segno -> board */
 #define PEDAL_LINK_TYPE_STATE 0x10u    /* [PEDAL_LINK_STATE_LEN bytes] */
 /* Pi -> board, from segno-ring-flash before the app starts, never from the
@@ -226,9 +227,8 @@ enum {
 
 /* What AMBIENT says about the light sensor. */
 enum {
-  PEDAL_AMBIENT_NONE = 0, /* nothing on J22: GP28 follows the pad's own pulls, or sits at ground */
-  PEDAL_AMBIENT_READING,  /* level is the reading */
-  PEDAL_AMBIENT_ABOVE,    /* at the top of the range (a smaller load resistor would read it): level is that top */
+  PEDAL_AMBIENT_NONE = 0, /* nothing answers on J22 */
+  PEDAL_AMBIENT_READING,  /* level is the light */
   PEDAL_AMBIENT_COUNT
 };
 
