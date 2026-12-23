@@ -83,8 +83,11 @@ void main() {
     return cubit;
   }
 
-  Future<void> backUp(LibraryCubit cubit) =>
-      cubit.backUp(name: 'Evening loop', purpose: 'Backing up Evening loop');
+  Future<void> backUp(LibraryCubit cubit) => cubit.backUp(
+    id: id,
+    name: 'Evening loop',
+    purpose: 'Backing up Evening loop',
+  );
 
   /// A backup of [id] already on the drive, holding [fill].
   void existingBackup(String dir, {int fill = 9}) =>
