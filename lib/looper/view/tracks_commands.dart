@@ -457,7 +457,25 @@ void showSessionOutcome(BuildContext context, SessionState state) {
             unawaited(session.undoDroppedAudio());
           },
   );
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
   if (notice != null) notices.show(notice);
+}
+
+/// The message for an action that left the outgoing session as it was, since
+/// the rig held less audio, and saved the rig as a session of its own
+/// (SEG-138), or null when it did not. A message of its own beside the
+/// outcome's, so neither takes the other's room.
+Notice? sessionKeptApartNotice(SessionState state) {
+  final apart = state.savedApart;
+  if (apart == null) return null;
+  return Notice(
+    id: AppNoticeId.sessionKeptApart,
+    title: (l10n) => l10n.sessionKeptApart(apart.session, apart.changes),
+    detailed: true,
+  );
 }
 
 /// The message for a settled session action, or null when the outcome is
@@ -465,36 +483,24 @@ void showSessionOutcome(BuildContext context, SessionState state) {
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
 /// [undoDroppedAudio] as its Undo while the takes can still come back.
-///
-/// An action that left the outgoing session as it was, because the rig held
-/// less audio, says so with whatever else it says, and names the session the
-/// rig was saved as (SEG-138).
 Notice? sessionOutcomeNotice(
   SessionState state, {
   VoidCallback? undoDroppedAudio,
 }) {
-  final apart = state.savedApart;
-  NoticeText? withApart(NoticeText? body) => apart == null
-      ? body
-      : (l10n) => [
-          ?body?.call(l10n),
-          l10n.sessionKeptApart(apart.session, apart.changes),
-        ].join(' ');
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
     tone: NoticeTone.success,
     title: title,
-    body: withApart(body),
-    detailed: body != null || apart != null,
+    body: body,
+    detailed: body != null,
   );
   Notice refuse(NoticeText title, {NoticeText? body, NoticeAction? action}) =>
       Notice(
         id: AppNoticeId.session,
         tone: NoticeTone.warning,
         title: title,
-        body: withApart(body),
+        body: body,
         action: action,
-        detailed: apart != null,
       );
   final name = state.currentSessionName ?? '';
   switch (state.status) {
@@ -538,16 +544,11 @@ Notice? sessionOutcomeNotice(
         // unless a template's track names could not be written (#1513).
         case SessionOutcome.newLoop when state.trackNamesNotSaved:
           return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
-        case SessionOutcome.newLoop when apart != null:
-          return Notice(
-            id: AppNoticeId.session,
-            title: (l10n) =>
-                l10n.sessionKeptApart(apart.session, apart.changes),
-            detailed: true,
-          );
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
-        case SessionOutcome.newLoop when state.keptSessionName != null:
+        // [sessionKeptApartNotice] says it when the rig was saved apart.
+        case SessionOutcome.newLoop
+            when state.keptSessionName != null && state.savedApart == null:
           final kept = state.keptSessionName!;
           return Notice(
             id: AppNoticeId.session,
@@ -625,10 +626,8 @@ Notice? sessionOutcomeNotice(
         SessionError.newLoopNotSaved => refuse(
           (l10n) => l10n.sessionNewLoopNotSaved(name),
           body: switch (state.keptSessionName) {
-            final kept? when apart == null => (
-              l10n,
-            ) => l10n.libraryNewLoopStays(kept),
-            _ => null,
+            final kept? => (l10n) => l10n.libraryNewLoopStays(kept),
+            null => null,
           },
         ),
         // nameCollision is answered inside the Library's name sheet; here it

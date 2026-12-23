@@ -101,89 +101,86 @@ void main() {
     const words =
         'Evening loop kept as it was. Your changes are in New session 5.';
 
-    test('an Open says so under the session it opened', () {
-      expect(
-        said(
-          const SessionState(
-            status: SessionStatus.success,
-            outcome: SessionOutcome.loaded,
-            currentSessionName: 'Verse',
-            savedApart: apart,
-          ),
+    for (final (name, state, first) in [
+      (
+        'an Open',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.loaded,
+          currentSessionName: 'Verse',
+          savedApart: apart,
         ),
-        (title: 'Verse opened', body: words, tone: NoticeTone.success),
-      );
-    });
-
-    test('an Open that then failed says so with its refusal', () {
-      expect(
-        said(
-          const SessionState(
-            status: SessionStatus.failure,
-            error: SessionError.modeMismatch,
-            savedApart: apart,
-          ),
-        )?.body,
-        '${l10n.sessionLoadModeMismatch} $words',
-      );
-    });
-
-    test('a power-off that did not go through says so under the session it '
-        'saved', () {
-      expect(
-        said(
-          const SessionState(
-            status: SessionStatus.success,
-            outcome: SessionOutcome.savedAs,
-            currentSessionName: 'New session 5',
-            savedApart: apart,
-          ),
+        'Verse opened',
+      ),
+      (
+        'an Open of a session converted from an older version',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.loaded,
+          conversion: SessionConversionNotice(fromVersion: 7, written: true),
+          savedApart: apart,
         ),
-        (
-          title: l10n.sessionSavedAs('New session 5'),
-          body: words,
-          tone: NoticeTone.success,
-        ),
-      );
-    });
-
-    test('a New session says so, whoever asked', () {
-      for (final kept in [null, 'Evening loop']) {
-        expect(
-          said(
-            SessionState(
-              status: SessionStatus.success,
-              outcome: SessionOutcome.newLoop,
-              currentSessionName: 'New session 6',
-              keptSessionName: kept,
-              savedApart: apart,
-            ),
-          )?.title,
-          words,
-        );
-      }
-    });
-
-    test('a New session that could not be written, or whose track names '
-        'could not, says so too', () {
-      for (final state in [
+        l10n.sessionLoadedConverted,
+      ),
+      (
+        'an Open that then failed',
         const SessionState(
           status: SessionStatus.failure,
-          error: SessionError.newLoopNotSaved,
+          error: SessionError.modeMismatch,
+          savedApart: apart,
+        ),
+        l10n.sessionLoadFailed,
+      ),
+      (
+        'a power-off that did not go through',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          currentSessionName: 'New session 5',
+          savedApart: apart,
+        ),
+        l10n.sessionSavedAs('New session 5'),
+      ),
+      (
+        'a New session, by foot too',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.newLoop,
           currentSessionName: 'New session 6',
           keptSessionName: 'Evening loop',
           savedApart: apart,
         ),
-        const SessionState(
-          status: SessionStatus.success,
-          outcome: SessionOutcome.newLoop,
-          trackNamesNotSaved: true,
-          savedApart: apart,
-        ),
-      ]) {
-        expect(said(state)?.body, words);
-      }
-    });
+        null,
+      ),
+    ]) {
+      testWidgets('$name says its own outcome, then names both sessions', (
+        tester,
+      ) async {
+        final notices = NoticesCubit();
+        addTearDown(notices.close);
+        await tester.pumpApp(
+          Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSessionOutcome(context, state),
+                child: const Text('show'),
+              ),
+            ),
+          ),
+          notices: notices,
+        );
+        String? showing() => notices.state.message?.notice.title(l10n);
+
+        await tester.tap(find.text('show'));
+        if (first != null) {
+          expect(showing(), first);
+          await tester.pump(notices.state.message!.notice.onScreen);
+        }
+        expect(showing(), words);
+        await tester.pump(notices.state.message!.notice.onScreen);
+        expect(showing(), isNull);
+      });
+    }
   });
 
   test('an opened session is a confirmation that names it (#1910)', () {

@@ -3302,32 +3302,19 @@ void main() {
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
 
-    for (final (name, state) in [
-      (
-        'opened_changes_kept_apart',
-        const SessionState(
-          status: SessionStatus.success,
-          outcome: SessionOutcome.loaded,
-          currentSessionName: 'Verse',
-          savedApart: (session: 'Evening loop', changes: 'New session 5'),
-        ),
-      ),
-      (
-        'new_session_changes_kept_apart',
-        const SessionState(
-          status: SessionStatus.success,
-          outcome: SessionOutcome.newLoop,
-          currentSessionName: 'New session 6',
-          savedApart: (session: 'Evening loop', changes: 'New session 5'),
-        ),
-      ),
-    ]) {
-      testWidgets('the outgoing changes saved apart: $name', (tester) async {
-        await stage(tester);
-        notices.show(sessionOutcomeNotice(state)!);
-        await shoot(tester, name);
-      }, skip: !rendersScreenshots);
-    }
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
+    }, skip: !rendersScreenshots);
 
     testWidgets('warning in the top bar', (tester) async {
       await stage(tester);
