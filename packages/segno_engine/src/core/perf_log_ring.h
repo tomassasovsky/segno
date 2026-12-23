@@ -282,6 +282,13 @@ typedef enum le_perf_log_code {
                              * 26), logged after what it did: the takes'
                              * RECORD_END, and a Stop (3) for each track it
                              * stopped. The shared clock goes on. */
+  LE_PLOG_TRACK_TAILS_CUT = 360, /* generic arm: arg_i = channel. Every effect
+                                  * tail of the track ended at this frame, its
+                                  * settings kept (SEG-64, events.log version
+                                  * 27): a Bounce rendered with Wrap tails
+                                  * cleared this source, and the result's first
+                                  * lap carries the tails instead. Logged just
+                                  * before the source's LE_CMD_CLEAR. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
