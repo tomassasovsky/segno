@@ -1715,11 +1715,13 @@ void main() {
     test(
       'finalizes a take whose drive has no room for the last loops',
       () async {
-        engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+        engine
+          ..seedLane(0, 0, Float32List.fromList([0.5, 0.5]))
+          ..seedLane(1, 0, Float32List.fromList([0.5, 0.5]));
         await armAndSeedNative(engine, repo);
         final dir = repo.armedDirectory!;
-        // A directory in the file's place makes its write fail.
-        Directory('$dir/loops/track0-lane0-end.wav').createSync();
+        // A directory in the second file's place makes its write fail.
+        Directory('$dir/loops/track1-lane0-end.wav').createSync();
 
         expect(await repo.disarm(), EngineResult.ok);
 
@@ -1727,14 +1729,48 @@ void main() {
           File('$dir/performance.json').readAsStringSync(),
         ) as Map<String, dynamic>;
         expect(json['finalized'], isTrue);
-        final lane = PerformanceManifest.fromJson(json).disarmSnapshot!.tracks
-            .firstWhere((t) => t.channel == 0)
-            .lanes
-            .single;
-        expect(lane.deferred, isTrue);
-        expect(lane.pcmFile, isNull);
+        // Every loop is named and none is there, so no stem plays the loop
+        // from the arm as the last one.
+        final tracks = PerformanceManifest.fromJson(json)
+            .disarmSnapshot!
+            .tracks;
+        for (final channel in [0, 1]) {
+          final lane = tracks
+              .firstWhere((t) => t.channel == channel)
+              .lanes
+              .single;
+          expect(lane.pcmFile, 'loops/track$channel-lane0-end.wav');
+          expect(File('$dir/${lane.pcmFile}').existsSync(), isFalse);
+          expect(
+            File('$dir/loops/track$channel-lane0.wav').existsSync(),
+            isTrue,
+          );
+        }
       },
     );
+
+    test('frees the last loops when the manifest has no room', () async {
+      engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      final end = File('$dir/loops/track0-lane0-end.wav');
+      final testZone = Zone.current;
+
+      await IOOverrides.runZoned(
+        () async => expect(await repo.disarm(), EngineResult.ok),
+        // No room for the manifest while the last loop is there.
+        createFile: (path) =>
+            path.endsWith('/performance.json.publishing') && end.existsSync()
+            ? File('$dir/missing/manifest')
+            : testZone.run(() => File(path)),
+      );
+
+      final json = jsonDecode(
+        File('$dir/performance.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(json['finalized'], isTrue);
+      expect(end.existsSync(), isFalse);
+    });
 
     test(
       'keeps the loop from the arm beside the one from the disarm',

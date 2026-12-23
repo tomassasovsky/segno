@@ -426,7 +426,7 @@ reads it; absent reads as 0, the placement every capture before #854 used.
 | `lane` | Lane index within the track. |
 | `lenFrames` | Captured length in frames; `0` when `deferred`. |
 | `chainEnabled` | The lane chain's per-chain bypass flag, written only when `false` (absent = engaged, or legacy — see the marker above). |
-| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP), when a punched-out pass was still being finished (SEG-50), or, at disarm, when the drive had no room for the loop — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
+| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP) or when a punched-out pass was still being finished (SEG-50) — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
 | `pcmRef` | The lane's exported WAV filename, relative to the bundle directory (e.g. `loops/track0-lane0.wav`). Absent when `deferred`, or when the lane was empty. |
 | `heardPcmRef` | #1713: the lane's heard image as a stereo 32-bit float WAV, beside `pcmRef` (`loops/track{c}-lane{l}-heard.wav`). Absent when the take has none. The renderer's wet stem plays it where the lane played its image; the dry stem keeps `pcmRef`. The Ableton export's session clip for the lane uses it in place of `pcmRef`, unless `source` says the lane played clean or the file is missing. |
 | `source` | #1713: `"clean"` when the lane has a `heardPcmRef` but played its clean take through its chain at this snapshot (its effects were edited after it was recorded). Absent otherwise. |
@@ -472,6 +472,8 @@ never replaces the file the arm pass wrote: the renderer plays the arm image
 from frame 0 and the disarm image from the last result on. A reader that wants
 one loop per lane, as the Ableton export does, takes `disarmSnapshot`'s entry
 when there is one and `armSnapshot`'s otherwise.
+When the drive has no room for the disarm pass's files, all of them are deleted
+and `disarmSnapshot` still names them: a stem that needs one is reported failed.
 A lane still `deferred` in **both** snapshots has no `loops/` entry at all;
 its content, if it ever retires, lives only in `layers[]`.
 

@@ -1915,7 +1915,15 @@ class PerformanceRepository {
     // A failed directory sync does not undo the finalize: the manifest is
     // in place, and if a power cut takes it back the next start finalizes
     // the take again.
-    await _publishManifest(dir, manifest);
+    try {
+      await _publishManifest(dir, manifest);
+    } on FileSystemException {
+      if (disarmSnapshot == null) rethrow;
+      // The loops from the disarm took the drive's last space: the take
+      // matters more than the stems that need them.
+      _deleteEndLoops(dir);
+      await _publishManifest(dir, manifest);
+    }
     if (armFile.existsSync()) armFile.deleteSync();
 
     // Kick off the offline render (dry stems, wet stems, master
@@ -1968,6 +1976,7 @@ class PerformanceRepository {
     final snapshot = _engine.snapshot();
     final tracks = <PerformanceTrackSnapshot>[];
     var touchedLoops = false;
+    var driveFull = false;
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
       final capturing =
@@ -1981,19 +1990,20 @@ class PerformanceRepository {
         final laneChain = writeChains
             ? _laneChain(chains, channel, laneIndex)
             : null;
-        final deferred = PerformanceLaneSnapshot(
-          lane: laneIndex,
-          lengthFrames: 0,
-          deferred: true,
-          effects: laneChain?.effects ?? const [],
-          chainEnabled: laneChain?.chainEnabled ?? true,
-          volume: lane.volume,
-          pan: lane.pan,
-          muted: lane.muted,
-          outputMask: lane.outputMask,
-        );
         if (capturing || (writeChains && lane.lengthFrames <= 0)) {
-          lanes.add(deferred);
+          lanes.add(
+            PerformanceLaneSnapshot(
+              lane: laneIndex,
+              lengthFrames: 0,
+              deferred: true,
+              effects: laneChain?.effects ?? const [],
+              chainEnabled: laneChain?.chainEnabled ?? true,
+              volume: lane.volume,
+              pan: lane.pan,
+              muted: lane.muted,
+              outputMask: lane.outputMask,
+            ),
+          );
           continue;
         }
         if (lane.lengthFrames <= 0) continue;
@@ -2004,49 +2014,42 @@ class PerformanceRepository {
         final filename = 'loops/track$channel-lane$laneIndex$end.wav';
         final wavFile = File('$dir/$filename');
         final heardName = 'loops/track$channel-lane$laneIndex$end-heard.wav';
-        final heardWav = File('$dir/$heardName');
-        String? heardFile;
+        // What the player heard (#1713): the wet stem plays it where the
+        // lane played it. Exported in the same settled window as the clean
+        // take, so the two stand frame for frame.
+        final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
+        final heardFile = heard.length == 2 * pcm.length ? heardName : null;
         touchedLoops = true;
         try {
-          wavFile.parent.createSync(recursive: true);
-          // Flushed: the sync of the file is what writes its size into its
-          // entry on vfat (#1801).
-          wavFile.writeAsBytesSync(
-            WavCodec.encodeFloat32(
-              samples: pcm,
-              sampleRate: snapshot.sampleRate,
-              channels: 1,
-            ),
-            flush: true,
-          );
-          // What the player heard (#1713): the wet stem plays it where the
-          // lane played it. Exported in the same settled window as the clean
-          // take, so the two stand frame for frame.
-          final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
-          if (heard.length == 2 * pcm.length) {
-            heardFile = heardName;
-            heardWav.writeAsBytesSync(
+          if (!driveFull) {
+            wavFile.parent.createSync(recursive: true);
+            // Flushed: the sync of the file is what writes its size into its
+            // entry on vfat (#1801).
+            wavFile.writeAsBytesSync(
               WavCodec.encodeFloat32(
-                samples: heard,
+                samples: pcm,
                 sampleRate: snapshot.sampleRate,
-                channels: 2,
+                channels: 1,
               ),
               flush: true,
             );
+            if (heardFile != null) {
+              File('$dir/$heardName').writeAsBytesSync(
+                WavCodec.encodeFloat32(
+                  samples: heard,
+                  sampleRate: snapshot.sampleRate,
+                  channels: 2,
+                ),
+                flush: true,
+              );
+            }
           }
         } on FileSystemException {
           if (!atDisarm) rethrow;
-          // The drive the take filled has no room for the loop. The take is
-          // still finalized: a stem that needs this loop is reported failed.
-          for (final file in [wavFile, heardWav]) {
-            try {
-              if (file.existsSync()) file.deleteSync();
-            } on FileSystemException {
-              // The drive is gone.
-            }
-          }
-          lanes.add(deferred);
-          continue;
+          // The take is still finalized. Its manifest names the loops that
+          // are not there, so a stem that needs one is reported failed.
+          driveFull = true;
+          _deleteEndLoops(dir);
         }
         lanes.add(
           PerformanceLaneSnapshot(
@@ -2099,6 +2102,21 @@ class PerformanceRepository {
       }
     }
     return tracks;
+  }
+
+  /// Deletes the loops the disarm pass wrote in [dir], to free their space.
+  static void _deleteEndLoops(String dir) {
+    try {
+      for (final file in Directory('$dir/loops').listSync()) {
+        if (file is File &&
+            (file.path.endsWith('-end.wav') ||
+                file.path.endsWith('-end-heard.wav'))) {
+          file.deleteSync();
+        }
+      }
+    } on FileSystemException {
+      // The drive is gone.
+    }
   }
 
   /// [name] trimmed, or `null` when there is none to keep.
