@@ -250,7 +250,8 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     if (before == null) return;
     final to = spotLevelRest(context, widget.spot);
     _before = _to = to;
-    if (to == before) return;
+    // Written even when it shows this level: the other input of a pair can be
+    // at another.
     widget
       ..onLevel(to)
       ..onLevelKept(before);

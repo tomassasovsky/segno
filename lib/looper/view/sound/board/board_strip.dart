@@ -294,7 +294,9 @@ class _BoardTileState extends State<_BoardTile> {
     final spot = widget.spot;
     final before = readSpotLevel(context, spot);
     final to = spotLevelRest(context, spot);
-    if (before == null || to == before) return;
+    if (before == null) return;
+    // Written even when it shows this level: the other input of a pair can be
+    // at another.
     widget.strip
       ..onLevel(spot, to)
       ..onLevelKept(spot, before);

@@ -423,6 +423,33 @@ void main() {
       expect(repository.monitorVolume(1), 0.2);
     });
 
+    for (final levels in [false, true]) {
+      testLive('a double tap on ${levels ? 'the fader' : 'the speaker'} of a '
+          'stereo pair resets both inputs, and one undo puts back what each '
+          'had', (tester, sound) async {
+        final repository = sound.repository;
+        await sound.monitors.setVolume(1, 0.2);
+        repository.setInputPair(input: 0, paired: true);
+        await sound.settle(tester);
+        final input = tile(const FxDestination.liveInput(0));
+        if (levels) {
+          await tap(tester, key('board_levels'));
+        } else {
+          await tap(tester, input);
+        }
+        final on = levels ? input : key('board_speaker');
+        await tester.tap(on);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(on);
+        await sound.settle(tester);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 1);
+        await undo(tester, sound);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 0.2);
+      });
+    }
+
     testLive('undo of a level turned before linking leaves the other input', (
       tester,
       sound,
