@@ -70,13 +70,13 @@ class MidiSyncState extends Equatable {
   /// Whether the saved settings were read. Nothing changes before.
   final bool loaded;
 
-  /// Whether a change is being saved. Another one is not taken meanwhile.
+  /// Whether a change is being saved. Later ones wait for it.
   final bool saving;
 
   /// What the clock follower holds.
   final ClockStatus clock;
 
-  /// The offset being edited, and its output.
+  /// The offset being edited or saved, and its output.
   final ({String id, int offsetMs})? offsetDraft;
 
   /// The last notice.

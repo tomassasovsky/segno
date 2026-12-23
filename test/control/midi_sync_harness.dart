@@ -60,6 +60,19 @@ class MidiSyncHarness {
   /// The page's cubit.
   late MidiSyncCubit cubit;
 
+  late FakeMidiOutputBindings _bindings;
+  late MidiDeviceRepository _devices;
+
+  /// Plugs in [outputs], and only those.
+  Future<void> plug(
+    WidgetTester tester,
+    List<({String id, String name})> outputs,
+  ) async {
+    _bindings.devices = outputs;
+    _devices.refresh();
+    await tester.pumpAndSettle();
+  }
+
   /// The last notice's kind.
   MidiSyncNoticeKind? get notice => cubit.state.notice?.kind;
 
@@ -86,15 +99,13 @@ class MidiSyncHarness {
       ticker: const Stream.empty(),
       midiOutputs: open,
     );
-    final devices = MidiDeviceRepository(
+    _bindings = FakeMidiOutputBindings(devices: outputs);
+    final devices = _devices = MidiDeviceRepository(
       captures: nativeMidiCaptures(
         client: () => le.MidiClient(bindings: FakeMidiBindings()),
       ),
       outputs: nativeMidiOutputs(
-        client: () => le.MidiOutputClient(
-          bindings: FakeMidiOutputBindings(devices: outputs),
-          outputs: open,
-        ),
+        client: () => le.MidiOutputClient(bindings: _bindings, outputs: open),
       ),
       loadSavedDevice: () async => null,
       saveSavedDevice: ({required id, required name}) async {},

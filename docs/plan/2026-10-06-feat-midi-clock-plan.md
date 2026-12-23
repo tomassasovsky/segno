@@ -1716,7 +1716,7 @@ VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart 
 - In Song and Free modes, which send no clock, the page says so.
 - An output that is away keeps its card while its Clock is on. Turned off
   while away, it leaves the list; its settings are kept for its return.
-- An offset confirmed while another change is being saved is saved after it.
+- A change made while another is being saved is made after it.
 - Text is there for `saveFailed` and `settingsUnreadable`. The other kinds
   need a source, and come with Part 9b.
 

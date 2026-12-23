@@ -169,15 +169,20 @@ class _SendBlock extends StatelessWidget {
                     style: SetupText.rowValue(context),
                   ),
                 )
-              : ListView.separated(
+              // Not a lazy list: a card keeps an open edit when it moves.
+              : SingleChildScrollView(
                   primary: false,
-                  padding: EdgeInsets.zero,
-                  itemCount: outputs.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) => MidiSyncOutputCard(
-                    key: Key('midi_sync_output_${outputs[i].id}'),
-                    device: outputs[i],
-                    thru: state.settings.thru && outputs[i].id == dinId,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [
+                      for (final output in outputs)
+                        MidiSyncOutputCard(
+                          key: Key('midi_sync_output_${output.id}'),
+                          device: output,
+                          thru: state.settings.thru && output.id == dinId,
+                        ),
+                    ],
                   ),
                 ),
         ),

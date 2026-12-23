@@ -111,6 +111,42 @@ void main() {
     expect(saved(), 1);
   });
 
+  testWidgets('touching something else ends an encoder edit', (tester) async {
+    await harness.pump(tester);
+    await toggle(tester, 'midi_sync_clock_drums');
+    focusSlider(tester, 'drums');
+    await tester.pump();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.enter);
+    await press(LogicalKeyboardKey.arrowRight);
+    await harness.tap(tester, 'midi_sync_offset_reset_drums');
+    expect(find.text('+1 ms'), findsNothing);
+    await press(LogicalKeyboardKey.enter);
+    expect(harness.cubit.state.outputOf('drums')!.offsetMs, 0);
+    expect(harness.cubit.state.offsetDraft, isNull);
+  });
+
+  testWidgets('an encoder edit stays open when another output is unplugged', (
+    tester,
+  ) async {
+    await harness.pump(tester);
+    await toggle(tester, 'midi_sync_clock_drums');
+    focusSlider(tester, 'drums');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await harness.plug(tester, const [drumsPort]);
+    expect(find.byKey(const Key('midi_sync_output_$dinId')), findsNothing);
+    expect(find.text('+1 ms'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(harness.cubit.state.settings.outputs['drums']!.offsetMs, 1);
+  });
+
   testWidgets('an offset still being turned goes with the page', (
     tester,
   ) async {

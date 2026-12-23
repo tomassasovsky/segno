@@ -168,24 +168,26 @@ class _OffsetRow extends StatelessWidget {
             children: [
               // The track is centred on the button beside it.
               const SizedBox(height: (_buttonHeight - LoopSlider.height) / 2),
-              LayoutBuilder(
-                builder: (context, box) => LoopSlider(
-                  key: Key('midi_sync_offset_$id'),
-                  tone: LoopSliderTone.board,
-                  width: box.maxWidth,
-                  value: _valueOf(ms),
-                  fillFrom: 0.5,
-                  keyboardStep: 1 / (2 * _limit),
-                  enabled: enabled,
-                  semanticLabel: l10n.midiSyncOffset,
-                  semanticValueBuilder: (value) =>
-                      l10n.midiSyncOffsetValue(_signed(_msAt(value))),
-                  onChanged: (value) => cubit.turnOffset(
-                    id,
-                    _msAt(value) - _shown(cubit.state, id),
+              _TouchEndsEdit(
+                child: LayoutBuilder(
+                  builder: (context, box) => LoopSlider(
+                    key: Key('midi_sync_offset_$id'),
+                    tone: LoopSliderTone.board,
+                    width: box.maxWidth,
+                    value: _valueOf(ms),
+                    fillFrom: 0.5,
+                    keyboardStep: 1 / (2 * _limit),
+                    enabled: enabled,
+                    semanticLabel: l10n.midiSyncOffset,
+                    semanticValueBuilder: (value) =>
+                        l10n.midiSyncOffsetValue(_signed(_msAt(value))),
+                    onChanged: (value) => cubit.turnOffset(
+                      id,
+                      _msAt(value) - _shown(cubit.state, id),
+                    ),
+                    onChangeEnd: (_) => unawaited(cubit.commitOffset()),
+                    onEditCancel: (_) => cubit.cancelOffset(),
                   ),
-                  onChangeEnd: (_) => unawaited(cubit.commitOffset()),
-                  onEditCancel: (_) => cubit.cancelOffset(),
                 ),
               ),
               const SizedBox(height: 8),
@@ -231,6 +233,31 @@ class _OffsetRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Ends an encoder edit in [child] when the screen is touched elsewhere. Left
+/// open, its next press would save the turned value over what was touched.
+class _TouchEndsEdit extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    child: Builder(
+      builder: (context) => TapRegion(
+        onTapOutside: (_) {
+          if (Focus.of(context, createDependency: false).hasFocus) {
+            FocusManager.instance.primaryFocus?.unfocus();
+          }
+        },
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// [ms] with its sign, a real minus before a negative one.
