@@ -689,6 +689,27 @@ void main() {
         await sound.settle(tester);
       });
 
+      testLive('a pedal lifted from a small row grows round the finger', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound);
+        final small = high(tester, 'many 40');
+        final at = tester.getCenter(soundPedalArt('many 40'));
+        final finger = await tester.startGesture(at);
+        await tester.pump(const Duration(milliseconds: 300));
+        await finger.moveTo(at + const Offset(20, 0));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final held = tester.getRect(soundPedalArt('many 40'));
+        expect(held.height, greaterThan(small * 1.5));
+        expect(held.contains(at + const Offset(20, 0)), isTrue);
+        await finger.cancel();
+        await sound.settle(tester);
+        expect(high(tester, 'many 40'), moreOrLessEquals(small, epsilon: 1));
+      });
+
       testLive('the shelf says the chain is full, and offers a swap', (
         tester,
         sound,

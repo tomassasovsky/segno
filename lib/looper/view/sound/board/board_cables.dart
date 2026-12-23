@@ -596,7 +596,7 @@ Offset laySection(
     before = mote;
     row = place.row;
   }
-  final width = firstAlone ? 300.0 : section.addSize;
+  final width = firstAlone ? 300.0 : motion.addSizeAt(index, section);
   final add = motion.addAt(index, section);
   final left = firstAlone
       ? (section.left + section.right) / 2 - width / 2

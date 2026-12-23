@@ -675,10 +675,18 @@ class BoardAddButton extends StatelessWidget {
       builder: (context, child) {
         final at = motion.addAt(index, section);
         final left = alone ? (section.left + section.right) / 2 - 150 : at.dx;
+        final size = motion.addSizeAt(index, section);
         return Positioned(
           left: left,
-          top: at.dy - (alone ? 220 : section.addSize / 2),
-          child: IgnorePointer(ignoring: _folded, child: child),
+          top: at.dy - (alone ? 220 : size / 2),
+          child: IgnorePointer(
+            ignoring: _folded,
+            child: Transform.scale(
+              scale: alone ? 1 : size / section.addSize,
+              alignment: Alignment.topLeft,
+              child: child,
+            ),
+          ),
         );
       },
       child: _Faded(

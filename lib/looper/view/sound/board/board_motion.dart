@@ -146,12 +146,18 @@ class BoardMotion extends ChangeNotifier {
   void sendAdd(int index, BoardSection? section, {bool jump = false}) {
     if (section == null) {
       drop('add x$index');
+      drop('add size$index');
       drop('add y$index');
     } else {
       send('add x$index', section.addX, jump: jump);
+      send('add size$index', section.addSize, jump: jump);
       send('add y$index', section.addY, jump: jump);
     }
   }
+
+  /// The side of the button that adds to section [index] now.
+  double addSizeAt(int index, BoardSection section) =>
+      value('add size$index', or: section.addSize);
 
   /// Where the left end of the button that adds to section [index] is now.
   Offset addAt(int index, BoardSection section) => Offset(

@@ -108,6 +108,9 @@ class _Press {
 
   /// Where in the picture it holds the pedal, and the size it had there.
   Offset grip = Offset.zero;
+  double lifting = 1;
+
+  /// The size the pedal has in the hand.
   double size = 1;
 }
 
@@ -886,7 +889,9 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     press
       ..hold?.cancel()
       ..lifted = true
-      ..size = mote.target.scale
+      ..lifting = mote.scale
+      // One from a small row grows, to be seen round the finger.
+      ..size = math.max(mote.target.scale, 0.24)
       ..grip = press.at - Offset(mote.x, mote.y);
     setState(() => _pressed = null);
     _kick();
@@ -898,7 +903,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (mote == null) return;
     final at = press.now;
     final small = _overBox(at) || at.dy > 850;
-    final share = mote.scale / press.size;
+    final share = mote.scale / press.lifting;
     final to = _overBox(at)
         ? at.translate(30, -60)
         : Offset(
