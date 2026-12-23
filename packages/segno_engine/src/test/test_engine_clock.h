@@ -2975,6 +2975,95 @@ static void test_clock_arm_other_presses(void) {
   le_engine_destroy(e);
 }
 
+/* A press that starts an overdub takes the place of the take that waits for
+ * the clock, at once, on the loop's grid or behind a count-in: the Start then
+ * finds the overdub alone and no take after it. A press that ends a take or
+ * an overdub, or one that is refused, leaves the wait. */
+static void test_clock_arm_overdub_press(void) {
+  printf("test_clock_arm_overdub_press\n");
+  for (int kind = 0; kind < 3; ++kind) { /* 1: quantized, 2: count-in */
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    m.period = 0.0;
+    if (kind == 1) CHECK(timing_gate(e, 1) == LE_OK);
+    if (kind == 2) {
+      CHECK(record_start_count(e, 1) == LE_OK);
+      CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    }
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(mi_snapshot(e).tracks[1].pending_trigger == LE_ARM_CLOCK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(!mi_snapshot(e).tracks[1].pending);
+    CHECK((ct_state(e, 0) == LE_TRACK_OVERDUBBING) == (kind == 0));
+    if (kind == 1) CHECK(e->tracks[0].pending_record);
+    if (kind == 2) CHECK(e->count_in_total > 0);
+    cx_return(e, &m);
+    (void)ct_start(e, &c, &m, 0xFA);
+    ct_run(e, &c, &m, 9600, NULL);
+    CHECK(ct_state(e, 1) == LE_TRACK_EMPTY);
+    /* The track is free again on the control side. */
+    (void)mi_snapshot(e);
+    CHECK(!e->armed[1]);
+    le_engine_destroy(e);
+  }
+  /* The last press wins: a take that waits since after an overdub's press is
+   * still there once that overdub begins, on the loop's top. */
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.period = 0.0;
+  CHECK(timing_gate(e, 1) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(e->tracks[0].pending_record);
+  CHECK(le_push(e, LE_CMD_ARM, 1, (float)LE_ARM_CLOCK) == LE_OK);
+  ct_run(e, &c, &m, 192000, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(mi_snapshot(e).tracks[1].pending_trigger == LE_ARM_CLOCK);
+  le_engine_destroy(e);
+  /* Ends: an overdub under way when the take is armed, then ended. */
+  e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 2, 192000, 120.0f, 8);
+  m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.period = 0.0;
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  /* An end that waits for the grid. */
+  CHECK(le_push(e, LE_CMD_RECORD, 0, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 2, (float)LE_ARM_CLOCK) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 0, 0.0f) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(e->tracks[0].pending_record);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  ct_run(e, &c, &m, 192000, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  /* Refused by the callback: the track plays in reverse. */
+  e->tracks[1].head.reversed = 1;
+  CHECK(le_push(e, LE_CMD_RECORD, 1, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 1, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_DISARM, 1, 0.0f) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 1) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  le_engine_destroy(e);
+}
+
 /* A first take that began before the master's tempo was known gets its bars
  * from that tempo, whichever way it began. */
 static void test_clock_arm_takes_tempo(void) {
@@ -3132,6 +3221,7 @@ static void run_engine_clock_tests(void) {
   test_clock_arm_before_synced();
   test_clock_arm_beside_loops();
   test_clock_arm_other_presses();
+  test_clock_arm_overdub_press();
   test_clock_arm_takes_tempo();
   test_clock_arm_keeps_first_tempo();
   test_clock_arm_one_records();

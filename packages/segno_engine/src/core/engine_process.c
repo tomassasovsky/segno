@@ -4420,6 +4420,41 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
   le_handoff_set_arm(e, t, 3);
 }
 
+/* A Record on [ch] starts a take or an overdub, or waits to, and the last
+ * press wins. A take waiting for the external clock may start on any frame,
+ * and starting one ends the other's capture, so no such wait, nor, with
+ * [sound], any other take's start, may stand beside it. An armed punch-in or
+ * take end belongs to a track with content and stays. */
+static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (c == ch || !t->pending_record ||
+        load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+        (!sound && t->pending_trigger != LE_ARM_CLOCK)) {
+      continue;
+    }
+    if (c == e->song_target) le_song_cancel(e);
+    le_handoff_disarm(e, c);
+  }
+}
+
+static int le_state_captures(int32_t state) {
+  return state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING;
+}
+
+/* After a Record on [ch] that found it in state [was]: a take or an overdub
+ * that started, or waits for its boundary or its count-in, ends another
+ * track's wait for the clock. A press that ended a capture, or was refused,
+ * leaves it. */
+static void le_record_press_settle(le_engine* e, int32_t ch, int32_t was) {
+  if (le_state_captures(was)) return;
+  const int32_t st = load_i32(&e->tracks[ch].a_state);
+  if (le_state_captures(st) || e->launch_action[ch] != 0 ||
+      (e->tracks[ch].pending_record && !le_capture_refused(e, ch, st))) {
+    le_take_wait_move(e, ch, 0);
+  }
+}
+
 static int le_handoff_convert_arm(le_engine* e, int32_t ch, uint64_t frame) {
   if (!le_handoff_target_ok(&e->tracks[ch], 1) ||
       le_handoff_source(e, ch) < 0) {
@@ -5972,10 +6007,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         e->tracks[cmd->arg_i].pending_image.revision = 0;
       le_plog_push(e, frame, *cmd);
       if (valid_channel(e, cmd->arg_i)) {
+        const int32_t was = load_i32(&e->tracks[cmd->arg_i].a_state);
         e->tracks[cmd->arg_i].pending_record = 0;
         store_i32(&e->tracks[cmd->arg_i].a_pending, 0);
+        handle_record(e, cmd->arg_i, frame);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
-      handle_record(e, cmd->arg_i, frame);
       if (cmd->clock.sequence != 0) {
         atomic_store_explicit(&e->a_clock_commands_applied, cmd->clock.sequence,
                               memory_order_release);
@@ -6051,8 +6088,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         const int trig = cmd->arg_f >= 2.5f ? 3
                          : cmd->arg_f == LE_ARM_CLOCK ? LE_ARM_CLOCK
                                                       : (cmd->arg_f != 0.0f);
+        const int32_t was = load_i32(&t->a_state);
         if (trig == 3) {
           le_handoff_record_request(e, cmd->arg_i, frame);
+          le_record_press_settle(e, cmd->arg_i, was);
           break;
         }
         /* Another arm on the waiting target replaces its request. An arm on
@@ -6145,6 +6184,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           }
         }
         le_handoff_set_arm(e, t, trig);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
       break;
     case LE_CMD_DISARM:

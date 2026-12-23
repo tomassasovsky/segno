@@ -378,12 +378,7 @@ static void le_clock_arm_fire(le_engine* e, int32_t ch, uint64_t frame) {
  * downbeat of the next Start or Continue, else as the clock is Synced. One
  * waits at a time, the last pressed. */
 static void le_clock_arm(le_engine* e, int32_t ch, uint64_t frame) {
-  for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c != ch && e->tracks[c].pending_record &&
-        e->tracks[c].pending_trigger == LE_ARM_CLOCK) {
-      le_handoff_disarm(e, c);
-    }
-  }
+  le_take_wait_move(e, ch, 0);
   le_handoff_set_arm(e, &e->tracks[ch], LE_ARM_CLOCK);
   /* A clock that came since the press, or runs since a Start while the
    * follower still measures it, is not waited for. */

@@ -1367,6 +1367,10 @@ As built (SEG-66, stacked on #2246):
   Sound start and the count-in. It is prepared as a Sound start is. A second
   press takes it back; a press on another empty track takes its place, since
   one track records at a time.
+- A press that starts an overdub on another track, at once, on the grid or
+  behind a count-in, takes its place too (added with Part 6): the Start would
+  otherwise end that overdub. A press that ends a take or an overdub, or one
+  that is refused, leaves the wait.
 - With Follow Play/Stop on it also begins on a Continue's downbeat: a master
   that continues sends no Start, and the take would never begin. A press while
   a Start's pulses are already being counted begins at once.
