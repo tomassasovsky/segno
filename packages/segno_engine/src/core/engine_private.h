@@ -3553,6 +3553,12 @@ struct le_engine {
   uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
                               * any is set the stopped rig keeps its place */
   int32_t clock_ending;      /* the clock is ending a take: keep all of it */
+  /* What a Continue adds to the place kept: from the Stop to the pulse the
+   * master goes on with, or the output's latency after a Song Position.
+   * clock_hold_k is that pulse's index until the first is known, else -1. */
+  double clock_hold_lead;
+  int64_t clock_hold_k;
+  uint32_t clock_takes;      /* defining takes a Start began, still recording */
   /* From a frame leaving the callback to the output: the negotiated playback
    * buffer, at the engine's rate. Set as the device opens; 0 without one. */
   int32_t output_latency_frames;

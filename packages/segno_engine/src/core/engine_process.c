@@ -12112,7 +12112,7 @@ static uint32_t le_clock_dispatch(le_engine* e, const le_midi_port_event* ev,
       if (old) return 0u;
       le_clock_follow_transport(&e->clock_follow, ev->status);
       if (e->clock_follow_transport) {
-        le_clock_transport_byte(e, ev->status, frame);
+        le_clock_transport_byte(e, ev->status, now_ns, frame);
       }
       return 0u;
     default:
@@ -12812,6 +12812,16 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * of it (review L2); then the voice limit over all of the block's notes
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
+  /* Close the count-in cancel-race grace window (code-review fix) right
+   * after this block's command drain: it is open for exactly one block's
+   * worth of draining — the block immediately following the commit that set
+   * it (engine_private.h / le_count_in_commit have the full rationale) —
+   * whether or not a matching press showed up to consume it. Before the
+   * MIDI drain, since an external Start commits launches of its own. */
+  for (int c = 0; c < tc; ++c) {
+    e->launch_grace[c] = 0;
+    store_i32(&e->tracks[c].a_launch_grace, 0);
+  }
   le_midi_ports_drain(e, perf_frame_base);
   le_once_rejoin(e, perf_frame_base);
   le_clock_lock_step(e, perf_frame_base);
@@ -12820,16 +12830,6 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   e->fx_chords = le_chords_now(e->chords);
   atomic_store_explicit(&e->a_fx_chords, e->fx_chords, memory_order_relaxed);
   le_instruments_render(e, frames);
-
-  /* Close the count-in cancel-race grace window (code-review fix) right
-   * after this block's command drain: it is open for exactly one block's
-   * worth of draining — the block immediately following the commit that set
-   * it (engine_private.h / le_count_in_commit have the full rationale) —
-   * whether or not a matching press showed up to consume it. */
-  for (int c = 0; c < tc; ++c) {
-    e->launch_grace[c] = 0;
-    store_i32(&e->tracks[c].a_launch_grace, 0);
-  }
 
   /* Per-pass undo layer maintenance: retry parked retires and advance the
    * post-punch-out drain. Runs every call — including frames == 0 pumps (the

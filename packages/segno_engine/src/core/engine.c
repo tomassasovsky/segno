@@ -985,6 +985,9 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->clock_wait = 0;
   engine->clock_resume = 0u;
   engine->clock_ending = 0;
+  engine->clock_hold_lead = 0.0;
+  engine->clock_hold_k = -1;
+  engine->clock_takes = 0u;
   atomic_store_explicit(&engine->a_clock_resume_mask, 0u, memory_order_relaxed);
   /* Callback telemetry + the flat dropout tally (#722), cleared together and
    * per session. Rate 0 = INERT on purpose: the device is not open yet at

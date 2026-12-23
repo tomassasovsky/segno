@@ -521,7 +521,7 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
   period × periods / rate, or on ALSA the start threshold, as Part 4 found; the
   same value D7 uses). A Start whose downbeat
   pulse is `d` frames in the past at block start sets the shared clock to
-  position `d + L_out` (Continue: the resume position plus that), so
+  position `d + L_out` (Continue: see Part 4, as built), so
   Segno's output, not its block, lands on the master's downbeat. What
   remains is the MIDI transport and the codec delay the driver does not
   report; Part 3's hardware run reports it as a constant offset.
@@ -1289,6 +1289,14 @@ As built (SEG-66, stacked on #2242):
   and Band's handoff are then off until it is one loop again, as with any
   crown on a longer track.
 - A Continue while the loops run moves nothing; it only closes captures.
+- A Continue adds `L_out` only after a Song Position. The place a Stop keeps
+  already has it, so there it adds the time from the Stop to the pulse the
+  master goes on with, plus `d`. Repeated Stops and Continues do not add up.
+- A first take a Start begins is written the record offset earlier, as later
+  takes are; with an offset longer than `d + L_out` it begins that much after
+  the downbeat's block. When it closes, its loop moves to where it would be
+  had it run since the Start, in one turn. It stays where it is when it goes
+  on into an overdub, or another track is recorded by then.
 - `L_out` is what the playback buffer holds ahead of the output: the period
   times the periods, or on ALSA the start threshold the duplex loop keeps it
   at (two periods, or half the ring). A retime (Part 3b) keeps it
