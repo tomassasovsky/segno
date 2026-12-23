@@ -62,6 +62,7 @@ void main() {
             ),
         guards: guards,
         pedalGoodbye: () => log.add('pedal'),
+        pedalResume: () => log.add('pedal back'),
         powerOff:
             powerOff ??
             () async {
@@ -976,12 +977,90 @@ void main() {
       expect(log, ['stop', 'flush']);
     });
 
-    test('a failing helper freezes on the terminal face', () async {
-      final cubit = build(powerOff: () async => throw StateError('helper'))
-        ..shutDown(named, save: save);
-      await pumpEventQueue();
-      expect(cubit.state.phase, PowerPhase.goodbye);
-      await cubit.close();
+    group('a reset that fails (SEG-175)', () {
+      late bool fail;
+
+      setUp(() => fail = true);
+
+      Future<PowerCubit> failed(PowerAction action) async {
+        Future<void> reset() async {
+          log.add('reset');
+          if (fail) throw StateError('helper');
+        }
+
+        final cubit = build(powerOff: reset, reboot: reset);
+        if (action == PowerAction.restart) {
+          cubit.restart(named, save: save);
+        } else {
+          cubit.shutDown(named, save: save);
+        }
+        await pumpEventQueue();
+        return cubit;
+      }
+
+      for (final action in PowerAction.values) {
+        test('${action.name}: leaves the goodbye face for Stay on / Retry, '
+            'and Retry runs only the reset again', () async {
+          final cubit = await failed(action);
+          expect(cubit.state.phase, PowerPhase.resetFailed);
+          expect(cubit.state.action, action);
+          expect(cubit.state.isDismissible, isTrue);
+          final savedAt = cubit.state.savedAt;
+          expect(savedAt, isNotNull);
+
+          log.clear();
+          cubit.retry(named, save: save);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.resetFailed);
+          expect(log, ['pedal', 'reset']);
+
+          log.clear();
+          fail = false;
+          cubit.retry(named, save: save);
+          await pumpEventQueue();
+          expect(
+            cubit.state,
+            PowerState(
+              phase: PowerPhase.goodbye,
+              action: action,
+              session: 'set',
+              savedAt: savedAt,
+            ),
+          );
+          expect(log, ['pedal', 'reset']);
+          await cubit.close();
+        });
+      }
+
+      test('Stay on lights the pedal again and frees the rig', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        expect(guards.active, isNotEmpty);
+        expect(log, isNot(contains('pedal back')));
+
+        cubit.dismiss();
+        expect(cubit.state, const PowerState());
+        expect(log.last, 'pedal back');
+        expect(guards.active, isEmpty);
+
+        // The next shutdown saves again.
+        log.clear();
+        fail = false;
+        cubit.shutDown(named, save: save);
+        await pumpEventQueue();
+        expect(log, contains('save'));
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        await cubit.close();
+      });
+
+      test('a Retry during an update install refuses, with the pedal lit '
+          'and the rig free', () async {
+        final cubit = await failed(PowerAction.restart)
+          ..retry(update, save: save);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(log.last, 'pedal back');
+        expect(guards.active, isEmpty);
+        await cubit.close();
+      });
     });
 
     group("RAUC's own install (#1498)", () {
@@ -1046,6 +1125,7 @@ void main() {
           'installer',
           'pedal',
           'reboot',
+          'pedal back',
         ]);
         expect(guards.active, isEmpty);
         await cubit.close();

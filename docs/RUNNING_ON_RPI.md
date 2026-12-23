@@ -150,7 +150,9 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
   this image has no logind), showing "Restarting" or "Safe to switch off" and
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":
-  Stay on / Retry); there is no way to halt without saving. With an update
+  Stay on / Retry), and so does a restart or switch-off that the helper fails:
+  Retry runs only that again, and Stay on lights the pedal again. There is no
+  way to halt without saving. With an update
   staged, the card says it installs during the restart, and Updates' Install
   and restart goes through the same path. A take or transfer in flight
   (record, overdub, count-in, punch-tail, performance capture, USB copy or

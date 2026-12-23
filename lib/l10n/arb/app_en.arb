@@ -1969,6 +1969,14 @@
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
     },
+    "powerRestartFailedBody": "Segno could not restart.",
+    "@powerRestartFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but the restart itself failed."
+    },
+    "powerShutDownFailedBody": "Segno could not switch off.",
+    "@powerShutDownFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
+    },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
         "description": "Closes the save-failed card; the audio and the loops stay."
@@ -5166,7 +5174,7 @@
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
     "@powerRetry": {
-        "description": "Retries a failed save before a restart or shutdown; also the click settings recovery action."
+        "description": "Retries a failed save, restart or shutdown; also the click settings recovery action."
     },
     "displayBrightnessSaveFailed": "Couldn't save",
     "@displayBrightnessSaveFailed": {
