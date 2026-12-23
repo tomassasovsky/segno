@@ -22,6 +22,16 @@ track records. It adds no second copy of the effects. The sound of the take
 and the sound of the loop come from the same effects, and a delay or reverb
 that started during the take keeps ringing into the loop.
 
+On the same day the owner chose when it applies. The setting has three choices
+per track:
+
+- **Off** (default). The live input sounds as it does today.
+- **When armed.** The effects are heard from arming, through count-in and
+  waiting, and during the take.
+- **When recording.** The effects are heard from the first recorded frame.
+
+Below, "the switch is on" means either of the last two.
+
 This is a plan only. Nothing in the routing changes until the owner has
 answered the questions below and approved a drawing of the switch.
 
@@ -83,7 +93,7 @@ left to add this". A take is never refused. When a restored rig does not fit,
 
 ### One shared chain
 
-While the track captures with the switch on:
+While the track captures with the switch on, or is armed with it on When armed:
 
 1. The input's chain runs as today, once.
 2. The capture trim applies after the input's Pre effects and before its Post
@@ -97,7 +107,8 @@ While the track captures with the switch on:
    apply as they do to the loop.
 
 Only one track at a time has the live signal. A capturing track always comes
-before an armed one.
+before an armed one. Among armed tracks, only those set to When armed count: the
+selected one first, then the lowest number.
 
 The recording code does not change. The clean take and its image are captured
 before the track chain, so neither can contain the track's effects.
@@ -130,8 +141,8 @@ it up to one poll (16 ms) after the engine starts or ends the take, and that gat
 has no fade. The first note would lose its attack, and the plain input would be
 heard for a moment after the take. The engine therefore needs to know that the
 input is on While recording. It opens the live path itself on the frame of the
-arm or the capture, with the 10 ms fade, and does not return the input to the
-ordinary path afterwards.
+arm (When armed) or the capture (When recording), with the 10 ms fade, and does
+not return the input to the ordinary path afterwards.
 
 ### During overdub
 
@@ -181,6 +192,7 @@ once, which the bound does not cover. The measurement includes that case.
 
 **When it is charged.** Whenever the switch is on, whether or not the track is
 recording. A take must never be refused, so its cost has to be there already.
+When armed and When recording charge the same.
 The charge depends on which inputs a track records, so it is worked out again
 when a lane's input or the number of lanes changes.
 
@@ -204,7 +216,7 @@ on it has to add them. The console measurement includes this case.
 | Two lanes of a track on the same input | Both are heard, as in playback. The input chain still runs once. |
 | Capture moves to another track | The live signal fades out of the first and into the second over 10 ms. |
 | One track captures while another is armed on the same input | The live input stays with the capturing track until its take ends. |
-| Tracks armed on different inputs | One track has the live signal. The other inputs keep their ordinary path until their track captures. |
+| Several tracks armed, set to When armed | One track has the live signal: the selected one, then the lowest number. The other inputs keep their ordinary path until their track captures. |
 | Input effects and track effects | Input effects first, then track effects. This is the playback order. |
 | Input effects that are recorded | They are in the take's image as today, and are heard once. The track's effects are in neither the image nor the clean take. |
 | Mono input | Enters the track on both sides and is placed by the lane's pan. |
@@ -212,7 +224,8 @@ on it has to add them. The console measurement includes this case.
 | Instruments | Same path. Their input is already stereo. |
 | Pan and level | See question 4. |
 | Mute, solo, fade and outputs | See question 5. Starting a capture already unmutes the track, but does not undo a fade-out. |
-| Armed, not recording yet | See question 1. |
+| Armed, not recording yet | When armed: heard through the track's effects. When recording: the ordinary path, then a 10 ms fade into the track at the first recorded frame. |
+| Arming cancelled | The input fades back to its ordinary path over 10 ms. |
 | Live input muted, by the player or the tuner | Silent, as today. The mute applies before the track. |
 | Track with no effects | The switch does nothing, and the input keeps its ordinary path. |
 | Track chain switched off or held | The same: the input keeps its ordinary path. |
@@ -258,7 +271,7 @@ cannot tell which of the two paths the master holds.
 
 ## 5. Storage
 
-- One flag per track. Default off.
+- One setting per track: Off, When armed or When recording. Default Off.
 - Saved with the working setup on the device, beside the track's effects
   (`track_fx_chain.<channel>`), and in the session.
 - The session schema goes from 23 to 24, with one conversion step: older
@@ -267,8 +280,8 @@ cannot tell which of the two paths the master holds.
   session does not name goes to off, as with chains today.
 - A new session that keeps the setup keeps the switches. Otherwise they are off.
 - Clearing a track keeps its switch, as it keeps its effects.
-- The flag is stored apart from the chain, so a saved pedalboard placed on
-  another track does not turn the switch on there.
+- The setting is stored apart from the chain, so a saved pedalboard placed on
+  another track does not change the setting there.
 
 Question 9 covers where it is stored.
 
@@ -276,7 +289,7 @@ Question 9 covers where it is stored.
 
 | Product | Behaviour | Source |
 |---|---|---|
-| Sheeran Looper X | A Live Signal setting per track. Auto: the live input goes through the track's effects while the track is active. On: always. Effects set to Post are not in the recording. | [HeadRush support](https://support.headrushfx.com/en/support/solutions/articles/69000852182-sheeran-looper-x-audio-routing-and-troubleshooting), [Sweetwater guide](https://www.sweetwater.com/sweetcare/articles/sheeran-looper-x-quickstart-guide/) |
+| Sheeran Looper X | A Live Signal setting per track. Auto: the live input goes through the track's effects while the track is active. On: always. Effects set to Post are not in the recording. | [HeadRush support](https://support.headrushfx.com/en/support/solutions/articles/69000852182-sheeran-looper-x-audio-routing-and-troubleshooting), [quick start guide](https://www.sweetwater.com/sweetcare/articles/sheeran-looper-x-quickstart-guide/) |
 | Loopy Pro | An input can be monitored through a color, which is its track group, using that color's effects. The player turns off direct monitoring so it is not heard twice. | [Loopy Pro wiki](https://wiki.loopypro.com/Monitoring_Through_A_Color) |
 | Ableton Live | Monitor is In, Auto or Off per track. Monitored input goes through the track's devices. Auto monitors while the track is armed and stops while it plays clips. | [Live manual](https://www.ableton.com/en/manual/routing-and-i-o/) |
 | Logic Pro | An armed track is heard through its plug-ins, and they are not recorded. Auto Input Monitoring limits it to the time of recording. | [Logic manual, 9.1.6](https://help.apple.com/logicpro/mac/9.1.6/en/logicpro/usermanual/chapter_14_section_5.html) |
@@ -294,21 +307,18 @@ Not confirmed:
   Logic describe one device chain per track, which suggests shared.
 - That Loopy Pro keeps the loop clean in this setup. Forum replies say so; the
   wiki page does not.
-- Headrush Looperboard. One search found nothing that answers this.
+- HeadRush Looperboard. One search found nothing that answers this.
 - Singular Sound Aeros and Boomerang. They were not looked into.
 
 ## Questions for the owner
 
-The recommended option is listed first.
+The recommended option is listed first. Question 1 is decided. The others are
+open.
 
 **1. When does the player start to hear the track's effects?**
 
-- **A. From arming (recommended).** Count-in and waiting already sound like the
-  take. This matches Hear it live, which opens an input on arming. A capturing
-  track comes first, then the selected armed track, then the armed track with
-  the lowest number. Only that one track has the live signal.
-- B. From the first recorded frame. The simplest rule and closest to the words
-  of the decision, but the sound changes on the first note of the take.
+Decided by the owner on 2026-12-23: the player chooses per track, from Off
+(default), When armed and When recording.
 
 **2. What happens when recording ends?**
 
@@ -409,7 +419,10 @@ budget rule would then have to be planned again.
 The drawing comes before part 4. This section lists its content, not its
 layout.
 
-- The switch on a track's board on the Sound page, off and on, with its name.
+- The setting on a track's board on the Sound page, with its name and its three
+  choices: Off, When armed and When recording.
+- That a track set to When recording is armed but its effects are not heard yet.
+- That another armed track has the live signal.
 - That it is active now: the live input is going through this track.
 - That it has no effect at present, and why: Hear it live is Never, the track
   has no effects, its chain is off, it cannot be heard (question 5), or there is
@@ -430,8 +443,8 @@ until part 4.
 
 ### 1. Engine: the live input through the track chain
 
-A per-track flag, off, with no caller in the app. The live signal joins the
-track's pair, the ordinary path is held out, and the fades, the job order, the
+A per-track setting (Off, When armed, When recording), Off, with no caller in the
+app. The live signal joins the track's pair, the ordinary path is held out, and the fades, the job order, the
 job path without workers and the printed-chain drop are added. A track's frames
 that run early inside a block (`le_trk_jobs_flush`, 11623) first run the input
 chain to the same frame, so that job gets a position of its own. The latency
@@ -440,7 +453,7 @@ recording.
 
 Acceptance:
 
-- With the flag off, output is bit-identical to today's.
+- With the setting Off, output is bit-identical to today's.
 - With it on, the clean take and its image are bit-identical to a take made with
   it off.
 - A track with a steady effect and a constant input has the same output in the
@@ -451,15 +464,19 @@ Acceptance:
 - The output is the same with 0, 1 and 3 workers, and at block sizes 32 to 256.
 - No step at the start, the end, or a handover between tracks, including Stop on
   a first take with a Pre delay.
-- An input on While recording is heard from the frame of the arm or capture.
+- When armed: the track's effects are heard from the frame of the arm. When
+  recording: the ordinary path is heard until the first recorded frame, and the
+  track's effects from it. Both hold for an input on While recording.
+- Cancelling an arm returns the input to its ordinary path.
 - A tail longer than the loop rings out in full when a rendered copy is ready.
 - A capturing track keeps the live signal when another track is armed.
 
 Tests, native: each line above, plus two lanes on one input, a stereo pair, an
 instrument, record into overdub, Stop, mute and solo mid-take, tuner mute, a
 printed track, Pre and Post effects, a capture trim other than unity with a Post
-compressor, several armed tracks, a faded-out track, and a track without
-effects. The thread sanitizer runs the job tests.
+compressor, both choices through a count-in and a wait for the bar, a cancelled
+arm, several armed tracks with mixed choices, a faded-out track, and a track
+without effects. The thread sanitizer runs the job tests.
 
 ### 2. Budget, repository and storage
 
@@ -476,7 +493,8 @@ Acceptance:
 - A change of a track's input that does not fit follows question 8.
 - A switch or an effect that does not fit is refused and changes nothing.
 - A take is never refused.
-- Save and load return every switch. A schema 23 session opens with all off.
+- When armed and When recording charge the same.
+- Save and load return all three choices. A schema 23 session opens with all off.
 - Console measurement: the rigs of the `kFxTrackJobNs` runs with the switch on,
   at 48 kHz / 32, for ten minutes each, with no dropout at a load the rule
   admits, and once with no workers. The constant is corrected if not.
@@ -527,7 +545,8 @@ and on the drawing.
 6. One input into two tracks with different effects, recording one after the
    other.
 7. A stereo pair and an instrument.
-8. Count-in, and waiting for the bar (question 1).
+8. Count-in, and waiting for the bar, on When armed and on When recording. Then
+   cancel an arm.
 9. Mute the track and solo another during a take (question 5).
 10. A vocal microphone through a reverb and a compressor with the speakers on.
     Note when it starts to howl, with the switch on and off.
