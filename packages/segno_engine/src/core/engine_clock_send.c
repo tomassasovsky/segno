@@ -163,9 +163,13 @@ void le_clock_send_end(le_engine* e, uint32_t frames, int running) {
         le_grid_div_frames(&g, LE_GRID_DIV_QUARTER) / LE_MIDI_CLOCK_PPQN;
   }
 
+  /* A closed take whose tempo the beat analysis may still correct has none to
+   * start a clock at. */
+  const int settling = !s->active && e->ana_wait;
   /* Multi, Sync and Band send while the transport runs; Song and Free never
    * do. A received clock is passed on, not made again from Segno's own. */
-  if (!running || e->clock_source >= 0 || pos < 0 || !(tick_frames > 0.0) ||
+  if (!running || settling || e->clock_source >= 0 || pos < 0 ||
+      !(tick_frames > 0.0) ||
       (mode != LE_LOOPER_MODE_MULTI && mode != LE_LOOPER_MODE_SYNC &&
        mode != LE_LOOPER_MODE_BAND)) {
     if (s->active) le_cs_stop(e, le_cs_heard(e, s->block_ns));
@@ -173,26 +177,50 @@ void le_clock_send_end(le_engine* e, uint32_t frames, int running) {
   }
 
   const double phase = (double)pos / tick_frames;
+  const int32_t bar = num * LE_MIDI_CLOCK_PPQN * 4 / den;
   int news = tick_frames != s->tick_frames;
   int fresh = !s->active;
   if (!fresh) {
     /* The count goes on by the frames of the block; a loop with a grid then
      * says exactly where its beats are. */
     const double on = s->ticks + (double)frames / s->tick_frames;
-    double at = on;
-    if (lap > 0.0) at = phase + lap * round((on - phase) / lap);
-    fresh = fabs(at - on) > LE_CLOCK_SEND_JUMP_TICKS;
+    double at = on, off;
+    if (lap > 0.0) {
+      if (lap != s->lap) {
+        /* The loop has another length: its beats are where they were, and so
+         * is the count. */
+        double unit = s->lap > 0.0 && s->lap < lap ? s->lap : lap;
+        if (bar > 0 && fmod(lap, bar) == 0.0 && fmod(s->lap, bar) == 0.0) {
+          unit = bar;
+        }
+        s->origin = unit * round((on - phase) / unit);
+      }
+      at = phase + s->origin;
+      at += lap * round((on - at) / lap);
+      off = at - on;
+    } else {
+      /* No beats to say so: only a jump of the music shows. */
+      off = (double)(pos - s->pos - (int64_t)frames);
+      if (e->clock.length > 0) {
+        off -= e->clock.length * round(off / e->clock.length);
+      }
+      off /= tick_frames;
+    }
+    fresh = fabs(off) > LE_CLOCK_SEND_JUMP_TICKS;
     s->ticks = at;
   }
   if (fresh) {
     s->active = 1;
     s->epoch++;
     s->ticks = phase;
+    s->origin = 0.0;
     /* Begun within this block: from the downbeat. */
     s->first_tick = pos <= (int64_t)frames ? 0 : (int64_t)ceil(phase);
     news = 1;
   }
   s->tick_frames = tick_frames;
+  s->lap = lap;
+  s->pos = pos;
   const double heard = le_cs_heard(
       e, s->block_ns + (double)frames * LE_NS_PER_S / (double)sr);
   /* After a line this old the scheduler has stopped the outputs and sleeps. */
@@ -206,14 +234,17 @@ void le_clock_send_end(le_engine* e, uint32_t frames, int running) {
       .ticks = s->ticks,
       .t_ns = heard,
       .ns_per_tick = tick_frames * LE_NS_PER_S / (double)sr,
-      .ticks_per_bar = num * LE_MIDI_CLOCK_PPQN * 4 / den};
+      .ticks_per_bar = bar};
   le_cs_publish(s, &a);
   if (news) le_cs_wake(e);
 }
 
 void le_clock_send_source(le_engine* e) {
   for (int32_t p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
-    store_i32(&e->midi_ports[p].a_source, p == e->clock_source);
+    /* After a_clock_source: who sees a message of the new source sees that it
+     * is the source. */
+    atomic_store_explicit(&e->midi_ports[p].a_source, p == e->clock_source,
+                          memory_order_release);
   }
   if (load_i32(&e->clock_send.a_on)) le_cs_wake(e);
 }
@@ -303,7 +334,12 @@ uint64_t le_clock_send_pass(le_engine* e) {
   for (int32_t p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
     le_midi_port* port = &e->midi_ports[p];
     le_midi_port_event ev;
-    while (le_midi_port_relay_pop(port, &ev)) {
+    while (le_midi_port_relay_waits(port)) {
+      if (load_i32(&e->a_clock_source) != source) {
+        wake = 0; /* it changed since: again, for the new one */
+        break;
+      }
+      (void)le_midi_port_relay_pop(port, &ev);
       /* input_device names the present binding only. */
       if (p == source && ev.gen == atomic_load_explicit(
                                        &port->a_gen, memory_order_acquire)) {
@@ -326,12 +362,14 @@ static void* le_cs_main(void* arg) {
   le_engine* e = (le_engine*)arg;
   le_clock_send* s = &e->clock_send;
   le_platform_name_thread("segno-midi-out");
-  /* Refused without the right to it (a development host): the ticks are then
-   * as punctual as an ordinary thread. */
-  struct sched_param sp;
-  memset(&sp, 0, sizeof(sp));
-  sp.sched_priority = LE_CLOCK_SEND_PRIO;
-  (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+  /* Only below a callback that runs so itself: above an ordinary one it could
+   * wait for an anchor that callback has no turn to finish. */
+  if (s->rt) {
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.sched_priority = LE_CLOCK_SEND_PRIO;
+    (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+  }
   for (;;) {
     const uint32_t seen = atomic_load_explicit(&s->a_wake,
                                                memory_order_acquire);
@@ -420,6 +458,7 @@ int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
   }
   if (!s->running && engine->now_fn == NULL) {
     store_i32(&s->a_quit, 0);
+    s->rt = le_platform_rt_audio();
     if (pthread_create(&s->thread, NULL, le_cs_main, engine) != 0) {
       return LE_ERR_DEVICE;
     }

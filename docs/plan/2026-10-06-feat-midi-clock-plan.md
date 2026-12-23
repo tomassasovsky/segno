@@ -1443,7 +1443,8 @@ As built (SEG-66, stacked on #2251):
   `timerfd` and `ppoll`, so both hosts have one path and the producers one
   wake. The audio thread wakes it only when the clock starts, stops, changes
   its tempo or jumps; between those the thread reads on along the line it has.
-- The thread runs only while an output is attached.
+- The thread runs only while an output is attached, at `SCHED_FIFO` 70 where
+  the audio callback has real-time priority itself, else as an ordinary thread.
 - Control and scheduler share a priority-inheriting mutex; the audio thread and
   the MIDI readers never take it. A detach waits for a send in progress.
 - One relay ring per input port, filled by the source port only, not one per
@@ -1453,13 +1454,17 @@ As built (SEG-66, stacked on #2251):
   names its device instead (`le_midi_sink.device`,
   `le_midi_out_port.device`): the CoreMIDI device's id, or an endpoint's
   display name where there is no device; on ALSA the id, as D6 has it. While
-  the source's device is not known nothing is relayed.
+  the source's device is not known nothing is relayed. As D6 says, all ports of
+  one interface count as one device.
 - A loop's ticks divide the loop: 24 to the quarter note of its bars, whatever
   its length in frames. A first take with a tempo is counted at that tempo; at
   its end the count goes over to the loop's. Up to 6 ticks (a sixteenth) of
   difference are caught up or held back, a larger one starts a new count.
-- A first take that sets the tempo itself has no tempo to send. The clock starts
-  at the top of its loop.
+- A first take that sets the tempo itself has no tempo to send, nor while the
+  beat analysis may still correct the tempo of its loop (up to a second). Then
+  the ticks begin at once and Start comes at the next bar line.
+- A loop that is doubled or halved while it plays keeps its count. A loop with no
+  bar grid is counted at the session's tempo from its start.
 - An output that joins while the music runs gets ticks at once and Start at the
   next bar line.
 - Stop goes out when the stop is heard, after the ticks before it. It also goes

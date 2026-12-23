@@ -2746,6 +2746,9 @@ typedef struct le_clock_send {
   int64_t first_tick;
   double ticks;      /* at the end of the last block */
   double tick_frames;
+  double lap;        /* ticks in the loop, 0 with no grid */
+  double origin;     /* the count is the loop's phase + origin + whole laps */
+  int64_t pos;       /* the loop's position, frames */
 
   /* The published anchor: a seqlock over relaxed atomics (doubles as bits).
    * Written by the audio thread, or by configure while none runs. */
@@ -2763,6 +2766,7 @@ typedef struct le_clock_send {
   _Atomic int32_t a_quit;
   _Atomic uint32_t a_late_ticks;
   int32_t running; /* the thread exists; control thread */
+  int32_t rt;      /* it runs at SCHED_FIFO; set before it starts */
   pthread_t thread;
 
   /* Between the scheduler and the control thread; never the audio thread. */

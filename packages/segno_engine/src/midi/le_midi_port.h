@@ -178,7 +178,7 @@ static inline int le_midi_is_sync(uint8_t status) {
 static inline void le_midi_port_relay(le_midi_port* p,
                                       const le_midi_port_event* ev) {
   if (p->relay_on == NULL || !le_midi_is_sync(ev->status) ||
-      !atomic_load_explicit(&p->a_source, memory_order_relaxed) ||
+      !atomic_load_explicit(&p->a_source, memory_order_acquire) ||
       !atomic_load_explicit(p->relay_on, memory_order_relaxed)) {
     return;
   }
@@ -191,6 +191,12 @@ static inline void le_midi_port_relay(le_midi_port* p,
     atomic_store_explicit(&p->relay_tail, tail + 1u, memory_order_release);
   }
   p->relay_wake(p->relay_ctx);
+}
+
+/* Whether a relayed message waits (the scheduler). */
+static inline int le_midi_port_relay_waits(le_midi_port* p) {
+  return atomic_load_explicit(&p->relay_head, memory_order_relaxed) !=
+         atomic_load_explicit(&p->relay_tail, memory_order_acquire);
 }
 
 /* Pops the oldest relayed message (the scheduler). Returns 0 when empty. */

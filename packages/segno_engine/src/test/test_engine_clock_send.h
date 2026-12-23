@@ -16,10 +16,18 @@ typedef struct es_out {
   mi_fake_capture* cable; /* the capture it is plugged into */
 } es_out;
 
+/* Runs once, inside the next send. */
+static void (*es_on_send)(void);
+
 static double es_line_ticks, es_line_ns, es_line_period;
 
 static int32_t es_send(le_midi_out_port* p, const uint8_t* data, int32_t len) {
   es_out* o = (es_out*)(void*)p;
+  if (es_on_send != NULL) {
+    void (*const hook)(void) = es_on_send;
+    es_on_send = NULL;
+    hook();
+  }
   if (o->cable != NULL) {
     (void)le_midi_sink_push(&o->cable->sink, data[0], len > 1 ? data[1] : 0,
                             len > 2 ? data[2] : 0, ec_now_ns);
@@ -315,8 +323,9 @@ static void test_clock_send_first_take(void) {
   le_engine_destroy(e);
 }
 
-/* A first take that sets the tempo itself has none to send while it runs:
- * the clock starts at the loop's top. */
+/* A first take that sets the tempo itself has none to send while it runs, nor
+ * while the beat analysis may still correct it. Then the ticks begin at once,
+ * and Start comes at the bar line. */
 static void test_clock_send_first_take_without_tempo(void) {
   printf("test_clock_send_first_take_without_tempo\n");
   static es_out o;
@@ -326,11 +335,30 @@ static void test_clock_send_first_take_without_tempo(void) {
   CHECK(o.n == 0);
   CHECK(le_engine_record(e, 0) == LE_OK);
   while (e->clock.length == 0) es_run(e, 128, 0);
-  es_run(e, 192000, e->grid_total_beats * 24);
-  CHECK(e->grid_total_beats > 0);
-  CHECK(o.b[0] == LE_MIDI_CLOCK_START && o.b[1] == LE_MIDI_CLOCK_TICK);
+  /* The analysis works on a thread of its own: hold its answer back. */
+  e->clock_send.active = 0;
+  e->ana_wait = 1;
+  le_clock_send_begin(e, (uint64_t)llround(es_time(e)));
+  le_clock_send_end(e, 128, 1);
+  CHECK(!e->clock_send.active);
+  while (e->ana_wait) es_run(e, 128, 0);
+  const int lap = e->grid_total_beats * 24;
+  CHECK(lap > 0);
+  es_run(e, 240000, lap);
+  CHECK(o.b[0] == LE_MIDI_CLOCK_TICK);
+  int first = 0;
+  while (o.at[first] <= 0.0) first++; /* sent before es_run had the lap */
+  int bad = 0;
+  for (int i = first; i < o.n; ++i) {
+    if (o.b[i] == LE_MIDI_CLOCK_TICK) {
+      bad += fabs(o.at[i] - round(o.at[i])) > 1e-4;
+    } else {
+      CHECK(o.b[i] == LE_MIDI_CLOCK_START);
+      CHECK(fabs(o.at[i + 1] - 96.0 * round(o.at[i + 1] / 96.0)) < 1e-4);
+    }
+  }
+  CHECK(bad == 0);
   CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
-  es_check_ticks(&o, 0, e->grid_total_beats * 24);
   le_engine_destroy(e);
 }
 
@@ -505,6 +533,88 @@ static void test_clock_send_to_segno(void) {
   le_engine_destroy(b);
 }
 
+/* A loop doubled while it plays keeps its clock, wherever its count is. */
+static void test_clock_send_length_edit(void) {
+  printf("test_clock_send_length_edit\n");
+  for (int laps = 1; laps < 3; ++laps) {
+    static es_out o;
+    le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    es_run(e, laps * 96000 + 12800, 96);
+    uint64_t id = 0;
+    CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK && id);
+    es_run(e, 1280, 0);
+    CHECK(e->clock.length == 192000);
+    es_run(e, 400000, 192);
+    CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+    CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 0);
+    CHECK(o.b[o.n - 1] == LE_MIDI_CLOCK_TICK);
+    es_line_period = 0.0;
+    int bad = 0;
+    for (int i = 2; i < o.n; ++i) { /* one tick after the other */
+      bad += llabs((long long)(o.t[i] - o.t[i - 1]) - 20833333) > 2000;
+    }
+    CHECK(bad == 0);
+    le_engine_destroy(e);
+  }
+}
+
+/* A loop with no bar grid runs at the session's tempo from its start; music
+ * that begins again within one block starts the clock again. */
+static void test_clock_send_no_grid(void) {
+  printf("test_clock_send_no_grid\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 100000, 120.0f, 0);
+  CHECK(e->grid_total_beats == 0);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 230400, 0); /* two laps and a bit */
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 0);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_TICK) >= 230);
+  const int n = o.n;
+  e->clock.position = 0; /* a Stop and a Play in one block */
+  es_run(e, 12800, 0);
+  CHECK(o.b[n] == LE_MIDI_CLOCK_STOP && o.b[n + 1] == LE_MIDI_CLOCK_START);
+  le_engine_destroy(e);
+}
+
+/* The source changes, and its Start comes, while the scheduler is sending:
+ * the Start is passed on all the same. */
+static le_engine* es_switch_engine;
+static mi_fake_capture* es_switch_capture;
+static void es_switch(void) {
+  es_switch_engine->clock_source = 2;
+  store_i32(&es_switch_engine->a_clock_source, 2);
+  le_clock_send_source(es_switch_engine);
+  CHECK(le_midi_sink_push(&es_switch_capture->sink, 0xFA, 0, 0, ec_now_ns) ==
+        1);
+}
+
+static void test_clock_send_source_in_a_pass(void) {
+  printf("test_clock_send_source_in_a_pass\n");
+  static es_out o;
+  mi_fake_capture c;
+  memset(&c, 0, sizeof(c));
+  strcpy(c.sink.device, "synth");
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 2) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 12800, 0);
+  es_switch_engine = e;
+  es_switch_capture = &c;
+  es_on_send = es_switch;
+  uint64_t wake = 0;
+  for (int i = 0; i < 100 && es_on_send != NULL; ++i) {
+    wake = le_clock_send_pass(e);
+    if (es_on_send != NULL) ec_now_ns = wake;
+  }
+  CHECK(wake == 0);
+  (void)le_clock_send_pass(e);
+  CHECK(o.b[o.n - 2] == LE_MIDI_CLOCK_STOP);
+  CHECK(o.b[o.n - 1] == LE_MIDI_CLOCK_START);
+  le_engine_destroy(e);
+}
+
 /* The audio thread wakes the scheduler when the clock starts, stops or changes
  * its tempo, and never in between. */
 static void test_clock_send_wakes(void) {
@@ -565,6 +675,9 @@ static void run_engine_clock_send_tests(void) {
   test_clock_send_joins();
   test_clock_send_relay();
   test_clock_send_to_segno();
+  test_clock_send_length_edit();
+  test_clock_send_no_grid();
+  test_clock_send_source_in_a_pass();
   test_clock_send_wakes();
   test_clock_send_long();
 }
