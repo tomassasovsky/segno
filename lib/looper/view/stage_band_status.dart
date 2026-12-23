@@ -621,9 +621,15 @@ class _TimerPill extends StatelessWidget {
 /// What the running performance recording warns of, beside its timer
 /// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
 /// audio was lost, one over the other when both hold. They go with the take.
+///
+/// [short], they are one triangle in the gap after the timer and take no room
+/// in the band, so a message or a narrow window loses nothing to them.
 class StageRecWarnings extends StatelessWidget {
   /// Creates a [StageRecWarnings].
-  const new({super.key});
+  const new({this.short = false, super.key});
+
+  /// Whether the words give way.
+  final bool short;
 
   @override
   Widget build(BuildContext context) {
@@ -638,30 +644,82 @@ class StageRecWarnings extends StatelessWidget {
           },
         );
     final l10n = context.l10n;
-    return StageMorph(
-      gap: StageBandStatus.gap,
-      child: !lowSpace && !dropouts
-          ? StageMorph.nothing
-          : Column(
-              key: ValueKey((lowSpace, dropouts)),
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                if (lowSpace)
-                  _RecWarning(
-                    key: const Key('stage_rec_low_space'),
-                    word: l10n.stageRecLowSpace,
+    final words = [
+      if (lowSpace) l10n.stageRecLowSpace,
+      if (dropouts) l10n.stageRecDropouts,
+    ];
+    // The mark's place never moves: it stands in the gap after the timer. The
+    // words are cut to their own box as they go, so they never cross the
+    // timer.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StageMorph(
+          child: short && words.isNotEmpty
+              ? _RecWarningMark(
+                  key: const ValueKey('stage_rec_warning_mark'),
+                  label: words.join(', '),
+                )
+              : StageMorph.nothing,
+        ),
+        ClipRect(
+          child: StageMorph(
+            gap: StageBandStatus.gap,
+            child: short || words.isEmpty
+                ? StageMorph.nothing
+                : Column(
+                    key: ValueKey((lowSpace, dropouts)),
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      if (lowSpace)
+                        _RecWarning(
+                          key: const Key('stage_rec_low_space'),
+                          word: l10n.stageRecLowSpace,
+                        ),
+                      if (dropouts)
+                        _RecWarning(
+                          key: const Key('stage_rec_dropouts'),
+                          word: l10n.stageRecDropouts,
+                        ),
+                    ],
                   ),
-                if (dropouts)
-                  _RecWarning(
-                    key: const Key('stage_rec_dropouts'),
-                    word: l10n.stageRecDropouts,
-                  ),
-              ],
-            ),
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// The warnings with no room for their words: the triangle alone, drawn in
+/// the gap before it and no width of its own.
+class _RecWarningMark extends StatelessWidget {
+  const new({required this.label, super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: label,
+    child: SizedBox(
+      width: 0,
+      height: StageBandStatus.gap,
+      child: OverflowBox(
+        alignment: Alignment.centerRight,
+        maxWidth: StageBandStatus.gap,
+        child: Center(
+          child: StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: 20,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One warning: the notices' warning triangle and its word, in amber.
@@ -672,6 +730,7 @@ class _RecWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
     liveRegion: true,
     label: word,
     child: ExcludeSemantics(

@@ -5409,6 +5409,64 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    for (final (name, size, message) in const [
+      ('a message', Size(1920, 1080), true),
+      ('a narrow window', Size(1280, 800), false),
+    ]) {
+      testWidgets('beside $name the recording warnings are one mark that '
+          'takes no room (SEG-145)', (tester) async {
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        const take = PerformanceRecorderArmed(
+          elapsed: Duration(seconds: 4),
+          overrun: false,
+        );
+        whenListen(performanceRecorder, states.stream, initialState: take);
+        seed(const LooperState(tracks: [Track()]));
+        Future<void> settle() async {
+          for (var frame = 0; frame < 60; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+
+        await pump(tester, size: size);
+        if (message) {
+          notices.raise(
+            Notice(
+              id: 'lost',
+              tone: NoticeTone.critical,
+              title: (_) => 'Audio device lost, and a long explanation of it',
+            ),
+          );
+        }
+        await settle();
+        final timer = find.byKey(const Key('stage_rec_timer'));
+        final words = find.byType(StageNoticeMessage);
+        final timerBefore = tester.getRect(timer);
+        final messageBefore = tester.getRect(words);
+
+        states.add(
+          const PerformanceRecorderArmed(
+            elapsed: Duration(seconds: 4),
+            overrun: true,
+            lowDiskWarning: true,
+          ),
+        );
+        await settle();
+        expect(find.bySemanticsLabel('Low space, Dropouts'), findsOneWidget);
+        expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
+        expect(tester.getRect(timer), timerBefore);
+        expect(tester.getRect(words), messageBefore);
+
+        if (message) {
+          notices.clear('lost');
+          await settle();
+          expect(find.byKey(const Key('stage_rec_low_space')), findsOneWidget);
+          expect(find.byKey(const Key('stage_rec_dropouts')), findsOneWidget);
+        }
+      });
+    }
+
     testWidgets('a stop that fails and leaves the take recording says so '
         '(#1639)', (tester) async {
       whenListen(

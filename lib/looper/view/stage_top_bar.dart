@@ -62,6 +62,10 @@ class StageTopBar extends StatelessWidget {
   /// window the row is laid out at this width and scaled down as one piece.
   static const double rowWidth = 1200;
 
+  /// The narrowest stage whose band has room for the words of a recording
+  /// warning beside every other readout.
+  static const double warningWordsWidth = 1700;
+
   /// How much the row is scaled in a stage [width] wide.
   static double rowScale(double width) =>
       ((width - 2 * bandInset) / rowWidth).clamp(0, 1).toDouble();
@@ -585,19 +589,24 @@ class _BandRowState extends State<_BandRow>
       ),
       // The readouts on the right, in three parts so the backing pill can
       // be given what is left: the Loop speed, a count-in, the REC timer and
-      // the take's warnings;
-      // the backing pill; the tempo, the mode and the buttons.
+      // the take's warnings; the backing pill; the tempo, the mode and the
+      // buttons.
       LayoutId(
         id: _Band.lead,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _LoopSpeed(),
-              StageCountInBeats(),
-              StageRecTimer(),
-              StageRecWarnings(),
+              const _LoopSpeed(),
+              const StageCountInBeats(),
+              const StageRecTimer(),
+              StageRecWarnings(
+                short:
+                    widget.message ||
+                    MediaQuery.sizeOf(context).width <
+                        StageTopBar.warningWordsWidth,
+              ),
             ],
           ),
         ),

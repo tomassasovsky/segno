@@ -1949,6 +1949,7 @@ void main() {
     'rec_dropouts',
     'rec_warnings_backing',
     'rec_warnings_es',
+    'rec_warnings_message',
     'saving',
     'menu_empty',
     'menu_backing',
@@ -1982,6 +1983,18 @@ void main() {
         tester,
         locale: scene.endsWith('_es') ? const Locale('es') : null,
       );
+      if (scene == 'rec_warnings_message') {
+        notices.raise(
+          Notice(
+            id: 'lost',
+            tone: NoticeTone.critical,
+            title: (_) => 'Audio device lost',
+          ),
+        );
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
       if (scene.startsWith('backing_panel')) {
         await tester.tap(find.byKey(const Key('stage_backing_pill')));
         await tester.pump();
