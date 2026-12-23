@@ -2270,6 +2270,53 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      // What was queued landed, and only the take's level moved with it.
+      for (var i = 0; i < 3; i++) {
+        gate(i, LooperModeGate.open);
+      }
+      final landed = rig(state: TrackState.stopped);
+      states.add(
+        LooperState(
+          tracks: [
+            const Track(
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+              volume: .5,
+            ),
+            ...landed.tracks.skip(1),
+          ],
+          transport: landed.transport,
+          status: landed.status,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(option(tester, 2).enabled, isTrue);
+    });
+
+    testWidgets('a take cleared while it asks is not used', (tester) async {
+      gate(1, LooperModeGate.playing);
+      await pump(tester, state: rig());
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_1')));
+      await tester.pumpAndSettle();
+      final before = rig();
+      states.add(
+        LooperState(
+          tracks: [
+            before.tracks.first,
+            const Track(channel: 1),
+            ...before.tracks.skip(2),
+          ],
+          transport: before.transport,
+          status: before.status,
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('loop_timing_switch')));
+      await tester.pumpAndSettle();
+      verifyNever(
+        () => repository.crownPrimary(channel: any(named: 'channel')),
+      );
     });
 
     testWidgets('a choice the engine turns down says so', (tester) async {
@@ -2282,11 +2329,19 @@ void main() {
       await tester.pump(const Duration(seconds: 7)); // the notice leaves
     });
 
-    testWidgets('Multi, Song and Free have no timing source', (tester) async {
+    testWidgets('Multi, Song, Free and a stopped engine have no timing '
+        'source', (tester) async {
       for (final mode in [LooperMode.multi, LooperMode.song, LooperMode.free]) {
         await pump(tester, state: rig(mode: mode));
         expect(find.byType(LoopTimingSourceBlock), findsNothing);
       }
+      await pump(
+        tester,
+        state: const LooperState(
+          transport: TransportState(looperMode: LooperMode.sync),
+        ),
+      );
+      expect(find.byType(LoopTimingSourceBlock), findsNothing);
     });
   });
 }

@@ -1019,7 +1019,14 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     e->grid_prev_beat = -1;
     e->loop_viz_bucket = -1;
   }
-  le_rig_reclock(e, m, -1, frame);
+  /* A mode that keeps the shared loop keeps its beats: a timing track shorter
+   * than a bar (le_crown_apply) would otherwise read as a whole one. */
+  const int32_t base = le_mode_base_channel(e, m);
+  const int32_t beats = load_i32(&e->a_loop_beats);
+  const int same_loop =
+      !to_free && beats > 0 && base >= 0 && e->clock.length > 0 &&
+      load_i32(&e->tracks[base].lanes[0].a_len) == e->clock.length;
+  le_rig_reclock(e, m, same_loop ? beats : -1, frame);
 }
 
 /* Sets the clocks of a stopped rig again for its takes under mode [m], from
@@ -8917,11 +8924,15 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       }
     }
     if (any_active) {
-      /* The clock goes on from the top it was held at, however long the hold
-       * was: a take recorded from here on is phased from this frame. */
+      /* The clock goes on from where it was held, however long the hold was:
+       * a take recorded from here on is phased from this frame. The position
+       * is the top, or the phase of a first take that closed late after the
+       * rig was cleared during the hold. */
       if (e->transport_held) {
-        le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                                            .arg_i = e->clock.length});
+        le_plog_push(e, frame,
+                     (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                  .lock_log = {e->clock.length,
+                                               e->clock.position}});
       }
       e->transport_held = 0; /* #262: transport is running; re-arm the hold edge */
       const int wrapped = le_loop_clock_tick(&e->clock);

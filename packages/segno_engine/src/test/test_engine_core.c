@@ -27347,15 +27347,29 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
 
 /* SEG-226: a late snapped close goes on from the frames past its beat
  * line, and the performance render replays it there: the lock fact carries
- * that position, so the offline master holds parity with the live one. */
-static void test_perf_render_take_snap_phase(void) {
-  printf("test_perf_render_take_snap_phase\n");
-  const char* dir = render_test_dir("takesnap");
+ * that position, so the offline master holds parity with the live one.
+ * [held] (SEG-94): an earlier loop was stopped and cleared first, so the
+ * transport leaves its hold on the frame the take closes. */
+static void take_snap_phase_case(int held) {
+  const char* dir = render_test_dir(held ? "takesnapheld" : "takesnap");
   const int32_t sr = 48000;
   const int32_t loop = 8 * sr / 2; /* 8 beats at 120 */
   const int32_t press = loop + 150 * 48;
   le_engine* e = le_engine_create();
   le_engine_configure(e, sr, 1, 1, sr * 20);
+  if (held) {
+    float quiet[64];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    process_const(e, 0.5f, 64, quiet);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    process_const(e, 0.0f, 64, quiet);
+    CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    process_const(e, 0.0f, 64, quiet);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    CHECK(e->transport_held == 1);
+    CHECK(e->clock.length == 0);
+  }
   le_engine_set_take_snap(e, 1);
   CHECK(perf_arm_dir_long(e, dir) == LE_OK);
   drain(e);
@@ -27420,6 +27434,12 @@ static void test_perf_render_take_snap_phase(void) {
   free(lane0);
   free(x);
   le_engine_destroy(e);
+}
+
+static void test_perf_render_take_snap_phase(void) {
+  printf("test_perf_render_take_snap_phase\n");
+  take_snap_phase_case(0);
+  take_snap_phase_case(1);
 }
 
 /* #255 re-review residual (PR #260), and SEG-200 part 2: a later take's DAW
@@ -34404,6 +34424,33 @@ static void test_crown_division_becomes_the_shared_loop(void) {
     CHECK(s.tracks[2].length_frames == SB_BASE);
     le_engine_destroy(e);
   }
+}
+
+/* SEG-94: half a bar as the timing track keeps its beats when the mode moves
+ * between Sync and Band. */
+static void test_crown_half_bar_survives_a_mode_switch(void) {
+  printf("test_crown_half_bar_survives_a_mode_switch\n");
+  le_engine* e = make_configured_engine();
+  float out[64];
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary(e, 1.0f);
+  sb_arm_and_start(e, 1);
+  process_const(e, 2.0f, SB_BASE / 2, out);
+  le_engine_record(e, 1);
+  drain(e);
+  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  drain(e);
+  le_snapshot before, after;
+  le_engine_get_snapshot(e, &before);
+  CHECK(before.loop_beats % 4 != 0); /* a fraction of a bar */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &after);
+  CHECK(after.looper_mode == LE_LOOPER_MODE_BAND);
+  CHECK(after.loop_beats == before.loop_beats);
+  CHECK(after.tempo_bpm == before.tempo_bpm);
+  le_engine_destroy(e);
 }
 
 /* SEG-94: a longer take as the timing track, and back: the takes and the grid
@@ -43013,6 +43060,7 @@ int main(void) {
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_becomes_the_shared_loop);
+  SHARD(test_crown_half_bar_survives_a_mode_switch);
   SHARD(test_crown_longer_take_and_back);
   SHARD(test_crown_refuses_a_fraction_of_a_beat);
   SHARD(test_crown_gate_refusals);

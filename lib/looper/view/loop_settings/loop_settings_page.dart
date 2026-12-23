@@ -181,6 +181,16 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
               context.read<TimingTrackCubit>().measure(state);
             },
           ),
+          // The gate also reads queued while a command waits for the audio
+          // thread, which no part of the signature shows when it lands.
+          BlocListener<LooperBloc, LooperState>(
+            listener: (context, state) {
+              final timing = context.read<TimingTrackCubit>();
+              if (timing.state.gates.containsValue(LooperModeGate.queued)) {
+                timing.measure(state);
+              }
+            },
+          ),
           BlocListener<TimingTrackCubit, TimingTrackState>(
             listenWhen: (before, after) => before.refused != after.refused,
             listener: (context, _) => context.read<NoticesCubit>().show(
@@ -255,7 +265,7 @@ class _LoopBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final followsTiming = context.select<LooperBloc, bool>(
-      (bloc) => followsTimingTrack(bloc.state.transport.looperMode),
+      (bloc) => offersTimingSource(bloc.state.transport),
     );
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(

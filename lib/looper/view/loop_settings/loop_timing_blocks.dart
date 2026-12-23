@@ -11,9 +11,12 @@ import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Whether [mode] follows a timing track.
-bool followsTimingTrack(LooperMode mode) =>
-    mode == LooperMode.sync || mode == LooperMode.band;
+/// Whether the rig follows a timing track that can be chosen: in Sync and
+/// Band, while the audio runs. The next start begins with no takes.
+bool offersTimingSource(TransportState transport) =>
+    transport.deviceRunning &&
+    (transport.looperMode == LooperMode.sync ||
+        transport.looperMode == LooperMode.band);
 
 /// Timing source (Sync and Band, no place on the board): one option per
 /// track with its length in beats, the one the others follow ticked. An
@@ -30,12 +33,19 @@ class LoopTimingSourceBlock extends StatelessWidget {
     required bool playing,
   }) async {
     final cubit = context.read<TimingTrackCubit>();
+    final looper = context.read<LooperBloc>();
     if (playing) {
       final stop = await showSetupSheet<bool>(
         context,
         builder: (_) => TimingSourceSheet(name: name),
       );
       if (stop != true) return;
+      // The pedal can clear the take or change the mode while the sheet asks.
+      final rig = looper.state;
+      if (!offersTimingSource(rig.transport) ||
+          !rig.tracks[channel].hasContent) {
+        return;
+      }
     }
     cubit.use(channel);
   }
