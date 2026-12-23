@@ -194,6 +194,13 @@ class SessionState extends Equatable {
   /// The saved-session catalog, for the picker.
   final List<SessionSummary> sessions;
 
+  /// The name a save with no open session takes, over [sessions]: what
+  /// [SessionCubit.save] picks while the catalog is as last listed.
+  String get nextAutomaticName => SessionRepository.automaticNameAfter(
+    SessionCubit.automaticNamePrefix,
+    sessions,
+  );
+
   /// The catalog's one-level folders, sorted, for the Library's chips and
   /// Move to folder.
   final List<String> folders;

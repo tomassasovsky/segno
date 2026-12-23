@@ -9,14 +9,11 @@ import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:session_repository/session_repository.dart';
 
 /// What the power gate needs to know about the rig right now, read from the
 /// app-wide owners above [context]. A transfer in flight is not here:
@@ -56,6 +53,7 @@ PowerSnapshot powerSnapshotOf({
         (recorder is PerformanceRecorderIdle && recorder.recovering),
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
+    automaticName: session.nextAutomaticName,
     // An unknown backing (no player mounted) counts as content: the save
     // is kept rather than a setup dropped unseen.
     sessionHasContent:
@@ -66,14 +64,19 @@ PowerSnapshot powerSnapshotOf({
   );
 }
 
-/// Saves the open named session through [SessionCubit], throwing when the
-/// save did not land so the power flow stays on.
+/// Saves the open session through [SessionCubit], an unnamed one under the
+/// next automatic name, throwing when the save did not land so the power
+/// flow stays on. The power flow is told the name it was written under.
 Future<void> Function() saveOpenSession(BuildContext context) {
   final session = context.read<SessionCubit>();
+  final power = context.read<PowerCubit>();
   return () async {
     await session.save();
     if (session.state.status == SessionStatus.failure) {
       throw Exception(session.state.errorMessage ?? 'save failed');
+    }
+    if (session.state.currentSessionName case final name?) {
+      power.sessionSavedAs(name);
     }
   };
 }
@@ -109,7 +112,7 @@ UpdateInstall? _updateInstall(BuildContext context) {
   return (version: '$version', percent: (update!.progress * 100).round());
 }
 
-/// Listens for the rear power button, shows Power options, and runs Save As.
+/// Listens for the rear power button and shows Power options.
 ///
 /// Mounted under LooperPage so it can read SessionCubit and the app-wide
 /// [LooperBloc]. [PowerCubit] and [PowerInputsCubit], whose presses it
@@ -128,7 +131,6 @@ class PowerHost extends StatefulWidget {
 
 class _PowerHostState extends State<PowerHost> {
   bool _dialogOpen = false;
-  bool _saveAsOpen = false;
 
   /// Counts the dialogs opened and the host's own pops of them, so a dialog
   /// the host closed does not read its closing as Cancel.
@@ -181,17 +183,15 @@ class _PowerHostState extends State<PowerHost> {
     if (mounted) cubit.updateEnded(_snapshot());
   }
 
-  /// Pops the Save As sheet and the dialog (by route name) so two maybePops
-  /// in one frame cannot both hit the sheet and leave the dialog up.
+  /// Pops the dialog by route name, with whatever is on top of it.
   void _dismissPowerRoutes() {
     _dialogTicket++;
     _dialogOpen = false;
-    _saveAsOpen = false;
     if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).popUntil((route) {
-      final name = route.settings.name;
-      return name != powerDialogRoute && name != powerSaveAsRoute;
-    });
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).popUntil((route) => route.settings.name != powerDialogRoute);
   }
 
   void _onPhase(BuildContext context, PowerState state) {
@@ -205,6 +205,7 @@ class _PowerHostState extends State<PowerHost> {
           unawaited(_leaveUpdateRefusal());
         }
       case PowerPhase.options:
+        unawaited(_openOptions());
       case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
@@ -212,8 +213,6 @@ class _PowerHostState extends State<PowerHost> {
         // a reading now: it says when Internal is nearly full (SEG-174).
         unawaited(context.read<StorageCubit>().refresh());
         unawaited(_openDialog());
-      case PowerPhase.saveAs:
-        unawaited(_openSaveAs());
       // The panel goes as the save starts: a fast save shows no face at all
       // (#1553), and the panel must not linger over it as if nothing had
       // been chosen.
@@ -223,6 +222,26 @@ class _PowerHostState extends State<PowerHost> {
         _dismissPowerRoutes();
     }
   }
+
+  /// Opens Power options. An unnamed session's line names the session it
+  /// will be saved as, so the catalog is listed first: a wrong number must
+  /// not show, not even for a moment. A catalog that cannot be listed soon
+  /// holds nothing up.
+  Future<void> _openOptions() async {
+    final session = context.read<SessionCubit>();
+    if (session.state.currentSessionName == null) {
+      try {
+        await session.refreshSessions().timeout(_listLimit);
+      } on Object {
+        // The name is then the one after the last listing.
+      }
+      if (!mounted) return;
+      if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
+    }
+    await _openDialog();
+  }
+
+  static const Duration _listLimit = Duration(seconds: 1);
 
   Future<void> _openDialog() async {
     if (_dialogOpen || !mounted) return;
@@ -237,6 +256,7 @@ class _PowerHostState extends State<PowerHost> {
       updateInstall: () => _updateInstall(context),
       changes: [
         context.read<LooperBloc>().stream,
+        context.read<SessionCubit>().stream,
         ?_maybeRead<BackingCubit>(context)?.stream,
         ?_maybeRead<UpdateCubit>(context)?.stream,
       ],
@@ -248,67 +268,6 @@ class _PowerHostState extends State<PowerHost> {
     _dialogOpen = false;
     // Scrim / system back.
     cubit.dismiss();
-  }
-
-  Future<void> _openSaveAs() async {
-    if (_saveAsOpen || !mounted) return;
-    _saveAsOpen = true;
-    final cubit = context.read<PowerCubit>();
-    try {
-      while (mounted && cubit.state.phase == PowerPhase.saveAs) {
-        final l10n = context.l10n;
-        final session = context.read<SessionCubit>();
-        // A name that cannot be used is said in the sheet, under the field,
-        // and the sheet stays open for another.
-        final raw = await showConsoleRenameSheet(
-          context,
-          title: l10n.sessionNewTitle,
-          subtitle: l10n.sessionNameHint,
-          current: '',
-          fieldLabel: l10n.sessionNewTitle,
-          useRootNavigator: true,
-          routeSettings: const RouteSettings(name: powerSaveAsRoute),
-          onSave: (name) async {
-            final slug = sessionSlug(name);
-            if (slug == null) return l10n.sessionNameInvalid;
-            if (session.state.sessions.any((s) => s.name == slug)) {
-              return l10n.sessionNameDuplicate(slug);
-            }
-            return null;
-          },
-        );
-        if (!mounted) return;
-        if (cubit.state.phase != PowerPhase.saveAs) return;
-        // Sheet has returned — do not maybePop an unrelated root route.
-        if (raw == null) {
-          _saveAsOpen = false;
-          cubit.dismiss();
-          return;
-        }
-        final slug = sessionSlug(raw);
-        if (slug == null) continue;
-        _saveAsOpen = false;
-        cubit.commitSaveAs(
-          _snapshot(),
-          name: slug,
-          save: () async {
-            // A Retry after the Save As already landed saves that session
-            // again instead of claiming the same name twice.
-            if (session.state.currentSessionName == slug) {
-              await session.save();
-            } else {
-              await session.saveAs(raw);
-            }
-            if (session.state.status == SessionStatus.failure) {
-              throw Exception(session.state.errorMessage ?? 'save failed');
-            }
-          },
-        );
-        return;
-      }
-    } finally {
-      _saveAsOpen = false;
-    }
   }
 }
 

@@ -24,8 +24,7 @@ import 'package:segno/theme/theme.dart';
 /// Built for track names, generalised the moment a second thing needed naming.
 /// The parameters are exactly what the two callers actually differ on —
 /// [title], the [subtitle] that says WHICH thing this is, the announced
-/// [fieldLabel], and [allowEmpty]. [routeSettings] is an optional name so a
-/// host can pop this sheet without also popping whatever sits underneath.
+/// [fieldLabel], and [allowEmpty].
 Future<String?> showConsoleRenameSheet(
   BuildContext context, {
   required String title,
@@ -36,13 +35,9 @@ Future<String?> showConsoleRenameSheet(
   String? actionLabel,
   bool capsLock = false,
   bool allowEmpty = false,
-  bool useRootNavigator = false,
-  RouteSettings? routeSettings,
   Future<String?> Function(String name)? onSave,
 }) => showKeyboardPanel<String>(
   context,
-  useRootNavigator: useRootNavigator,
-  routeSettings: routeSettings,
   builder: (_) => _ConsoleRenameSheet(
     title: title,
     subtitle: subtitle,
