@@ -29,6 +29,7 @@ export 'src/models/audio_config.dart'
         LoopbackInfo,
         LoopbackKind,
         kWarmUpBufferFrames;
+export 'src/models/bounce.dart';
 export 'src/models/callback_window.dart';
 export 'src/models/clock_sync.dart';
 export 'src/models/engine_reopened.dart';
