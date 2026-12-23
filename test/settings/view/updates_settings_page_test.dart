@@ -632,6 +632,20 @@ void main() {
       );
     });
 
+    testWidgets('a check that ends under the question leaves the encoder '
+        'on it', (tester) async {
+      await pump(tester, _running.copyWith(phase: UpdatePhase.checking));
+      await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+      await tester.pumpAndSettle();
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+
+      await emit(
+        tester,
+        _running.copyWith(phase: UpdatePhase.available, available: _offer),
+      );
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+    });
+
     testWidgets('going back to Stable does not ask', (tester) async {
       await pump(tester, _running.copyWith(channel: 'experimental'));
       await tester.tap(find.byKey(const Key('updates_channel_production')));

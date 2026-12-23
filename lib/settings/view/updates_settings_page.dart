@@ -55,6 +55,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
   void _focusNext() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _next.context == null || !_next.canRequestFocus) return;
+      // Not from under a sheet: the encoder would press the page behind it.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
       _next.requestFocus();
     });
   }
