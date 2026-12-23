@@ -262,6 +262,43 @@ void main() {
     await shot('failed');
   }, skip: !rendersScreenshots);
 
+  // Displays after a calibration that was kept, then one that timed out.
+  for (final large in const [false, true]) {
+    final suffix = large ? '_large' : '';
+    testWidgets('displays_calibrated$suffix', (tester) async {
+      final harness = DestinationHarness()
+        ..touch = FakeTouchCalibrationClient();
+      await harness.pump(tester, largeText: large);
+      unawaited(openDisplaySettings());
+      await tester.pumpAndSettle();
+      for (final name in const ['kept', 'timed_out']) {
+        await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('visible_area_next')));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 4; i++) {
+          await tester.tapAt(
+            tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+          );
+          await tester.pumpAndSettle();
+        }
+        if (name == 'kept') {
+          await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+        } else {
+          await tester.pump(const Duration(seconds: 30));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_calibration_$name$suffix.png',
+          ),
+        );
+      }
+    }, skip: !rendersScreenshots);
+  }
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {

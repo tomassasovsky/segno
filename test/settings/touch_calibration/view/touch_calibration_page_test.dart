@@ -94,6 +94,50 @@ void main() {
     }
   });
 
+  testWidgets('the Displays page says under the row whether the calibration '
+      'was kept or timed out, until another starts or the page closes', (
+    tester,
+  ) async {
+    await openCalibration(tester, 'main');
+    final strings = l10n(tester);
+    String sub(String card) => tester
+        .widget<SetupLinkRow>(find.byKey(Key('displays_calibrate_$card')))
+        .sub!;
+    Future<void> capture() async {
+      await seeArea(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tapAt(tester.getCenter(target));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> calibrate() async {
+      await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+      await tester.pumpAndSettle();
+    }
+
+    await capture();
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    expect(sub('main'), 'Calibration kept');
+    expect(sub('track'), strings.setupDisplaysCalibrateHelp);
+
+    await calibrate();
+    await capture();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(
+      sub('main'),
+      'Calibration timed out. Your previous calibration is kept.',
+    );
+
+    // One the player left says nothing, and took the old line with it.
+    await calibrate();
+    await tester.tap(find.byKey(const Key('visible_area_cancel')));
+    await tester.pumpAndSettle();
+    expect(sub('main'), strings.setupDisplaysCalibrateHelp);
+  });
+
   group('main display', () {
     testWidgets('four taps on the corner targets, a line drawn, then Keep, '
         'store the calibration', (tester) async {

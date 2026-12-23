@@ -16,6 +16,16 @@ import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+/// What the page that opened a calibration has to tell once it closes. A
+/// calibration the player left tells nothing.
+enum TouchCalibrationResult {
+  /// The new calibration was kept.
+  kept,
+
+  /// The countdown ran out, so the previous calibration is back.
+  timedOut,
+}
+
 /// Screen calibration: the part of the panel the metal leaves visible, then
 /// its touch. The main display is calibrated full screen (the SysVisibleArea,
 /// SysCalibrate and SysCalibrateTest boards): the visible area's line, four
@@ -33,8 +43,8 @@ class TouchCalibrationPage extends StatelessWidget {
   /// The panel being calibrated.
   final TouchScreen screen;
 
-  /// The route that opens the page for [screen].
-  static Route<void> route(TouchScreen screen) =>
+  /// The route that opens the page for [screen], and pops how it ended.
+  static Route<TouchCalibrationResult> route(TouchScreen screen) =>
       MaterialPageRoute(builder: (_) => TouchCalibrationPage(screen: screen));
 
   /// Where the main display's targets sit, normalized to its layout inside
@@ -143,8 +153,13 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
     return BlocListener<TouchCalibrationCubit, TouchCalibrationState>(
       listener: (context, state) {
         switch (state.phase) {
-          case .kept || .reverted:
-            Navigator.maybePop(context);
+          case .kept:
+            Navigator.maybePop(context, TouchCalibrationResult.kept);
+          case .reverted:
+            Navigator.maybePop(
+              context,
+              state.timedOut ? TouchCalibrationResult.timedOut : null,
+            );
           case .area:
             context.read<TouchCalibrationCubit>().mirrorArea();
           case .capture || .test:
