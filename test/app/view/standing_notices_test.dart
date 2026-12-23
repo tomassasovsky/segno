@@ -76,6 +76,7 @@ void main() {
   late NoticesCubit notices;
   late BackingState backing;
   late int backingMask;
+  late StreamController<BackingMixState> mixStates;
   late _Pushed pushed;
 
   const connected = LooperState(status: EngineStatus(isConnected: true));
@@ -95,6 +96,8 @@ void main() {
     notices = NoticesCubit();
     backing = const BackingState();
     backingMask = 0;
+    mixStates = StreamController<BackingMixState>();
+    addTearDown(() => unawaited(mixStates.close()));
     pushed = _Pushed();
     addTearDown(resetSegnoNavigatorForTest);
     addTearDown(notices.close);
@@ -130,6 +133,12 @@ void main() {
       const Stream<OutputsState>.empty(),
       initialState: const OutputsState(),
     );
+    final mix = stageBackingMix();
+    whenListen(
+      mix,
+      mixStates.stream,
+      initialState: BackingMixState(mix: BackingMix(outputMask: backingMask)),
+    );
     final monitors = _MockMonitorCubit();
     whenListen(
       monitors,
@@ -162,11 +171,7 @@ void main() {
           BlocProvider<BackingCubit>.value(
             value: stageBacking(BackingCubitState(backing: backing)),
           ),
-          BlocProvider<BackingMixCubit>.value(
-            value: stageBackingMix(
-              BackingMixState(mix: BackingMix(outputMask: backingMask)),
-            ),
-          ),
+          BlocProvider<BackingMixCubit>.value(value: mix),
           BlocProvider<MonitorCubit>.value(value: monitors),
           BlocProvider<TempoCubit>.value(value: tempo),
           BlocProvider<FxCatalogueCubit>.value(value: catalogue),
@@ -383,6 +388,24 @@ void main() {
       expect(at([], [5]), isNull);
     });
 
+    test('Sound opens on a track with no recording first: its inputs can '
+        'change', () {
+      const looper = LooperState(
+        tracks: [
+          Track(
+            state: TrackState.playing,
+            lengthFrames: 96000,
+            lanes: [Lane(inputChannel: 4)],
+          ),
+          Track(channel: 1, lanes: [Lane(inputChannel: 4)]),
+        ],
+      );
+      expect(
+        missingPortsSpot(looper, inputs: [4], outputs: const []),
+        const ChainSpot(FxDestination.recordedTrack(1)),
+      );
+    });
+
     testWidgets('names an output only the backing file plays through, until '
         'dismissed', (tester) async {
       const item = BackingItem(digest: 'sha256:a', name: 'Song');
@@ -405,12 +428,37 @@ void main() {
         const LooperState(
           status: EngineStatus(isConnected: true, deviceName: 'Other'),
           outputBusCount: 1,
-          missingInputs: [4],
         ),
       );
       await tester.pump();
       await tester.pump();
-      expect(find.text('Input 5 and Outputs 3–4'), findsOneWidget);
+      expect(find.text('Outputs 3–4'), findsOneWidget);
+    });
+
+    testWidgets('one of the dismissed outputs switched off names no other', (
+      tester,
+    ) async {
+      backing = const BackingState(
+        loaded: BackingItem(digest: 'sha256:a', name: 'Song'),
+      );
+      backingMask = 0x3C;
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          outputBusCount: 1,
+        ),
+      );
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsDismiss)));
+      await tester.pump();
+      mixStates.add(const BackingMixState(mix: BackingMix(outputMask: 0xC)));
+      await tester.pump();
+      await tester.pump();
+      expect(bannerId(), isNull);
+      mixStates.add(const BackingMixState(mix: BackingMix(outputMask: 0xCC)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Outputs 7–8'), findsOneWidget);
     });
 
     testWidgets('its button opens Sound', (tester) async {

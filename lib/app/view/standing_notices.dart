@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
     show
+        ClickMode,
         EngineReopened,
         FxAddress,
         FxStage,
@@ -125,17 +126,16 @@ class _StandingNoticesState extends State<StandingNotices> {
     ];
     return outputs.isEmpty
         ? null
-        : _BackingMissing(
-            outputs,
-            loaded.digest,
-            looper.status.deviceName,
-            buses,
+        : (
+            outputs: outputs,
+            on: (loaded.digest, looper.status.deviceName, buses),
           );
   }
 
   void _openMissingPorts(List<int> inputs, List<int> outputs) {
     final looper = context.read<LooperBloc>().state;
     final monitors = context.read<MonitorCubit>().state;
+    final tempo = context.read<TempoCubit>().state;
     final where = missingPortsSpot(
       looper,
       inputs: inputs,
@@ -145,7 +145,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           if (monitors.forInput(input).mode != MonitorMode.off)
             input: monitors.forInput(input).outputMask,
       },
-      clickMask: context.read<TempoCubit>().state.clickOutputMask,
+      clickMask: tempo.clickMode == ClickMode.off ? 0 : tempo.clickOutputMask,
       backingMask: _backingMissing(looper) == null
           ? 0
           : context.read<BackingMixCubit>().state.mix.outputMask,
@@ -163,9 +163,12 @@ class _StandingNoticesState extends State<StandingNotices> {
   void _syncMissingPorts(LooperState looper) {
     final inputs = looper.missingInputs;
     final backing = _backingMissing(looper);
+    final dismissed = _backingDismissed;
     final outputs = {
       ...looper.missingOutputs,
-      if (backing != _backingDismissed) ...?backing?.outputs,
+      for (final bus in backing?.outputs ?? const <int>[])
+        if (dismissed?.on != backing?.on || !dismissed!.outputs.contains(bus))
+          bus,
     }.toList()..sort();
     if (inputs.isEmpty && outputs.isEmpty) {
       _set(AppNoticeId.missingPorts, null);
@@ -373,6 +376,8 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.isConnected != current.status.isConnected ||
             previous.status.starting != current.status.starting ||
             previous.status.outputChannels != current.status.outputChannels ||
+            previous.status.deviceName != current.status.deviceName ||
+            previous.outputBusCount != current.outputBusCount ||
             previous.fxHoldNotice != current.fxHoldNotice ||
             !listEquals(previous.missingInputs, current.missingInputs) ||
             !listEquals(previous.missingOutputs, current.missingOutputs),
@@ -427,19 +432,9 @@ class _MissingPorts extends Equatable {
   List<Object?> get props => [inputs, outputs, names];
 }
 
-/// The outputs the backing file plays through that a device lacks: another
-/// file or another device is named again after a dismissal.
-class _BackingMissing extends Equatable {
-  const new(this.outputs, this.file, this.device, this.buses);
-
-  final List<int> outputs;
-  final String file;
-  final String device;
-  final int buses;
-
-  @override
-  List<Object?> get props => [outputs, file, device, buses];
-}
+/// The outputs a backing file plays through that a device lacks, and which
+/// file and device: on others they are named again after a dismissal.
+typedef _BackingMissing = ({List<int> outputs, (String, String, int) on});
 
 class _FxHeld extends Equatable {
   const new(this.held, this.names);
@@ -502,7 +497,8 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
       );
 
 /// The board Sound opens on for the missing [inputs] and [outputs]: the first
-/// track that uses one of them, else the first live input, the click or the
+/// track that uses one of them, one with no recording if any, whose inputs can
+/// still change; else the first live input, the click or the
 /// backing that plays through one. Null when only what the device lacks uses
 /// them, such as a missing input's own effects: it has no board until it is
 /// back.
@@ -515,7 +511,10 @@ SoundSpot? missingPortsSpot(
   int backingMask = 0,
 }) {
   bool plays(int mask) => outputs.any((bus) => outputMaskDrivesBus(mask, bus));
-  for (final track in looper.tracks) {
+  for (final track in [
+    ...looper.tracks.where((track) => !track.hasContent),
+    ...looper.tracks.where((track) => track.hasContent),
+  ]) {
     final route = TrackRoute.of(looper, track.channel);
     if (route.inputs.any(inputs.contains) || plays(route.mask)) {
       return ChainSpot(FxDestination.recordedTrack(track.channel));

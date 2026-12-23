@@ -10128,7 +10128,8 @@ class LooperRepository {
   List<int> _missingOutputs(EngineSnapshot s) {
     if (!s.isRunning || s.outputBusCount <= 0) return const [];
     final dismissed = _missingDismissedFor(s).outputs;
-    var mask = _clickMask;
+    // A click that is off plays nowhere.
+    var mask = _clickMode.live == ClickMode.off ? 0 : _clickMask;
     for (final input in _monitorInputMode.keys) {
       if (monitorMode(input) != MonitorMode.off) mask |= monitorOutput(input);
     }

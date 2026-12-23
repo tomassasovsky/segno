@@ -140,7 +140,7 @@ void main() {
       expect(repo.state.laneInputs[(1, 0)], 4);
     });
 
-    test('a live input, its effects and the click count too', () {
+    test('a live input, its effects and the click count too', () async {
       final repo = start()
         ..setMonitorInputMode(input: 3, mode: MonitorMode.on)
         ..setMonitorOutput(input: 3, mask: 0x30)
@@ -150,6 +150,10 @@ void main() {
         )
         ..setClickOutput(0xC0);
       expect(repo.state.missingInputs, [3, 5]);
+      // The click is off: only the live input plays through one.
+      expect(repo.state.missingOutputs, [2]);
+      repo.setClickMode(ClickMode.playRec);
+      await repo.settleClickMode();
       expect(repo.state.missingOutputs, [2, 3]);
     });
 
