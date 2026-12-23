@@ -211,19 +211,32 @@ static void test_heard_retake_starts_on_its_own_source(void) {
 }
 
 /* The tail of a take that ends as its lane's Post reverb goes ([gain] 0) or
- * comes (1), [late] frames before the last write; -1 changes nothing. */
+ * comes (1), [late] frames before the last write; -1 changes nothing. With
+ * [plugin] input 0's reverb is at Pre and a hosted plugin follows it at Post. */
 enum { HEARD_FADE_N = 24000 };
-static void heard_fading_tail(int gain, int32_t late, float* tail) {
+static void heard_fading_tail(int gain, int32_t late, int plugin,
+                              float* tail) {
   enum { N = HEARD_FADE_N, F = 480 };
   le_fx_recipe post;
   heard_post_recipe(&post);
   le_fx_recipe none = {.enabled = 1};
   le_engine* e = heard_engine(48000 * 4);
-  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &post) ==
+  le_fx_recipe input = post;
+  if (plugin) {
+    input.count = 2;
+    input.pre_count = 1;
+    input.type[1] = LE_FX_EQ;
+    input.slot_enabled[1] = 1;
+    input.level[1] = 1.0f;
+    input.instance[1] = 101u;
+  }
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &input) ==
         LE_OK);
   CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, 0, 1,
                                 gain ? &none : &post) == LE_OK);
   drain(e);
+  /* A plugin that is not loaded passes its input on. */
+  if (plugin) store_i32(&e->monitors[0].a_fx_type[1], LE_FX_PLUGIN);
   le_record_image image = heard_image(51, 1);
   CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
   le_engine_drain_events(e);
@@ -256,12 +269,12 @@ static void test_heard_tail_goes_on_fading(void) {
   printf("test_heard_tail_goes_on_fading\n");
   enum { LATE = 64, RAMP = 48 * LE_FX_ENABLE_RAMP_MS };
   static float whole[HEARD_FADE_N], tail[HEARD_FADE_N];
-  heard_fading_tail(1, -1, whole);
+  heard_fading_tail(1, -1, 0, whole);
   float peak = 0.0f;
   for (int32_t k = 0; k < RAMP; ++k) peak = fmaxf(peak, fabsf(whole[k]));
   CHECK(peak > 1e-3f);
   for (int gain = 0; gain < 2; ++gain) {
-    heard_fading_tail(gain, LATE, tail);
+    heard_fading_tail(gain, LATE, 0, tail);
     float off = 0.0f;
     for (int32_t k = 0; k < HEARD_FADE_N; ++k) {
       const float at = fminf(1.0f, (float)(LATE + k + 1) / RAMP);
@@ -271,6 +284,14 @@ static void test_heard_tail_goes_on_fading(void) {
     /* A tail that fades out is cut where it stays under -80 dBFS. */
     CHECK(off < (gain ? 1e-4f : 1e-6f));
   }
+  /* A chain with a hosted plugin cannot be rendered, but its Pre run can: a
+   * take on its way there keeps the Pre reverb's ring-out. */
+  heard_fading_tail(1, LATE, 1, tail);
+  float off = 0.0f;
+  for (int32_t k = 0; k < HEARD_FADE_N; ++k) {
+    off = fmaxf(off, fabsf(tail[k] - whole[k]));
+  }
+  CHECK(off < 1e-6f);
 }
 
 static void run_heard_post_tests(void) {

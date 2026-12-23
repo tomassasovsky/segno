@@ -408,16 +408,20 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
     /* Where the lane runs Post entries live, what the take recorded of the
      * chain is its Pre run (#1741, le_heard_post), and the Post entries
      * ring out on the lane: the tail is the Pre run's alone. A take that
-     * ended on its way from one to the other goes on fading in its tail. */
+     * ended on its way from one to the other goes on fading in its tail,
+     * unless the chain holds a hosted plugin, whose output cannot be
+     * rendered (below): then the tail is the one it was going to. */
     const int32_t pre =
         atomic_load_explicit(&e->heard_mon_pre[c], memory_order_relaxed);
     j->pre[l] = j->chain[l].count;
     if (pre >= 0 && pre < j->chain[l].count) {
-      if (end.pre_mix[l] != end.pre_to[l]) {
+      if (end.pre_mix[l] != end.pre_to[l] &&
+          !le_fx_frozen_has(&j->chain[l], 0, j->chain[l].count,
+                            LE_FX_PLUGIN)) {
         j->pre[l] = pre;
         j->pre_mix[l] = end.pre_mix[l];
         j->pre_to[l] = end.pre_to[l];
-      } else if (end.pre_mix[l] >= 1.0f) {
+      } else if (end.pre_to[l] >= 1.0f) {
         j->chain[l].count = j->pre[l] = pre;
       }
     }
