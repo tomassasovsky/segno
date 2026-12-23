@@ -564,6 +564,7 @@ static void test_clock_send_thru(void) {
   CHECK(atomic_load(on) == 0u);
   CHECK(!le_midi_sink_thru(&c.sink, first, in, sizeof(in)));
   n = din.n;
+  CHECK(din.b[n - 2] == 123); /* the notes it had */
   (void)le_clock_send_pass(e);
   CHECK(din.n == n);
   es_run(e, 192000, 0);
@@ -599,6 +600,55 @@ static void test_clock_send_thru(void) {
   es_run(e, 192000, 0);
   CHECK(es_count(&usb, LE_MIDI_CLOCK_TICK) > 90 && din.n == 0);
   le_engine_destroy(e);
+}
+
+/* Thru that ends with a key down: pedal up and All Notes Off, on the channels
+ * that played, however it ends. */
+static void test_clock_send_thru_notes(void) {
+  printf("test_clock_send_thru_notes\n");
+  static es_out din;
+  const uint8_t in[] = {0x93, 60, 100, 0xB1, 7, 90, 0x90, 60, 100};
+  const uint8_t off[] = {0xB0, 64, 0, 0xB0, 123, 0,
+                         0xB3, 64, 0, 0xB3, 123, 0};
+  for (int how = 0; how < 6; ++how) {
+    mi_fake_capture c;
+    memset(&c, 0, sizeof(c));
+    strcpy(c.sink.device, "din:/dev/x");
+    le_engine* e = es_rig(NULL, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 1) == LE_OK);
+    CHECK(le_engine_set_midi_thru(e, 0, 1) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 0, es_open(&din, "din:/dev/x")) ==
+          LE_OK);
+    uint32_t on = atomic_load(&e->midi_ports[1].a_thru);
+    CHECK(le_midi_sink_thru(&c.sink, on, in, sizeof(in)));
+    (void)le_clock_send_pass(e);
+    CHECK(din.n == 9);
+    const uint32_t woke = atomic_load(&e->clock_send.a_wake);
+    int p = 1;
+    switch (how) {
+      case 0: CHECK(le_engine_set_midi_thru(e, 0, 0) == LE_OK); break;
+      case 1: CHECK(le_engine_detach_midi_out(e, 0) == LE_OK); break;
+      case 2: CHECK(le_engine_detach_midi_input(e, 1) == LE_OK); break;
+      case 3: le_midi_sink_unbind(&c.sink, 0); break; /* as closing it does */
+      case 4: p = 4; /* fall through */
+      default:
+        CHECK(le_engine_attach_midi_input(e, mi_capture(&c), p) == LE_OK);
+    }
+    CHECK(how == 1 || atomic_load(&e->clock_send.a_wake) != woke);
+    (void)le_clock_send_pass(e);
+    CHECK(din.n == 21 && memcmp(din.b + 9, off, sizeof(off)) == 0);
+    /* Once; and the input goes on as another stretch where it is back. */
+    (void)le_clock_send_pass(e);
+    CHECK(din.n == 21);
+    if (how >= 4) {
+      CHECK(!le_midi_sink_thru(&c.sink, on, in, sizeof(in)));
+      on = atomic_load(&e->midi_ports[p].a_thru);
+      CHECK(le_midi_sink_thru(&c.sink, on, in, sizeof(in)));
+      (void)le_clock_send_pass(e);
+      CHECK(din.n == 30);
+    }
+    le_engine_destroy(e);
+  }
 }
 
 /* One Segno follows another over a cable: its loop is on the same frame. */
@@ -782,6 +832,7 @@ static void run_engine_clock_send_tests(void) {
   test_clock_send_joins();
   test_clock_send_relay();
   test_clock_send_thru();
+  test_clock_send_thru_notes();
   test_clock_send_to_segno();
   test_clock_send_length_edit();
   test_clock_send_no_grid();

@@ -306,19 +306,53 @@ static void le_cs_relay(le_clock_send* s, int32_t source,
   }
 }
 
+/* Thru ends: the Note Offs of what is still held will not come. Pedal up and
+ * All Notes Off, on every channel that played. */
+static void le_cs_thru_end(le_clock_send_slot* sl) {
+  for (int ch = 0; ch < 16; ++ch) {
+    if (!(sl->thru_notes >> ch & 1)) continue;
+    const uint8_t cc = (uint8_t)(0xB0 | ch);
+    const uint8_t b[6] = {cc, 64, 0, cc, 123, 0};
+    le_cs_write(sl, b, sizeof(b));
+  }
+  sl->thru_notes = 0;
+}
+
+static void le_cs_thru_end_port(le_clock_send* s, int32_t p) {
+  for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+    if (s->slots[i].thru_port == p) le_cs_thru_end(&s->slots[i]);
+  }
+}
+
+static void le_cs_thru_forget(le_midi_port* port) {
+  uint8_t b;
+  while (le_midi_port_thru_pop(port, &b, 1) > 0) {
+  }
+}
+
 /* Repeats what came in on the port; with no output for it, forgets it. */
 static void le_cs_pass_thru(le_clock_send* s, int32_t p, le_midi_port* port) {
   uint8_t b[256];
   size_t n;
+  /* Looked at first: with no owner nothing more comes in after this. */
+  const int gone =
+      atomic_load_explicit(&port->a_owner, memory_order_acquire) == NULL;
   while ((n = le_midi_port_thru_pop(port, b, sizeof(b))) > 0) {
     for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
       le_clock_send_slot* sl = &s->slots[i];
       if (le_cs_thru(sl) &&
           strcmp(sl->out->device, s->input_device[p]) == 0) {
         le_cs_write(sl, b, (int32_t)n);
+        sl->thru_port = p;
+        for (size_t k = 0; k < n; ++k) {
+          if ((b[k] & 0xF0) == 0x90) {
+            sl->thru_notes |= (uint16_t)(1u << (b[k] & 0x0F));
+          }
+        }
       }
     }
   }
+  if (gone) le_cs_thru_end_port(s, p);
 }
 
 uint64_t le_clock_send_pass(le_engine* e) {
@@ -470,9 +504,9 @@ void le_clock_send_input_device(le_engine* e, int32_t port,
   strncpy(s->input_device[port], device, LE_MIDI_DEVICE_CHARS - 1);
   s->input_device[port][LE_MIDI_DEVICE_CHARS - 1] = '\0';
   /* The port is unbound: what is left in it came from the device before. */
-  uint8_t b;
-  while (le_midi_port_thru_pop(&e->midi_ports[port], &b, 1) > 0) {
-  }
+  le_cs_thru_forget(&e->midi_ports[port]);
+  le_cs_thru_end_port(s, port);
+  atomic_store_explicit(&e->midi_ports[port].a_thru, 0u, memory_order_relaxed);
   le_cs_refresh(e);
   pthread_mutex_unlock(&s->lock);
 }
@@ -499,12 +533,10 @@ int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
     /* What came in as the last output went is not for this one. The rings
      * have no other reader: no thread runs. */
     le_midi_port_event ev;
-    uint8_t b;
     for (int32_t i = 0; i < LE_MAX_MIDI_PORTS; ++i) {
       while (le_midi_port_relay_pop(&engine->midi_ports[i], &ev)) {
       }
-      while (le_midi_port_thru_pop(&engine->midi_ports[i], &b, 1) > 0) {
-      }
+      le_cs_thru_forget(&engine->midi_ports[i]);
     }
   }
   if (!s->running && engine->now_fn == NULL) {
@@ -542,6 +574,7 @@ int32_t le_engine_detach_midi_out(le_engine* engine, int32_t slot) {
     if (sl->place.started || sl->relay_started) {
       le_cs_byte(sl, LE_MIDI_CLOCK_STOP);
     }
+    le_cs_thru_end(sl);
     sl->out->detach = NULL;
     sl->out->engine = NULL;
     sl->out = NULL;
@@ -586,7 +619,14 @@ int32_t le_engine_set_midi_thru(le_engine* engine, int32_t slot,
   }
   le_clock_send* s = &engine->clock_send;
   pthread_mutex_lock(&s->lock);
-  s->slots[slot].thru = enabled;
+  le_clock_send_slot* sl = &s->slots[slot];
+  if (!enabled && le_cs_thru(sl)) {
+    for (int32_t p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
+      le_cs_thru_forget(&engine->midi_ports[p]);
+    }
+    le_cs_thru_end(sl);
+  }
+  sl->thru = enabled;
   le_cs_refresh(engine);
   pthread_mutex_unlock(&s->lock);
   le_cs_wake(engine);

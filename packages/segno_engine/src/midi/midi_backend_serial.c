@@ -8,7 +8,7 @@
  * a desktop build never names one.
  *
  * Input: one reader thread, SCHED_FIFO 70 like the ALSA one, which stamps the
- * bytes with CLOCK_MONOTONIC as read() returns them, parses the stream
+ * bytes with CLOCK_MONOTONIC from when read() returned them, parses the stream
  * (running status, SysEx skipped, real-time bytes anywhere) and hands each
  * message to le_midi_input. For Thru it also hands the bytes on as they came
  * (le_midi_sink_thru). A serial port has one stream of bytes, so a second
@@ -47,6 +47,7 @@
 #include "segno_engine_api.h"
 
 #define LE_DIN_BAUD 31250
+#define LE_DIN_BYTE_NS 320000u /* start bit, eight, stop bit */
 #define LE_DIN_RT_PRIORITY 70 /* under the audio callback's 80 */
 
 /* The most bytes one read takes. With running status a message can be one
@@ -99,6 +100,15 @@ static int le_din_configure(int fd) {
 #endif
 }
 
+/* Drops what came in while nobody read: it would all count as played now. */
+static void le_din_forget(int fd) {
+#if defined(__linux__)
+  (void)ioctl(fd, TCFLSH, TCIFLUSH);
+#else
+  (void)tcflush(fd, TCIFLUSH);
+#endif
+}
+
 /* The port of `id`, or -1. */
 static int le_din_open_port(const char* id, int flags) {
   if (id == NULL || !le_midi_is_din(id) || g_din_path[0] == '\0' ||
@@ -128,6 +138,7 @@ typedef struct le_din_in {
   uint8_t d[2];
   int got;
   int sysex;
+  uint64_t last_ns; /* when its last byte came */
   uint32_t thru; /* the port's a_thru once a whole message has begun there */
 } le_din_in;
 
@@ -157,7 +168,11 @@ static void le_din_byte(le_din_in* st, uint8_t b, uint64_t t_ns) {
 
 /* Parses what one read returned and passes it on to Thru. Thru that begins in
  * mid-stream begins with a whole message, and with its status byte when that
- * one was running. */
+ * one was running.
+ *
+ * The UART hands over up to 16 bytes at a time, 5 ms of a busy cable. So each
+ * byte is dated back by the bytes that came after it, though never before one
+ * of an earlier read. */
 static void le_din_take(le_din_in* st, const uint8_t* in, int n,
                         uint64_t t_ns) {
   le_midi_sink* sink = le_midi_sink_of(st->owner);
@@ -176,7 +191,9 @@ static void le_din_take(le_din_in* st, const uint8_t* in, int n,
       }
     }
     if (on && (st->thru || b >= 0xF8u)) out[m++] = b;
-    le_din_byte(st, b, t_ns);
+    const uint64_t t = t_ns - (uint64_t)(n - 1 - i) * LE_DIN_BYTE_NS;
+    if (t > st->last_ns) st->last_ns = t;
+    le_din_byte(st, b, st->last_ns);
   }
   if (m > 0 && !le_midi_sink_thru(sink, on, out, (size_t)m)) st->thru = 0;
   le_midi_drain(st->owner);
@@ -246,6 +263,7 @@ static int32_t le_din_in_open(le_midi* m, const char* id) {
     le_din_in_close(m);
     return LE_ERR_DEVICE;
   }
+  le_din_forget(st->fd);
   (void)fcntl(st->stop_pipe[0], F_SETFD, FD_CLOEXEC);
   (void)fcntl(st->stop_pipe[1], F_SETFD, FD_CLOEXEC);
   if (pthread_create(&st->thread, NULL, le_din_thread, st) != 0) {

@@ -2724,6 +2724,8 @@ typedef struct le_clock_send_slot {
   le_midi_out_port* out; /* NULL when nothing is attached */
   le_clock_out_config config; /* kept while nothing is attached */
   int32_t thru;               /* repeats its own device's input; kept too */
+  int32_t thru_port;          /* the input port it last repeated, and... */
+  uint16_t thru_notes;        /* ...the channels it repeated a Note On of */
   le_clock_out place;
   int32_t relay_started; /* 1 + the source port whose Start or Continue was
                           * passed on, 0 after its Stop */

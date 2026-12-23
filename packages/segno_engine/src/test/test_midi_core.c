@@ -720,7 +720,8 @@ static void test_din_input(void) {
   DIN_WRITE(&r, 0x90, 0xF8, 0x3C, 0x64);
   const le_midi_port_event clock = din_next(&r);
   CHECK(din_is(clock, 0xF8, 0, 0));
-  CHECK(clock.t_ns >= before && clock.t_ns <= din_now());
+  /* Dated back by the two bytes after it, at most. */
+  CHECK(clock.t_ns + 640000u >= before && clock.t_ns <= din_now());
   CHECK(din_is(din_next(&r), 0x90, 60, 100));
   /* SysEx, a clock in it, and one that another status cuts off. */
   DIN_WRITE(&r, 0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xB0, 0x07, 0x7F);
@@ -753,6 +754,43 @@ static void test_din_input(void) {
   DIN_WRITE(&r, 0x01);
   CHECK(din_is(din_next(&r), 0xB0, 7, 1));
   CHECK(sink_port_count(r.port) == 0);
+  din_close(&r);
+}
+
+/* Bytes read together are 320 us apart, and never before an earlier read's.
+ * The same read may come in pieces, so only the order is sure of a burst; the
+ * whole of a small one comes at once. */
+static void test_din_times(void) {
+  printf("test_din_times\n");
+  din_rig r;
+  din_open(&r);
+  int spaced = 0;
+  uint64_t last = 0;
+  for (int i = 0; i < 20; ++i) {
+    DIN_WRITE(&r, 0xF8, 0xF8, 0x90, 0x3C, 0x64);
+    const uint64_t a = din_next(&r).t_ns, b = din_next(&r).t_ns;
+    const uint64_t c = din_next(&r).t_ns;
+    spaced += b - a == 320000u && c - b == 960000u;
+    CHECK(a >= last && b >= a && c >= b && c <= din_now());
+    last = c;
+    for (int k = 0; k < 3; ++k) din_sleep();
+  }
+  CHECK(spaced > 0);
+  din_close(&r);
+}
+
+/* What came in while the input was closed is not played when it opens. */
+static void test_din_open_forgets(void) {
+  printf("test_din_open_forgets\n");
+  din_rig r;
+  din_open(&r);
+  CHECK(le_midi_close(r.in) == LE_OK);
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_open(r.in, r.id, cap_cb) == LE_OK);
+  le_midi_sink_bind(le_midi_sink_of(r.in), r.port);
+  DIN_WRITE(&r, 0xFA);
+  CHECK(din_is(din_next(&r), 0xFA, 0, 0));
   din_close(&r);
 }
 
@@ -899,6 +937,8 @@ int main(void) {
   run_clock_send_tests();
   test_din_enumerate_and_open();
   test_din_input();
+  test_din_times();
+  test_din_open_forgets();
   test_din_burst_to_dart();
   test_din_output();
   test_din_thru();

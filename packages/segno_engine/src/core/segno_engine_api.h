@@ -3301,7 +3301,9 @@ LE_EXPORT int32_t le_engine_set_clock_output(le_engine* engine, int32_t slot,
  * input of the same serial port (le_midi_set_serial_port), as it came, once
  * that input is attached (le_engine_attach_midi_input), and gets no clock,
  * its own or a passed-on one: it is sent the Stop it is owed first. For any
- * other output it changes nothing. Belongs to the slot, as
+ * other output it changes nothing. When Thru ends, by this call or because its
+ * input or output is closed or detached, the output is sent pedal up and All
+ * Notes Off on the channels it repeated notes of. Belongs to the slot, as
  * le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
  * or LE_ERR_INVALID. */
 LE_EXPORT int32_t le_engine_set_midi_thru(le_engine* engine, int32_t slot,

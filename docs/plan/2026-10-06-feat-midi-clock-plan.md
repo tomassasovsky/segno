@@ -1547,9 +1547,18 @@ As built (SEG-66, stacked on #2256):
 - The debug console stays on `ttyAMA10`. UART0 is kept clear by leaving
   `ENABLE_UART`, `uart0_console`, `earlycon` and a serial `console=` unset, which
   `deploy/yocto/test/run_kernel_cmdline_tests.sh` checks, and by the masked getty.
-- Not known without the hardware: how long the UART holds a lone byte before it
-  hands it over. The PL011's receive timeout is 32 bit times, about 1 ms at this
-  speed, which would be a constant delay on clock and Thru.
+- When Thru ends, by its switch or because its input or output is closed, the
+  output gets pedal up and All Notes Off on the channels it repeated notes of:
+  the Note Offs of held keys no longer reach it.
+- Opening the input drops what came in while it was closed.
+- **The UART holds bytes back.** Its Linux driver hands them over 16 at a time
+  or after a pause of 32 bit times: about 1 ms for a lone message, up to 5 ms on
+  a busy cable. Each byte's time is dated back by the 320 us of every byte after
+  it, so the clock follower sees at most the 1 ms. Thru cannot be dated back, so
+  its added delay is likely above the 1 ms asked for below; measure it. Turning
+  the UART's FIFO off (`TIOCSSERIAL`) gives a byte at a time but loses one
+  whenever an interrupt is 320 us late. A kernel patch for a lower trigger level
+  keeps the FIFO.
 
 Tests (`test_midi_core.c`, against a pseudo-terminal pair): `90 3C 64 3C 00`
 (running status) yields Note On 60/100 then Note Off 60; `90 F8 3C 64` yields

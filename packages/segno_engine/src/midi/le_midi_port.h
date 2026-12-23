@@ -393,6 +393,10 @@ static inline le_midi_port* le_midi_sink_unbind(le_midi_sink* s, int lost) {
                                           memory_order_acquire);
   atomic_fetch_add_explicit(&p->a_gen, 1u, memory_order_acq_rel);
   if (lost) atomic_store_explicit(&p->a_lost, 1, memory_order_release);
+  /* The output that repeated it has notes to release. */
+  if (atomic_load_explicit(&p->a_thru, memory_order_relaxed)) {
+    p->relay_wake(p->relay_ctx);
+  }
   return p;
 }
 
