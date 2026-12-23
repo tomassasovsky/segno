@@ -1372,6 +1372,24 @@ void main() {
         },
       );
 
+      test('a Record Hold that began by bringing a muted running track back '
+          'leaves its audio alone (SEG-141)', () async {
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, muted: true, lengthFrames: 48000),
+          ]),
+        );
+        await pumpEventQueue();
+        transport.press(PedalButton.recPlay, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.recPlay, down: false);
+        await pumpEventQueue();
+        verifyNever(() => looper.record());
+        verifyNever(() => looper.undo(channel: any(named: 'channel')));
+        verifyNever(() => looper.undo());
+      });
+
       test('Record Hold follows the new selection before it fires', () async {
         transport.press(PedalButton.recPlay, down: true);
         await pumpEventQueue();
