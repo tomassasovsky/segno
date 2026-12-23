@@ -160,7 +160,8 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
       running |= 1u << c;
     }
     if (!all && t->pending_record &&
-        (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING)) {
+        (st == LE_TRACK_OVERDUBBING ||
+         (st == LE_TRACK_RECORDING && !e->rec_dub))) {
       ends |= 1u << c; /* a press has queued its end on the loops' grid */
       continue;
     }
@@ -175,11 +176,13 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
         st != LE_TRACK_OVERDUBBING) {
       continue;
     }
-    if (!all && (st == LE_TRACK_PLAYING || (ends & (1u << c)) ||
-                 t->bar_end_state > 0 || t->snap_end > 0 ||
-                 t->xfade_capture > 0)) {
-      continue; /* it plays, or a press has ended it already */
-    }
+    /* A press has ended it into playback. One it would overdub after is
+     * still capturing, and stops. */
+    const int plays =
+        (ends & (1u << c)) || t->bar_end_state == LE_TRACK_PLAYING + 1 ||
+        (t->snap_end > 0 && t->snap_end_state == LE_TRACK_PLAYING) ||
+        (t->xfade_capture > 0 && t->xfade_end_state == LE_TRACK_PLAYING);
+    if (!all && (st == LE_TRACK_PLAYING || plays)) continue;
     /* A take already closing into playback ends stopped too. */
     t->xfade_end_state = LE_TRACK_STOPPED;
     t->snap_end_state = LE_TRACK_STOPPED;

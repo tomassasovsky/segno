@@ -2269,6 +2269,8 @@ typedef enum le_record_admission {
   LE_RECORD_ACQUIRE, LE_RECORD_FINISH, LE_RECORD_CANCEL, LE_RECORD_REFUSE
 } le_record_admission;
 
+static int32_t le_clock_source_effective(le_engine* engine);
+
 /* Whether a Record on an empty track waits for the external clock (#1228 Part
  * 5): one is selected and not Synced. The callback decides again as the arm
  * lands. */
@@ -2277,7 +2279,7 @@ static int le_clock_record_waits(le_engine* e, int32_t channel) {
   if (e->armed[channel] && load_i32(&e->tracks[channel].a_pending)) {
     return 0; /* it waits already: a press on that arm is the arm's */
   }
-  return e->clock_source_requested >= 0 &&
+  return le_clock_source_effective(e) >= 0 &&
          (state == LE_CLOCK_STATE_WAITING || state == LE_CLOCK_STATE_LOST);
 }
 

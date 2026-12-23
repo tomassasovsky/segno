@@ -12076,6 +12076,7 @@ static void le_clock_sync_apply(le_engine* e, const le_command* cmd,
       } else {
         le_clock_follow_reset(&e->clock_follow, load_i32(&e->a_ts_den));
         e->clock_tempo_pulses = 0;
+        e->clock_tempo_due = 0;
       }
       le_clock_lock_reset(e);
       e->clock_source = port;
@@ -12098,18 +12099,50 @@ static float le_clock_clamp_bpm(double bpm) {
   return (float)bpm;
 }
 
+/* The rig's only take, when it is a defining one still recording and nothing
+ * has set its end yet; NULL else. */
+static le_track* le_clock_first_take(le_engine* e) {
+  le_track* take = NULL;
+  if (e->clock.length > 0 || e->count_in_total > 0) return NULL;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if (st == LE_TRACK_EMPTY) continue;
+    if (st != LE_TRACK_RECORDING || take != NULL || t->bar_end_state > 0 ||
+        t->snap_end > 0 || t->xfade_capture > 0) {
+      return NULL;
+    }
+    take = t;
+  }
+  return take;
+}
+
 /* Writes the follower's tempo as the session tempo while it is free to change
  * (no content locks it, D6). Once per beat, from a beat after an acquisition
  * or re-fit (le_clock_follow_tempo_ready): the seed itself is never written,
  * so a rig never runs a beat at a tempo the next beat corrects (PR #1259
- * review M1). */
+ * review M1).
+ *
+ * The first tempo after an acquisition also reaches a first take that began
+ * before it (one that waited for the clock begins as it is Synced): its bars
+ * are the master's, not those of the tempo the session had. */
 static void le_clock_write_tempo(le_engine* e) {
   const le_clock_follow* f = &e->clock_follow;
-  if (f->state != LE_CLOCK_FOLLOW_SYNCED || le_tempo_locked(e)) return;
+  if (f->state != LE_CLOCK_FOLLOW_SYNCED) return;
+  le_track* take = e->clock_tempo_due ? le_clock_first_take(e) : NULL;
+  if (take == NULL && le_tempo_locked(e)) return;
+  e->clock_tempo_due = 0;
   store_f32(&e->a_tempo_bpm_bits,
             le_clock_clamp_bpm(le_clock_follow_engine_bpm(f)));
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
   regrid_surviving_master(e);
+  if (take != NULL && take->length_preset_target_frames > 0) {
+    const int32_t was = take->length_preset_target_frames;
+    le_arm_length_preset_target(e, take);
+    if (take->length_preset_target_frames <= take->record_pos) {
+      take->length_preset_target_frames = was; /* past it already */
+    }
+  }
   e->clock_tempo_pulses = f->pulses;
 }
 
@@ -12122,14 +12155,31 @@ static void le_clock_write_tempo(le_engine* e) {
 
 #include "engine_clock_transport.inc"
 
+/* A loss acts where the stream has it, before the bytes behind it: a Start
+ * right after it is the returned clock's. */
+static uint32_t le_clock_losing(le_engine* e, uint32_t events,
+                                uint64_t frame) {
+  if (events & LE_CLOCK_EVENT_LOST) {
+    le_clock_lost(e, frame);
+    atomic_fetch_add_explicit(&e->a_clock_losses, 1u, memory_order_relaxed);
+  }
+  if (events & LE_CLOCK_EVENT_WAITING) {
+    e->clock_follow.mark = 0u;
+    le_clock_lock_drop(e);
+  }
+  return events;
+}
+
 /* Feeds one current event of the source port to the follower. */
 static uint32_t le_clock_dispatch(le_engine* e, const le_midi_port_event* ev,
                                   uint64_t now_ns, uint64_t frame) {
   const int old =
       now_ns > LE_CLOCK_BACKLOG_NS && ev->t_ns < now_ns - LE_CLOCK_BACKLOG_NS;
+  uint32_t events = 0u;
   switch (ev->status) {
     case 0xF8u:
-      return old ? 0u : le_clock_pulse(e, ev->t_ns);
+      if (old) return 0u;
+      return le_clock_losing(e, le_clock_pulse(e, ev->t_ns), frame);
     case 0xF2u:
       if (!old && e->clock_follow_transport) {
         le_clock_song_position(e, ev->data1 | (ev->data2 << 7));
@@ -12139,25 +12189,19 @@ static uint32_t le_clock_dispatch(le_engine* e, const le_midi_port_event* ev,
     case 0xFBu:
     case 0xFCu:
       if (old) return 0u;
-      le_clock_follow_transport(&e->clock_follow, ev->status);
+      /* The silence before it is judged first: that loss is not this one's. */
+      events = le_clock_losing(
+          e, le_clock_follow_check(&e->clock_follow, ev->t_ns), frame);
+      events |= le_clock_losing(
+          e, le_clock_follow_transport(&e->clock_follow, ev->status, ev->t_ns),
+          frame);
       if (e->clock_follow_transport) {
         le_clock_transport_byte(e, ev->status, now_ns, frame);
       }
-      return 0u;
+      return events;
     default:
       return 0u;
   }
-}
-
-/* A loss acts where the stream has it, before the bytes behind it: a Start
- * right after it is the returned clock's. */
-static uint32_t le_clock_losing(le_engine* e, uint32_t events,
-                                uint64_t frame) {
-  if (events & LE_CLOCK_EVENT_LOST) {
-    le_clock_lost(e, frame);
-    atomic_fetch_add_explicit(&e->a_clock_losses, 1u, memory_order_relaxed);
-  }
-  return events;
 }
 
 /* After the drain: loss by silence, the per-beat tempo write, publication. */
@@ -12174,9 +12218,9 @@ static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns,
                 LE_CLOCK_EVENT_WAITING)) {
     /* No phase is carried across a gap (D4). A Start is no gap: its pulses
      * are counted from the downbeat while the follower still acquires. */
-    if (events & LE_CLOCK_EVENT_WAITING) e->clock_follow.mark = 0u;
     if (e->clock_follow.mark == 0u) le_clock_lock_drop(e);
   }
+  if (events & LE_CLOCK_EVENT_SYNCED) e->clock_tempo_due = 1;
   if (events & (LE_CLOCK_EVENT_SYNCED | LE_CLOCK_EVENT_REACQUIRED)) {
     e->clock_tempo_pulses = f->pulses; /* the first write is a beat on */
   }
@@ -12210,10 +12254,7 @@ static void le_midi_port_dispatch(le_engine* e, int port, int kind,
       n->events++;
       le_instruments_midi_event(e, port, ev);
       le_chords_midi(e->chords, port, ev->status, ev->data1, ev->data2);
-      if (source) {
-        n->clock |= le_clock_losing(
-            e, le_clock_dispatch(e, ev, n->now_ns, n->frame), n->frame);
-      }
+      if (source) n->clock |= le_clock_dispatch(e, ev, n->now_ns, n->frame);
       break;
     case LE_MIDI_DISPATCH_GAP:
       n->gaps++;

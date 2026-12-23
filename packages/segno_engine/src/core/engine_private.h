@@ -3510,6 +3510,7 @@ struct le_engine {
   int32_t clock_follow_transport;
   int32_t clock_loss_policy;
   uint64_t clock_tempo_pulses;
+  int32_t clock_tempo_due; /* Synced, and no tempo written since */
   /* Phase lock (#1228 Part 3a, D4): the shared clock follows the master's
    * pulses through crystal drift by slips at the loop top, never by
    * resampling. The anchor pairs a song frame of the shared clock (laps

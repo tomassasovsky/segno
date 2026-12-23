@@ -1344,8 +1344,15 @@ As built (SEG-66, stacked on #2246):
   would end it.
 - A first take runs on to its bar line at the last tempo, as on a Stop press,
   and stops there. Nothing is cut at the detection.
-- With Keep playing, a take the player had ended before the loss, and that was
-  still running to its bar line, plays as that press asked.
+- With Keep playing, a take or overdub the player had ended before the loss,
+  and that was still running to its bar line or the loop's top, plays from
+  there as that press asked. In rec/dub mode that press asked for an overdub,
+  so the take stops instead.
+- A loss acts at its place in the stream, before the bytes behind it. A Start
+  or Continue after a pause of more than three pulses puts the follower back to
+  Waiting without a loss: the master began its clock again.
+- Silence after a Stop is not a loss, as Part 2 has it, also with Follow
+  Play/Stop off: what plays or records then goes on.
 - With Stop loops the resume set is kept only with Follow Play/Stop on, for the
   master's Continue. With it off this is an ordinary Stop.
 - A take waiting for a Start's downbeat is cancelled when the clock is lost
@@ -1361,6 +1368,10 @@ As built (SEG-66, stacked on #2246):
 - With Follow Play/Stop on it also begins on a Continue's downbeat: a master
   that continues sends no Start, and the take would never begin. A press while
   a Start's pulses are already being counted begins at once.
+- A first take can begin before the master's tempo is known: at the Synced
+  edge, or at a Start before it. The first tempo written after the acquisition
+  reaches it while it records, so that it ends on the master's bars and not on
+  those of the tempo the session had.
 - With loops playing (Keep playing, then Record), the Synced edge hands the arm
   to the loop's top in Sync or with Quantize on, and to the section's end in
   Song and Band. Else it begins at once.

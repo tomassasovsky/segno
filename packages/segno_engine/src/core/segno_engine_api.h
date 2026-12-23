@@ -215,8 +215,9 @@ typedef enum le_clock_state {
 
 /* What happens to the loops when an external clock is lost (#1228 D5): they
  * play on at its last tempo, or stop. Either way takes and overdubs end,
- * stopped, with everything recorded, what was armed or counting in is
- * cancelled, and a clock that comes back starts nothing. */
+ * stopped, with everything recorded (playing on, one a press had ended already
+ * plays), what was armed or counting in is cancelled, and a clock that comes
+ * back starts nothing. */
 typedef enum le_clock_loss_policy {
   LE_CLOCK_LOSS_KEEP_PLAYING = 0,
   LE_CLOCK_LOSS_STOP_LOOPS = 1,
