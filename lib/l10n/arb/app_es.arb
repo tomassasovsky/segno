@@ -2937,6 +2937,7 @@
     "boardChooseRecord": "Elegí qué grabar",
     "boardEverything": "Todo",
     "boardAllTracks": "Todas las pistas",
+    "boardReset": "Restablecer",
     "boardRemove": "Quitar",
     "boardSwap": "Cambiar",
     "boardSwapName": "Cambiar {name}",

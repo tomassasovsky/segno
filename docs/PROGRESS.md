@@ -40,7 +40,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 |-------|--------|-------|----------|--------|
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
-| SEG-249 | A double tap resets every effect and mix control. p1 the double tap; p2 a Reset button for a whole pedal, drawn for the owner first | in-review | needs-merge | `feat/double-tap-reset` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |

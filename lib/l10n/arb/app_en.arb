@@ -12146,6 +12146,10 @@
     "@boardAllTracks": {
         "description": "Sound page, the pedalboard."
     },
+    "boardReset": "Reset",
+    "@boardReset": {
+        "description": "Sound page, a pedal seen close up: puts all its settings back to how the effect comes."
+    },
     "boardRemove": "Remove",
     "@boardRemove": {
         "description": "Sound page, the pedalboard."

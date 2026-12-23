@@ -2198,4 +2198,36 @@ void main() {
       expect(fxSparePlace(preset, [pedal('Compressor')], 'Delay'), 1);
     });
   });
+
+  group('fxEntryResets', () {
+    test('a pedal just added has nothing to reset', () {
+      for (final module in kFxModules) {
+        final entry = fxLoneModule(module.name, placement: FxPlacement.post)!;
+        expect(fxEntryResets(entry), isEmpty, reason: module.name);
+      }
+    });
+
+    test('every control goes back, whichever mode the pedal is in', () {
+      for (final module in kFxModules) {
+        final comes = fxLoneModule(module.name, placement: FxPlacement.post)!;
+        final controls = fxEntryControls(comes).params;
+        for (final to in [0.0, 1.0]) {
+          final turned = comes.copyWith(
+            params: [
+              for (final (i, p) in comes.params.indexed)
+                if (controls.contains(i)) to else p,
+            ],
+          );
+          final reset = fxEntryWithSettings(turned, fxEntryResets(turned));
+          for (final i in controls) {
+            expect(
+              reset.params[i],
+              moreOrLessEquals(comes.params[i], epsilon: 0.0005),
+              reason: '${module.name} $i from $to',
+            );
+          }
+        }
+      }
+    });
+  });
 }

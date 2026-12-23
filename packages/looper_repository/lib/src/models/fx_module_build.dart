@@ -1047,6 +1047,20 @@ BuiltInEffect fxEntryWithSettings(
   return entry.copyWith(params: params);
 }
 
+/// The settings [entry] has to change to be as it comes, with the value each
+/// takes: every control it has ([fxEntryControls]), the ones its mode does
+/// not read included, so the other mode is as it comes too.
+Map<int, double> fxEntryResets(BuiltInEffect entry) => {
+  for (final param in fxEntryControls(entry).params)
+    if (fxEntryKindSetting(
+          entry,
+          param,
+          fxEntryParam(entry, param).defaultValue,
+        )
+        case final value when (entry.params[param] - value).abs() >= 0.0005)
+      param: value,
+};
+
 /// A time an effect takes as a note value ([note]) or, in its place, as a
 /// time ([time]), and the parameter that chooses ([choice]: 0 the note, 1 the
 /// time). The Looper X has only the notes; the other two are Segno's

@@ -466,6 +466,53 @@ void main() {
       expect(key('board_swap'), findsNothing);
     });
 
+    for (final (at, name) in [(0, 'Compressor'), (3, 'Delay')]) {
+      testLive('Reset puts all of a $name back to how it comes, and one undo '
+          'brings it all back', (tester, sound) async {
+        BuiltInEffect now() =>
+            sound.repository.laneEffects(3, 0)[at] as BuiltInEffect;
+        final comes = now().params;
+        for (var i = 0; i < comes.length; i++) {
+          sound.repository.setLaneEffectParam(
+            channel: 3,
+            lane: 0,
+            index: at,
+            param: i,
+            value: comes[i] > 0.5 ? 0 : 1,
+          );
+        }
+        await tap(tester, trackTile(3));
+        await sound.settle(tester);
+        final changed = now().params;
+        await tester.tapAt(faceOf(tester, 't3-0 $name'));
+        await sound.settle(tester);
+        await tester.tap(key('board_reset'));
+        await sound.settle(tester);
+        final reset = now().params;
+        for (final param in fxEntryControls(now()).params) {
+          expect(
+            reset[param],
+            moreOrLessEquals(comes[param], epsilon: 0.001),
+            reason: '$param',
+          );
+        }
+        expect(reset, isNot(changed));
+        await undo(tester, sound);
+        expect(now().params, changed);
+      });
+    }
+
+    testLive('Reset on a pedal as it comes leaves nothing to undo', (
+      tester,
+      sound,
+    ) async {
+      await tester.tapAt(faceOf(tester, 't0-0 Compressor'));
+      await sound.settle(tester);
+      await tester.tap(key('board_reset'));
+      await sound.settle(tester);
+      expect(key('board_undo').hitTestable(), findsNothing);
+    });
+
     testLive('a knob held as another pedal is opened turns its own pedal '
         'only', (tester, sound) async {
       List<double> params(int i) =>
