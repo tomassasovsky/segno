@@ -20,9 +20,7 @@
 #include <string.h>
 
 #include "engine_core.h"
-#include "engine_fade.h" /* le_gate_step */
-#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset,
-                        * LE_FX_ENABLE_RAMP_MS */
+#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset */
 #include "engine_instruments.h"
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_prefault.h"
@@ -831,10 +829,8 @@ static void le_heard_input(const le_engine* e, const le_fx_par* par,
     float l = par->mon_l[c][i];
     float r = par->mon_r[c][i];
     if (pre_mix > 0.0f && ((e->heard_tap_mask >> c) & 1u)) {
-      const float tl = e->heard_tap_l[c][i];
-      const float tr = e->heard_tap_r[c][i];
-      l = pre_mix >= 1.0f ? tl : l + pre_mix * (tl - l);
-      r = pre_mix >= 1.0f ? tr : r + pre_mix * (tr - r);
+      l = le_heard_blend(l, e->heard_tap_l[c][i], pre_mix);
+      r = le_heard_blend(r, e->heard_tap_r[c][i], pre_mix);
     }
     *wl = l * trim;
     *wr = r * trim;
@@ -855,8 +851,7 @@ static void le_heard_input(const le_engine* e, const le_fx_par* par,
 void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
                    const float* in, int ch_in, const float* in_trim,
                    uint32_t excluded) {
-  const float step =
-      1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)par->sr);
+  const float step = le_heard_pre_step(par->sr);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     if (!(e->heard_trk & (1u << t))) continue;
     le_heard_log* lg = &e->heard_log[t];
@@ -874,8 +869,9 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
       if (s < 0 || s >= LE_POOL_SLOTS) continue;
       const uint32_t clock = par->clock + ((uint32_t)r->i - b0);
       /* A write that goes on from the pass's last one: a change of the
-       * lane's source fades in. A pass starts on its own source. */
-      const int running = e->heard_pass[t].capturing &&
+       * lane's source fades in. A pass starts on its own source, and so
+       * does a take that follows another without a gap. */
+      const int running = !r->first && e->heard_pass[t].capturing &&
                           clock == e->heard_pass[t].last_clock + 1u;
       /* The pass's last written position, for its tail (part 3): the seam
        * continuation, else the overdub's write, else the take's. */
@@ -894,6 +890,7 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
             load_i32(&ln->a_fx_count) > load_i32(&ln->a_fx_pre_count) ? 1.0f
                                                                       : 0.0f;
         float* hl = le_heard_plane(h, 0, s);
+        h->pre_to = pre;
         h->pre_mix =
             running && hl != NULL ? le_gate_step(h->pre_mix, pre, step) : pre;
         if (hl == NULL) continue;

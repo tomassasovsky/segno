@@ -2547,8 +2547,9 @@ typedef struct le_heard {
   /* Callback: what the pass being captured records of the input chain, as
    * its last write left it: 1 the Pre run (the lane has Post entries, #1741),
    * 0 the whole chain, between while it fades from one to the other
-   * (SEG-198). */
+   * (SEG-198); and the one it goes to. */
   float pre_mix;
+  float pre_to;
   /* Control: the ordinal le_engine_import_layer staged last on this lane
    * (-1: none), the only one le_engine_import_layer_heard accepts. */
   int32_t import_ordinal;
@@ -2578,7 +2579,7 @@ enum {
 typedef struct le_heard_rec {
   uint32_t i;   /* the callback frame (le_engine.heard_i) */
   uint8_t kind; /* LE_HEARD_REC_* */
-  uint8_t pad;
+  uint8_t first; /* a write: the first of a fresh take */
   int16_t slot, slot2;
   int32_t a, b, c;
   float g, fb;
@@ -2647,10 +2648,12 @@ typedef struct le_heard_ring {
 } le_heard_ring;
 
 /* A track's capture pass as the callback sees it (callback only): whether
- * it is writing, the clock and loop position of its last write, and how
- * many passes have ended. */
+ * it is writing, whether a fresh take began whose first write is still to be
+ * logged, the clock and loop position of its last write, and how many passes
+ * have ended. */
 typedef struct le_heard_pass {
   int32_t capturing;
+  int32_t fresh;
   uint32_t last_clock;
   int32_t last_pos;
   uint32_t gen;
@@ -2669,6 +2672,8 @@ typedef struct le_heard_end {
   uint32_t lanes;
   int32_t input[LE_MAX_LANES];
   float trim[LE_MAX_LANES];
+  float pre_mix[LE_MAX_LANES]; /* le_heard.pre_mix and pre_to */
+  float pre_to[LE_MAX_LANES];
   le_fx_tempo tempo[LE_MAX_LANES];
 } le_heard_end;
 
