@@ -742,8 +742,9 @@ Acceptance:
 
 Tests: native capture tests, `packages/daw_export` reader tests.
 
-PR #2185 (SEG-199) also adds a log version. Whichever merges second takes the
-next number.
+The entry is `LE_PLOG_LIVE_TRACK` (337) in log version 24. A capture that starts
+with every input on its ordinary path logs none at its start, and from version 24
+on that is what a missing entry means.
 
 ### 4. The switch on the Sound page
 

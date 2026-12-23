@@ -1344,6 +1344,59 @@ void _layoutTests() {
       ]);
     });
 
+    test("an input heard through a track's effects says when on both its "
+        'recordings, which play as before', () {
+      write('input-0-001.wav', 48000);
+      write('input-raw-0-001.wav', 48000);
+      manifest({
+        'capture_frames': 48000 * 90,
+        'channel_layout': {
+          'master_channels': 2,
+          'captured_inputs': [0],
+          'raw_inputs': [0, 1],
+        },
+        'armSnapshot': {
+          'tracks': [
+            {'channel': 0, 'name': 'Rhythm', 'lanes': <dynamic>[]},
+          ],
+        },
+        'parts': [
+          {'stream': 1, 'index': 1, 'file': 'input-0-001.wav', 'frames': 1},
+          {'stream': 100, 'index': 1, 'file': 'input-raw-0-001.wav'},
+        ],
+      });
+      final before = DawManifestReader.read(dir.path)!.tracks;
+      List<int> live(int track, int inputs) =>
+          (ByteData(16)
+                ..setInt32(0, track, Endian.little)
+                ..setUint32(8, inputs, Endian.little))
+              .buffer
+              .asUint8List();
+      _writeLog('${dir.path}/events.log', 48000, [
+        (0, 337, live(0, 1)),
+        (72000, 337, live(-1, 0)),
+        (48000 * 65, 337, live(1, 1)),
+      ]);
+
+      final after = DawManifestReader.read(dir.path)!.tracks;
+      expect(after, hasLength(2));
+      for (final (i, track) in after.indexed) {
+        expect(
+          track.info,
+          '${before[i].info}\n'
+          "Heard live through a track's effects at these times. Only Master "
+          '(as heard) holds that sound:\n'
+          'Rhythm: 0:00.0 to 0:01.5\n'
+          'Track 2: 1:05.0 to 1:30.0',
+        );
+        expect(
+          track.arrangementClips.single.audio.fileRef,
+          before[i].arrangementClips.single.audio.fileRef,
+        );
+        expect(track.active, before[i].active);
+      }
+    });
+
     test("a mute in the middle of a volume ramp steps from the ramp's value "
         'there', () {
       _writeStems(dir.path, [(0, 0)], kinds: {'dry'}, frames: 48000 * 3);

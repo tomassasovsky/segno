@@ -7351,6 +7351,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
+      le_live_perf_armed(e);  /* SEG-125: and the live track */
       /* A performance arm ends a Library preview (#1178): the take starts
        * with the rig alone sounding. */
       le_audition_clear(e);
@@ -12803,7 +12804,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   le_transpose_select(e, tc, lane_n, perf_frame_base);
   /* The live input through a track's chain (SEG-125): nothing unless a track
    * is set to it. */
-  le_live_begin(e, tc, lane_n, track_cache_ent);
+  le_live_begin(e, tc, lane_n, track_cache_ent, perf_frame_base);
 
   /* Per-input live monitor chain, snapshotted once per buffer (see
    * snapshot_monitor_fx). mon_on gates the whole input (loopback exclusion +
@@ -13039,7 +13040,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       }
 
       if (e->live.on) {
-        le_live_frame(e, i, tc, lane_n, solo, any_solo, out_enabled, od_step);
+        le_live_frame(e, i, tc, lane_n, solo, any_solo, out_enabled, od_step,
+                      perf_frame_base + f);
       }
 
       /* Per-lane capture + additive playback mix (see mix_tracks_frame). A
