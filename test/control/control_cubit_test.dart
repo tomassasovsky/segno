@@ -234,6 +234,7 @@ void main() {
       registerFallbackValue(const FxAddress(stage: FxStage.track));
       when(() => looper.fxChainHeld(any())).thenReturn(false);
       when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.bounceRevision).thenReturn(0);
       when(() => looper.refusalNotices).thenReturn(0);
       when(() => looper.mixGeneration).thenReturn(0);
       when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -5683,6 +5684,17 @@ void main() {
             expect(chainEnabled, isEmpty);
           },
         );
+
+        test('a press that waited through a Bounce still acts', () async {
+          // Only a Record over a source it cleared is refused.
+          var bounces = 0;
+          when(() => looper.bounceRevision).thenAnswer((_) => bounces);
+          await assign();
+          await press(PedalButton.track1);
+          bounces = 1;
+          await release(PedalButton.track1);
+          expect(chainEnabled, isNotEmpty);
+        });
 
         test(
           'selected momentary restores its fired track after cursor moves',

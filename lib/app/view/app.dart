@@ -47,6 +47,7 @@ import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/common/motion_first.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -493,19 +494,43 @@ class _AppState extends State<App> {
   /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
+    final (title, body) = switch ((refusal.result, refusal.action)) {
+      (EngineResult.notReady, _) => (
+        (AppLocalizations l10n) => l10n.recoveryWaitTitle,
+        (AppLocalizations l10n) => l10n.recoveryWaitBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceUndoBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+      // Only a Bounce's reports another refusal.
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedUndoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedRedoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+    };
     _notices.show(
       Notice(
         id: AppNoticeId.recoveryRefused,
         tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
+        title: title,
+        body: body,
       ),
     );
   }
@@ -1631,7 +1656,7 @@ class _AppViewState extends State<_AppView> {
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: context.read<ApplianceHost>().isConsole
-          ? const SoundWarmUp(child: LooperPage())
+          ? const MotionFirst(child: SoundWarmUp(child: LooperPage()))
           : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {

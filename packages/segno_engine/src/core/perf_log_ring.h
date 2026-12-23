@@ -269,6 +269,13 @@ typedef enum le_perf_log_code {
                              * `turned` re-anchored `slip` song frames on
                              * under a `turn_frames` window (a window still
                              * mixing carried), as the callback does. */
+  LE_PLOG_TRACK_TAILS_CUT = 360, /* generic arm: arg_i = channel. Every effect
+                                  * tail of the track ended at this frame, its
+                                  * settings kept (SEG-64, events.log version
+                                  * 27): a Bounce rendered with Wrap tails
+                                  * cleared this source, and the result's first
+                                  * lap carries the tails instead. Logged just
+                                  * before the source's LE_CMD_CLEAR. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its

@@ -223,6 +223,7 @@ void main() {
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(repository.allMonitors).thenReturn(const {});
     when(() => repository.laneCount(any())).thenReturn(1);

@@ -32,7 +32,9 @@ void main() {
   final page = find.byType(SoundPage, skipOffstage: false);
 
   int taken(WidgetTester tester) => tester
-      .renderObjectList<RenderStillPicture>(find.byType(StillPicture))
+      .renderObjectList<RenderStillPicture>(
+        find.byType(StillPicture, skipOffstage: false),
+      )
       .fold(0, (sum, each) => sum + each.taken);
 
   group(SoundWarmUp, () {
@@ -63,12 +65,15 @@ void main() {
       SnapshotController picture() => tester
           .widget<SnapshotWidget>(
             find
-                .ancestor(of: page, matching: find.byType(SnapshotWidget))
+                .ancestor(
+                  of: page,
+                  matching: find.byType(SnapshotWidget, skipOffstage: false),
+                )
                 .first,
           )
           .controller;
       expect(picture().allowSnapshotting, isFalse);
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 3));
       expect(
         picture().allowSnapshotting,
         isTrue,
@@ -84,7 +89,7 @@ void main() {
       final sound = SoundHarness();
       await sound.pump(tester, rig: rig(TrackState.stopped), page: stage);
       await tester.pump(const Duration(seconds: 2));
-      for (var i = 0; i < 100; i++) {
+      for (var i = 0; i < 220; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(page, findsNothing);

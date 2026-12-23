@@ -84,6 +84,22 @@ void main() {
   Offset face(WidgetTester tester) =>
       tester.getRect(soundPedalArt(pedal)).topCenter + const Offset(0, 60);
 
+  testWidgets('a pedal opening close up leaves the bottom row alone', (
+    tester,
+  ) async {
+    await SoundHarness().pump(tester, rig: soundPedalRig(), cursor: 0);
+    await calm(tester);
+    final rebuilt = <Type>{};
+    debugOnRebuildDirtyWidget = (element, _) =>
+        rebuilt.add(element.widget.runtimeType);
+    await tester.tapAt(tester.getCenter(soundPedalArt(pedal)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    debugOnRebuildDirtyWidget = null;
+    expect(rebuilt, contains(SoundView));
+    expect(rebuilt, isNot(contains(BoardStrip)));
+  });
+
   testWidgets('the board already stands on the first frame of its page, '
       'which its way in is a picture of', (tester) async {
     const home = Key('home');
