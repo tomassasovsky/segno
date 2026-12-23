@@ -83,6 +83,31 @@ void main() {
     expect(await repo.findUnfinalized(), isEmpty);
   });
 
+  test('leaves out a file it may not read, and lists the rest', () async {
+    wav('Evening.wav');
+    final locked = wav('Locked.wav');
+    Process.runSync('chmod', ['000', locked.path]);
+
+    final files = await repo.listSavedAudio();
+
+    expect(files.map((f) => f.name), ['Evening']);
+  });
+
+  test('two readings of one file are equal until the file changes', () async {
+    final at = DateTime(2026, 12);
+    wav('Evening.wav', at: at);
+    final first = (await repo.listSavedAudio()).single;
+    final again = (await repo.listSavedAudio()).single;
+    expect(again, first);
+    expect({first, again}, hasLength(1));
+    expect('$first', contains('$folder/Evening.wav'));
+
+    wav('Evening.wav', frames: 96000, at: at);
+    expect((await repo.listSavedAudio()).single, isNot(first));
+    wav('Evening.wav', at: DateTime(2026, 12, 2));
+    expect((await repo.listSavedAudio()).single, isNot(first));
+  });
+
   test('prepares a free name, refuses a taken one in any case and clears '
       'what a power cut left', () async {
     expect(
@@ -94,7 +119,11 @@ void main() {
 
     await expectLater(
       repo.prepareSavedAudio('EVENING', frames: 10),
-      throwsA(isA<SavedAudioNameTaken>()),
+      throwsA(
+        isA<SavedAudioNameTaken>()
+            .having((e) => e.name, 'name', 'EVENING')
+            .having((e) => '$e', 'message', contains('"EVENING"')),
+      ),
     );
     await repo.prepareSavedAudio('Evening 2', frames: 10);
 
@@ -108,7 +137,13 @@ void main() {
     engine.freeBytes = 44 + 10 * 8 + 999;
     await expectLater(
       repo.prepareSavedAudio('Fits', frames: 10),
-      throwsA(isA<SavedAudioNoSpace>()),
+      throwsA(
+        isA<SavedAudioNoSpace>().having(
+          (e) => '$e',
+          'message',
+          contains('not enough space'),
+        ),
+      ),
     );
   });
 

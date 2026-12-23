@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -58,7 +57,7 @@ class SaveAudioCubit({
 
   late final StreamSubscription<LooperState> _rig;
   Timer? _heldTracks;
-  LooperState? _seen;
+  _MeasuredRig? _seen;
   RenderJob? _job;
   bool _cancelled = false;
 
@@ -69,15 +68,9 @@ class SaveAudioCubit({
   /// Shows [next] on [rig], measured again when the tracks or the tempo
   /// moved.
   void _readRig(LooperState rig, SaveAudioState next) {
-    final seen = _seen;
-    if (seen != null &&
-        seen.speed == rig.speed &&
-        seen.transport == rig.transport &&
-        seen.allTracksChain == rig.allTracksChain &&
-        listEquals(seen.tracks, rig.tracks)) {
-      return;
-    }
-    _seen = rig;
+    final measured = _MeasuredRig(rig);
+    if (measured == _seen) return;
+    _seen = measured;
     Set<int> where(bool Function(Track track) test) => {
       for (final track in rig.tracks)
         if (test(track)) track.channel,
@@ -282,4 +275,15 @@ class SaveAudioCubit({
     unawaited(_rig.cancel());
     return super.close();
   }
+}
+
+/// What a measurement depends on in a [LooperState].
+class const _MeasuredRig(final LooperState _rig) extends Equatable {
+  @override
+  List<Object?> get props => [
+    _rig.speed,
+    _rig.transport,
+    _rig.allTracksChain,
+    _rig.tracks,
+  ];
 }
