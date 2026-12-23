@@ -669,6 +669,32 @@ void main() {
     });
   }
 
+  test('Start again after a failed save measures from the calibration that '
+      'save left behind', () {
+    fakeAsync((async) {
+      client.failWrite = true;
+      final c = cubit();
+      capture(async, c);
+      passTest(c);
+      c.keep();
+      async.flushMicrotasks();
+      // The helper stored it before it failed.
+      client
+        ..stored = _skew
+        ..failWrite = false;
+      c.restart();
+      async.flushMicrotasks();
+      expect(client.inForce, _skew);
+
+      // Dead-on taps through the matrix in force leave it as it is.
+      _capture.forEach(c.tap);
+      async.flushMicrotasks();
+      final tried = client.inForce!;
+      expect(tried.c, closeTo(_skew.c, 1e-6));
+      expect(tried.f, closeTo(_skew.f, 1e-6));
+    });
+  });
+
   test('a failed read is named, and Start again reads again', () {
     fakeAsync((async) {
       client.failRead = true;

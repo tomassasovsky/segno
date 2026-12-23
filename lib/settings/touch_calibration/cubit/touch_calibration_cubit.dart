@@ -527,11 +527,27 @@ class TouchCalibrationCubit({
     }
     if (isClosed) return;
     if (next == null) {
+      // A step that failed may still have replaced the stored calibration, and
+      // the new taps are measured through whichever is in force.
+      if (failure != null && !await _readAgain()) return;
       _capture();
     } else {
       _releaseGuard();
       _show(next, failure: failure);
     }
+  }
+
+  /// Reads the calibration in force again; whether the capture can go on.
+  Future<bool> _readAgain() async {
+    try {
+      _previous = await _calibration.read(_screen);
+    } on Object {
+      if (isClosed) return false;
+      _releaseGuard();
+      _show(.failed, failure: .read);
+      return false;
+    }
+    return !isClosed;
   }
 
   /// Ends the session's hold on the calibration guard. Idempotent.

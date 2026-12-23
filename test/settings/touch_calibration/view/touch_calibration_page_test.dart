@@ -224,7 +224,8 @@ void main() {
       await tester.tap(find.byKey(const Key('touch_calibration_restart')));
       await tester.pumpAndSettle();
       expect(text(tester, 'touch_calibration_step'), '1 of 4');
-      expect(client.calls.last, 'restore main');
+      // Undone, then read again: the taps are measured through what is there.
+      expect(client.calls.reversed.take(2), ['read main', 'restore main']);
     });
 
     testWidgets('the test running out reverts and leaves', (tester) async {
