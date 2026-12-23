@@ -3313,6 +3313,10 @@
         },
         "description": "A source whose instrument was removed while a track still routes it; the name is the removed instrument's."
     },
+    "bindingMissingEffect": "Missing effect",
+    "@bindingMissingEffect": {
+        "description": "Where a control binding points when its chain no longer has the effect it named. It works again if the effect comes back, as when the session that has it is opened."
+    },
     "bindingRemovedInstrument": "Removed instrument",
     "@bindingRemovedInstrument": {
         "description": "Where a control binding points when the instrument it named was removed."

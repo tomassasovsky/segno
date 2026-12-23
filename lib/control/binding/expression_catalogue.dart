@@ -298,13 +298,25 @@ class ExpressionDestination extends Equatable {
     group: rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
     control: instrumentParamName(l10n, rig, target),
   ),
-  FxParamTarget(:final address, :final slotId, :final param) => (
-    destination: fxStageLabel(l10n, trackNames, address),
-    group:
-        fxSlotName(l10n, rig, FxSlotTarget(address: address, slotId: slotId)) ??
-        slotId,
-    control: fxParamName(l10n, rig, target) ?? '#$param',
-  ),
+  // An effect that is gone has no name left to read, and its id would mean
+  // nothing to the player.
+  FxParamTarget(:final address, :final slotId, :final param) =>
+    switch (fxSlotName(
+      l10n,
+      rig,
+      FxSlotTarget(address: address, slotId: slotId),
+    )) {
+      final effect? => (
+        destination: fxStageLabel(l10n, trackNames, address),
+        group: effect,
+        control: fxParamName(l10n, rig, target) ?? '#$param',
+      ),
+      null => (
+        destination: fxStageLabel(l10n, trackNames, address),
+        group: l10n.bindingMissingEffect,
+        control: l10n.bindingMissingEffect,
+      ),
+    },
 };
 
 /// What a mapping row says under its destination: the control, with the group
@@ -318,6 +330,7 @@ String expressionRowName(
 ) {
   final name = expressionTargetName(l10n, trackNames, rig, target);
   return name.group == name.destination ||
+          name.group == l10n.bindingMissingEffect ||
           ((target is RecordTimingValueTarget ||
                   target is ClickModeValueTarget ||
                   target is CountInValueTarget ||
@@ -471,8 +484,9 @@ FxArt? expressionTargetArt(ControlRig rig, Object target) {
 /// as its rack ([FxBindingResolver.availableBindingTargets]), so a whole-chain
 /// row is always every effect.
 ///
-/// A rack that is gone has no name left to read, so its row says it was a
-/// rack; the row itself shows the binding as missing (R25).
+/// A rack or an effect that is gone has no name left to read, so its row says
+/// it was a rack, or that the effect is missing; the row itself shows the
+/// binding as missing (R25).
 String expressionActivationName(
   AppLocalizations l10n,
   ControlRig rig,
@@ -481,7 +495,8 @@ String expressionActivationName(
   FxChainTarget() => l10n.externalActivationChain,
   final FxRackTarget rack =>
     fxRackName(rig, rack) ?? l10n.externalActivationRack,
-  final FxSlotTarget slot => fxSlotName(l10n, rig, slot) ?? slot.slotId,
+  final FxSlotTarget slot =>
+    fxSlotName(l10n, rig, slot) ?? l10n.bindingMissingEffect,
 };
 
 /// The destination's label for [address], the way [expressionTargetName] names

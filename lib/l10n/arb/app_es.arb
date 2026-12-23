@@ -1177,6 +1177,7 @@
     "routingInstrumentOrdinal": "Instrumento {number}",
     "routingInstrumentLabel": "Instrumento",
     "routingRemovedInstrument": "Instrumento eliminado ({name})",
+    "bindingMissingEffect": "Falta el efecto",
     "bindingRemovedInstrument": "Instrumento eliminado",
     "fxTitle": "Efectos",
     "fxChangeNotApplied": "No se aplicó ese cambio de efecto. Inténtalo de nuevo.",

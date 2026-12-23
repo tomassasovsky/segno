@@ -132,7 +132,8 @@ void main() {
 
     test('an effect that is gone still says what the mapping holds', () {
       // The row exists so a performer can repair it. A row that went blank
-      // would name nothing they could act on.
+      // would name nothing they could act on, and neither would the effect's
+      // id.
       const target = FxParamTarget(
         address: FxAddress(stage: FxStage.track),
         slotId: 'vanished',
@@ -140,8 +141,19 @@ void main() {
       );
       final name = expressionTargetName(l10n, names, rig(), target);
       expect(name.destination, 'drums');
-      expect(name.group, 'vanished');
-      expect(name.control, '#3');
+      expect(name.control, 'Missing effect');
+      expect(expressionRowName(l10n, names, rig(), target), 'Missing effect');
+      expect(
+        expressionActivationName(
+          l10n,
+          rig(),
+          const FxSlotTarget(
+            address: FxAddress(stage: FxStage.track),
+            slotId: 'vanished',
+          ),
+        ),
+        'Missing effect',
+      );
     });
   });
 
