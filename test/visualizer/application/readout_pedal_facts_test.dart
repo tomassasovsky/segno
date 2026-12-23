@@ -19,7 +19,7 @@ void main() {
     mode: mode,
     bank: bank,
     trackNames: names,
-    selected: 0,
+    selected: (channel: 0, undoAlone: true, redoAlone: true),
   );
 
   ReadoutPedal pedal(ReadoutPedals pedals, String button) =>
@@ -59,7 +59,7 @@ void main() {
         mode: InteractionMode.mixer,
         bank: 0,
         trackNames: names,
-        selected: 0,
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
         mixer: selection,
         mixerInput: (slot) => slot == 0 ? 'MIC' : null,
       )!;
@@ -122,7 +122,7 @@ void main() {
         mode: InteractionMode.fx,
         bank: 0,
         trackNames: names,
-        selected: 0,
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
         fx: projectFootFx(
           const ControlState(mode: InteractionMode.fx),
           looper,
@@ -151,7 +151,7 @@ void main() {
         mode: InteractionMode.custom,
         bank: 0,
         trackNames: names,
-        selected: selected,
+        selected: (channel: selected, undoAlone: true, redoAlone: true),
         pedalSetup: PedalSetup.fresh
             .withCustom(
               PedalButton.track1,

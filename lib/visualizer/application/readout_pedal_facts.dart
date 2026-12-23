@@ -44,7 +44,7 @@ ReadoutPedals? readoutPedalsOf(
   required InteractionMode mode,
   required int bank,
   required List<String> trackNames,
-  required int selected,
+  required SelectedTrack selected,
   FootFxProjection? fx,
   PedalSetup pedalSetup = const PedalSetup(),
   FootMixerSelection mixer = const FootMixerSelection(),

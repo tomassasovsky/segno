@@ -4,6 +4,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_custom.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
@@ -45,7 +46,7 @@ String footCustomActionLabel(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
-  required int selected,
+  required SelectedTrack selected,
   Map<String, String> instruments = const {},
 }) => switch (action) {
   UnavailableAction() => l10n.footCustomUnavailableAction,
@@ -104,6 +105,9 @@ class FootCustomView extends StatelessWidget {
     final cursor = context.select<ControlCubit, int>(
       (cubit) => cubit.state.cursor,
     );
+    final selected = context.select<LooperBloc, SelectedTrack>(
+      (bloc) => selectedTrackOf(bloc.state, cursor),
+    );
     final names = context.select<TracksCubit, List<String>>(
       (cubit) => cubit.state.names,
     );
@@ -123,7 +127,7 @@ class FootCustomView extends StatelessWidget {
             l10n,
             names,
             action,
-            selected: cursor,
+            selected: selected,
             instruments: instruments,
           );
     FootPedal pedal(FootCustomPedal pedal) {

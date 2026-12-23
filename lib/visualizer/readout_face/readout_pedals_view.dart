@@ -160,35 +160,43 @@ class _PedalCard extends StatelessWidget {
   }
 }
 
-/// [text] wrapped only between words: when its longest word is wider than
-/// the room, the whole text is set smaller until that word fits, so a
-/// word never breaks across lines.
+/// [text] on at most two lines, wrapped only between words: when it does
+/// not fit, the whole text is set smaller until it does, so a word never
+/// breaks and the end of a track's name is not dropped.
 class _WholeWords extends StatelessWidget {
   const new({required this.text, required this.style});
 
   final String text;
   final TextStyle style;
 
+  /// The smallest size it is set in; past it the text ends in an ellipsis.
+  static const double _smallest = 16;
+
+  bool _fits(TextStyle style, TextScaler scaler) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 2,
+    )..layout(maxWidth: _room);
+    final fits =
+        !painter.didExceedMaxLines && painter.minIntrinsicWidth <= _room;
+    painter.dispose();
+    return fits;
+  }
+
   @override
   Widget build(BuildContext context) {
-    var widest = 0.0;
-    for (final word in text.split(' ')) {
-      final painter = TextPainter(
-        text: TextSpan(text: word, style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      if (painter.width > widest) widest = painter.width;
-      painter.dispose();
+    final scaler = MediaQuery.textScalerOf(context);
+    var fitted = style;
+    while (fitted.fontSize! > _smallest && !_fits(fitted, scaler)) {
+      fitted = fitted.copyWith(fontSize: fitted.fontSize! - 1);
     }
-    final size = style.fontSize!;
     return AppText(
       text,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: widest > _room
-          ? style.copyWith(fontSize: (size * _room / widest).floorToDouble())
-          : style,
+      style: fitted,
     );
   }
 

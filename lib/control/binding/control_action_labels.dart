@@ -1,3 +1,4 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/common/note_name.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
@@ -39,21 +40,33 @@ String controlActionLabel(
   ),
 };
 
+/// The selected track as Custom's pedals name it: its channel, and whether
+/// an Undo or a Redo there changes that track alone. After a Clear all they
+/// change every track, so they name none.
+typedef SelectedTrack = ({int channel, bool undoAlone, bool redoAlone});
+
+/// The track at [cursor] as Custom's pedals name it.
+SelectedTrack selectedTrackOf(LooperState looper, int cursor) => (
+  channel: cursor,
+  undoAlone: looper.undoIsTrackOnly(cursor),
+  redoAlone: !looper.redoableClearAll.contains(cursor),
+);
+
 /// How a pedal in Custom mode names [action] when it acts on the [selected]
 /// track alone: `Stop GUITAR` (SEG-167). Null for every other action.
 String? selectedTrackCommandLabel(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
-  required int selected,
+  required SelectedTrack selected,
 }) {
   if (action is! CommandAction) return null;
-  final name = l10n.trackName(trackNames, selected);
+  final name = l10n.trackName(trackNames, selected.channel);
   return switch (action.command) {
     ControlCommand.recordPlay => l10n.selectedTrackRecordPlay(name),
     ControlCommand.stop => l10n.selectedTrackStop(name),
-    ControlCommand.undo => l10n.selectedTrackUndo(name),
-    ControlCommand.redo => l10n.selectedTrackRedo(name),
+    ControlCommand.undo when selected.undoAlone => l10n.selectedTrackUndo(name),
+    ControlCommand.redo when selected.redoAlone => l10n.selectedTrackRedo(name),
     _ => null,
   };
 }

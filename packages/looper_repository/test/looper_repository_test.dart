@@ -1518,6 +1518,20 @@ void main() {
           expect(engine.undoChannels, [2, 0, 1]);
         });
 
+        test('the state says which Undo and Redo change more than their own '
+            'track (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()..clearAll([0, 1]);
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.redoableClearAll, isEmpty);
+          repo.undo(channel: 1);
+          engine.redoReclearsChannels = {0, 1};
+          expect(repo.state.undoIsTrackOnly(0), isTrue);
+          expect(repo.state.redoableClearAll, {0, 1});
+          repo.redo(channel: 1);
+          expect(repo.state.redoableClearAll, isEmpty);
+        });
+
         test('a track clear leaves an undone Clear all its grouped Redo', () {
           engine.undoRestoresClearChannels = {0, 1};
           final repo = rigOfThree()
