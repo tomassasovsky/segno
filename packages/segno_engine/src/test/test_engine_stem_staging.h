@@ -11,13 +11,14 @@
 
 static float sst_live[SST_MAX], sst_stem[SST_MAX];
 static int sst_at;
+static int sst_block = ODR_BLOCK;
 
 /* A loop whose every pass is a different whole-cycle sine. */
 static void sst_run(le_engine* e, int cycles, float amp, int frames,
                     int poll) {
   float in[ODR_BLOCK];
   while (frames > 0) {
-    const int n = frames > ODR_BLOCK ? ODR_BLOCK : frames;
+    const int n = frames > sst_block ? sst_block : frames;
     CHECK(sst_at + n <= SST_MAX);
     if (sst_at + n > SST_MAX) return;
     for (int i = 0; i < n; ++i) {
@@ -612,7 +613,46 @@ static void test_stem_of_a_jump_into_a_pass(void) {
   }
 }
 
+/* The same before the overdub has retired, while its undo copy drains: no
+ * fact says where the overdub ends, so the stem fails. A second overdub there
+ * takes over the first one's undo copy, which then never retires. */
+static void test_stem_of_a_jump_into_an_unfinished_pass(void) {
+  printf("test_stem_of_a_jump_into_an_unfinished_pass\n");
+  static const char* jumps[] = {"play", "reverse", "speed", "overdub",
+                                "play then clear", "none"};
+  for (int k = 0; k < 6; ++k) {
+    char name[32];
+    snprintf(name, sizeof(name), "sst-drain-%d", k);
+    const char* dir;
+    le_engine* e = sst_armed(name, &dir);
+    sst_dub(e, 9, SST_LEN / 4);
+    const int play = k == 0 || k == 4;
+    if (play) CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    sst_block = 1; /* a block drains 512 samples */
+    for (int i = 0; i < 2000 && !e->tracks[0].dub_draining; ++i) {
+      sst_run(e, 0, 0.0f, 1, 1);
+    }
+    CHECK(e->tracks[0].dub_draining);
+    uint64_t id = 0;
+    if (play) CHECK(le_engine_play(e, 0) == LE_OK);
+    if (k == 1) CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
+    if (k == 2) CHECK(le_engine_set_speed(e, 2, 1, &id) == LE_OK);
+    if (k == 3) CHECK(le_engine_record(e, 0) == LE_OK);
+    sst_run(e, 5, 0.2f, 2, 1);
+    if (k == 4) CHECK(le_engine_clear(e, 0) == LE_OK);
+    sst_block = ODR_BLOCK;
+    if (k == 3) {
+      sst_run(e, 5, 0.2f, SST_LEN, 1);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    sst_run(e, 0, 0.0f, 2 * SST_LEN, 1);
+    sst_expect(jumps[k], sst_finish(e, dir, 0), k == 5 ? SST_EXACT : SST_FAILED);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_stem_staging_tests(void) {
+  test_stem_of_a_jump_into_an_unfinished_pass();
   test_stem_of_a_jump_into_a_pass();
   test_stem_of_an_overdub_on_an_image();
   test_stem_keeps_a_replaced_pass();

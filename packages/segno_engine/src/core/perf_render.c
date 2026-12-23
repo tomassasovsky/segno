@@ -1899,7 +1899,8 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       w.presses = 0;
       if (pressed) le_pr_dub_press(&w, e->frame, 1);
     } else if ((code == LE_PLOG_SOURCE_TRANSPORT &&
-                e->cmd.restore_log.channel == channel) ||
+                e->cmd.restore_log.channel == channel &&
+                e->cmd.restore_log.state == LE_TRACK_PLAYING) ||
                (code == LE_PLOG_REVERSE &&
                 e->cmd.reverse_log.channel == channel) ||
                (code == LE_PLOG_SPEED && e->cmd.speed_log.channel == channel) ||
@@ -1938,7 +1939,8 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
       int64_t heard = a + len - m->latency_offset % len;
       /* From its retire on, the live buffer is the pass's result wherever it
        * is read: a Play that restarts the loop, or a turn, reads the pass
-       * before the loop comes round to it (SEG-50). */
+       * before the loop comes round to it (SEG-50). The callback logs the
+       * stem as lost when the head jumps before the retire. */
       w.due = heard;
       w.jumped = 0;
       if (heard > (int64_t)e->frame + 1) heard = (int64_t)e->frame + 1;

@@ -324,6 +324,20 @@ static void le_perf_source_lost(le_engine* e, le_track* t, uint64_t frame) {
   t->perf_source_id = 0;
 }
 
+/* The playback jumps, or another overdub starts, while an overdub pass on
+ * [t] has written the live slot and has not retired yet (its undo copy still
+ * drains). Live reads those writes at once, and no fact says where they end,
+ * so the derived stem fails (SEG-50). */
+static void le_perf_pass_unplaced(le_engine* e, le_track* t, uint64_t frame) {
+  if (!e->perf.armed || t->fold_owns_flight ||
+      !load_i32(&t->a_layer_in_flight)) {
+    return;
+  }
+  /* An armed shadow with no coverage: the next pass has written nothing. */
+  if (t->dub_slot >= 0 && !t->dub_draining && t->dub_count <= 0) return;
+  le_perf_source_lost(e, t, frame);
+}
+
 /* The direction fact (#1162, LE_PLOG_REVERSE): the exact dry index the
  * callback continues from at `frame` (-1 on a reset, which carries no
  * anchor) and the turn window still mixing the old head. */
@@ -2909,6 +2923,8 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
     atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_relaxed);
   }
   if (load_i32(&t->a_layer_in_flight)) {
+    le_perf_pass_unplaced(e, t, atomic_load_explicit(&e->a_perf_frames,
+                                                     memory_order_relaxed));
     /* A re-punch while the previous layer is still in flight. Two cases:
      *  - Fade-tail continuation (od_gain > 0): writes never stopped, so the
      *    shadow's coverage is still contiguous — keep capturing into it; the
@@ -5311,6 +5327,7 @@ static void le_head_set_rate(le_engine* e, le_track* t, double rate,
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_speed_log(e, t, frame, at, turn);
+  le_perf_pass_unplaced(e, t, frame);
 }
 
 /* The deferred whole-sample landing (L-D1): a track whose integral-rate
@@ -6590,6 +6607,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         /* the integral part: at rate 1 the index itself; at another rate
          * the renderer keeps its own exact fraction when the floors agree */
         le_reverse_log(e, t, frame, (int32_t)cur, turn);
+        if (turned) le_perf_pass_unplaced(e, t, frame);
       }
       atomic_store_explicit(&e->receipts[cmd->reverse.slot].result,
                              accepted ? LE_OK : LE_ERR_INVALID,
@@ -10730,6 +10748,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
               : tr->perf_source_state >= 0 &&
                     tr->perf_source_state != st[t]) {
         le_perf_source_transport(e, tr, frame, st[t], phase);
+        if (st[t] == LE_TRACK_PLAYING) le_perf_pass_unplaced(e, tr, frame);
       }
       tr->perf_source_state = st[t];
       /* The phase steps in the track's direction (#1162) at its rate
@@ -12397,6 +12416,7 @@ static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
       t->prev_head.origin = le_head_origin(&t->prev_head, idx[c], pos, len);
     }
     turned |= 1u << c;
+    le_perf_pass_unplaced(e, t, frame);
   }
   e->clock_slips++;
   e->clock_slip_total += s;

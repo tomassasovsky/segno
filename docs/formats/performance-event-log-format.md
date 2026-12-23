@@ -443,8 +443,10 @@ played image staged before an operation replaced it.
 
 Code `323` with image ID zero and state EMPTY means provenance was lost: a
 slot became live without a staged image (staging refused or the id space
-exhausted, a session import during capture), or a new recording started to
-write an image-sourced slot.
+exhausted, a session import during capture), a new recording started to
+write an image-sourced slot, or, while an overdub's pass had not retired yet, the
+track started playing again, turned, changed Speed or was overdubbed again
+(SEG-50): live reads that pass at once, and no fact says where it ends.
 It is logged unconditionally on such a slot change, whether the previous
 source was an image or the arm snapshot, so the affected stem fails rather
 than replaying the arm image or a stale image as new; master capture remains
