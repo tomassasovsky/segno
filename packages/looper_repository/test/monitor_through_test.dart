@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -57,9 +59,18 @@ le.EngineSnapshot _snapshot({
   tracks: [first, for (var t = 1; t < 8; t++) const le.TrackSnapshot.empty()],
 );
 
+class _Engine extends FakeAudioEngine {
+  bool refusesClear = false;
+
+  @override
+  le.EngineResult clear({int channel = 0}) =>
+      refusesClear ? le.EngineResult.notReady : super.clear(channel: channel);
+}
+
 void main() {
-  late FakeAudioEngine engine;
+  late _Engine engine;
   late LooperRepository repo;
+  late StreamController<void> ticks;
 
   /// Starts a rig with [workers], racks on the inputs of [inputs] and on the
   /// tracks of [tracks].
@@ -68,11 +79,13 @@ void main() {
     List<int> inputs = const [],
     List<int> tracks = const [],
   }) {
-    engine = FakeAudioEngine()
+    engine = _Engine()
       ..fxWorkersRequested = workers
       ..fxWorkersRunning = workers
       ..nextSnapshot = _snapshot();
-    repo = LooperRepository(engine: engine)
+    ticks = StreamController<void>.broadcast(sync: true);
+    addTearDown(ticks.close);
+    repo = LooperRepository(engine: engine, ticker: ticks.stream)
       ..startEngine(const EngineConfig(sampleRate: 96000));
     addTearDown(repo.dispose);
     for (final input in inputs) {
@@ -191,7 +204,7 @@ void main() {
       expect(repo.monitorThroughHeld(3), isFalse);
     });
 
-    test('the highest track is ignored first', () {
+    test('every track that has no room is ignored', () {
       start(workers: 0, inputs: [0], tracks: [0]);
       repo.setTrackEffects(
         channel: 1,
@@ -208,7 +221,55 @@ void main() {
         ],
       );
       expect(repo.state.fxHeld, isEmpty);
+      expect(repo.monitorThroughHeld(0), isTrue);
       expect(repo.monitorThroughHeld(1), isTrue);
+    });
+
+    test('a track there is room for is not ignored because of another', () {
+      start(inputs: [0, 1, 2, 3], tracks: [0]);
+      repo
+        ..setMonitorThrough(
+          channel: 0,
+          mode: MonitorThrough.armed,
+          restoring: true,
+        )
+        ..setLaneInput(channel: 1, lane: 0, inputChannel: 5)
+        ..setTrackEffects(
+          channel: 1,
+          effects: [BuiltInEffect(type: TrackEffectType.drive)],
+        );
+      expect(repo.monitorThroughHeld(0), isTrue);
+      expect(turnOn(1), EngineResult.ok);
+      expect(inForce(1), le.MonitorThrough.armed);
+      expect(inForce(0), le.MonitorThrough.off);
+    });
+
+    test('the room a tail leaves when it ends brings it back, though nothing '
+        'else changes', () async {
+      start(workers: 1, inputs: [0], tracks: [0]);
+      addTearDown(repo.looperState.listen((_) {}).cancel);
+      await pumpEventQueue(); // the poll runs while it is listened to
+      repo
+        ..setMonitorEffects(
+          input: 2,
+          effects: [
+            for (var i = 0; i < 16; i++)
+              BuiltInEffect(type: TrackEffectType.reverb),
+          ],
+        )
+        ..setMonitorThrough(
+          channel: 0,
+          mode: MonitorThrough.armed,
+          restoring: true,
+        )
+        ..setMonitorChainEnabled(input: 2, enabled: false);
+      expect(repo.monitorThroughHeld(0), isTrue);
+      expect(repo.state.fxHeld, isEmpty);
+      for (var i = 0; i < 4; i++) {
+        ticks.add(null);
+      }
+      expect(repo.monitorThroughHeld(0), isFalse);
+      expect(inForce(0), le.MonitorThrough.armed);
     });
 
     test('a restart with fewer workers ignores it before it switches a chain '
@@ -396,6 +457,21 @@ void main() {
     expect(repo.allMonitorThrough(), {1: MonitorThrough.recording});
     expect(inForce(0), le.MonitorThrough.off);
     expect(inForce(1), le.MonitorThrough.recording);
+  });
+
+  test('a session load that fails with the old rig still in place keeps its '
+      'settings', () async {
+    start();
+    turnOn(0);
+    engine.refusesClear = true;
+    await expectLater(
+      repo.applySession(
+        const SessionRig(trackMonitorThrough: {1: MonitorThrough.recording}),
+      ),
+      throwsStateError,
+    );
+    expect(repo.allMonitorThrough(), {0: MonitorThrough.armed});
+    expect(inForce(0), le.MonitorThrough.armed);
   });
 
   test('saved settings come back without room, and wait for it', () {

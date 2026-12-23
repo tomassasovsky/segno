@@ -92,7 +92,8 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
-  // 24 is the tracks' names (SEG-252, #2235), which brings its own step here.
+  // 24 is the tracks' names (SEG-252, #2235), whose step replaces this one.
+  // Schema 25 must not ship first: a session it wrote would have no names.
   23: _keep,
   24: _addMonitorThrough,
 };

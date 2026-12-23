@@ -2669,13 +2669,14 @@ class LooperRepository {
     _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
+    // Before the return: a tail that ends makes room and changes no state.
+    _fitThrough();
     // Settlement also reaches persistence when the visible state is unchanged.
     if (next == _last && !receiptsSettled) {
       _publishPlayhead(snapshot);
       return;
     }
     _last = next;
-    _fitThrough();
     _forgetEmptyWaveforms(next);
     // Before listeners see it: `auto` monitors resolve against the arm state
     // this projection just moved, and the gate should open on the same frame
@@ -5359,10 +5360,6 @@ class LooperRepository {
       }
     }
 
-    // No track's effects are heard on its inputs while the session changes
-    // (SEG-125); the loaded settings go in once its rig stands.
-    _monitorThrough.clear();
-    _fitThrough();
     _length.reset();
     _mix.reset();
     _timing.reset();
@@ -5399,6 +5396,11 @@ class LooperRepository {
         throw StateError('engine refused session clear');
       }
     }
+    // No track's effects are heard on its inputs while the session changes
+    // (SEG-125); the loaded settings go in once its rig stands. A load that
+    // failed before this point left the old rig, and its settings.
+    _monitorThrough.clear();
+    _fitThrough();
     // The session's per-lane config replaces the remembered one wholesale:
     // purge it all (not just the mutes [clear] forgot) so the restart replay
     // carries only the loaded values, then re-set from the rig below.
@@ -10228,7 +10230,7 @@ class LooperRepository {
     if (!restoring &&
         mode != MonitorThrough.off &&
         !_monitorThrough.containsKey(channel) &&
-        !_throughFits({..._throughOn, channel})) {
+        !_throughFits(channel)) {
       return EngineResult.capacity;
     }
     if (mode == MonitorThrough.off) {
@@ -10241,11 +10243,12 @@ class LooperRepository {
     return EngineResult.ok;
   }
 
-  /// Whether the rig fits the effects budget with the effects of the tracks
-  /// in [through] heard on their inputs. Never while a chain is off for lack
-  /// of room: the loops' effects come first.
+  /// Whether the rig fits the effects budget with track [channel]'s effects
+  /// heard on its inputs. Never while a chain is off for lack of room: the
+  /// loops' effects come first. The charge is the longest path, so tracks that
+  /// each fit also fit together.
   bool _throughFits(
-    Set<int> through, {
+    int channel, {
     Map<FxAddress, List<TrackEffect>> replaced = const {},
     Map<FxAddress, bool> switches = const {},
   }) {
@@ -10265,13 +10268,13 @@ class LooperRepository {
               key: value.on,
             ...switches,
           },
-          through: through,
+          through: {channel},
         ) <=
         fxBudgetNs(rate, period: period);
   }
 
   /// Works out again which tracks' [monitorThrough] the budget has room for,
-  /// the highest track ignored first, and tells the engine what changed.
+  /// and tells the engine what changed.
   /// [replaced] and [switches] are the edit on its way in, as [_fxLoadAt]
   /// takes them.
   void _fitThrough({
@@ -10280,14 +10283,14 @@ class LooperRepository {
   }) {
     if (!_intendRunning || _fxRestoring) return;
     if (_monitorThrough.isEmpty && _throughSent.isEmpty) return;
-    final on = _monitorThrough.keys.toList()..sort();
-    while (on.isNotEmpty &&
-        !_throughFits(on.toSet(), replaced: replaced, switches: switches)) {
-      on.removeLast();
-    }
+    final held = {
+      for (final channel in _monitorThrough.keys)
+        if (!_throughFits(channel, replaced: replaced, switches: switches))
+          channel,
+    };
     _throughHeld
       ..clear()
-      ..addAll(_monitorThrough.keys.where((channel) => !on.contains(channel)));
+      ..addAll(held);
     for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
       final mode = _throughHeld.contains(channel)
           ? MonitorThrough.off
