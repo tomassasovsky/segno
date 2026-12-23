@@ -585,8 +585,12 @@ jobs:
             release-artifacts/manifest.json
 
       # Devices read from segno.aquiles.dev, not GitHub. Nudge the mirror now so
-      # Check Now does not wait for the poll interval (default 300s). Soft-fail:
-      # a missed trigger still gets picked up by the next poll.
+      # Check Now does not wait for the poll interval (default 300s).
+      #
+      # Fails the run when the mirror never serves the new version: consoles
+      # cannot install a release the mirror does not have, and a green run hid
+      # that (SEG-29). Keep this the last step of the last job, so failing it
+      # skips nothing: the GitHub Release is already published and stays.
       #
       # Important: a 200 from /hooks/sync is not enough — GitHub's Releases API
       # can lag a few seconds after publish, so the mirror may honestly report
@@ -617,7 +621,7 @@ jobs:
           i=0
           while [ "$(date +%s)" -lt "$deadline" ]; do
             i=$((i + 1))
-            echo "segno sync attempt $i…"
+            echo "segno sync attempt $i"
             out=$(curl -fsS -X POST \
                 -H "Authorization: Bearer ${SEGNO_SYNC_TOKEN}" \
                 --max-time 300 \
@@ -659,4 +663,5 @@ jobs:
             echo "segno still at '${mirrored:-unknown}', want $EXPECTED_VERSION"
             sleep 10
           done
-          echo "::warning::segno did not reach $EXPECTED_VERSION after six minutes; poll will catch up"
+          echo "::error title=Update mirror did not reach the new version::The GitHub Release for $EXPECTED_VERSION is published, but after six minutes segno.aquiles.dev does not serve it with its bundle (manifest version: '${mirrored:-unknown}'). Consoles cannot install it until the mirror does. Check the segno-mirror container. Do not re-run this job: it builds the image again."
+          exit 1
