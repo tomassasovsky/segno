@@ -1617,7 +1617,8 @@ class ControlCubit({
   InteractionMode _fxReturn = InteractionMode.record;
 
   // Whether Custom or FX was entered from Record, directly or through the
-  // other (SEG-125). [_fxReturn] cannot say: a new pedal setup resets it.
+  // other (SEG-125). Sessions keeps it for the mode it returns to.
+  // [_fxReturn] cannot say: a new pedal setup resets it.
   bool _reachedFromRecord = false;
 
   // The Sessions face returns to the mode that entered it (#1910).
@@ -5411,7 +5412,8 @@ class ControlCubit({
   }
 
   /// Tells the engine which track counts as armed (SEG-125): the selected one
-  /// in Record mode, and in Custom and FX reached from it. The repository
+  /// in Record mode, and in Custom and FX reached from it, also while the
+  /// Sessions face is open over those two. The repository
   /// passes on only a change, and repeats it after a restart.
   void _sendArmedTrack() => _looper.setArmedTrack(
     state.mode == InteractionMode.record || _reachedFromRecord
@@ -5434,6 +5436,7 @@ class ControlCubit({
       _reachedFromRecord = switch (state.mode) {
         InteractionMode.custom || InteractionMode.fx =>
           from == InteractionMode.record || _reachedFromRecord,
+        InteractionMode.sessions => _reachedFromRecord,
         _ => false,
       };
     }

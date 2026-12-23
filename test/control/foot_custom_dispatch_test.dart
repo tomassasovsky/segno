@@ -1033,13 +1033,42 @@ void main() {
       }
     });
 
-    test('Custom entered again from Sessions is no longer reached from '
-        'Record', () {
+    test('stays through Sessions opened from Custom reached from Record, and '
+        'back', () async {
       rig.control
         ..setMode(InteractionMode.custom)
-        ..setMode(InteractionMode.sessions)
-        ..setMode(InteractionMode.custom);
+        ..setMode(InteractionMode.sessions);
+      expect(told(), isEmpty);
+      // MODE leaves Sessions for the mode that opened it.
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      expect(told(), isEmpty);
+      rig.control.selectTrack(1);
+      expect(told(), [1]);
+    });
+
+    test('Sessions opened from FX reached from Record leaves for Record, '
+        'which keeps it', () async {
+      rig.control
+        ..setMode(InteractionMode.fx)
+        ..setMode(InteractionMode.sessions);
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.record);
+      expect(told(), isEmpty);
+    });
+
+    test('Sessions opened from Mute, or from Custom not reached from Record, '
+        'ends with none', () {
+      rig.control.setMode(InteractionMode.mute);
       expect(told(), [null]);
+      rig.control
+        ..setMode(InteractionMode.sessions)
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.custom)
+        ..setMode(InteractionMode.sessions)
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      expect(told(), isEmpty);
     });
 
     test('a changed pedal setup in Custom or FX does not change it', () async {

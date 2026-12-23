@@ -240,7 +240,7 @@ track pedal opens FX.
 its own, "reached from Record":
 
 - Set when Custom or FX is entered from Record.
-- Kept on a change between Custom and FX.
+- Kept on a change between Custom and FX, and while Sessions is open over them.
 - Cleared when any other mode is entered, Record included.
 
 The existing `_fxReturn` (`lib/control/cubit/control_cubit.dart:2155`) cannot be
@@ -256,8 +256,8 @@ nothing here.
 **Going back.** From Custom or FX to Record the armed selection stays the same,
 so the app sends nothing and the sound is not interrupted. The same holds on the
 way in and between Custom and FX. Leaving for any other mode returns the input to
-its normal sound. Going from Custom to Sessions and back to Custom also ends with
-the normal sound, because Custom was then entered from Sessions.
+its normal sound. Opening Sessions from Custom or FX reached from
+Record keeps the armed selection, also while Sessions is open.
 
 **Waiting and recording tracks.** Entering Custom mode cancels and ends nothing.
 Entering FX mode cancels every waiting recording and ends a running first
