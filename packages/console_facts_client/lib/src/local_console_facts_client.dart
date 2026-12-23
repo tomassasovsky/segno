@@ -176,10 +176,11 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     return (firmware: firmware, protocol: protocol);
   }
 
-  /// Capture retention is unimplemented on the appliance side; nothing is
-  /// removed and nothing is claimed to be.
+  /// Capture retention is unimplemented on the appliance side. It fails
+  /// rather than return 0, which would say that no capture is that old.
   @override
-  Future<int> removeCaptures(int days) async => 0;
+  Future<int> removeCaptures(int days) async =>
+      throw UnsupportedError('capture retention');
 
   /// Counts the device records BlueZ kept under [kRetiredBluetoothState]:
   /// `<adapter address>/<device address>/info`. Anything else in the tree

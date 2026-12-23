@@ -209,10 +209,10 @@ void main() {
       expect(usage.known, isFalse);
     });
 
-    test('retention stays unanswered', () async {
+    test('retention fails rather than claim nothing was old enough', () async {
       final client = build();
       expect(client.isSupported, isTrue);
-      expect(await client.removeCaptures(30), 0);
+      await expectLater(client.removeCaptures(30), throwsUnsupportedError);
     });
   });
 

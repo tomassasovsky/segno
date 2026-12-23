@@ -19,7 +19,8 @@ abstract interface class ConsoleFactsClient {
   Future<ConsoleFactsReading> facts();
 
   /// Drops captures the source has kept longer than [days], returning how
-  /// many it removed. A source with no retention store returns 0.
+  /// many it removed. A source that holds captures but cannot remove them
+  /// throws.
   Future<int> removeCaptures(int days);
 
   /// How many devices an earlier build paired over Bluetooth, from the
