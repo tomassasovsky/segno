@@ -631,3 +631,4 @@ String? trackPedalVerb(
     TrackState.recording ||
     TrackState.overdubbing => null,
   };
+}
