@@ -4,10 +4,12 @@ import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/src/clock_outputs.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/audio_apply_result.dart';
 import 'package:looper_repository/src/models/audio_config.dart';
 import 'package:looper_repository/src/models/callback_window.dart';
+import 'package:looper_repository/src/models/clock_sync.dart';
 import 'package:looper_repository/src/models/engine_reopened.dart';
 import 'package:looper_repository/src/models/engine_status.dart';
 import 'package:looper_repository/src/models/fx_address.dart';
@@ -47,6 +49,8 @@ import 'package:segno_engine/segno_engine.dart'
         BuiltInEffect,
         CallbackWindowStats,
         ClickMode,
+        ClockLossPolicy,
+        ClockState,
         EngineConfig,
         EngineResult,
         FadeImage,
@@ -89,6 +93,7 @@ import 'package:segno_engine/segno_engine.dart'
         kInputTrimStepDb,
         kInstrumentSourceBase,
         kMaxChannels,
+        kMaxClockOffsetMs,
         kMaxInputTrimDb,
         kMaxLanes,
         kMaxOutputBuses,
@@ -98,7 +103,7 @@ import 'package:segno_engine/segno_engine.dart'
         kTrackEffectMax;
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show EngineResult, TrackState;
+    show ClockState, EngineResult, TrackState;
 
 /// The history action the player requested.
 enum RecoveryAction {
@@ -166,7 +171,8 @@ class LooperRepository {
   /// reads, for the owners of other engine state (the instruments, #1197), so
   /// the engine is read once per poll; the composition root wires it, and
   /// [dispose] closes it. It receives snapshots only while [looperState] is
-  /// listened to, as the poll runs then.
+  /// listened to, as the poll runs then. [midiOutputs] lists the open MIDI
+  /// outputs [setClockOutputs] sends on; without it nothing is sent.
   new({
     required this._engine,
     this._ticker,
@@ -176,7 +182,11 @@ class LooperRepository {
     this._reconnectInterval = const Duration(seconds: 1),
     this._renderPollInterval = const Duration(milliseconds: 16),
     this._renderFreezeTimeout = const Duration(seconds: 2),
+    OpenMidiOutputs? midiOutputs,
   }) {
+    if (midiOutputs != null) {
+      _clockOutputs = ClockOutputs(engine: _engine, open: midiOutputs);
+    }
     _controller = StreamController<LooperState>.broadcast(
       onListen: _startPolling,
       onCancel: _stopPolling,
@@ -649,6 +659,87 @@ class LooperRepository {
     running: () => _intendRunning,
     publish: () => _reproject(forcePublication: true),
   );
+
+  // ---- MIDI clock (#1228) ----
+
+  late final _clock = SettingsReceipt<ClockSettings>(
+    const ClockSettings(),
+    send: _sendClock,
+    running: () => _intendRunning,
+    publish: () => _reproject(forcePublication: true),
+  );
+  ClockOutputs? _clockOutputs;
+  final _sessionTempoSkipped = StreamController<double>.broadcast();
+
+  /// The clock settings in force, or that the next start applies. Segno's own
+  /// clock runs for the time a Session is loaded, so this is not what the
+  /// engine reports then (`TransportState.clock`).
+  ClockSettings get clockSettings => _clock.restart;
+
+  /// Refusals the engine answered after [setClockSettings] returned.
+  Stream<EngineResult> get clockSettingsFailures => _clock.failures;
+
+  /// The tempo of each Session opened while its loops follow a MIDI clock:
+  /// they play at the clock's tempo, not at this one.
+  Stream<double> get sessionTempoSkipped => _sessionTempoSkipped.stream;
+
+  /// Selects who sets the tempo. Running, the engine answers through
+  /// [settleClockSettings]; stopped, the next start applies it.
+  /// [EngineResult.syncLocked] when it changes the source while a track
+  /// records, overdubs or is armed, or a count-in runs;
+  /// [EngineResult.notReady] while a Session loads or an earlier request is
+  /// unanswered.
+  EngineResult setClockSettings(ClockSettings settings) {
+    if (_applyingSessionRevision != null) return EngineResult.notReady;
+    final result = _clock.request(settings);
+    _reproject();
+    return result.isOk && _clock.settled ? _clock.lastResult : result;
+  }
+
+  /// Awaits the engine's answer to [setClockSettings].
+  Future<EngineResult> settleClockSettings() => _clock.settle();
+
+  /// Sets what each MIDI output is sent, by device id. An output that is not
+  /// open is sent it once it opens. At most [kMaxClockOutputs] at once.
+  void setClockOutputs(Map<String, ClockOutput> outputs) =>
+      _clockOutputs?.set(outputs);
+
+  ({EngineResult result, ReceiptCheck? check}) _sendClock(
+    ClockSettings settings,
+  ) {
+    final sent = _engine.setClockSync(settings.toEngine);
+    return (
+      result: sent.result.toRepo,
+      check: () {
+        final clock = _engine.snapshot().clockSync;
+        if (clock.receipt != sent.request) return null;
+        final result = engineResultOfCode(clock.result);
+        return (
+          verdict: result.isOk
+              ? ReceiptVerdict.accepted
+              : ReceiptVerdict.refused,
+          result: result,
+        );
+      },
+    );
+  }
+
+  /// Puts back the player's source after a Session load ran on Segno's own
+  /// clock, and asks again for one the engine never answered. The poll calls
+  /// it too, so a request that could not be made then is made later.
+  void _restoreClock() {
+    if (!_intendRunning ||
+        _applyingSessionRevision != null ||
+        !_clock.settled) {
+      return;
+    }
+    if (_clock.recoveryRequired) {
+      if (_engine.commandsSettled) _clock.recover();
+    } else if (_clock.live != _clock.restart) {
+      _clock.request(_clock.restart);
+    }
+  }
+
   bool _sessionBootStartBlocked = false;
 
   /// Whether a loaded rig still owes its complete boot settings image.
@@ -1094,6 +1185,7 @@ class LooperRepository {
       _timing,
       _length,
       _mix,
+      _clock,
     ]) {
       receipt.cancel();
     }
@@ -2641,6 +2733,7 @@ class LooperRepository {
       _timing.observation,
       _length.observation,
       _mix.observation,
+      _clock.observation,
     ]) {
       if (observation?.check() ?? false) changed = true;
     }
@@ -2658,6 +2751,7 @@ class LooperRepository {
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
+    _restoreClock();
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
     _intactClearGroup();
@@ -2892,6 +2986,7 @@ class LooperRepository {
         quantize: _quantize,
         division: _quantizeDiv,
       ),
+      clock: s.clockSync.toRepo,
     ),
     tracks:
         _importTracks ??
@@ -3460,9 +3555,14 @@ class LooperRepository {
       // would clamp up to 30 BPM and falsely leave the grid on; the mode has
       // no such sentinel (`multi` IS the default), so it is always pushed,
       // like sync/quantize/click above.
+      // An engine that has run keeps its source and its tempo, and refuses
+      // this while the source is external: the clock owns the tempo.
+      if (!_clock.restart.isExternal) _clock.replay();
       if (_tempoBpm > 0) {
         _engine.restoreTempo(bpm: _tempoBpm, source: _tempoSource.toEngine);
       }
+      // A new engine takes the remembered tempo until the clock arrives.
+      if (_clock.restart.isExternal) _clock.replay();
       _engine
         ..setTimeSignature(_tsNum, _tsDen)
         ..setSyncTempo(on: _syncTempo)
@@ -3801,7 +3901,11 @@ class LooperRepository {
       final snapshot = _engine.snapshot();
       if (snapshot.tempoBpm > 0) {
         _tempoBpm = snapshot.tempoBpm;
-        _tempoSource = snapshot.tempoSource.toRepo;
+        // The clock's tempo is kept as a manual one, as the engine keeps it.
+        _tempoSource = switch (snapshot.tempoSource.toRepo) {
+          TempoSource.external => TempoSource.manual,
+          final source => source,
+        };
       }
     }
     _intendRunning = false;
@@ -3811,6 +3915,7 @@ class LooperRepository {
     _offsetOwed = false;
     _refusedTarget = null;
     _clickVolume.retireLive();
+    _clock.retireLive();
     _stopReconnectPolling();
     // The engine tears down all plugin slots on stop; drop our stale handles so
     // a later param set doesn't address a freed slot.
@@ -5311,6 +5416,10 @@ class LooperRepository {
     );
     final revision = ++_sessionRevision;
     _applyingSessionRevision = revision;
+    final tempoSkipped =
+        _intendRunning &&
+        rig.tempoSource != TempoSource.none &&
+        _engine.snapshot().clockSync.state == engine.ClockState.synced;
     try {
       await _applySession(
         rig,
@@ -5319,8 +5428,12 @@ class LooperRepository {
         clearPollInterval: clearPollInterval,
         clearPollAttempts: clearPollAttempts,
       );
+      if (tempoSkipped) _sessionTempoSkipped.add(rig.tempoBpm);
     } finally {
-      if (_applyingSessionRevision == revision) _applyingSessionRevision = null;
+      if (_applyingSessionRevision == revision) {
+        _applyingSessionRevision = null;
+        _restoreClock();
+      }
     }
   }
 
@@ -5467,6 +5580,22 @@ class LooperRepository {
     // Musical settings belong to the session, not the connected interface.
     // Restore them before imported audio establishes the new shared clock.
     _requireSessionSetting(setTimeSignature(rig.tsNum, rig.tsDen));
+    // Under a MIDI clock the engine refuses the Session's tempo, and would
+    // read its takes as recorded at the clock's. Segno's own clock runs until
+    // they are in; back on the source, they are retimed to it.
+    await _clock.settle();
+    requireCurrent();
+    final clock = _clock.restart;
+    if (_intendRunning && clock.isExternal) {
+      // A request the engine never answered must not refuse the Session: the
+      // source is asked for again after it.
+      _clock
+        ..reset()
+        ..adopt(_clock.live, restart: clock);
+      _requireSessionSetting(_clock.request(clock.internal, restart: clock));
+      _requireSessionSetting(await _clock.settle());
+      requireCurrent();
+    }
     _tempoBpm = rig.tempoBpm;
     _tempoSource = rig.tempoSource;
     if (_intendRunning) {
@@ -11186,6 +11315,9 @@ class LooperRepository {
     await _mixSettingsFailures.close();
     await _mixChanges.close();
     await _mix.dispose();
+    await _clock.dispose();
+    await _clockOutputs?.dispose();
+    await _sessionTempoSkipped.close();
     await _controller.close();
   }
 }

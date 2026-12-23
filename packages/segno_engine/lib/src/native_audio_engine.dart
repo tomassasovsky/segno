@@ -9,6 +9,7 @@ import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/ffi_strings.dart';
@@ -3325,6 +3326,58 @@ class NativeAudioEngine implements AudioEngine {
   EngineResult detachMidiInput(int port) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_detach_midi_input(_engine, port));
+  }
+
+  // ---- ClockSync ----
+
+  /// The requests the engine accepted: it numbers them from 1.
+  int _clockRequests = 0;
+
+  @override
+  RequestAdmission setClockSync(ClockSyncVector settings) {
+    _checkAlive();
+    final result = EngineResult.fromCode(
+      le_engine_set_clock_sync(
+        _engine,
+        settings.sourcePort ?? -1,
+        settings.followTransport ? 1 : 0,
+        settings.lossPolicy.index,
+      ),
+    );
+    if (!result.isOk) return (result: result, request: 0);
+    return (result: result, request: ++_clockRequests);
+  }
+
+  @override
+  EngineResult attachMidiOutput(MidiOutputHandle output, {required int slot}) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_attach_midi_out(_engine, slot, output.pointer),
+    );
+  }
+
+  @override
+  EngineResult detachMidiOutput(int slot) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_detach_midi_out(_engine, slot));
+  }
+
+  @override
+  EngineResult setClockOutput(int slot, ClockOutputConfig config) {
+    _checkAlive();
+    final sent = EngineResult.fromCode(
+      le_engine_set_clock_output(
+        _engine,
+        slot,
+        config.clock ? 1 : 0,
+        config.playStop ? 1 : 0,
+        config.offsetMs,
+      ),
+    );
+    if (!sent.isOk) return sent;
+    return EngineResult.fromCode(
+      le_engine_set_midi_thru(_engine, slot, config.thru ? 1 : 0),
+    );
   }
 
   @override

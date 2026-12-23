@@ -10,6 +10,7 @@ export 'src/audio_engine.dart'
     show
         AudioEngine,
         BackingControl,
+        ClockSync,
         EffectsControl,
         EngineAudition,
         EngineException,
@@ -49,6 +50,7 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
+export 'src/clock_sync.dart';
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'
     show
@@ -132,6 +134,7 @@ export 'src/midi_client.dart'
         OpenMidiCapture,
         OpenMidiCaptures,
         openNativeMidiClient;
+export 'src/midi_output_client.dart' hide NativeMidiOutputBindings;
 export 'src/mix_settings.dart'
     show
         EngineMixSettings,
@@ -170,6 +173,7 @@ export 'src/selected_render.dart'
         RenderTails,
         RenderTarget,
         renderTracksOfMask;
+export 'src/simulated_clock_sync.dart' show SimulatedClockSync;
 export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/storage_io.dart'

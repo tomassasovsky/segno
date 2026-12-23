@@ -21,6 +21,7 @@ import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
 import 'package:segno_engine/src/selected_render.dart';
+import 'package:segno_engine/src/simulated_clock_sync.dart';
 import 'package:segno_engine/src/simulated_instruments.dart';
 import 'package:segno_engine/src/track_effect.dart';
 import 'package:segno_engine/src/volume_space.dart';
@@ -32,7 +33,9 @@ import 'package:segno_engine/src/volume_space.dart';
 /// single duplex device, and reflects lane / monitor routing in [snapshot].
 /// Instrument slots follow [SimulatedInstruments]: events are recorded and
 /// voices reported, no audio is made.
-class MockAudioEngine with SimulatedInstruments implements AudioEngine {
+class MockAudioEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   /// Creates a [MockAudioEngine].
   new({
     int inputChannels = defaultInputChannels,
@@ -491,6 +494,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
       tracks: [for (final track in _tracks) track.snapshot()],
       instruments: simulatedInstrumentsSnapshot,
       midiInput: simulatedMidiInputSnapshot,
+      clockSync: simulatedClock,
     );
   }
 

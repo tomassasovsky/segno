@@ -14,6 +14,6 @@ enum TempoSource {
   /// with that loop: once every track is empty again the source is [none].
   derived,
 
-  /// Reserved for an external clock. Unused.
+  /// Set by the selected external MIDI clock.
   external,
 }

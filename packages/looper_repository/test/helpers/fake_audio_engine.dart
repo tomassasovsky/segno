@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:segno_engine/segno_engine.dart';
 
 /// A controllable in-memory [AudioEngine] for repository tests.
-class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
+class FakeAudioEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
   Future<AuditionStart> auditionStartFile(
@@ -2377,6 +2379,7 @@ class _LengthSnapshot extends EngineSnapshot {
     LooperMode? mode,
     FakeAudioEngine engine,
   ) : super(
+        clockSync: engine.simulatedClock,
         mixRevision: engine.mixRevision,
         inputPeaks: source.inputPeaks,
         monitorPeaks: source.monitorPeaks,

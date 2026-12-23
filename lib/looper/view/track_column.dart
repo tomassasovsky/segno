@@ -95,6 +95,8 @@ QueueTiming queueTimingOf(Track track, GridDivision division) {
     // A Song or Band Record waits for the sounding section's end (#1323).
     case ArmTrigger.handoff:
       return QueueTiming.loopStart;
+    // The MIDI clock's own cue comes with its settings page (#1228).
+    case ArmTrigger.clock:
     case ArmTrigger.grid:
     case null:
       break;

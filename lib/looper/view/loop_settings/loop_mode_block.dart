@@ -818,7 +818,8 @@ class _TrackChips extends StatelessWidget {
       ArmTrigger.grid => l10n.loopModeChipGrid(name),
       ArmTrigger.sound => l10n.loopModeChipSound(name),
       ArmTrigger.handoff => l10n.loopModeChipHandoff(name),
-      null => name,
+      // The MIDI clock's own cue comes with its settings page (#1228).
+      ArmTrigger.clock || null => name,
     };
   }
 }

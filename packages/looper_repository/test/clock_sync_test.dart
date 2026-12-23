@@ -1,0 +1,86 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+
+import 'helpers/fake_audio_engine.dart';
+
+void main() {
+  late FakeAudioEngine engine;
+  late StreamController<void> ticks;
+  late LooperRepository repository;
+
+  setUp(() {
+    engine = FakeAudioEngine();
+    ticks = StreamController<void>.broadcast(sync: true);
+    repository = LooperRepository(engine: engine, ticker: ticks.stream);
+    final states = repository.looperState.listen((_) {});
+    addTearDown(() async {
+      await states.cancel();
+      await repository.dispose();
+      await ticks.close();
+    });
+    expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
+  });
+
+  test('the transport carries what the engine reports of the clock', () {
+    for (final state in le.ClockState.values) {
+      engine.simulatedClock = le.ClockSyncSnapshot(
+        state: state,
+        bpm: 120.5,
+        outOfRange: true,
+        tempoHeld: true,
+        losses: 1,
+        cutFrames: 2,
+        detaches: 3,
+        songPositionsRefused: 4,
+      );
+      ticks.add(null);
+      expect(
+        repository.state.transport.clock,
+        ClockStatus(
+          state: ClockState.values.byName(state.name),
+          bpm: 120.5,
+          outOfRange: true,
+          tempoHeld: true,
+          losses: 1,
+          cutFrames: 2,
+          detaches: 3,
+          songPositionsRefused: 4,
+        ),
+      );
+    }
+  });
+
+  test('a refused source leaves the one in force', () async {
+    engine.clockSyncRefusal = le.EngineResult.syncLocked;
+    expect(
+      repository.setClockSettings(const ClockSettings(sourcePort: 1)),
+      EngineResult.syncLocked,
+    );
+    expect(repository.clockSettings, const ClockSettings());
+  });
+
+  test('a Session opened while the loops follow a clock says once that its '
+      'tempo was not applied', () async {
+    final skipped = <double>[];
+    final subscription = repository.sessionTempoSkipped.listen(skipped.add);
+    addTearDown(subscription.cancel);
+    const external = ClockSettings(sourcePort: 1);
+    expect(repository.setClockSettings(external), EngineResult.ok);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    engine.simulatedClock = le.ClockSyncSnapshot(
+      state: le.ClockState.synced,
+      applied: engine.simulatedClock.applied,
+      receipt: engine.simulatedClock.receipt,
+    );
+    await repository.applySession(
+      const SessionRig(tempoBpm: 96, tempoSource: TempoSource.manual),
+    );
+    await pumpEventQueue();
+    expect(skipped, [96]);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(engine.simulatedClock.applied.sourcePort, 1);
+  });
+}
