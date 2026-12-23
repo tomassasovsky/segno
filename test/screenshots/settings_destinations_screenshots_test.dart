@@ -23,6 +23,7 @@ import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../helpers/link_streams.dart';
 import '../helpers/screenshot_fonts.dart';
 import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
@@ -190,6 +191,77 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The readout's touch calibration, as its taps leave it: taps that do not
+  // line up, a missed test target with Keep still off, the three hit, and a
+  // Keep that cannot be stored.
+  testWidgets('displays_calibrate_readout_messages', (tester) async {
+    final link = _LinkedReadout();
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true)
+      ..link = link;
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.readout),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Iterable<TouchPoint> points) async {
+      for (final point in points) {
+        link.taps.add(point);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_readout_$name.png'),
+    );
+
+    link.answers.add(true);
+    await tester.pumpAndSettle();
+    await tap([for (var i = 0; i < 5; i++) (x: 0.1 * i, y: 0.1 * i)]);
+    await shot('fit_failed');
+    await tap(TouchCalibrationPage.captureTargets);
+    await tap([(x: 0.95, y: 0.05)]);
+    await shot('missed');
+    await tap(TouchCalibrationPage.testTargets);
+    await shot('tested');
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
+  // The stage's own: the same two messages in the middle of its targets.
+  testWidgets('displays_calibrate_stage_messages', (tester) async {
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true);
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.main),
+    );
+    await tester.pumpAndSettle();
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_stage_$name.png'),
+    );
+
+    await tester.tap(find.byKey(const Key('visible_area_next')));
+    await tester.pumpAndSettle();
+    for (var i = 1; i <= 4; i++) {
+      await tester.tapAt(Offset(96.0 * i, 54.0 * i));
+      await tester.pumpAndSettle();
+    }
+    await shot('fit_failed');
+    for (var i = 0; i < 4; i++) {
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {
@@ -270,7 +342,13 @@ class _BoardFactsClient extends FakeConsoleFactsClient {
   );
 }
 
-class _LinkedReadout extends NoopMainScreenLink {
+class _LinkedReadout extends NoopMainScreenLink with LinkStreams {
   @override
   Future<bool> showCalibrationArea(PanelInsets area) async => true;
+
+  @override
+  Future<bool> showCalibrationTarget(
+    TouchPoint? target, {
+    String label = '',
+  }) async => true;
 }
