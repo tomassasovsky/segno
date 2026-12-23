@@ -490,10 +490,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v23) and the grid in beats', () {
+    test('serializes the manifest version (v24) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 23);
+      expect(json['version'], 24);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);

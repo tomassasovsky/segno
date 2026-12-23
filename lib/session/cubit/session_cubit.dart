@@ -47,7 +47,6 @@ class SessionCubit({
   /// is refused while one of those (or a shutdown) is in flight.
   required final GuardRegistry _guards,
   required final SessionControls _controls,
-  final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
 
   /// How long an Open or New session waits for a take it ended to finish: the
   /// take ends at its Record timing, which can be the next bar or loop top.
@@ -67,9 +66,6 @@ class SessionCubit({
   /// reaches this cubit, which rolls back or fails the boot on it. The
   /// commands arrive as a synchronous stream, each run on its own. A session
   /// carries no pedal map: the console's is the only one (SEG-197).
-  ///
-  /// [_renameTracks] writes a loop template's track names (#1513), which are
-  /// global settings outside the session; it defaults to a no-op.
   this : super(const SessionState()) {
     _commandSub = _controls.commands.listen(
       (command) => unawaited(switch (command) {
@@ -84,15 +80,13 @@ class SessionCubit({
   // The session commands the controls send.
   late final StreamSubscription<SessionCommand> _commandSub;
 
-  /// The default `renameTracks`: no track names to write.
-  static Future<void> _noRename(Map<int, String> _) async {}
-
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;
   List<SessionSummary>? _pendingLoadedSessions;
   FadeDurations? _pendingLoadedFade;
+  Map<int, String>? _pendingLoadedNames;
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
   List<String> _pendingUnavailable = const [];
@@ -730,7 +724,7 @@ class SessionCubit({
           final path = await _repository.bundlePathOf(id);
           final (:bundle, :conversion) = await _repository.open(
             path,
-            liveSettings: _captureSettings.current,
+            liveSettings: _captureSettings.forConversion,
           );
           _endListen();
           await _endCaptures();
@@ -751,6 +745,7 @@ class SessionCubit({
               clickPan: bundle.session.clickPan,
             ),
             instruments: bundle.session.instruments,
+            trackNames: bundle.session.trackNames,
             path: path,
             conversion: conversion,
           );
@@ -855,7 +850,10 @@ class SessionCubit({
           var namesSaved = true;
           if (template != null) {
             try {
-              await _renameTracks(template.names);
+              await _captureSettings.installTrackNames({
+                ...live.trackNames,
+                ...template.names,
+              });
             } on Object catch (error) {
               // The loop is started; only the names are missing.
               _log.warn('new session track names not saved: $error');
@@ -931,6 +929,7 @@ class SessionCubit({
     required FadeDurations fade,
     ({SessionBacking backing, double clickPan})? backing,
     SessionInstruments? instruments,
+    Map<int, String>? trackNames,
     String? path,
     SessionConversion? conversion,
   }) async {
@@ -1097,6 +1096,7 @@ class SessionCubit({
         _pendingLoadedName = name;
         _pendingLoadedSessions = sessions;
         _pendingLoadedFade = fade;
+        _pendingLoadedNames = trackNames;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
         _pendingUnavailable = unavailable;
@@ -1115,6 +1115,9 @@ class SessionCubit({
         }
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
+        if (trackNames != null) {
+          await _captureSettings.installTrackNames(trackNames);
+        }
         await _installBacking(backing);
         _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
@@ -1123,6 +1126,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
+        _pendingLoadedNames = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
@@ -1211,6 +1215,7 @@ class SessionCubit({
       final name = _pendingLoadedName;
       final sessions = _pendingLoadedSessions;
       final fade = _pendingLoadedFade;
+      final names = _pendingLoadedNames;
       final backing = _pendingLoadedBacking;
       final conversion = _pendingConversion;
       final unavailable = _pendingUnavailable;
@@ -1224,6 +1229,9 @@ class SessionCubit({
       try {
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
+        if (names != null) {
+          await _captureSettings.installTrackNames(names);
+        }
         await _installBacking(backing);
         _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
@@ -1232,6 +1240,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
+        _pendingLoadedNames = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];

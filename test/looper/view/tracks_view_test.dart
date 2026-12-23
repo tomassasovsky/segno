@@ -4110,7 +4110,7 @@ void main() {
 
     expect(find.text('GUITAR'), findsOneWidget);
     expect(find.text('TRACK 1'), findsNothing);
-    expect(await settings.loadTrackName(0), 'GUITAR');
+    expect(await settings.loadTrackNames(), {0: 'GUITAR'});
   });
 
   group('mute-mode visuals', () {

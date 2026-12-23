@@ -935,7 +935,6 @@
     "libraryNewLoopEdsLoading": "Cargando los sonidos de Ed’s Rack.",
     "libraryNewLoopEdsMissing": "No se pudieron leer los sonidos de Ed’s Rack, así que Ed’s setup no puede empezar.",
     "libraryNewLoopEdsOverBudget": "Ed’s setup superaría el presupuesto de efectos. Quita algunos efectos primero, o empieza sin ellos.",
-    "libraryNewLoopNamesShared": "Los nombres de las pistas son los mismos en todas las sesiones.",
     "libraryNewLoopNameReplaced": "Se reemplaza {name}.",
     "libraryNewLoopNamesReplaced": "Se reemplazan {names} y {last}.",
     "sessionTemplateDoesNotFit": "Ed's setup no entra en el presupuesto de efectos: no empezó una sesión.",

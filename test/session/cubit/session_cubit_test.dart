@@ -29,6 +29,7 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -252,7 +253,10 @@ void main() {
     registerFallbackValue(<SessionId>{});
   });
 
-  SessionSettingsCoordinator buildCapture() => SessionSettingsCoordinator(
+  SessionSettingsCoordinator buildCapture({
+    SessionTrackNamesPort? trackNames,
+  }) => SessionSettingsCoordinator(
+    trackNames: trackNames,
     fade: fade,
     looper: looper,
     mix: mixSettings,
@@ -1505,7 +1509,7 @@ void main() {
                 ),
               ),
         ],
-        verify: (_) {
+        verify: (_) async {
           verifyInOrder([
             () => looper.applySession(any()),
             () => repository.commitConversion('/root/A', _conversion),
@@ -1519,8 +1523,8 @@ void main() {
                       liveSettings: captureAny(named: 'liveSettings'),
                     ),
                   ).captured.single
-                  as SessionSettings Function();
-          expect(live().recDub, captureSettings.current().recDub);
+                  as Future<SessionSettings> Function();
+          expect((await live()).recDub, looper.sessionTransport.recDub);
         },
       );
 
@@ -2671,7 +2675,19 @@ void main() {
         }) => SessionCubit(
           log: silentLog,
           guards: GuardRegistry(),
-          captureSettings: captureSettings,
+          captureSettings: buildCapture(
+            trackNames: SessionTrackNamesPort(
+              settle: () async {},
+              current: () => const {},
+              loadConsole: () async => const {},
+              install:
+                  renameTracks ??
+                  (names) async {
+                    events.add('rename');
+                    renamed.add(names);
+                  },
+            ),
+          ),
           fxPersistence: fxPersistence,
           settings: settings,
           repository: repository,
@@ -2679,12 +2695,6 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          renameTracks:
-              renameTracks ??
-              (names) async {
-                events.add('rename');
-                renamed.add(names);
-              },
           controls: _controls(
             loaded: onLoaded,
             release: () => events.add('release'),
@@ -3777,7 +3787,7 @@ void main() {
       expect(backing.settings.mix.level, 0.4);
       expect(backing.settings.clickPan, -0.5);
       expect(backing.engine.backingState().endMode, le.BackingEnd.repeat);
-      final current = coordinator.current();
+      final current = await coordinator.forConversion();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
     });

@@ -395,6 +395,79 @@ void main() {
     ).called(1);
   });
 
+  test("a Save writes the tracks' names, an Open brings the session's, and "
+      "one from an older schema is offered the console's old ones, not the "
+      "open session's (SEG-252)", () async {
+    await runtime.start();
+    await store.setString('track_name.2', 'Old console name');
+    when(() => sessions.nextAutomaticName(any()))
+        .thenAnswer((_) async => 'New session 1');
+    when(
+      () => sessions.save(
+        any(),
+        chains: any(named: 'chains'),
+        settings: any(named: 'settings'),
+        name: any(named: 'name'),
+        captureStillValid: any(named: 'captureStillValid'),
+      ),
+    ).thenAnswer(
+      (_) async => const Session(
+        sampleRate: 48000,
+        channels: 1,
+        baseLengthFrames: 0,
+        tracks: [],
+      ),
+    );
+    await runtime.tracks.rename(0, 'Rhythm');
+
+    await runtime.session.save();
+
+    final saved =
+        verify(
+              () => sessions.save(
+                any(),
+                chains: any(named: 'chains'),
+                settings: captureAny(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).captured.single
+            as SessionSettings;
+    expect(saved.trackNames, {0: 'Rhythm'});
+
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+
+    await runtime.session.open('Incoming');
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+    expect(await settings.loadTrackNames(), {1: 'Bass'});
+    final live =
+        verify(
+              () => sessions.open(
+                any(),
+                liveSettings: captureAny(named: 'liveSettings'),
+              ),
+            ).captured.single
+            as Future<SessionSettings> Function();
+    expect((await live()).trackNames, {2: 'Old console name'});
+  });
+
   Future<(Future<void>, Completer<SessionBundle>)> holdSessionRead() async {
     final entered = Completer<void>();
     final read = Completer<SessionBundle>();

@@ -207,6 +207,7 @@ class SessionSettings {
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   new _detached(SessionSettings source)
@@ -278,7 +279,8 @@ class SessionSettings {
       trackPitchModeOverrides = Map.unmodifiable(
         source.trackPitchModeOverrides,
       ),
-      instruments = _detachedInstruments(source.instruments);
+      instruments = _detachedInstruments(source.instruments),
+      trackNames = Map.unmodifiable(source.trackNames);
 
   /// Denominator-note beats per minute; zero means unset.
   final double tempoBpm;
@@ -403,6 +405,9 @@ class SessionSettings {
 
   /// The instruments' definitions and removed-instrument labels (#1197 D7).
   final SessionInstruments instruments;
+
+  /// The names the player gave the tracks, by channel (SEG-252).
+  final Map<int, String> trackNames;
 }
 
 /// Saves Segno sessions, reads them back, keeps their catalog, and exports a
@@ -2685,6 +2690,7 @@ class SessionRepository {
 
       backing: settings.backing,
       clickPan: settings.clickPan,
+      trackNames: settings.trackNames,
       instruments: settings.instruments,
     );
   }

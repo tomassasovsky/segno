@@ -34,6 +34,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -192,8 +193,8 @@ class AppRuntime {
       currentChains: currentChains,
       currentNames: currentNames,
     );
-    // Loaded on its own, as the widget tree used to: a name that cannot be
-    // read must not hold up the session baseline in [start].
+    // Loaded on its own. The session baseline in [start] waits for the names;
+    // one that cannot be read is reported and does not fail it.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
     // Created with the runtime, so it listens before the engine reports the
@@ -223,23 +224,15 @@ class AppRuntime {
           settings: backingSettings,
         ),
         instruments: this.instruments,
+        trackNames: SessionTrackNamesPort(
+          settle: tracks.load,
+          current: () => tracks.state.given,
+          loadConsole: () =>
+              settings.loadConsoleTrackNames(tracks.state.names.length),
+          install: tracks.install,
+        ),
       ),
       controls: sessions.controls,
-      renameTracks: (names) async {
-        // Every name is tried, so one failed write does not leave the rest
-        // unwritten; the first failure is reported.
-        (Object, StackTrace)? failure;
-        for (final MapEntry(key: channel, value: name) in names.entries) {
-          try {
-            await tracks.rename(channel, name);
-          } on Object catch (error, stack) {
-            failure ??= (error, stack);
-          }
-        }
-        if (failure case (final error, final stack)) {
-          Error.throwWithStackTrace(error, stack);
-        }
-      },
       guards: guards,
     );
     backingView = BackingCubit(player: backingPlayer);
@@ -293,8 +286,8 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
-  /// The track names and stage view. Owned here rather than by the widget
-  /// tree because a New session template writes track names (#1513).
+  /// The track names. Owned here rather than by the widget tree because a
+  /// session saves and brings them (SEG-252).
   late final TracksCubit tracks;
 
   /// What the player calls each hardware input. Owned here, beside [tracks],

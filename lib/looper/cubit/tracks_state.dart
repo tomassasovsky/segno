@@ -1,6 +1,6 @@
 part of 'tracks_cubit.dart';
 
-/// State for [TracksCubit]: the persisted per-track names.
+/// State for [TracksCubit]: the per-track names.
 ///
 /// The track cursor, active bank, and record/mute mode are control state
 /// owned by `ControlOverlayCubit` — one cursor for every surface, so the
@@ -23,9 +23,11 @@ class TracksState extends Equatable {
       ? names[channel]
       : storedDefaultTrackName(channel);
 
-  /// Returns a copy with the given overrides.
-  TracksState copyWith({List<String>? names}) =>
-      TracksState(names: names ?? this.names);
+  /// The names the player gave, by channel: those that are not the default.
+  Map<int, String> get given => {
+    for (final (channel, name) in names.indexed)
+      if (name != storedDefaultTrackName(channel)) channel: name,
+  };
 
   @override
   List<Object?> get props => [names];

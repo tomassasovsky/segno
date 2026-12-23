@@ -1853,9 +1853,7 @@ void main() {
       });
 
       testWidgets("Ed's setup says what it does, outlines tracks 1 to 4, "
-          'says names are shared, and starts with its template', (
-        tester,
-      ) async {
+          'and starts with its template', (tester) async {
         await tapNewLoop(tester);
 
         await chooseEds(tester);
@@ -1863,7 +1861,8 @@ void main() {
         expect(selected(tester, 'new_loop_template_eds'), isTrue);
         expect(find.text(l10n.libraryNewLoopEdsSummary), findsOneWidget);
         expect(find.byKey(const Key('new_loop_tick')), findsOneWidget);
-        expect(find.text(l10n.libraryNewLoopNamesShared), findsOneWidget);
+        // It replaces no custom name, so it says nothing of names.
+        expect(find.byKey(const Key('new_loop_names')), findsNothing);
 
         await tester.tap(find.byKey(const Key('new_loop_start')));
         await tester.pumpAndSettle();
@@ -1893,10 +1892,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')}',
-          ),
+          find.text(l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')),
           findsOneWidget,
         );
       });
@@ -1914,10 +1910,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNameReplaced('Bass')}',
-          ),
+          find.text(l10n.libraryNewLoopNameReplaced('Bass')),
           findsOneWidget,
         );
       });

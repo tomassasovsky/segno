@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -8,7 +9,12 @@ import '../../helpers/helpers.dart';
 void main() {
   late SettingsRepository settings;
 
-  setUp(() => settings = SettingsRepository(store: FakeKeyValueStore()));
+  late FakeKeyValueStore store;
+
+  setUp(() {
+    store = FakeKeyValueStore();
+    settings = SettingsRepository(store: store);
+  });
 
   group('TracksCubit', () {
     test('defaults to generated names', () {
@@ -30,10 +36,13 @@ void main() {
       'rename updates and persists the name',
       build: () => TracksCubit(settings: settings),
       act: (cubit) => cubit.rename(1, ' Guitar '),
+      // The load a rename waits for.
+      skip: 1,
       expect: () => [
         isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
       ],
-      verify: (_) async => expect(await settings.loadTrackName(1), 'Guitar'),
+      verify: (_) async =>
+          expect(await settings.loadTrackNames(), {1: 'Guitar'}),
     );
 
     blocTest<TracksCubit, TracksState>(
@@ -45,7 +54,7 @@ void main() {
 
     blocTest<TracksCubit, TracksState>(
       'load restores persisted names',
-      setUp: () => settings.saveTrackName(0, 'VOX'),
+      setUp: () => settings.saveTrackNames({0: 'VOX'}),
       build: () => TracksCubit(settings: settings),
       act: (cubit) => cubit.load(),
       expect: () => [
@@ -54,17 +63,76 @@ void main() {
     );
 
     blocTest<TracksCubit, TracksState>(
-      'rename during load keeps the renamed value',
+      'rename during load keeps the renamed value and the stored others',
+      setUp: () => settings.saveTrackNames({0: 'VOX', 3: 'KEYS'}),
       build: () => TracksCubit(settings: settings),
       act: (cubit) async {
         final loadFuture = cubit.load();
         await cubit.rename(0, 'BASS');
         await loadFuture;
       },
+      skip: 1,
       expect: () => [
-        isA<TracksState>().having((s) => s.names[0], 'name', 'BASS'),
+        isA<TracksState>().having((s) => s.given, 'names', {
+          0: 'BASS',
+          3: 'KEYS',
+        }),
       ],
-      verify: (_) async => expect(await settings.loadTrackName(0), 'BASS'),
+      verify: (_) async =>
+          expect(await settings.loadTrackNames(), {0: 'BASS', 3: 'KEYS'}),
     );
+
+    blocTest<TracksCubit, TracksState>(
+      "with no names of its own yet, load takes the console's (SEG-252)",
+      setUp: () => store.setString('track_name.2', 'GUITAR'),
+      build: () => TracksCubit(settings: settings),
+      act: (cubit) => cubit.load(),
+      expect: () => [
+        isA<TracksState>().having((s) => s.given, 'names', {2: 'GUITAR'}),
+      ],
+    );
+
+    blocTest<TracksCubit, TracksState>(
+      "install replaces every name and leaves the console's old ones stored "
+      '(SEG-252)',
+      setUp: () => store.setString('track_name.0', 'VOX'),
+      build: () => TracksCubit(settings: settings),
+      act: (cubit) async {
+        await cubit.load();
+        await cubit.install({1: ' Bass ', 2: ' '});
+      },
+      skip: 1,
+      expect: () => [
+        isA<TracksState>().having((s) => s.given, 'names', {1: 'Bass'}),
+      ],
+      verify: (_) async {
+        expect(await settings.loadTrackNames(), {1: 'Bass'});
+        expect(await settings.loadConsoleTrackNames(8), {0: 'VOX'});
+      },
+    );
+
+    group('when the stored names cannot be read', () {
+      late _FailingSettings failing;
+
+      setUp(() => failing = _FailingSettings());
+
+      blocTest<TracksCubit, TracksState>(
+        'a rename is kept for the run and not written over them, and the next '
+        'load tries again',
+        setUp: () => when(failing.loadTrackNames).thenThrow(StateError('io')),
+        build: () => TracksCubit(settings: failing),
+        act: (cubit) async {
+          await cubit.load();
+          await cubit.rename(0, 'Bass');
+        },
+        expect: () => [
+          isA<TracksState>().having((s) => s.given, 'names', {0: 'Bass'}),
+        ],
+        errors: () => [isStateError, isStateError],
+        verify: (_) => verifyNever(() => failing.saveTrackNames(any())),
+      );
+    });
   });
 }
+
+class _FailingSettings extends Mock implements SettingsRepository;
