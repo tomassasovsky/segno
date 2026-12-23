@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Execute the release workflow's mirror sync step against a mirror that is
-# current, stuck on the old version, or missing the bundle its manifest names.
+# current, stuck on the old version, already on a newer one, or missing the
+# bundle its manifest names.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 python3 - "$repo/.github/workflows/appliance-release.yml" <<'PY'
@@ -77,6 +78,7 @@ assert "::error" not in result.stdout
 
 for state, served, has_bundle in [
     ("stuck", "0.1.0-experimental.139", True),
+    ("stuck, fewer digits", "0.1.0-experimental.99", True),
     ("manifest without its bundle", version, False),
 ]:
     result, _ = run(served, has_bundle)
@@ -84,9 +86,14 @@ for state, served, has_bundle in [
     assert "::error" in result.stdout, (state, result.stdout)
     assert version in result.stdout.split("::error")[1], state
 
+# A later run published first: the mirror is past this version, not stuck.
+result, _ = run("0.1.0-experimental.141", True)
+assert result.returncode == 0, ("superseded", result.stdout, result.stderr)
+assert "::notice::" in result.stdout
+
 # Without the token there is nothing to trigger: the mirror's own poll serves.
 result, calls = run("0.1.0-experimental.139", True, token="")
 assert result.returncode == 0, ("no token", result.stderr)
 assert "::warning::" in result.stdout and not calls
-print("mirror sync: 4 behavior cases passed")
+print("mirror sync: 6 behavior cases passed")
 PY
