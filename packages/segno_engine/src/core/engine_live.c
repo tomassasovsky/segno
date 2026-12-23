@@ -63,10 +63,18 @@ static void le_live_log(le_engine* e, uint64_t frame, int32_t track,
       (track == v->logged_track && inputs == v->logged_inputs)) {
     return;
   }
-  v->logged_track = track;
-  v->logged_inputs = inputs;
+  /* A full log ring drops the entry (and counts it): kept unlogged, so the
+   * next frame tries again. */
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_LIVE_TRACK,
       .live_log = {track, 0u, (uint32_t)inputs, (uint32_t)(inputs >> 32)}});
+  if (atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) !=
+      drops) {
+    return;
+  }
+  v->logged_track = track;
+  v->logged_inputs = inputs;
 }
 
 static inline int le_live_capturing(const le_track* tr) {

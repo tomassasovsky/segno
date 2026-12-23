@@ -1151,6 +1151,43 @@ static void test_live_is_logged(void) {
   CHECK(memcmp(raw[0], raw[1], sizeof(raw[0])) == 0);
 }
 
+/* A full log ring drops the change; it is logged once the ring has room. */
+static void test_live_log_waits_for_room(void) {
+  printf("test_live_log_waits_for_room\n");
+  lt* x = lt_new(64, 0);
+  lt_mode(x, 0, LE_MONITOR_THROUGH_ARMED);
+  lt_arm(x, 0);
+  CHECK(perf_arm_dir(x->e, perf_test_dir()) == LE_OK);
+  lt_run(x, 64);
+  CHECK(x->e->live.logged_track == 0);
+  lt_arm(x, -1);
+  /* The drain may empty it before the block below: then nothing is dropped,
+   * and the change is logged all the same. */
+  const le_perf_log_entry other = {.cmd = {.code = LE_CMD_SET_VOLUME}};
+  while (le_perf_log_ring_push(&x->e->perf.log_ring, other)) {
+  }
+  lt_run(x, 64);
+  printf("  %u dropped\n", atomic_load(&x->e->a_perf_log_overruns));
+  for (int i = 0; i < 1000 && x->e->live.logged_track != -1; ++i) {
+    test_sleep_ms(5);
+    lt_run(x, 64);
+  }
+  CHECK(x->e->live.logged_track == -1);
+  CHECK(le_perf_disarm(x->e) == LE_OK);
+
+  static unsigned char buf[2 << 20];
+  char path[700];
+  snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
+  const size_t entries =
+      log_entry_count(read_binary_file_for_test(path, buf, sizeof(buf)));
+  le_perf_log_entry entry;
+  int at = find_log_entry(buf, entries, 0, LE_PLOG_LIVE_TRACK, &entry);
+  CHECK(at >= 0 && entry.cmd.live_log.track == 0);
+  at = find_log_entry(buf, entries, at + 1, LE_PLOG_LIVE_TRACK, &entry);
+  CHECK(at >= 0 && entry.cmd.live_log.track == -1);
+  lt_free(x);
+}
+
 static void test_live_api_guards(void) {
   printf("test_live_api_guards\n");
   lt* x = lt_new(64, 0);
@@ -1198,5 +1235,6 @@ static void run_live_track_tests(void) {
   test_live_sources();
   test_live_latency_counts_both_chains();
   test_live_is_logged();
+  test_live_log_waits_for_room();
   test_live_api_guards();
 }
