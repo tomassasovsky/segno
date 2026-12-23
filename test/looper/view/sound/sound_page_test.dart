@@ -517,6 +517,30 @@ void main() {
       expect(level(), before);
     });
 
+    testLive('a level turned as another board is opened can be undone', (
+      tester,
+      sound,
+    ) async {
+      double level() => sound.bloc.state.tracks.first.volume;
+      final before = level();
+      final finger = await tester.startGesture(
+        tester.getCenter(key('board_speaker')),
+        pointer: 5,
+      );
+      await finger.moveBy(const Offset(0, 40));
+      await finger.moveBy(const Offset(0, 40));
+      await sound.settle(tester);
+      expect(level(), isNot(before));
+      await tester.tap(trackTile(1), pointer: 6);
+      await sound.settle(tester);
+      await finger.up();
+      await sound.settle(tester);
+      expect(pedal('t1 Reverb'), findsOneWidget);
+      await undo(tester, sound);
+      expect(level(), before);
+      expect(pedal('t0 Reverb'), findsOneWidget);
+    });
+
     testLive('a pedal added to the second of two inputs is on show when they '
         'go into a box', (tester, sound) async {
       await tap(tester, trackTile(3));

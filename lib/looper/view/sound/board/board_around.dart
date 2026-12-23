@@ -106,6 +106,7 @@ class BoardAround extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final spot = this.spot;
+    final here = edits.here;
     final input = switch (spot) {
       ChainSpot(:final destination)
           when destination.kind == FxDestinationKind.liveInput =>
@@ -188,7 +189,7 @@ class BoardAround extends StatelessWidget {
           top: input == null ? 300 : 150,
           shown: shown,
           onLevel: (level) => edits.setLevel(spot, level),
-          onLevelKept: (before) => edits.keepLevel(spot, before),
+          onLevelKept: (before) => edits.keepLevel(spot, before, at: here),
           outputs: outputs,
           onOutputs: mask == null ? null : onOutputs,
         ),

@@ -201,10 +201,16 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     }
   }
 
+  /// Another board opened under the finger: the turn ends here, and is kept
+  /// once the page is built.
   @override
   void dispose() {
     widget.shown.removeListener(_turned);
     _hide?.cancel();
+    final before = _before;
+    if (before != null && (_to - before).abs() > 0.004) {
+      scheduleMicrotask(() => widget.onLevelKept(before));
+    }
     super.dispose();
   }
 

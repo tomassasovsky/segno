@@ -243,13 +243,18 @@ class BoardEdits extends ChangeNotifier {
     if (result.status != FxEditStatus.stale) _say(result);
   }
 
-  /// Keeps what the controls in [before] were as one step.
-  void keepParams(FxDestination home, String slotId, Map<int, double> before) =>
-      _push(() {
-        for (final MapEntry(:key, :value) in before.entries) {
-          setParam(home, slotId, key, value);
-        }
-      });
+  /// Keeps what the controls in [before] were as one step, of the board [at]
+  /// when that is no longer the one on show.
+  void keepParams(
+    FxDestination home,
+    String slotId,
+    Map<int, double> before, {
+    BoardPlaceShown? at,
+  }) => _push(() {
+    for (final MapEntry(:key, :value) in before.entries) {
+      setParam(home, slotId, key, value);
+    }
+  }, at: at);
 
   /// Sets the level of [spot], as the setting's own number.
   void setLevel(SoundSpot spot, double value) {
@@ -273,9 +278,10 @@ class BoardEdits extends ChangeNotifier {
     }
   }
 
-  /// Keeps [before], the level of [spot] when a turn began, as one step.
-  void keepLevel(SoundSpot spot, double before) =>
-      _push(() => setLevel(spot, before));
+  /// Keeps [before], the level of [spot] when a turn began, as one step, of
+  /// the board [at] when that is no longer the one on show.
+  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) =>
+      _push(() => setLevel(spot, before), at: at);
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
   /// An input that was never heard is heard from then on.

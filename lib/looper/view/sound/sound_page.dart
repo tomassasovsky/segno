@@ -1171,6 +1171,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         ? const <FxLibraryChoice>[]
         : _family(sound, catalogue, mine);
     final pedals = [for (final run in _pedals) ...run];
+    final here = _edits.here;
     final close = zoomed != null || (_zoomed != null && _swapping);
     final closeUp = zoomed ?? _closeUp;
     final controls = closeUp == null
@@ -1389,6 +1390,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                               closeUp.home,
                               closeUp.id,
                               before,
+                              at: here,
                             ),
                             onChoose: (_) => _toggleMenu(BoardMenu.choice),
                             onSwap: () => _openShelf((
