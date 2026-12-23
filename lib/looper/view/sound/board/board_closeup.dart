@@ -37,6 +37,7 @@ class BoardCloseUp extends StatelessWidget {
     required this.onChoose,
     required this.onSwap,
     required this.onCopy,
+    required this.onReset,
     required this.onRemove,
     super.key,
   });
@@ -71,6 +72,9 @@ class BoardCloseUp extends StatelessWidget {
   /// Shows the tiles that can take a copy, or hides them.
   final VoidCallback onCopy;
 
+  /// Puts every setting back to how the pedal comes.
+  final VoidCallback onReset;
+
   /// Takes it off the board.
   final VoidCallback onRemove;
 
@@ -96,20 +100,6 @@ class BoardCloseUp extends StatelessWidget {
       );
     }
     onSet(ways.choice, time ? 1 : 0);
-  }
-
-  /// Puts every control back to how the pedal comes, as one step.
-  void _reset() {
-    final before = <int, double>{};
-    for (final control in controls) {
-      for (final MapEntry(key: param, :value) in control.asItComes.entries) {
-        final now = control.entry.params[param];
-        if ((now - value).abs() < 0.0005) continue;
-        before[param] = now;
-        onSet(param, value);
-      }
-    }
-    if (before.isNotEmpty) onKept(before);
   }
 
   @override
@@ -195,7 +185,7 @@ class BoardCloseUp extends StatelessWidget {
                 key: const Key('board_reset'),
                 label: l10n.boardReset,
                 glyph: BoardGlyph.reset,
-                onTap: _reset,
+                onTap: onReset,
               ),
               BoardButton(
                 key: const Key('board_remove'),

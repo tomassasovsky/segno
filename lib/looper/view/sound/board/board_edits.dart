@@ -243,6 +243,17 @@ class BoardEdits extends ChangeNotifier {
     if (result.status != FxEditStatus.stale) _say(result);
   }
 
+  /// Puts pedal [slotId], now [pedal], back to how it comes, as one step.
+  void reset(FxDestination home, String slotId, TrackEffect pedal) {
+    if (pedal is! BuiltInEffect) return;
+    final before = {
+      for (final param in fxEntryResets(pedal).keys) param: pedal.params[param],
+    };
+    final result = _fx.resetEffect(home.address!, slotId);
+    _say(result);
+    if (result.committed) keepParams(home, slotId, before);
+  }
+
   /// Keeps what the controls in [before] were as one step, of the board [at]
   /// when that is no longer the one on show.
   void keepParams(

@@ -1061,6 +1061,45 @@ class FxCubit({
     ])) {
       return const FxEditResult(FxEditStatus.overBudget);
     }
+    return _writeParameter(address, index, parameter, value);
+  }
+
+  /// Puts every setting of [slotId] back to how the pedal comes
+  /// ([fxEntryResets]). It is weighed once, as a whole, so it lands whole or
+  /// not at all.
+  // ignore: prefer_void_public_cubit_methods
+  FxEditResult resetEffect(FxAddress address, String slotId) {
+    final chain = _currentChain(address);
+    final index = chain?.indexWhere((entry) => entry.slotId == slotId) ?? -1;
+    if (index < 0 || isClosed) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final effect = chain![index];
+    if (effect is! BuiltInEffect) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    final resets = fxEntryResets(effect);
+    if (resets.isEmpty) return const FxEditResult(FxEditStatus.unchanged);
+    if (_overBudget(address, chain, [
+      ...chain.sublist(0, index),
+      fxEntryWithSettings(effect, resets),
+      ...chain.sublist(index + 1),
+    ])) {
+      return const FxEditResult(FxEditStatus.overBudget);
+    }
+    for (final MapEntry(key: param, :value) in resets.entries) {
+      final result = _writeParameter(address, index, param, value);
+      if (result.status != FxEditStatus.applied) return result;
+    }
+    return const FxEditResult(FxEditStatus.applied);
+  }
+
+  FxEditResult _writeParameter(
+    FxAddress address,
+    int index,
+    int parameter,
+    double value,
+  ) {
     final result = switch (address.stage) {
       FxStage.input => _repository.setMonitorEffectParam(
         input: address.index,

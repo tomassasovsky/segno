@@ -1398,6 +1398,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                               at: 0,
                             ), swapping: closeUp),
                             onCopy: () => setState(() => _copying = !_copying),
+                            onReset: () => _edits.reset(
+                              closeUp.home,
+                              closeUp.id,
+                              closeUp.fx,
+                            ),
                             onRemove: () {
                               _leaveCloseUp();
                               unawaited(

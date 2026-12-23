@@ -5,12 +5,10 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/common/encoder_intents.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
-import 'package:segno/looper/view/sound/board/board_controls.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -491,14 +489,11 @@ void main() {
         await tester.tap(key('board_reset'));
         await sound.settle(tester);
         final reset = now().params;
-        for (final control in boardControls(
-          tester.element(key('board_reset')).l10n,
-          now(),
-        )) {
+        for (final param in fxEntryControls(now()).params) {
           expect(
-            reset[control.index],
-            moreOrLessEquals(comes[control.index], epsilon: 0.001),
-            reason: control.label,
+            reset[param],
+            moreOrLessEquals(comes[param], epsilon: 0.001),
+            reason: '$param',
           );
         }
         expect(reset, isNot(changed));
