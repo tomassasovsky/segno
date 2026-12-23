@@ -50,7 +50,7 @@ enum PedalLedState {
   /// Bank: bank B, or a later Tuner page.
   laterBank,
 
-  /// Custom mode: the pedal's assigned function is active.
+  /// Custom mode: the pedal has a function, and one that can be off is on.
   lit,
 
   /// The pedal is held. Every press lights its pedal at once, MODE included.
@@ -81,7 +81,7 @@ const PedalColor ledCustomMode = PedalColor(244, 114, 182);
 /// Sessions and Tuner share one colour.
 const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
-/// The selected track, the press flash, and MODE in Tracks.
+/// The selected track, and the press flash.
 const PedalColor ledWhite = PedalColor.defaultColor;
 
 /// One of the pedals' lights Setup › Pedal lights colours: one colour per
@@ -119,10 +119,10 @@ enum PedalLight {
       };
 }
 
-/// The colour MODE lights in while [mode] is on, as the top band names it
-/// (`FootRules`, Mode colours).
+/// The colour MODE lights in while [mode] is on: red in Tracks, and in a foot
+/// mode the colour the top band names it in (`FootRules`, Mode colours).
 PedalColor pedalModeColour(InteractionMode mode) => switch (mode) {
-  InteractionMode.record => ledWhite,
+  InteractionMode.record => ledRed,
   InteractionMode.mute => ledGreen,
   InteractionMode.mixer => ledMixerMode,
   InteractionMode.fx => ledFxMode,

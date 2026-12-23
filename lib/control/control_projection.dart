@@ -11,6 +11,7 @@ library;
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
@@ -127,7 +128,7 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// to start ([queuedSongTrack]), which reads green for a waiting Play and
 /// red for a waiting Record (its pill fills) even on the cursor. FX mode:
 /// blue = the track's Track-stage chain is engaged. Custom mode: blue = the
-/// assigned function is active, based on its current target/contact state.
+/// pedal has a function, and one that can be off is on.
 ///
 /// The FX-mode reading costs ZERO new wire bytes (R8): the same `trackLeds`
 /// enum-index byte carries a different meaning per mode, so the firmware
@@ -252,7 +253,6 @@ PedalStateFrame projectFrame(
   Set<PedalButton> sessionHeld = const {},
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
-  Set<PedalButton> pressBlink = const {},
   Set<PedalButton> clearFilling = const {},
   bool overdubRed = false,
 }) {
@@ -304,39 +304,6 @@ PedalStateFrame projectFrame(
     pressed: pressed,
     clearFilling: clearFilling,
   );
-  // The pressed colour does not show on a pedal already lit in it (white by
-  // default: All white, MODE in Tracks). There a press blinks dark for
-  // [pressBlink]'s short while, then the pedal shows its own colour again
-  // while it is held. Every other pedal, lit or dark, flashes in the pressed
-  // colour.
-  final unpressed = pressed.isEmpty
-      ? lights
-      : projectPedalLights(
-          looper,
-          overlay,
-          leds,
-          global: global,
-          performanceArmed: performanceArmed,
-          physicalCustomStates: physicalCustomStates,
-          tunerStates: tunerStates,
-          sessionStates: sessionStates,
-          sessionHeld: onSessions ? sessionHeld : const {},
-          boundSwitches: boundSwitches,
-        );
-  PedalColor? pressedColour(PedalButton button) {
-    if (!pressed.contains(button) ||
-        clearFilling.contains(button) ||
-        lights[button.index] != PedalLedState.pressed) {
-      return null;
-    }
-    final before = unpressed[button.index];
-    if (before == null) return null;
-    final own = _colorOf(overlay, button, before, overdubRed: overdubRed);
-    final flash = overlay.pedalSetup.leds.of(PedalLight.pressed);
-    if (!hidesPressFlash(own, flash)) return null;
-    return pressBlink.contains(button) ? ledDark : own;
-  }
-
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
     if (lights[button.index] != null) activeButtonMask |= 1 << button.index;
@@ -391,13 +358,7 @@ PedalStateFrame projectFrame(
     masterGain: masterGain,
     pedalColors: [
       for (final button in PedalButton.values)
-        pressedColour(button) ??
-            _colorOf(
-              overlay,
-              button,
-              lights[button.index],
-              overdubRed: overdubRed,
-            ),
+        _colorOf(overlay, button, lights[button.index], overdubRed: overdubRed),
     ],
     activeButtonMask: activeButtonMask,
     queuedButton: fill.button,
@@ -540,8 +501,16 @@ List<PedalLedState?> projectPedalLights(
     // Slot-less pedals on the hold-less performance surfaces light only
     // while held.
     _ when _slotless(mode, button) => null,
+    // Record / Play shows the loop wherever Custom puts it, as in Tracks.
     _ when mode == InteractionMode.custom =>
-      (physicalCustomStates[button] ?? false) ? PedalLedState.lit : null,
+      !(physicalCustomStates[button] ?? false)
+          ? null
+          : overlay.pedalSetup
+                    .customFor(button, bank: overlay.activeBank)
+                    .press ==
+                const CommandAction(ControlCommand.recordPlay)
+          ? loopState()
+          : PedalLedState.lit,
     // FX mode (#1229): Clear lights only for what its binding drives, as
     // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
     // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
@@ -606,13 +575,5 @@ bool _slotless(InteractionMode mode, PedalButton button) => switch (mode) {
   _ => false,
 };
 
-/// A dark pedal's colour, and the one a press blinks to on a pedal already
-/// lit in the pressed colour.
+/// A dark pedal's colour.
 const PedalColor ledDark = PedalColor(0, 0, 0);
-
-/// Whether a flash in [pressed] would not show on a pedal lit in [colour]:
-/// the two read as the same colour on an LED.
-bool hidesPressFlash(PedalColor colour, PedalColor pressed) =>
-    (colour.r - pressed.r).abs() < 0x20 &&
-    (colour.g - pressed.g).abs() < 0x20 &&
-    (colour.b - pressed.b).abs() < 0x20;

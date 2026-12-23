@@ -72,7 +72,7 @@ void main() {
             ),
           ).colorFor(PedalButton.mode),
           switch (mode) {
-            InteractionMode.record => ledWhite,
+            InteractionMode.record => ledRed,
             InteractionMode.mute => ledGreen,
             InteractionMode.mixer => ledMixerMode,
             InteractionMode.fx => ledFxMode,
@@ -112,7 +112,7 @@ void main() {
       expect(frame.colorFor(PedalButton.track2), ledWhite);
       expect(frame.colorFor(PedalButton.track3), ledAmber);
       expect(frame.colorFor(PedalButton.recPlay), ledRed);
-      expect(frame.colorFor(PedalButton.mode), ledWhite);
+      expect(frame.colorFor(PedalButton.mode), ledRed);
 
       final edited = projectFrame(
         looper,
@@ -128,7 +128,7 @@ void main() {
       expect(edited.colorFor(PedalButton.recPlay), _magenta);
       expect(edited.colorFor(PedalButton.track2), ledGreen);
       expect(edited.colorFor(PedalButton.track3), ledAmber);
-      expect(edited.colorFor(PedalButton.mode), ledWhite);
+      expect(edited.colorFor(PedalButton.mode), ledRed);
     });
 
     test('Rec/Play: recording, playing, idle while armed, dark idle', () {
@@ -184,20 +184,14 @@ void main() {
       ),
     );
 
-    test('a pedal lit white blinks dark, then shows its white while '
-        'held', () {
-      const held = {PedalButton.track1};
-      final blink = projectFrame(
+    test('a pedal lit white stays white: a press never darkens it', () {
+      final frame = projectFrame(
         looper,
         allWhite,
-        pressed: held,
-        pressBlink: held,
+        pressed: const {PedalButton.track1},
       );
-      // Still lit, in no colour: the board shows it off.
-      expect(blink.isLit(PedalButton.track1), isTrue);
-      expect(blink.colorFor(PedalButton.track1), ledDark);
-      final after = projectFrame(looper, allWhite, pressed: held);
-      expect(after.colorFor(PedalButton.track1), PedalColours.white);
+      expect(frame.isLit(PedalButton.track1), isTrue);
+      expect(frame.colorFor(PedalButton.track1), ledWhite);
     });
 
     test('a pedal lit in another colour flashes white', () {
@@ -206,38 +200,26 @@ void main() {
         looper,
         const ControlState(mode: InteractionMode.mute),
         pressed: held,
-        pressBlink: held,
       );
       expect(frame.colorFor(PedalButton.track1), ledWhite);
     });
 
     test('a dark pedal flashes white, under All white too', () {
       const held = {PedalButton.track2};
-      final frame = projectFrame(
-        looper,
-        allWhite,
-        pressed: held,
-        pressBlink: held,
-      );
+      final frame = projectFrame(looper, allWhite, pressed: held);
       expect(frame.isLit(PedalButton.track2), isTrue);
       expect(frame.colorFor(PedalButton.track2), ledWhite);
     });
 
-    test('MODE, white in Tracks, blinks dark when pressed', () {
-      const held = {PedalButton.mode};
+    test('MODE, red in Tracks, flashes white when pressed', () {
       const tracks = ControlState();
-      expect(projectFrame(looper, tracks).colorFor(PedalButton.mode), ledWhite);
+      expect(projectFrame(looper, tracks).colorFor(PedalButton.mode), ledRed);
       expect(
         projectFrame(
           looper,
           tracks,
-          pressed: held,
-          pressBlink: held,
+          pressed: const {PedalButton.mode},
         ).colorFor(PedalButton.mode),
-        ledDark,
-      );
-      expect(
-        projectFrame(looper, tracks, pressed: held).colorFor(PedalButton.mode),
         ledWhite,
       );
     });
