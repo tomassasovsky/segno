@@ -1250,7 +1250,7 @@ class SessionRepository {
   /// directory, where saves carry it over. A file that is whole already is
   /// left alone.
   ///
-  /// No copy on a drive is begun once [stopped] says so (the drive is being
+  /// A copy is not begun once [stopped] says so of it (its drive is being
   /// ejected).
   ///
   /// Throws [SessionCopyLost] naming the recording whose copy is no longer
@@ -1260,7 +1260,7 @@ class SessionRepository {
   Future<void> repairAudio(
     SessionId id,
     Map<AudioToRepair, AudioCopy> copies, {
-    bool Function()? stopped,
+    bool Function(AudioCopy copy)? stopped,
   }) async {
     _requireId(id);
     final path = _locate(await _rootPath(), id);
@@ -1285,9 +1285,7 @@ class SessionRepository {
         final identity = recording.identity!;
         for (final file in recording.files) {
           if (await holdsAudio(_storageIo, '$path/$file', identity)) continue;
-          if (copy.onDrive && (stopped?.call() ?? false)) {
-            throw SessionCopyLost(recording);
-          }
+          if (stopped?.call(copy) ?? false) throw SessionCopyLost(recording);
           final part = File('$path/$audioFolder/.${ready.length}.part');
           ready.add((part, '$path/$file'));
           final source = File(copy.path);

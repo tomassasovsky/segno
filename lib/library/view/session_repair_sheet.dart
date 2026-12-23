@@ -47,12 +47,19 @@ class SessionRepairSheet extends StatelessWidget {
   /// The session's name.
   final String name;
 
+  /// Closes this sheet, whatever opened over it meanwhile.
+  static void _close(BuildContext context) {
+    final route = ModalRoute.of(context)!;
+    final navigator = Navigator.of(context);
+    route.isCurrent ? navigator.pop(true) : navigator.removeRoute(route, true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SessionRepairCubit>();
     return BlocConsumer<SessionRepairCubit, SessionRepairState>(
       listenWhen: (previous, current) => !previous.repaired && current.repaired,
-      listener: (context, _) => Navigator.of(context).pop(true),
+      listener: (context, _) => _close(context),
       builder: (context, state) => PopScope(
         // While the copies are written nothing closes the sheet: the session
         // would not open after they land.

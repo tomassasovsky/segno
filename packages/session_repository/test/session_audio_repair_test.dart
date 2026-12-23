@@ -450,7 +450,7 @@ void main() {
         isEmpty,
       );
       await expectLater(
-        repo.repairAudio('s-a', {recording: copy}, stopped: () => true),
+        repo.repairAudio('s-a', {recording: copy}, stopped: (_) => true),
         throwsA(isA<SessionCopyLost>()),
       );
     });

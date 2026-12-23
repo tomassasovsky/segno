@@ -226,6 +226,52 @@ void main() {
     expect(drive.reads, isEmpty);
   });
 
+  test('a repair holds only the drives it copies from, and a drive lost '
+      'during it takes all its copies', () async {
+    const other = AudioCopy(
+      path: '/usb/Segno/Sessions/s-c/audio/a.wav',
+      sessionName: null,
+      onDrive: true,
+    );
+    bool Function(AudioCopy)? stopped;
+    var written = Completer<void>();
+    when(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    ).thenAnswer((call) {
+      stopped = call.namedArguments[#stopped] as bool Function(AudioCopy);
+      return written.future;
+    });
+    final cubit = build();
+    addTearDown(cubit.close);
+    await cubit.find(missing);
+    cubit.choose(internalCopy);
+    await cubit.find(damaged);
+    cubit.choose(internalCopy);
+    final internal = cubit.repair();
+    expect(drive.reads, isEmpty);
+    expect(stopped!(internalCopy), isFalse);
+    written.completeError(const FileSystemException('full'));
+    await internal;
+
+    await cubit.find(missing);
+    cubit.choose(other);
+    await cubit.find(damaged);
+    cubit.choose(usbCopy);
+    written = Completer();
+    final fromDrive = cubit.repair();
+    expect(stopped!(usbCopy), isFalse);
+    drive.reads.single.requestStop();
+    expect(stopped!(usbCopy), isTrue);
+    drive
+      ..present = false
+      ..announce();
+    await pumpEventQueue();
+    written.completeError(SessionCopyLost(missing));
+    await fromDrive;
+    expect(cubit.state.chosen, isEmpty);
+    expect(cubit.state.failure, SessionRepairFailure.copyGone);
+  });
+
   test('a drive that leaves takes its chosen copies with it, and one that '
       'comes is searched', () async {
     final cubit = build();
@@ -233,11 +279,18 @@ void main() {
     await chooseBoth(cubit);
     await cubit.find(damaged);
     clearInteractions(sessions);
+    final states = <SessionRepairState>[];
+    final sub = cubit.stream.listen(states.add);
+    addTearDown(sub.cancel);
 
     drive
       ..present = false
       ..announce();
     await pumpEventQueue();
+    expect(
+      states.where((s) => s.finding != null && s.copies == null),
+      isNotEmpty,
+    );
     expect(cubit.state.chosen, {missing: internalCopy});
     verify(() => sessions.findCopies(damaged, stopped: any(named: 'stopped')))
         .called(1);

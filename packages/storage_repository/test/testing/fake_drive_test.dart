@@ -114,6 +114,16 @@ void main() {
     expect(drive.files, ['a.wav']);
   });
 
+  test('lists a read that gives way until it is released (SEG-58)', () {
+    final read = drive.beginYieldingRead(
+      drive.generation,
+      ReadPurpose.audioCopy,
+    );
+    expect(drive.reads, [read]);
+    read!.release();
+    expect(drive.reads, isEmpty);
+  });
+
   test('what it does not fake throws', () {
     expect(() => drive.dispose(), throwsUnimplementedError);
   });

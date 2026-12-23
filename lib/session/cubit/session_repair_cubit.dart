@@ -65,7 +65,17 @@ class SessionRepairCubit({
     var chosen = state.chosen;
     try {
       await _reading(
-        (_, stopped) => _sessions.repairAudio(_id, chosen, stopped: stopped),
+        (drives) => _sessions.repairAudio(
+          _id,
+          chosen,
+          // A drive that could not be held is leaving, or gone.
+          stopped: (copy) =>
+              copy.onDrive &&
+              !drives.entries.any(
+                (d) => _isOn(d.key, copy) && !d.value.isStopRequested,
+              ),
+        ),
+        wanted: (mount) => chosen.values.any((copy) => _isOn(mount, copy)),
       );
     } on SessionCopyLost catch (lost) {
       failure = SessionRepairFailure.copyGone;
@@ -76,6 +86,7 @@ class SessionRepairCubit({
       failure = SessionRepairFailure.failed;
     }
     if (isClosed) return;
+    if (failure != null) chosen = _stillThere(chosen, _storage.current);
     emit(
       state.copyWith(
         repairing: false,
@@ -91,12 +102,16 @@ class SessionRepairCubit({
     List<AudioCopy> copies;
     try {
       copies = await _reading(
-        (mounts, stopped) => _sessions.findCopies(
+        (drives) => _sessions.findCopies(
           recording,
           backups: [
-            for (final mount in mounts) '$mount/${AudioExportFolders.sessions}',
+            for (final mount in drives.keys)
+              '$mount/${AudioExportFolders.sessions}',
           ],
-          stopped: () => isClosed || search != _search || stopped(),
+          stopped: () =>
+              isClosed ||
+              search != _search ||
+              drives.values.any((read) => read.isStopRequested),
         ),
       );
     } on Object {
@@ -106,56 +121,61 @@ class SessionRepairCubit({
     emit(state.copyWith(copies: () => copies));
   }
 
-  /// Runs [body] with the mounts of the drives it may read, each held for a
-  /// read that gives way to its eject: `stopped` says when one was asked for.
+  /// Runs [body] with the drives it may read by their mounts, each held for a
+  /// read that gives way to its eject. Only those [wanted], when given.
   Future<T> _reading<T>(
-    Future<T> Function(List<String> mounts, bool Function() stopped) body,
-  ) async {
-    final reads = <YieldingRead>[];
-    final mounts = <String>[];
+    Future<T> Function(Map<String, YieldingRead> drives) body, {
+    bool Function(String mount)? wanted,
+  }) async {
+    final drives = <String, YieldingRead>{};
     for (final volume in _storage.current) {
       final mount = volume.mountPoint;
       if (!volume.readable || mount == null) continue;
+      if (wanted != null && !wanted(mount)) continue;
       final read = _storage.beginYieldingRead(
         volume.generation,
         ReadPurpose.audioCopy,
       );
-      if (read == null) continue;
-      reads.add(read);
-      mounts.add(mount);
+      if (read != null) drives[mount] = read;
     }
     try {
-      return await body(mounts, () => reads.any((r) => r.isStopRequested));
+      return await body(drives);
     } finally {
-      for (final read in reads) {
+      for (final read in drives.values) {
         read.release();
       }
     }
   }
 
+  static bool _isOn(String mount, AudioCopy copy) =>
+      copy.onDrive && copy.path.startsWith('$mount/');
+
   /// A copy on a drive that left is no longer chosen, and one being looked
   /// for may have come.
   void _onVolumes(List<RemovableVolume> volumes) {
-    // The copy under way says itself what it lost.
+    // The copy under way looks at the drives itself when it ends.
     if (state.repairing) return;
-    final mounts = _mounts(volumes);
-    final chosen = {
-      for (final MapEntry(key: recording, value: copy) in state.chosen.entries)
-        if (!copy.onDrive || mounts.any((m) => copy.path.startsWith('$m/')))
-          recording: copy,
-    };
+    final chosen = _stillThere(state.chosen, volumes);
     if (chosen.length != state.chosen.length) {
       emit(
         state.copyWith(chosen: chosen, failure: SessionRepairFailure.copyGone),
       );
     }
-    if (state.finding case final recording?) unawaited(_look(recording));
+    if (state.finding case final recording?) {
+      emit(state.copyWith(copies: () => null, failure: state.failure));
+      unawaited(_look(recording));
+    }
   }
 
-  static List<String> _mounts(List<RemovableVolume> volumes) => [
-    for (final volume in volumes)
-      if (volume.readable) ?volume.mountPoint,
-  ];
+  static Map<AudioToRepair, AudioCopy> _stillThere(
+    Map<AudioToRepair, AudioCopy> chosen,
+    List<RemovableVolume> volumes,
+  ) => {
+    for (final MapEntry(key: recording, value: copy) in chosen.entries)
+      if (!copy.onDrive ||
+          volumes.any((v) => v.readable && _isOn(v.mountPoint!, copy)))
+        recording: copy,
+  };
 
   @override
   Future<void> close() async {

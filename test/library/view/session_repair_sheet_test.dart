@@ -142,6 +142,28 @@ void main() {
     expect(find.byKey(const Key('session_repair_find_0')), findsNothing);
   });
 
+  testWidgets('a page opened over it while the copies are written stays', (
+    tester,
+  ) async {
+    final written = Completer<void>();
+    when(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    ).thenAnswer((_) => written.future);
+    await openSheet(tester, recordings: [repairRecordings.first]);
+    await tap(tester, 'session_repair_find_0');
+    await tap(tester, 'session_repair_use_0');
+    await tap(tester, 'session_repair_open');
+    Navigator.of(tester.element(find.byType(SessionRepairSheet)))
+        .push(MaterialPageRoute<void>(builder: (_) => const Text('settings')));
+    await tester.pumpAndSettle();
+
+    written.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('settings'), findsOneWidget);
+    expect(find.byType(SessionRepairSheet, skipOffstage: false), findsNothing);
+    expect(repaired, isTrue);
+  });
+
   testWidgets('nothing closes it while the copies are written, and a failure '
       'is said in it', (tester) async {
     final written = Completer<void>();
