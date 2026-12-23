@@ -53,6 +53,16 @@ class LibraryBackingCubit({
           session.id,
         ),
       };
+      // An opening session replaces the backing files.
+      final opening = _guards.active.where(
+        (o) => o.kind == GuardKind.sessionApply,
+      );
+      if (opening.isNotEmpty) {
+        throw GuardRefused(
+          wants: GuardKind.sessionWrite,
+          blockers: opening.toList(),
+        );
+      }
       // Held until the file is loaded: its rename or delete waits, and so
       // does opening another session, whose backing it would join.
       guard = _guards.enter(
@@ -87,27 +97,34 @@ class LibraryBackingCubit({
     required bool replace,
   }) async {
     final failures = _player.state.failureCount;
-    switch (await _player.useAsBacking(asset, confirmed: replace)) {
-      case UseAsBackingOutcome.loaded:
-        return LibraryBackingDone(key, loaded: true);
-      case UseAsBackingOutcome.needsConfirm:
-        // Another file began to play during the copy; it is left alone.
-        await _player.addToPrepared(asset);
-        return LibraryBackingDone(key, loaded: false);
-      case UseAsBackingOutcome.refused:
-        final now = _player.state;
-        return LibraryBackingFailed(
-          key,
-          now.failureCount == failures
-              ? BackingFailureReason.busy
-              : now.failure!.reason,
-          added: true,
-        );
+    final outcome = await _player.useAsBacking(asset, confirmed: replace);
+    if (outcome == UseAsBackingOutcome.needsConfirm) {
+      // A file began to play during the copy; it is left alone.
+      await _player.addToPrepared(asset);
     }
+    final now = _player.state;
+    if (outcome == UseAsBackingOutcome.refused &&
+        now.failureCount != failures) {
+      return LibraryBackingFailed(key, now.failure!.reason, added: true);
+    }
+    // Play on it while it loads takes the load over.
+    return LibraryBackingDone(
+      key,
+      loaded:
+          outcome == UseAsBackingOutcome.loaded ||
+          now.loaded?.digest == asset.digest ||
+          now.player.loading == asset.digest,
+    );
   }
 
-  /// Drops what the last one said, when the selection moves on.
-  void dismiss() {
-    if (state is! LibraryBackingRunning) emit(const LibraryBackingIdle());
+  /// Drops how the last one ended when it was [key]'s, as the selection
+  /// leaves that file. One that ended while another was selected stays to be
+  /// read.
+  void dismiss(String? key) {
+    final ended = switch (state) {
+      LibraryBackingDone(:final key) || LibraryBackingFailed(:final key) => key,
+      _ => null,
+    };
+    if (ended != null && ended == key) emit(const LibraryBackingIdle());
   }
 }

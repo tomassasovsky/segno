@@ -723,6 +723,27 @@ void main() {
     expect(find.text(l10n.libraryBackingLoaded), findsNothing);
   });
 
+  testWidgets('how Use as backing ended waits for its file to be selected '
+      'again', (tester) async {
+    final copy = Completer<BackingAsset>();
+    await openAudio(
+      tester,
+      backing: mockBackingPlayer(import: () => copy.future),
+    );
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    copy.completeError(const BackingFailure(BackingFailureReason.storage));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingNotCopied), findsNothing);
+
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingNotCopied), findsOneWidget);
+  });
+
   testWidgets('Use as backing asks before it stops a playing file', (
     tester,
   ) async {
@@ -762,7 +783,7 @@ void main() {
       find.text(l10n.libraryBackingAdding('Evening loop')),
       findsOneWidget,
     );
-    for (final key in ['use_as_backing', 'rename', 'delete']) {
+    for (final key in ['use_as_backing', 'rename', 'daw_project', 'delete']) {
       expect(
         tester.widget<SetupButton>(find.byKey(Key('library_audio_$key'))).onTap,
         isNull,

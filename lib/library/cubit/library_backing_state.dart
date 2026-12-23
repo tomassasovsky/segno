@@ -5,6 +5,9 @@ sealed class LibraryBackingState extends Equatable {
   /// Creates a [LibraryBackingState].
   const new();
 
+  /// Whether the file [item] is being added, so nothing else may change it.
+  bool holds(String item) => false;
+
   @override
   List<Object?> get props => [];
 }
@@ -27,6 +30,9 @@ final class LibraryBackingRunning extends LibraryBackingState {
   final String name;
 
   @override
+  bool holds(String item) => item == key;
+
+  @override
   List<Object?> get props => [key, name];
 }
 
@@ -38,7 +44,7 @@ final class LibraryBackingDone extends LibraryBackingState {
   /// The item's key.
   final String key;
 
-  /// Whether it is loaded; false when another file plays.
+  /// Whether it is loaded; false when something else took the player.
   final bool loaded;
 
   @override

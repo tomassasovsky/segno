@@ -36,6 +36,9 @@ class LibraryAudioTab extends StatefulWidget {
 }
 
 class _LibraryAudioTabState extends State<LibraryAudioTab> {
+  /// The file the side showed last.
+  String? _shown;
+
   @override
   void initState() {
     super.initState();
@@ -43,7 +46,9 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
     // Audio shows again.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final export = context.read<LibraryAudioCubit>().state.export;
+      final audio = context.read<LibraryAudioCubit>().state;
+      _shown = audio.selectedKey;
+      final export = audio.export;
       if (export != null) unawaited(askLibraryExport(context, export));
     });
   }
@@ -54,7 +59,10 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
       BlocListener<LibraryAudioCubit, LibraryAudioState>(
         listenWhen: (previous, current) =>
             previous.selectedKey != current.selectedKey,
-        listener: (context, _) => context.read<LibraryBackingCubit>().dismiss(),
+        listener: (context, state) {
+          context.read<LibraryBackingCubit>().dismiss(_shown);
+          _shown = state.selectedKey;
+        },
       ),
       BlocListener<LibraryAudioCubit, LibraryAudioState>(
         listenWhen: (previous, current) =>
@@ -706,6 +714,9 @@ class LibraryAudioFoot extends StatelessWidget {
     final state = context.watch<LibraryAudioCubit>().state;
     final export = state.selectedExport;
     final busy = state.otherRunning != null;
+    final adding = context.select<LibraryBackingCubit, bool>(
+      (c) => c.state.holds(item.key),
+    );
     final (key, status, side) = switch (export) {
       LibraryExportRunning() => (
         'copying',
@@ -732,7 +743,9 @@ class LibraryAudioFoot extends StatelessWidget {
         ),
         LibraryAudioSideActions(
           item: item,
-          onDawProject: busy ? null : () => unawaited(cubit.writeProject()),
+          onDawProject: busy || adding
+              ? null
+              : () => unawaited(cubit.writeProject()),
           onCopyStems: busy
               ? null
               : () => _copy(context, LibraryAudioExportKind.stems),
@@ -847,8 +860,11 @@ class LibraryAudioUseActions extends StatelessWidget {
     final held = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
     );
-    final adding = context.select<LibraryBackingCubit, bool>(
+    final running = context.select<LibraryBackingCubit, bool>(
       (c) => c.state is LibraryBackingRunning,
+    );
+    final adding = context.select<LibraryBackingCubit, bool>(
+      (c) => c.state.holds(item.key),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -858,7 +874,7 @@ class LibraryAudioUseActions extends StatelessWidget {
           SetupButton(
             key: const Key('library_audio_use_as_backing'),
             label: l10n.libraryUseAsBacking,
-            onTap: held || adding
+            onTap: held || running
                 ? null
                 : () => unawaited(_useAsBacking(context)),
           ),
@@ -1006,7 +1022,7 @@ class LibraryAudioSideActions extends StatelessWidget {
       (c) => c.state.deleteBlockedBy != null,
     );
     final adding = context.select<LibraryBackingCubit, bool>(
-      (c) => c.state is LibraryBackingRunning,
+      (c) => c.state.holds(item.key),
     );
     return Row(
       children: switch (item) {

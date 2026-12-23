@@ -6395,13 +6395,13 @@
             }
         }
     },
-    "libraryBackingLoaded": "Loaded in Backing, stopped.",
+    "libraryBackingLoaded": "Loaded in Backing.",
     "@libraryBackingLoaded": {
         "description": "Library > Audio: Use as backing is done."
     },
-    "libraryBackingAdded": "Added to Backing. Another file is playing.",
+    "libraryBackingAdded": "Added to Backing, not loaded.",
     "@libraryBackingAdded": {
-        "description": "Library > Audio: another backing file began to play meanwhile, so this one is not loaded."
+        "description": "Library > Audio: something else took the backing player meanwhile, so this file is not loaded."
     },
     "libraryBackingAddedNoDevice": "Added to Backing, but not loaded: no audio interface is running.",
     "@libraryBackingAddedNoDevice": {

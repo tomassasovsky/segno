@@ -193,8 +193,67 @@ void main() {
   });
 
   test('dismiss drops how the last one ended', () async {
-    await cubit.use(take('Evening loop'));
-    cubit.dismiss();
+    final item = take('Evening loop');
+    await cubit.use(item);
+    cubit.dismiss('another');
+    expect(cubit.state, LibraryBackingDone(item.key, loaded: true));
+    cubit.dismiss(item.key);
     expect(cubit.state, const LibraryBackingIdle());
+  });
+
+  test('Play on it while it loads is not a failure', () async {
+    final item = take('Evening loop');
+    final gate = Completer<void>();
+    final decoding = Completer<void>();
+    f.decoder.beforeDecode = () {
+      if (!decoding.isCompleted) decoding.complete();
+      return gate.future;
+    };
+    final using = cubit.use(item);
+    await decoding.future;
+    final playing = f.player.play();
+    gate.complete();
+    await Future.wait([using, playing]);
+
+    expect(cubit.state, LibraryBackingDone(item.key, loaded: true));
+    expect(f.player.state.player.playing, isTrue);
+  });
+
+  test('a file that begins to play during the load goes on', () async {
+    await cubit.use(take('First'));
+    final gate = Completer<void>();
+    final decoding = Completer<void>();
+    f.decoder.beforeDecode = () {
+      if (!decoding.isCompleted) decoding.complete();
+      return gate.future;
+    };
+    final second = take('Second');
+    final using = cubit.use(second);
+    await decoding.future;
+    f.repository.play();
+    gate.complete();
+    await using;
+
+    expect(cubit.state, LibraryBackingDone(second.key, loaded: false));
+    expect(f.player.state.loaded?.name, 'First.wav');
+    expect(f.player.state.player.playing, isTrue);
+    expect(f.player.state.prepared, hasLength(2));
+  });
+
+  test('it is refused while a session opens', () async {
+    guards.enter(
+      GuardKind.sessionApply,
+      const GuardScope.internal(),
+      purpose: 'opening',
+    );
+    final item = take('Evening loop');
+
+    await cubit.use(item);
+
+    expect(
+      cubit.state,
+      LibraryBackingFailed(item.key, BackingFailureReason.busy),
+    );
+    expect(f.player.state.prepared, isEmpty);
   });
 }
