@@ -1915,11 +1915,15 @@ class ControlCubit({
     InteractionMode.sessions => _tracksMode,
   });
 
-  /// Leaves the current mode for the player's Record or Mute, whichever they
-  /// were in last (SEG-148). Mute itself leaves to Record.
-  void exitMode() => setMode(
-    state.mode == InteractionMode.mute ? InteractionMode.record : _tracksMode,
-  );
+  /// Leaves the current mode, as its MODE pedal does: for the player's Record
+  /// or Mute, whichever they were in last (SEG-148). Mute itself leaves to
+  /// Record, and FX and Sessions to the mode they were entered from.
+  void exitMode() => setMode(switch (state.mode) {
+    InteractionMode.mute => InteractionMode.record,
+    InteractionMode.fx => _fxReturn,
+    InteractionMode.sessions => _sessionsReturn,
+    _ => _tracksMode,
+  });
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
   /// leaves both the current gestures and the confirmed setup untouched.
@@ -2084,8 +2088,9 @@ class ControlCubit({
   /// (nothing has been captured yet). Overdubs are out of scope: bounded and
   /// cycling, they ride on under FX exactly as under Mute.
   ///
-  /// Any mode entry clears the stored mute-mode intent (the invalidation
-  /// table) and opens on the mode's own bank ([ControlState.entering]).
+  /// Entering Record or FX clears the stored mute-mode intent (the
+  /// invalidation table), and any entry opens on the mode's own bank
+  /// ([ControlState.entering]).
   void setMode(InteractionMode next) {
     if (next == state.mode) return;
     _surfaceVisit = Object();
@@ -2099,6 +2104,10 @@ class ControlCubit({
         _tracksMode = next;
         emit(state.entering(next));
       case InteractionMode.mute:
+        // On the way back from another mode, a stopped rig keeps the tracks
+        // the player left on.
+        final latched = isParked(_l) && state.parkedResume.isNotEmpty;
+        final returning = _tracksMode == next;
         _tracksMode = next;
         emit(
           state
@@ -2107,10 +2116,10 @@ class ControlCubit({
                 // Song plays one section: Rec/Play resumes the one that plays
                 // now (or the one a Stop latched), not every section with a
                 // take.
-                parkedResume: _l.transport.looperMode == LooperMode.song
-                    ? (isParked(_l) && state.parkedResume.isNotEmpty
-                          ? state.parkedResume
-                          : _running())
+                parkedResume:
+                    _l.transport.looperMode == LooperMode.song ||
+                        returning && latched
+                    ? (latched ? state.parkedResume : _running())
                     // Band resumes its primary plus one section (#1323).
                     : _oneSection({
                         for (final track in _tracks)
@@ -3005,7 +3014,7 @@ class ControlCubit({
   void activateFootFxPedal(PedalButton button, {bool hold = false}) {
     if (state.mode != InteractionMode.fx || isClosed || _takeLocked()) return;
     if (button == PedalButton.mode) {
-      setMode(_fxReturn);
+      exitMode();
       return;
     }
     if (button == PedalButton.bank) {
@@ -3591,7 +3600,7 @@ class ControlCubit({
       // MODE is the FX face's Exit (pen 10/03), back to the mode FX was
       // entered from, on contact and with no hold (#1229).
       if (button == PedalButton.mode) {
-        setMode(_fxReturn);
+        exitMode();
         return;
       }
       final binding = state.bindings.lookup(button, bank: state.activeBank);
@@ -4430,28 +4439,10 @@ class ControlCubit({
   }
 
   /// Enters [mode], or leaves it when it is the current one.
-  void _enterPedalMode(InteractionMode mode) {
-    if (state.mode != mode) return setMode(mode);
-    switch (mode) {
-      case InteractionMode.fx:
-        setMode(_fxReturn);
-      case InteractionMode.sessions:
-        _leaveSessions();
-      case InteractionMode.record:
-        break;
-      case InteractionMode.mute ||
-          InteractionMode.custom ||
-          InteractionMode.mixer ||
-          InteractionMode.fade ||
-          InteractionMode.reverse ||
-          InteractionMode.speed ||
-          InteractionMode.peel ||
-          InteractionMode.tuner ||
-          InteractionMode.multiply ||
-          InteractionMode.divide:
-        exitMode();
-    }
-  }
+  void _enterPedalMode(InteractionMode mode) =>
+      state.mode == mode && mode != InteractionMode.record
+      ? exitMode()
+      : setMode(mode);
 
   /// Keeps physical performance arm/disarm reachable while the accepted
   /// Custom Bank action is not yet available. A Hold retires the page tap.
@@ -5056,6 +5047,12 @@ class ControlCubit({
       // Another session's rig: nothing the last one's controls held stays.
       _instrumentSession = _looper.sessionRevision;
       _letGoInstruments((_) => true);
+      // An empty rig has nothing for Mute to bring back: the mode a New
+      // session was asked from leaves for Record, ready for a first take.
+      if (state.mode != InteractionMode.mute &&
+          !looperState.tracks.any((track) => track.hasContent)) {
+        _tracksMode = InteractionMode.record;
+      }
     }
     final ownedLifetimes = _owned.lifetimes;
     if (_ownedLifetimes != ownedLifetimes) {

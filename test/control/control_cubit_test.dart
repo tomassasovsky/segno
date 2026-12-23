@@ -945,6 +945,39 @@ void main() {
         expect(cubit.state.mode, InteractionMode.record);
       });
 
+      test("back from another mode, a stopped rig keeps the player's Mute "
+          'choice', () {
+        const stopped = [
+          Track(state: TrackState.stopped, lengthFrames: 48000),
+          Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+        ];
+        setEngine(_tracksWith(stopped));
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..trackPressed(1);
+        expect(cubit.state.parkedResume, {0});
+        cubit
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.mute);
+        expect(cubit.state.parkedResume, {0});
+        // Record starts over.
+        cubit
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.mute);
+        expect(cubit.state.parkedResume, {0, 1});
+      });
+
+      test('a New session leaves a mode entered from Mute for Record', () {
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..setMode(InteractionMode.custom);
+        when(() => looper.sessionRevision).thenReturn(99);
+        setEngine(_tracksWith(const [Track()]));
+        cubit.exitMode();
+        expect(cubit.state.mode, InteractionMode.record);
+      });
+
       test('entering Mute previews the whole content set as parkedResume', () {
         setEngine(
           _tracksWith(const [
