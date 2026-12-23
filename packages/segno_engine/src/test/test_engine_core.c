@@ -25682,6 +25682,46 @@ static void test_fs_rename_noreplace(void) {
   remove(other);
 }
 
+static void test_fs_link(void) {
+  printf("test_fs_link\n");
+  test_render_mkdir(perf_test_dir());
+  char from[600], to[600];
+  snprintf(from, sizeof(from), "%s/link_from.bin", perf_test_dir());
+  snprintf(to, sizeof(to), "%s/link_to.bin", perf_test_dir());
+  remove(from);
+  remove(to);
+  int32_t err = -1;
+
+  CHECK(le_fs_link(NULL, to, &err) == LE_ERR_INVALID);
+  CHECK(le_fs_link(from, "", &err) == LE_ERR_INVALID);
+  CHECK(le_fs_link(from, to, NULL) == LE_ERR_INVALID);
+  CHECK(le_fs_link(from, to, &err) == LE_ERR_DEVICE);
+  CHECK(err == ENOENT);
+
+  FILE* f = fopen(from, "wb");
+  CHECK(f != NULL);
+  if (f == NULL) return;
+  fputs("take", f);
+  fclose(f);
+  CHECK(le_fs_link(from, to, &err) == LE_OK);
+  CHECK(err == 0);
+  /* A taken name is refused, and stays as it was. */
+  CHECK(le_fs_link(from, to, &err) == LE_ERR_DEVICE);
+  CHECK(err == EEXIST);
+
+  /* The file stays whole under its second name once the first is gone. */
+  remove(from);
+  char got[8] = {0};
+  FILE* kept = fopen(to, "rb");
+  CHECK(kept != NULL);
+  if (kept != NULL) {
+    CHECK(fread(got, 1, sizeof(got) - 1, kept) == 4);
+    fclose(kept);
+  }
+  CHECK(strcmp(got, "take") == 0);
+  remove(to);
+}
+
 static const char* render_test_dir(const char* name) {
   static char dir[600];
   snprintf(dir, sizeof(dir), "%s/render_%s_%d", perf_test_dir(), name,
@@ -42132,6 +42172,7 @@ int main(void) {
   SHARD(test_wav_publish_syncs_the_renamed_file);
   SHARD(test_fs_sync_volume);
   SHARD(test_fs_rename_noreplace);
+  SHARD(test_fs_link);
   SHARD(test_perf_arm_requires_configure);
   SHARD(test_perf_reconfigure_while_armed_resets_cleanly);
   SHARD(test_perf_arm_rejects_no_enabled_output);

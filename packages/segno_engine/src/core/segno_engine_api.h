@@ -4525,6 +4525,20 @@ LE_EXPORT int32_t le_fs_sync_volume_errno(const char* path,
  * with *out_errno set to the OS error otherwise, EEXIST when `to` is taken. */
 LE_EXPORT int32_t le_fs_rename_noreplace(const char* from, const char* to,
                                          int32_t* out_errno);
+
+/* Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+ * file under two names, which stays while either is left. A session save
+ * takes over the unchanged recordings of the save before it this way, without
+ * writing them again (SEG-58). `to` must be free and on the same volume; make
+ * it durable with le_fs_sync_dir on its directory.
+ *
+ * Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+ * or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+ * otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+ * has no hard links. */
+LE_EXPORT int32_t le_fs_link(const char* from, const char* to,
+                             int32_t* out_errno);
+
 /* Repairs a float WAV part the engine's writer opened but never sealed (a
  * power cut or a crash), or cuts one back to a trusted length, for the
  * recording recovery (#1198) and anything else that salvages a part: keeps

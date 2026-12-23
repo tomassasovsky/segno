@@ -10,6 +10,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:wav_codec/wav_codec.dart';
 
+import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
 
 void main() {
@@ -723,8 +724,8 @@ void main() {
       final copied = await repo().read(copy.path);
       expect(copied.session.name, 'A Copy');
       expect(
-        File('${copy.path}/track0_lane0_L0.wav').readAsBytesSync(),
-        File('$dir/track0_lane0_L0.wav').readAsBytesSync(),
+        File(layerPath(copy.path)!).readAsBytesSync(),
+        File(layerPath(dir)!).readAsBytesSync(),
       );
       final names = (await repo().listSessions()).map((s) => s.name);
       expect(names, unorderedEquals(['Source', 'A Copy']));
@@ -776,15 +777,9 @@ void main() {
 
         final id = await repo().duplicateSession('s-source', 'Copy');
 
-        final wavs = Directory('${root.path}/$id')
-            .listSync()
-            .whereType<File>()
-            .map((f) => f.path.split(RegExp(r'[/\\]')).last)
-            .where((n) => n.endsWith('.wav'))
-            .toSet();
-        expect(wavs, contains('track0_lane0_L0.wav'));
-        expect(wavs, isNot(contains('track0_lane0_L1.wav')));
-        expect(wavs, isNot(contains('track0_lane0_L2.wav')));
+        final copy = '${root.path}/$id';
+        expect(File(layerPath(copy)!).existsSync(), isTrue);
+        expect(audioFiles(copy), hasLength(1));
       },
     );
 
@@ -914,7 +909,7 @@ void main() {
       expect(first.layers, 3);
       expect(first.muted, isFalse);
       expect(first.fxCount, 3);
-      expect(first.liveLayerFile, 'track0_lane0_L2.wav');
+      expect('$dir/${first.liveLayerFile}', layerPath(dir, layer: 2));
       expect(first.baseLengthFrames, 96000);
       final third = preview.tracks[1];
       expect(third.bars, 2);

@@ -3619,6 +3619,29 @@ external int le_enumerate_playback_devices(
   ffi.Pointer<ffi.Int32> count,
 );
 
+/// Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+/// file under two names, which stays while either is left. A session save
+/// takes over the unchanged recordings of the save before it this way, without
+/// writing them again (SEG-58). `to` must be free and on the same volume; make
+/// it durable with le_fs_sync_dir on its directory.
+///
+/// Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+/// or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+/// otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+/// has no hard links.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external int le_fs_link(
+  ffi.Pointer<ffi.Char> from,
+  ffi.Pointer<ffi.Char> to,
+  ffi.Pointer<ffi.Int32> out_errno,
+);
+
 /// Renames `from` to `to` (both UTF-8) only if nothing is at `to`, as one
 /// atomic step: renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL)
 /// on macOS, MoveFileExW without MOVEFILE_REPLACE_EXISTING on Windows. A copy
