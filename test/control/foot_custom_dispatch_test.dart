@@ -951,4 +951,179 @@ void main() {
       await rig.close();
     }
   });
+
+  group('the armed track, whose effects a player hears on its inputs '
+      '(SEG-125)', () {
+    late _Rig rig;
+
+    setUp(() async {
+      rig = _Rig();
+      await rig.control.load();
+      await rig.poll();
+      rig.engine.armedTrackCalls.clear();
+    });
+
+    tearDown(() => rig.close());
+
+    /// What the engine was told since the last call.
+    List<int?> told() {
+      final calls = [...rig.engine.armedTrackCalls];
+      rig.engine.armedTrackCalls.clear();
+      return calls;
+    }
+
+    Future<void> hold(PedalButton button) async {
+      rig.link.press(button, down: true);
+      await _pump(const Duration(milliseconds: 900));
+      rig.link.press(button, down: false);
+      await _pump(const Duration(milliseconds: 30));
+    }
+
+    test('is the selected track when the app starts, and follows the '
+        'selection once each', () async {
+      final fresh = _Rig();
+      addTearDown(fresh.close);
+      expect(fresh.engine.armedTrackCalls, [0]);
+
+      rig.control
+        ..selectTrack(3)
+        ..selectTrack(3)
+        ..toggleBank();
+      expect(told(), [3]);
+    });
+
+    test('stays through Custom and FX reached from Record, and back, by the '
+        'pedals as they come', () async {
+      await hold(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      await rig.stomp(PedalButton.track1);
+      expect(rig.control.state.mode, InteractionMode.fx);
+      expect(told(), isEmpty);
+
+      rig.control.selectTrack(1);
+      expect(told(), [1]);
+
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      await hold(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.record);
+      expect(told(), isEmpty);
+    });
+
+    test('is none in every other mode, and in Custom and FX reached from '
+        'one', () {
+      for (final mode in InteractionMode.values) {
+        if (const {
+          InteractionMode.record,
+          InteractionMode.custom,
+          InteractionMode.fx,
+        }.contains(mode)) {
+          continue;
+        }
+        rig.control.setMode(mode);
+        expect(told(), [null], reason: mode.name);
+        rig.control
+          ..setMode(InteractionMode.fx)
+          ..setMode(InteractionMode.custom)
+          ..selectTrack(2)
+          ..selectTrack(0);
+        expect(told(), isEmpty, reason: mode.name);
+        rig.control.setMode(InteractionMode.record);
+        expect(told(), [0], reason: mode.name);
+      }
+    });
+
+    test('Custom entered again from Sessions is no longer reached from '
+        'Record', () {
+      rig.control
+        ..setMode(InteractionMode.custom)
+        ..setMode(InteractionMode.sessions)
+        ..setMode(InteractionMode.custom);
+      expect(told(), [null]);
+    });
+
+    test('a changed pedal setup in Custom or FX does not change it', () async {
+      for (final mode in [InteractionMode.custom, InteractionMode.fx]) {
+        rig.control.setMode(InteractionMode.mute);
+        rig.control.setMode(mode);
+        told();
+        await rig.control.setPedalSetup(
+          rig.control.state.pedalSetup.withCustom(
+            PedalButton.track1,
+            bank: 0,
+            pair: ControlGesturePair(
+              press: SelectTrackAction(mode == InteractionMode.fx ? 2 : 3),
+            ),
+          ),
+        );
+        rig.control.selectTrack(1);
+        rig.control.selectTrack(0);
+        expect(told(), isEmpty, reason: mode.name);
+        rig.control.setMode(InteractionMode.record);
+        told();
+      }
+    });
+
+    test('an external switch reaches FX as the pedals do', () async {
+      final external = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(press: ModeAction(InteractionMode.fx)),
+          ),
+        ),
+      );
+      addTearDown(external.close);
+      await external.control.load();
+      await external.poll();
+      external.engine.armedTrackCalls.clear();
+      for (final value in [0, 255]) {
+        external.link.emit(
+          CtrlMessage(
+            jack: PedalCtrlJack.ctrl1,
+            kind: PedalCtrlKind.switchPedal,
+            value: value,
+          ),
+        );
+        await _pump(const Duration(milliseconds: 30));
+      }
+      expect(external.control.state.mode, InteractionMode.fx);
+      expect(external.engine.armedTrackCalls, isEmpty);
+    });
+
+    test('a restarted engine is told again in FX reached from Record', () {
+      rig.control
+        ..selectTrack(1)
+        ..setMode(InteractionMode.fx);
+      told();
+      rig.looper
+        ..stopEngine()
+        ..startEngine(const EngineConfig());
+      expect(told(), [1]);
+    });
+
+    test('a session loaded in Custom or FX leaves it as it was', () async {
+      for (final mode in [InteractionMode.custom, InteractionMode.fx]) {
+        rig.control.setMode(mode);
+        await rig.looper.applySession(
+          const SessionRig(trackMonitorThrough: {0: MonitorThrough.armed}),
+        );
+        await rig.poll();
+        expect(rig.control.state.mode, mode);
+        expect(told(), isEmpty, reason: mode.name);
+      }
+    });
+
+    test('only a Stop in Record mode marks its mute', () async {
+      await rig.stomp(PedalButton.stop);
+      expect(rig.engine.stopMutes, [(0, 0)]);
+      rig.engine.stopMutes.clear();
+
+      rig.control
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      await rig.stomp(PedalButton.stop);
+      expect(rig.looper.trackMuted(1), isTrue);
+      expect(rig.engine.stopMutes, isEmpty);
+    });
+  });
 }

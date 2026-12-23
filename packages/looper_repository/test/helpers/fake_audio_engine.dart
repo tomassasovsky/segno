@@ -665,13 +665,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     lastChannel = channel;
     calls.add('setLaneMute');
@@ -1370,6 +1375,39 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }) {
     trackFxEnabled[(channel, index)] = enabled;
     calls.add('setTrackFxEnabled');
+    return EngineResult.ok;
+  }
+
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
     return EngineResult.ok;
   }
 

@@ -12,6 +12,7 @@ import 'package:segno_engine/segno_engine.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         TempoSource,
@@ -828,6 +829,10 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {1: PitchMode.unchanged},
+          trackMonitorThrough: {
+            0: MonitorThrough.armed,
+            1: MonitorThrough.recording,
+          },
         ),
       );
       final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
@@ -839,6 +844,10 @@ void main() {
       expect(session.trackFollowTempoOverrides, {0: true});
       expect(session.defaultPitchMode, PitchMode.followsSpeed);
       expect(session.trackPitchModeOverrides, {1: PitchMode.unchanged});
+      expect(session.trackMonitorThrough, {
+        0: MonitorThrough.armed,
+        1: MonitorThrough.recording,
+      });
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {

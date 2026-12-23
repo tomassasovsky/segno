@@ -833,6 +833,19 @@ void main() {
     });
   });
 
+  test("when a track's effects are heard on its inputs is unset at first, "
+      'round-trips per track and clears with null (SEG-125)', () async {
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    await repository.saveTrackMonitorThrough(1, 'armed');
+    await repository.saveTrackMonitorThrough(2, 'recording');
+    expect(await repository.loadTrackMonitorThrough(1), 'armed');
+
+    await repository.saveTrackMonitorThrough(1, null);
+
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    expect(await repository.loadTrackMonitorThrough(2), 'recording');
+  });
+
   group('monitor (single chain)', () {
     test('per-input mode defaults to null and round-trips', () async {
       expect(await repository.loadMonitorInputMode(0), isNull);

@@ -679,7 +679,7 @@ runs the job tests.
 
 The longest-path charge in `fxLoadNs` and `_fxLoadAt`, the setter and its
 refusal, the restore rule (decision 8 and choice C), the device setting, session
-schema 24 and its conversion. The app works out the armed selection, with its own
+schema 25 and its conversion (24 is the tracks' names, #2235). The app works out the armed selection, with its own
 record of how Custom and FX mode were reached, and sends it when it changes and
 again after the engine restarts. It also sends the input's balance and pan to the
 lanes of a track with no take, through the existing mix command, when the track

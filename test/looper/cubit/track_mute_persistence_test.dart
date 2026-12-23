@@ -23,9 +23,15 @@ class _MuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => lane == refuseLane
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _MuteStore extends FakeKeyValueStore {
@@ -100,11 +106,13 @@ class _RecordedMuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     final result = super.setLaneMute(
       muted: muted,
       channel: channel,
       lane: lane,
+      byStop: byStop,
     );
     if (channel == 0 && lane == 0 && result.isOk) _publishMute(muted);
     return result;

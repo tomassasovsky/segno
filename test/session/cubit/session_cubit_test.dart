@@ -303,6 +303,7 @@ void main() {
     when(looper.allOutputChains).thenReturn(const {});
     when(looper.allTracksChainEnvelope).thenReturn(const FxChainEnvelope());
     when(looper.allMonitors).thenReturn(const {});
+    when(looper.allMonitorThrough).thenReturn(const {});
     when(() => looper.sessionTransport).thenReturn(const TransportState());
     when(() => looper.lengthSettingsSettled).thenReturn(true);
     when(() => looper.mixSettingsSettled).thenReturn(true);

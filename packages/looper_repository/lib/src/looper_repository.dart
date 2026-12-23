@@ -67,6 +67,7 @@ import 'package:segno_engine/segno_engine.dart'
         LoopbackKind,
         LooperMode,
         LooperModeGate,
+        MonitorThrough,
         PendingLaunchAction,
         PitchMode,
         PluginDescriptor,
@@ -1050,6 +1051,7 @@ class LooperRepository {
     if (!next.input.isValid || !next.output.isValid) {
       return _mixFailure(EngineResult.invalid);
     }
+    _imageEmptyLanes(next);
     _mixReplay = replay;
     final result = _mix.request(next);
     _mixReplay = false;
@@ -1498,7 +1500,8 @@ class LooperRepository {
       // A lane playing its image is never switched off (#1713): the press
       // printed whatever of its Post entries did not fit.
       if (effects.isEmpty || _laneHeard.contains((channel, lane))) continue;
-      if (_fxLoadAt(rate, period) <= budget) return;
+      // The tracks' effects heard on their inputs give way first (SEG-125).
+      if (_fxLoadAt(rate, period, through: const {}) <= budget) return;
       final at = FxAddress(stage: FxStage.loop, index: channel, lane: lane);
       _fxHeld.add(at);
       _pushChainSwitch(at, on: false);
@@ -1563,7 +1566,9 @@ class LooperRepository {
       // held here.
       if (source == LaneSource.clean &&
           (_laneChainEnabled[key] ?? true) &&
-          fxRoomNs < 0) {
+          // The tracks' effects heard on their inputs give way first
+          // (SEG-125).
+          fxRoomAt(_fxRate, _fxPeriod) < 0) {
         final at = FxAddress(stage: FxStage.loop, index: key.$1, lane: key.$2);
         _fxHeld.add(at);
         _pushChainSwitch(at, on: false);
@@ -2661,6 +2666,7 @@ class LooperRepository {
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
     _intactClearGroup();
+    _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Settlement also reaches persistence when the visible state is unchanged.
@@ -2669,6 +2675,7 @@ class LooperRepository {
       return;
     }
     _last = next;
+    _fitThrough();
     _forgetEmptyWaveforms(next);
     // Before listeners see it: `auto` monitors resolve against the arm state
     // this projection just moved, and the gate should open on the same frame
@@ -2687,6 +2694,8 @@ class LooperRepository {
   void _reproject({bool forcePublication = false}) {
     final receiptsSettled = _observeSettingsReceipts();
     final snapshot = _snapshotAndSettleImages();
+    _fitThrough();
+    _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Settlement also reaches persistence when the visible state is unchanged.
@@ -3409,6 +3418,10 @@ class LooperRepository {
       _intendRunning = true;
       // A source for each image this engine holds is sent again (#1713).
       _laneSourceSent.clear();
+      // So is what a track's effects heard on its inputs need (SEG-125): a
+      // (re)start reset it. [_admitRig] sends the settings themselves.
+      _throughSent.clear();
+      if (_armedTrack != null) _engine.setArmedTrack(_armedTrack);
       // R2 (#1515): what the rig cannot run comes up held off, before any
       // chain is replayed.
       _admitRig();
@@ -3578,6 +3591,9 @@ class LooperRepository {
         final resolved = monitorResolved(input);
         _monitorResolvedPushed[input] = resolved;
         _engine.setMonitorInputEnabled(input: input, enabled: resolved);
+        if (monitorMode(input) == MonitorMode.auto) {
+          _engine.setMonitorWhileRecording(input: input, enabled: true);
+        }
       });
       _monitorOutput.forEach(
         (input, mask) =>
@@ -4325,6 +4341,8 @@ class LooperRepository {
           period,
           replaced: replaced,
           switches: {for (final lane in replaced.keys) lane: true},
+          // Heard on its inputs or not, a track records the same (SEG-125).
+          through: const {},
         ) <=
         fxBudgetNs(rate, period: period);
   }
@@ -5341,6 +5359,10 @@ class LooperRepository {
       }
     }
 
+    // No track's effects are heard on its inputs while the session changes
+    // (SEG-125); the loaded settings go in once its rig stands.
+    _monitorThrough.clear();
+    _fitThrough();
     _length.reset();
     _mix.reset();
     _timing.reset();
@@ -5826,6 +5848,9 @@ class LooperRepository {
       ),
     );
     requireCurrent();
+
+    _monitorThrough.addAll(rig.trackMonitorThrough);
+    _reproject();
 
     // Last, after every import/commit that could throw: [rigReplaced]'s
     // contract is "a NEW rig is on the engine", not "a load was attempted".
@@ -6804,11 +6829,21 @@ class LooperRepository {
   /// Mutes or unmutes track [channel] — **every lane of it**. A track-level
   /// mute is a whole-track control, so a multi-lane track silences (or
   /// restores) all its lanes, not just lane 0. Returns the last failing lane's
-  /// result, or [EngineResult.ok] if all lanes succeed.
-  EngineResult setMute({required bool muted, int channel = 0}) {
+  /// result, or [EngineResult.ok] if all lanes succeed. [byStop] as in
+  /// [setLaneMute].
+  EngineResult setMute({
+    required bool muted,
+    int channel = 0,
+    bool byStop = false,
+  }) {
     var result = EngineResult.ok;
     for (var lane = 0; lane < laneCount(channel); lane++) {
-      final r = setLaneMute(muted: muted, channel: channel, lane: lane);
+      final r = setLaneMute(
+        muted: muted,
+        channel: channel,
+        lane: lane,
+        byStop: byStop,
+      );
       if (r != EngineResult.ok) result = r;
     }
     return result;
@@ -7042,10 +7077,16 @@ class LooperRepository {
 
   /// Mutes or unmutes lane [lane] of track [channel]. Remembered and re-applied
   /// on every (re)start.
+  ///
+  /// [byStop] is the mute Stop sends in Record mode (SEG-125): it silences the
+  /// loop, and an input heard through the track's effects
+  /// ([setMonitorThrough]) goes on being heard. After a restart it is an
+  /// ordinary mute.
   EngineResult setLaneMute({
     required bool muted,
     required int channel,
     required int lane,
+    bool byStop = false,
   }) {
     if (channel < 0 || channel >= 8 || lane < 0 || lane >= kMaxLanes) {
       return EngineResult.invalid;
@@ -7055,6 +7096,7 @@ class LooperRepository {
         muted: muted,
         channel: channel,
         lane: lane,
+        byStop: byStop,
       );
       if (!result.isOk) return result.toRepo;
     }
@@ -7118,6 +7160,10 @@ class LooperRepository {
     _monitorResolvedPushed[input] = resolved;
     _monitorChanged(input);
     if (!_intendRunning) return EngineResult.ok;
+    _engine.setMonitorWhileRecording(
+      input: input,
+      enabled: mode == MonitorMode.auto,
+    );
     return _engine
         .setMonitorInputEnabled(input: input, enabled: resolved)
         .toRepo;
@@ -9418,10 +9464,16 @@ class LooperRepository {
   bool fxReachFits(Iterable<FxControlReach> controls) {
     final period = _fxPeriod;
     final rate = _fxRate;
-    final grows =
-        _fxLoadAt(rate, period, reach: FxReach(controls)) -
-        _fxLoadAt(rate, period);
-    return grows <= 0 || grows <= fxRoomNs;
+    // Without the tracks' effects heard on their inputs: those give way to a
+    // new assignment (SEG-125).
+    final now = _fxLoadAt(rate, period, through: const {});
+    final next = _fxLoadAt(
+      rate,
+      period,
+      reach: FxReach(controls),
+      through: const {},
+    );
+    return next <= now || next <= fxBudgetNs(rate, period: period);
   }
 
   /// The effects workers the engine runs beside the callback (#1515): 0 on
@@ -9448,6 +9500,12 @@ class LooperRepository {
   /// An effect is charged when its own switch, its rack's and its chain's
   /// are each on or reachable. The switches one control alternates take each
   /// of [FxReach.states] in turn, and the load is the largest.
+  ///
+  /// [through] is the tracks charged for having their effects heard on the
+  /// inputs they record (SEG-125; by default those with the setting on and
+  /// room for it): the track's job waits for its inputs' jobs, so the two are
+  /// one path ([fxLoadNs]). Only a track whose own chain runs an effect, or
+  /// can be made to, makes its inputs wait.
   int _fxLoadAt(
     int rate,
     int period, {
@@ -9455,7 +9513,9 @@ class LooperRepository {
     Set<FxAddress>? held,
     Map<FxAddress, bool> switches = const {},
     FxReach? reach,
+    Set<int>? through,
   }) {
+    final heardThrough = through ?? _throughOn;
     final off = held ?? _fxHeld;
     final controls = reach ?? _fxReach;
     final pending = _takeChargesPending();
@@ -9512,12 +9572,12 @@ class LooperRepository {
       // is a chain whose effects are all off. All tracks and the outputs run
       // on the callback.
       var serial = 0;
-      final inputJobs = <int>[];
+      final inputJobs = <int, int>{};
       final trackJobs = <int, int>{};
       for (final MapEntry(key: at, :value) in chains.entries) {
         switch (at.stage) {
           case FxStage.input:
-            if (value.isNotEmpty) inputJobs.add(cost(at));
+            if (value.isNotEmpty) inputJobs[at.index] = cost(at);
           case FxStage.loop || FxStage.track:
             if (value.isNotEmpty) {
               trackJobs[at.index] = (trackJobs[at.index] ?? 0) + cost(at);
@@ -9526,12 +9586,36 @@ class LooperRepository {
             serial += cost(at);
         }
       }
+      int? throughPath;
+      for (final channel in heardThrough) {
+        final at = FxAddress(stage: FxStage.track, index: channel);
+        final chain = chains[at];
+        if (chain == null ||
+            off.contains(at) ||
+            _fxChargedEntries(
+              at,
+              chain,
+              chainOn: chainOn(at),
+              state: state,
+              reach: controls,
+            ).isEmpty) {
+          continue;
+        }
+        var input = 0;
+        for (var lane = 0; lane < laneCount(channel); lane++) {
+          final job = inputJobs[_laneInput[(channel, lane)] ?? lane] ?? 0;
+          if (job > input) input = job;
+        }
+        final path = trackJobs[channel]! + input;
+        if (path > (throughPath ?? -1)) throughPath = path;
+      }
       final load = fxLoadNs(
         serial: serial,
-        jobs: [...inputJobs, ...trackJobs.values],
+        jobs: [...inputJobs.values, ...trackJobs.values],
         workers: _fxWorkers,
         period: period,
         trackJobs: trackJobs.length,
+        throughPath: throughPath,
       );
       if (load > worst) worst = load;
     }
@@ -9554,12 +9638,8 @@ class LooperRepository {
     bool held = false,
   }) {
     final controls = reach ?? _fxReach;
-    // A take playing its heard image runs no Pre run (#1713): only its Post
-    // entries play, over the image (#1741).
-    final chain = _playsImage(address, entries, chainOn: chainOn)
-        ? entries.sublist(fxPreCount(entries))
-        : entries;
     if (held) {
+      final chain = _liveEntries(address, entries, chainOn: chainOn);
       // Held, its effects stop: what still runs are the tails already
       // draining, not the effects it was running (#1733).
       final draining = _fxDrainingHeld[address] ?? const <String?>{};
@@ -9572,32 +9652,14 @@ class LooperRepository {
         sampleRate: rate,
       );
     }
-    final draining = _fxDrainingCharged[address] ?? const <String?>{};
-    // A switch an alternation sets is on in the states that have it, but an
-    // effect that drains its tail keeps running after its side goes off
-    // (le_fx_type_drains): it is charged in every state, as a press can
-    // leave it draining beside the side going on.
-    bool runs(FxSwitchKey key, {required bool now, required bool drains}) =>
-        controls.alternates(key)
-        ? drains || state.contains(key)
-        : now || controls.free.contains(key);
-    if (chain.isEmpty) return 0;
-    final chainKey = FxSwitchKey.chain(address);
     return fxChainCostNs(
-      [
-        for (final fx in chain)
-          if (_fxCharged(
-                fx,
-                address,
-                (key, {required now}) =>
-                    runs(key, now: now, drains: fxDrains(fx)),
-                chainKey: chainKey,
-                chainOn: chainOn,
-              ) ||
-              // Switched off, and its tail still running (#1733).
-              (fxDrains(fx) && draining.contains(fx.slotId)))
-            fx,
-      ],
+      _fxChargedEntries(
+        address,
+        entries,
+        chainOn: chainOn,
+        state: state,
+        reach: controls,
+      ),
       period: period,
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
@@ -9613,6 +9675,52 @@ class LooperRepository {
             }
           : const {},
     );
+  }
+
+  /// The entries of the chain [entries] at [address] that play. A take
+  /// playing its heard image runs no Pre run (#1713): only its Post entries
+  /// play, over the image (#1741).
+  List<TrackEffect> _liveEntries(
+    FxAddress address,
+    List<TrackEffect> entries, {
+    required bool chainOn,
+  }) => _playsImage(address, entries, chainOn: chainOn)
+      ? entries.sublist(fxPreCount(entries))
+      : entries;
+
+  /// The effects of the chain [entries] at [address] that [_fxChainChargeNs]
+  /// charges while the chain is not held.
+  List<TrackEffect> _fxChargedEntries(
+    FxAddress address,
+    List<TrackEffect> entries, {
+    required bool chainOn,
+    required Set<FxSwitchKey> state,
+    required FxReach reach,
+  }) {
+    final draining = _fxDrainingCharged[address] ?? const <String?>{};
+    // A switch an alternation sets is on in the states that have it, but an
+    // effect that drains its tail keeps running after its side goes off
+    // (le_fx_type_drains): it is charged in every state, as a press can
+    // leave it draining beside the side going on.
+    bool runs(FxSwitchKey key, {required bool now, required bool drains}) =>
+        reach.alternates(key)
+        ? drains || state.contains(key)
+        : now || reach.free.contains(key);
+    final chainKey = FxSwitchKey.chain(address);
+    return [
+      for (final fx in _liveEntries(address, entries, chainOn: chainOn))
+        if (_fxCharged(
+              fx,
+              address,
+              (key, {required now}) =>
+                  runs(key, now: now, drains: fxDrains(fx)),
+              chainKey: chainKey,
+              chainOn: chainOn,
+            ) ||
+            // Switched off, and its tail still running (#1733).
+            (fxDrains(fx) && draining.contains(fx.slotId)))
+          fx,
+    ];
   }
 
   /// Every chain the rig holds, by address.
@@ -9986,11 +10094,20 @@ class LooperRepository {
       if (!_fxHeld.add(incoming)) return nothing;
       return (held: {incoming}, dropped: false);
     }
+    // The tracks' effects heard on their inputs give way before any chain
+    // does (SEG-125), so the chains are weighed without them.
+    _fitThrough(replaced: replaced, switches: switches);
     final rate = _fxRate;
     final period = _fxPeriod;
     final budget = fxBudgetNs(rate, period: period);
-    if (_fxLoadAt(rate, period, replaced: replaced, switches: switches) <=
-        budget) {
+    int load() => _fxLoadAt(
+      rate,
+      period,
+      replaced: replaced,
+      switches: switches,
+      through: const {},
+    );
+    if (load() <= budget) {
       _pruneFxHoldNotice();
       return (held: <FxAddress>{}, dropped: dropped);
     }
@@ -10029,10 +10146,7 @@ class LooperRepository {
     final named = <FxAddress>[];
     final held = <FxAddress>{};
     for (final at in order) {
-      if (_fxLoadAt(rate, period, replaced: replaced, switches: switches) <=
-          budget) {
-        break;
-      }
+      if (load() <= budget) break;
       if (_fxHeld.contains(at) || chainOf(at).isEmpty) continue;
       // A take playing its image keeps its Post entries on (#1713): holding
       // them would play it without effects the player heard.
@@ -10061,9 +10175,221 @@ class LooperRepository {
       for (final at in named)
         if (!_fxHoldNotice.contains(at)) at,
     ];
+    _fitThrough(replaced: replaced, switches: switches);
     // A held re-amped take plays what was heard instead.
     _syncLaneSources();
     return (held: held, dropped: dropped);
+  }
+
+  // ---- A track's effects heard on the inputs it records (SEG-125) ----
+
+  /// The tracks whose effects are heard on their inputs, and when; absent is
+  /// [MonitorThrough.off]. Remembered, and sent on every (re)start.
+  final Map<int, MonitorThrough> _monitorThrough = {};
+
+  /// The tracks of [_monitorThrough] ignored because the effects budget has
+  /// no room for them. Runtime state only: the setting stays, and applies
+  /// again when there is room.
+  final Set<int> _throughHeld = {};
+
+  /// What the engine was last told for each track, since it started.
+  final Map<int, MonitorThrough> _throughSent = {};
+
+  /// The tracks of [_monitorThrough] in force.
+  Set<int> get _throughOn => _monitorThrough.isEmpty
+      ? const {}
+      : _monitorThrough.keys.toSet().difference(_throughHeld);
+
+  /// When track [channel]'s effects are heard on the inputs it records.
+  MonitorThrough monitorThrough(int channel) =>
+      _monitorThrough[channel] ?? MonitorThrough.off;
+
+  /// Every track whose [monitorThrough] is not [MonitorThrough.off].
+  Map<int, MonitorThrough> allMonitorThrough() =>
+      Map.unmodifiable(_monitorThrough);
+
+  /// Whether track [channel]'s [monitorThrough] is ignored for now, because
+  /// the effects budget has no room for it.
+  bool monitorThroughHeld(int channel) => _throughHeld.contains(channel);
+
+  /// Sets when track [channel]'s effects are heard on the inputs it records.
+  /// The recording does not change.
+  ///
+  /// Turning it on is refused with [EngineResult.capacity] when the effects
+  /// budget has no room for it, or an effect is already off for lack of room.
+  /// With [restoring] (saved settings coming back) it is taken all the same,
+  /// and ignored until there is room.
+  EngineResult setMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+    bool restoring = false,
+  }) {
+    if (channel < 0 || channel >= 8) return EngineResult.invalid;
+    if (!restoring &&
+        mode != MonitorThrough.off &&
+        !_monitorThrough.containsKey(channel) &&
+        !_throughFits({..._throughOn, channel})) {
+      return EngineResult.capacity;
+    }
+    if (mode == MonitorThrough.off) {
+      _monitorThrough.remove(channel);
+      _throughHeld.remove(channel);
+    } else {
+      _monitorThrough[channel] = mode;
+    }
+    _reproject();
+    return EngineResult.ok;
+  }
+
+  /// Whether the rig fits the effects budget with the effects of the tracks
+  /// in [through] heard on their inputs. Never while a chain is off for lack
+  /// of room: the loops' effects come first.
+  bool _throughFits(
+    Set<int> through, {
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+  }) {
+    if (_fxHeld.any(fxChainHeld)) return false;
+    final rate = _fxRate;
+    final period = _fxPeriod;
+    return _fxLoadAt(
+          rate,
+          period,
+          replaced: {
+            for (final MapEntry(:key, :value) in _fxPress.entries)
+              key: value.entries,
+            ...replaced,
+          },
+          switches: {
+            for (final MapEntry(:key, :value) in _fxPress.entries)
+              key: value.on,
+            ...switches,
+          },
+          through: through,
+        ) <=
+        fxBudgetNs(rate, period: period);
+  }
+
+  /// Works out again which tracks' [monitorThrough] the budget has room for,
+  /// the highest track ignored first, and tells the engine what changed.
+  /// [replaced] and [switches] are the edit on its way in, as [_fxLoadAt]
+  /// takes them.
+  void _fitThrough({
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+  }) {
+    if (!_intendRunning || _fxRestoring) return;
+    if (_monitorThrough.isEmpty && _throughSent.isEmpty) return;
+    final on = _monitorThrough.keys.toList()..sort();
+    while (on.isNotEmpty &&
+        !_throughFits(on.toSet(), replaced: replaced, switches: switches)) {
+      on.removeLast();
+    }
+    _throughHeld
+      ..clear()
+      ..addAll(_monitorThrough.keys.where((channel) => !on.contains(channel)));
+    for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
+      final mode = _throughHeld.contains(channel)
+          ? MonitorThrough.off
+          : monitorThrough(channel);
+      if ((_throughSent[channel] ?? MonitorThrough.off) == mode) continue;
+      final result = _engine.setTrackMonitorThrough(
+        channel: channel,
+        mode: mode.toEngine,
+      );
+      if (result.isOk) _throughSent[channel] = mode;
+    }
+  }
+
+  /// The armed track, for [MonitorThrough.armed]; null for none.
+  int? _armedTrack;
+
+  /// Sets the armed track: the one selected in Record mode, null for none.
+  /// The control layer owns the selection and the mode. Remembered and
+  /// re-applied on every (re)start.
+  void setArmedTrack(int? channel) {
+    if (channel == _armedTrack) return;
+    _armedTrack = channel;
+    if (_intendRunning) _engine.setArmedTrack(channel);
+  }
+
+  /// The balance and pan of their input for each lane of [mix] that holds no
+  /// take, on the tracks whose effects are heard on their inputs. A take
+  /// brings its own when it starts, and the live input would move there. A
+  /// track an Undo or a Redo can still fill keeps the balance and pan of the
+  /// take that would come back.
+  Map<(int, int), StereoMix> _emptyLaneImages(
+    EngineSnapshot snapshot,
+    _MixIntent mix,
+  ) {
+    final images = <(int, int), StereoMix>{};
+    for (final channel in _monitorThrough.keys) {
+      if (channel >= snapshot.tracks.length ||
+          _pendingImages.containsKey(channel)) {
+        continue;
+      }
+      final track = snapshot.tracks[channel];
+      if (track.state != engine.TrackState.empty ||
+          track.undoDepth > 0 ||
+          track.redoDepth > 0 ||
+          track.clearRestore ||
+          _engine.clearRestorePending(channel: channel)) {
+        continue;
+      }
+      for (var lane = 0; lane < (mix.counts[channel] ?? 1); lane++) {
+        final key = (channel, lane);
+        final input = mix.inputs[key] ?? lane;
+        final image = (
+          gain: mix.input.balanceGainOf(input),
+          pan: mix.input.effectivePanOf(input),
+        );
+        if (image != mix.laneImage(key)) images[key] = image;
+      }
+    }
+    return images;
+  }
+
+  /// Puts [_emptyLaneImages] into [next], a mix edit about to be sent.
+  void _imageEmptyLanes(_MixIntent next) {
+    // With a command in flight a track that reads empty may hold a take by
+    // now; [_sendEmptyLaneImages] follows once it has landed.
+    if (_monitorThrough.isEmpty ||
+        !_intendRunning ||
+        !_engine.commandsSettled) {
+      return;
+    }
+    final images = _emptyLaneImages(_engine.snapshot(), next);
+    for (final MapEntry(:key, :value) in images.entries) {
+      next.images[key] = value.pan;
+      next.balances[key] = value.gain;
+    }
+  }
+
+  /// Sends [_emptyLaneImages] for the mix as it stands. It asks for no
+  /// receipt, so a Record press or a mix edit right after it never waits.
+  void _sendEmptyLaneImages(EngineSnapshot snapshot) {
+    if (_monitorThrough.isEmpty ||
+        !_intendRunning ||
+        !_mix.settled ||
+        _mix.recoveryRequired) {
+      return;
+    }
+    final mix = _mixIntent();
+    if (_emptyLaneImages(snapshot, mix).isEmpty) return;
+    if (!_engine.commandsSettled) return;
+    // Read again after the commands settled: [snapshot] may be older.
+    final images = _emptyLaneImages(_engine.snapshot(), mix);
+    if (images.isEmpty) return;
+    _mixRevision = (_mixRevision + 1) & 0xffffffff;
+    if (_mixRevision == 0) _mixRevision = 1;
+    final result = _engine.setMix(
+      EngineMixSettings(revision: _mixRevision, images: images),
+    );
+    if (!result.isOk) return; // the next projection sends them
+    for (final MapEntry(:key, :value) in images.entries) {
+      _laneBasePan[key] = value.pan;
+      _laneBalance[key] = value.gain;
+    }
   }
 
   /// Drops from the standing notice every chain no longer held, or emptied.
@@ -10088,6 +10414,7 @@ class LooperRepository {
       if (at != incoming && _chainSwitchAt(at)) _pushChainSwitch(at, on: true);
     }
     _pruneFxHoldNotice();
+    _fitThrough();
     _syncLaneSources();
   }
 
@@ -10150,8 +10477,10 @@ class LooperRepository {
   /// Negative when the chains would not fit.
   int fxRoomAt(int sampleRate, int bufferFrames) {
     final period = bufferFrames > 0 ? bufferFrames : kFxBenchPeriod;
+    // The tracks' effects heard on their inputs give way to the setting
+    // (SEG-125), so they never refuse it.
     return fxBudgetNs(sampleRate, period: period) -
-        _fxLoadAt(sampleRate, period);
+        _fxLoadAt(sampleRate, period, through: const {});
   }
 
   /// Monitor [input]'s remembered effect chain (empty if none), in processing

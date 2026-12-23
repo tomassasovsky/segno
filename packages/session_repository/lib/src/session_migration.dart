@@ -92,6 +92,9 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
+  // 24 is the tracks' names (SEG-252, #2235), which brings its own step here.
+  23: _keep,
+  24: _addMonitorThrough,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -573,6 +576,13 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
     c.note('pedalBindings', "dropped; the console's pedal map applies");
   }
 }
+
+void _keep(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 24 → 25: when each track's effects are heard on the inputs it records
+/// (SEG-125). They never were before, so every track is off.
+void _addMonitorThrough(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackMonitorThrough', <String, dynamic>{});
 
 // ---- shared pieces ----
 

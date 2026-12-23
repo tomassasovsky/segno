@@ -361,6 +361,7 @@ void main() {
         () => looper.setMute(
           muted: any(named: 'muted'),
           channel: any(named: 'channel'),
+          byStop: any(named: 'byStop'),
         ),
       ).thenAnswer((call) {
         laneMutes[(call.namedArguments[#channel] as int, 0)] =
@@ -1876,6 +1877,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenAnswer((_) {
             anyMute = true;
@@ -1959,6 +1961,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           );
         });
@@ -2739,6 +2742,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenReturn(EngineResult.notReady);
           transport.press(PedalButton.stop, down: true);
@@ -2752,6 +2756,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenReturn(EngineResult.ok);
           transport.press(PedalButton.stop, down: true);
@@ -2855,6 +2860,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         // The pedal map is the console's, as before (SEG-197).
@@ -3080,7 +3086,7 @@ void main() {
           );
           transport.press(PedalButton.stop, down: true);
           await pumpEventQueue();
-          verify(() => looper.setMute(muted: true)).called(1);
+          verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         },
       );
 
@@ -3912,7 +3918,7 @@ void main() {
           cubit.stop();
           verifyInOrder([
             () => looper.stopRecordControl(channel: 0),
-            () => looper.setMute(muted: true),
+            () => looper.setMute(muted: true, byStop: true),
           ]);
           verifyNever(() => looper.record(channel: any(named: 'channel')));
         },
@@ -3926,6 +3932,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
@@ -3969,7 +3976,7 @@ void main() {
           ]),
         );
         cubit.stop();
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         // It keeps playing, so its mute gates its tail (#1773).
         verifyNever(
           () => looper.spareTail(
@@ -3991,7 +3998,7 @@ void main() {
         setEngine(_tracksWith(const [Track(state: TrackState.recording)]));
         cubit.stop();
         verify(() => looper.stopRecordControl(channel: 0)).called(1);
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
       });
 
       // Records what ControlCubit.stop sends, in order.
@@ -4032,6 +4039,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         ).thenAnswer((i) {
           sent.add(
@@ -4114,6 +4122,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           );
         }
@@ -4129,7 +4138,7 @@ void main() {
         cubit.stop();
         // Room for the one lane mute; nothing to stop.
         verify(() => looper.spareTail(following: 1)).called(1);
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
         verifyNever(
           () => looper.stopRecordPark(
@@ -4379,6 +4388,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
@@ -4547,6 +4557,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
       });
@@ -4574,6 +4585,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.play(channel: 1));
@@ -4643,6 +4655,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
       });

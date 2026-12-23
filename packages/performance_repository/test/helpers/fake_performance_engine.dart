@@ -639,6 +639,7 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => EngineResult.ok;
   @override
   EngineResult setLanePan({
@@ -938,6 +939,18 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult setTrackFxChainEnabled({
     required int channel,
+    required bool enabled,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setArmedTrack(int? channel) => EngineResult.ok;
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
     required bool enabled,
   }) => EngineResult.ok;
   @override

@@ -1103,10 +1103,20 @@ class NativeAudioEngine implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     _checkAlive();
     return EngineResult.fromCode(
-      le_engine_set_lane_mute(_engine, channel, lane, muted ? 1 : 0),
+      le_engine_set_lane_mute(
+        _engine,
+        channel,
+        lane,
+        !muted
+            ? 0
+            : byStop
+            ? LE_LANE_MUTE_STOP
+            : 1,
+      ),
     );
   }
 
@@ -2412,6 +2422,25 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_track_monitor_through(_engine, channel, mode.code),
+    );
+  }
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_armed_track(_engine, channel ?? -1),
+    );
+  }
+
+  @override
   EngineResult setTunerInput({required int input}) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_tuner_input(_engine, input));
@@ -2431,6 +2460,17 @@ class NativeAudioEngine implements AudioEngine {
     _checkAlive();
     return EngineResult.fromCode(
       le_engine_set_monitor_input(_engine, input, enabled ? 1 : 0),
+    );
+  }
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_monitor_while_recording(_engine, input, enabled ? 1 : 0),
     );
   }
 

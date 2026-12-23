@@ -654,11 +654,16 @@ abstract interface class EngineRouting {
   /// `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   EngineResult setLaneVolume(double volume, {int channel = 0, int lane = 0});
 
-  /// Mutes or unmutes lane [lane] of track [channel].
+  /// Mutes or unmutes lane [lane] of track [channel]. [byStop] marks the mute
+  /// as the one Stop in Record mode sends: it silences the loop, and an input
+  /// heard through the track's effects
+  /// ([EffectsControl.setTrackMonitorThrough]) goes on being heard. A lane
+  /// that is muted already does not take the mark.
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   });
 
   /// Sets lane [lane] of track [channel]'s pan: `-1` is hard left, `1` hard
@@ -1332,6 +1337,18 @@ abstract interface class EffectsControl {
     required int channel,
     required bool enabled,
   });
+
+  /// Sets when the inputs track [channel] records are heard through its own
+  /// effect chain (SEG-125). Recordings do not change. A direct store, reset
+  /// to [MonitorThrough.off] by a (re)start.
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  });
+
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
+  EngineResult setArmedTrack(int? channel);
 }
 
 /// Per-input live monitoring: a single chain per hardware input — enable plus
@@ -1344,6 +1361,15 @@ abstract interface class MonitorControl {
   /// and is independent of any track's record/playback state; a loopback-
   /// excluded input is never monitored.
   EngineResult setMonitorInputEnabled({
+    required int input,
+    required bool enabled,
+  });
+
+  /// Tells the engine that [input] is monitored only while a track records it.
+  /// It matters only for an input that a track with a [MonitorThrough] setting
+  /// records: the engine then opens and closes it itself, instead of following
+  /// [setMonitorInputEnabled]. A direct store, reset by a (re)start.
+  EngineResult setMonitorWhileRecording({
     required int input,
     required bool enabled,
   });
