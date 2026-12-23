@@ -1977,6 +1977,15 @@ external int le_engine_set_all_tracks_fx_param(
   double value,
 );
 
+/// The armed track: the one selected in Record mode, which the caller knows and
+/// the engine does not. -1 for none, the default and what (re)configure resets
+/// it to. A direct store.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_set_armed_track(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
+
 /// Enqueues one callback-confirmed click mode; capturing refuses, arms do not.
 /// One request at a time. Confirm via commands_settled then snapshot receipt.
 /// Raw LE_CMD_SET_CLICK_MODE posts are invalid. Sets mode (le_click_mode, 0..3).
@@ -2470,7 +2479,12 @@ external int le_engine_set_lane_input(
   int input_channel,
 );
 
-/// Mutes or unmutes lane [lane] of track [channel].
+/// Mutes or unmutes lane [lane] of track [channel]. [muted] is 0, 1, or
+/// LE_LANE_MUTE_STOP: the same mute, marked as the one Stop in Record mode
+/// sends. It silences the loop, and an input heard through the track's effects
+/// (le_engine_set_track_monitor_through) goes on being heard. The mark ends
+/// with the mute, or when the lane is muted again with 1; a lane that is muted
+/// already does not take it.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
 >()
@@ -2788,6 +2802,20 @@ external int le_engine_set_monitor_plugin(
   int index,
   ffi.Pointer<ffi.Char> plugin_id,
   ffi.Pointer<ffi.Pointer<le_plugin_slot>> out_slot,
+);
+
+/// Tells the engine that monitor input [input] is heard only While recording.
+/// It matters only for an input that a track with
+/// le_engine_set_track_monitor_through on records: the engine then opens and
+/// closes the input itself, over ~10 ms, instead of following
+/// le_engine_set_monitor_input. It is open while a track that records it waits
+/// for its first frame (not during a count-in) or records. A direct store;
+/// reset to 0 by (re)configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_monitor_while_recording(
+  ffi.Pointer<le_engine> engine,
+  int input,
+  int on,
 );
 
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
@@ -3262,6 +3290,29 @@ external int le_engine_set_track_length_presets(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<ffi.Int32> bars,
   int count,
+);
+
+/// Sets when the inputs track [channel] records are heard through its own
+/// effect chain (SEG-125): [mode] is one of LE_MONITOR_THROUGH_*. While they
+/// are, an input's signal runs through the input's effects as always, then
+/// joins the track's loop ahead of the track's effects, at the levels the take
+/// plays back at, and leaves its ordinary path. Recordings do not change.
+///
+/// One track at a time: a recording track, by its own setting (Off means
+/// none); otherwise the armed track (le_engine_set_armed_track) on ARMED;
+/// otherwise the lowest track waiting to record on ARMED. A track without a
+/// running effect, or one that cannot be heard (muted other than by
+/// LE_LANE_MUTE_STOP, soloed away, faded out, or routed to no enabled output),
+/// leaves the inputs on their ordinary path, and a monitor that is off or muted
+/// stays silent. Every change fades over ~10 ms.
+///
+/// Takes effect on the next block (a direct store, so it works while stopped);
+/// reset to OFF by (re)configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_track_monitor_through(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int mode,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
@@ -4647,6 +4698,8 @@ const int LE_INTERFACE_MAX_INPUTS = 16;
 
 const int LE_INTERFACE_MAX_PHANTOM = 8;
 
+const int LE_LANE_MUTE_STOP = 2;
+
 const int LE_LANE_SOURCE_CLEAN = 1;
 
 const int LE_LANE_SOURCE_HEARD = 0;
@@ -4802,6 +4855,12 @@ const int LE_MELD_MOD_SOURCES = 19;
 const int LE_MELD_MOD_TARGETS = 25;
 
 const int LE_MEM_RESERVE_BYTES = 536870912;
+
+const int LE_MONITOR_THROUGH_ARMED = 1;
+
+const int LE_MONITOR_THROUGH_OFF = 0;
+
+const int LE_MONITOR_THROUGH_RECORDING = 2;
 
 const int LE_OPERATOR_DESTS = 24;
 

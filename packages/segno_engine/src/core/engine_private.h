@@ -567,6 +567,7 @@ typedef struct le_fx_par {
 #define LE_TJ_GATE_OK 8u /* its gate is open */
 #define LE_TJ_TRK_FX 1u      /* the track's own chain is non-empty */
 #define LE_TJ_TRK_PRINTED 2u /* the whole-track print plays */
+#define LE_TJ_TRK_CLEAR 4u   /* the chain's Pre run loses its tails here */
 
 typedef struct le_trk_job_lane {
   /* In: the lane's pair before its chain (the mixer's wl, wr), or its heard
@@ -583,6 +584,12 @@ typedef struct le_trk_job_lane {
   /* The block's frames whose chain the callback has run ahead of the job
    * (le_trk_lane_flush), which then clears their LE_TJ_CHAIN. */
   uint32_t chain_done;
+  /* In, at the frames whose live_on has the lane: the live input joining the
+   * track's pair with it (SEG-125), which input, and its gain on each side
+   * (fade, gate, trim, level and pan). */
+  float live_l[LE_FX_BLOCK];
+  float live_r[LE_FX_BLOCK];
+  uint8_t live_src[LE_FX_BLOCK];
 } le_trk_job_lane;
 
 typedef struct le_trk_job {
@@ -604,7 +611,46 @@ typedef struct le_trk_job {
   /* The clock and tempo the track's chains read while the block runs as
    * jobs (le_fx_time): set per frame by the job. */
   le_fx_time time;
+  /* The live input through the track's chain (SEG-125), written by
+   * le_live_frame while live_in is not 0 or may turn so: the lanes it joins
+   * at each frame, the loudest of their fades, which holds the track's output
+   * open, and the outputs of those lanes. live_in: every input the block's
+   * frames so far took, whose chains the job waits for. */
+  uint8_t live_on[LE_FX_BLOCK];
+  float live_mg[LE_FX_BLOCK];
+  uint32_t live_mask[LE_FX_BLOCK];
+  uint64_t live_in;
 } le_trk_job;
+
+/* ---- The live input through a track's chain (SEG-125, engine_live.h) ----
+ *
+ * The a_ fields are the control thread's (direct stores, read once per
+ * callback); the rest is the callback's, and the frame arrays are what its
+ * first loop leaves for the second. */
+typedef struct le_live {
+  _Atomic int32_t a_mode[LE_MAX_TRACKS]; /* LE_MONITOR_THROUGH_* */
+  _Atomic int32_t a_armed;               /* the armed track + 1, 0 for none */
+  _Atomic int32_t a_auto[LE_MAX_MONITORED_INPUTS]; /* on While recording */
+  int32_t mode[LE_MAX_TRACKS]; /* the callback's copies */
+  int32_t armed;               /* -1 for none */
+  int on; /* some track may be live, or some gate is the engine's */
+  int chain_on[LE_MAX_TRACKS]; /* the track chain has an effect running */
+  /* Tracks: tracks may carry a live signal this callback; want does at this
+   * frame; sounding still fades one or holds it; clear waits for it to leave
+   * before its Pre run loses its tails (a Stop); hold keeps off its print
+   * until that run holds nothing the live signal left. */
+  uint32_t tracks, want, sounding, clear, hold;
+  /* Inputs: inputs has its gate and ordinary gain below; governed is opened
+   * and closed here; may_open may open this callback; open can sound. */
+  uint64_t inputs, governed, may_open, open;
+  int32_t src[LE_MAX_TRACKS][LE_MAX_LANES]; /* the input a lane's gain is of */
+  float gain[LE_MAX_TRACKS][LE_MAX_LANES];
+  float gate_now[LE_MAX_MONITORED_INPUTS];
+  float trim[LE_MAX_MONITORED_INPUTS];
+  float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
+  float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
+                                                    * ordinary path */
+} le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_
  * telemetry has the meaning), plus the test hook that holds it. */
@@ -1070,7 +1116,8 @@ typedef struct le_lane {
    * runs again (#1773; le_track::tail_spare_next, le_track_gate_mutes).
    * Written beside a_muted on the audio thread. */
   _Atomic int32_t a_gate_muted;
-  int32_t pending_mute; /* audio-thread-local: a mute that arrived while the
+  int32_t pending_mute; /* audio-thread-local: a mute (1, or
+                         * LE_LANE_MUTE_STOP) that arrived while the
                          * track was capturing. Applied (into a_muted) when the
                          * capture ends — a capturing track is never muted, so
                          * the mute punches the capture out and lands with the
@@ -2167,6 +2214,10 @@ typedef struct le_track {
    * runs again or is cleared. */
   uint32_t tail_spare_next;
   int gate_spared;
+  /* Audio-thread-local (SEG-125): the muted lanes whose mute is the Rec-mode
+   * Stop's own (LE_LANE_MUTE_STOP), which the live input through the track's
+   * chain is still heard over. Any unmute, or another mute, ends it. */
+  uint32_t stop_muted;
   /* Enabling Once during existing playback ends the current pass, even when
    * that pass began less than a full lap ago. */
   int once_current_pass;
@@ -3929,6 +3980,7 @@ struct le_engine {
   /* The block's track jobs: job k of le_fx_par from trk_job_mon_n on runs
    * track trk_job_t[k - trk_job_mon_n]; the ones before are monitors. */
   int32_t trk_job_mon_n;
+  uint64_t trk_job_mon_mask; /* the inputs those monitor jobs run */
   int32_t trk_job_t[LE_MAX_TRACKS];
   uint32_t trk_jobs_live;
   uint32_t trk_job_rec;
@@ -3953,6 +4005,11 @@ struct le_engine {
    * mixer reads moves. */
   le_audio_ring perf_raw_ring[LE_MAX_MONITORED_INPUTS];
   uint64_t perf_raw_mask;
+  /* The live input through a track's chain (SEG-125), at the end so no field
+   * the mixer reads moves. a_mon_done[c]: input c's job of the block has run
+   * (le_fx_monitor_job), which a live track's job waits for. */
+  le_live live;
+  _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

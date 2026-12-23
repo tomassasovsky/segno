@@ -41,6 +41,7 @@
 #include "../host/plugin_slot.h" /* le_plugin_slot_destroy (teardown of slots) */
 #include "engine_fx.h" /* effects DSP island: chain runner, reset/free, latency */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_live.h"  /* le_live_reset (SEG-125) */
 #include "engine_instruments.h" /* instrument synth lifecycle (#1197) */
 #include "engine_internal.h"
 #include "engine_miniaudio.h"
@@ -733,6 +734,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->tail_spare_next = 0; /* #1773: a reopen spares no tail */
     tr->park = 0; /* #1782 */
     tr->gate_spared = 0;
+    tr->stop_muted = 0; /* SEG-125 */
     tr->once_current_pass = 0;
     tr->length_preset_target_frames = 0;
     tr->pending_record = 0;
@@ -1032,6 +1034,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     store_f32(&engine->a_in_peak_ch_bits[c], 0.0f);
     store_f32(&engine->a_out_peak_ch_bits[c], 0.0f);
   }
+  le_live_reset(engine);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     store_i32(&engine->tracks[t].a_solo, 0);
     memset(&engine->tracks[t].pending_image, 0, sizeof(le_record_image));
