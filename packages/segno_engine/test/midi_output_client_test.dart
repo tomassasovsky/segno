@@ -74,4 +74,22 @@ void main() {
     expect(client.open('a'), 3);
     expect(outputs.byDevice, isEmpty);
   });
+
+  test('a port whose device was unplugged is no longer connected', () {
+    final bindings = FakeMidiOutputBindings(
+      devices: const [(id: 'a', name: 'A')],
+    );
+    final client = MidiOutputClient(
+      bindings: bindings,
+      outputs: OpenMidiOutputs(),
+    );
+    addTearDown(client.dispose);
+    expect(client.isConnected, isFalse);
+    client.open('a');
+    expect(client.isConnected, isTrue);
+    bindings.disconnect();
+    expect(client.isConnected, isFalse);
+    client.open('a');
+    expect(client.isConnected, isTrue);
+  });
 }

@@ -146,6 +146,9 @@ typedef struct le_midi_out_backend {
   /* Sends `len` raw bytes (short message or complete SysEx) to the open port.
    * Returns LE_OK, or LE_ERR_DEVICE when nothing is open / the OS rejects it. */
   int32_t (*send)(le_midi_out* m, const uint8_t* data, int32_t len);
+  /* 1 while the open port still reaches its device. NULL for a port that
+   * cannot be unplugged. Called while another thread may be in send. */
+  int32_t (*connected)(le_midi_out* m);
 } le_midi_out_backend;
 
 /* The serial port's output (midi_backend_serial.c). */

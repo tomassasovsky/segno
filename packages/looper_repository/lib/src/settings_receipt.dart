@@ -67,6 +67,9 @@ final class SettingsReceipt<T extends Object> {
   /// The value awaiting its callback receipt, if any.
   T? get pending => _pending?.value;
 
+  /// The durable value [pending] was requested with.
+  T? get pendingRestart => _pending?.restart;
+
   /// No command is awaiting its callback receipt.
   bool get settled => _pending == null;
 

@@ -83,4 +83,40 @@ void main() {
     expect(await repository.settleClockSettings(), EngineResult.ok);
     expect(engine.simulatedClock.applied.sourcePort, 1);
   });
+
+  test('a source refused at the start is asked for again', () async {
+    repository.stopEngine();
+    const external = ClockSettings(sourcePort: 1);
+    expect(repository.setClockSettings(external), EngineResult.ok);
+    engine.clockSyncRefusal = le.EngineResult.syncLocked;
+    expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
+    ticks.add(null);
+    expect(engine.simulatedClock.applied.sourcePort, isNull);
+    engine.clockSyncRefusal = null;
+    ticks.add(null);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(engine.simulatedClock.applied.sourcePort, 1);
+    final asked = engine.simulatedClock.receipt;
+    ticks.add(null);
+    expect(engine.simulatedClock.receipt, asked);
+  });
+
+  test('a source refused while a Session loads is taken on the last state '
+      'the load publishes', () async {
+    const external = ClockSettings(sourcePort: 1);
+    final answers = <EngineResult>[];
+    final states = repository.looperState.listen((_) {
+      if (answers.lastOrNull != EngineResult.ok) {
+        answers.add(repository.setClockSettings(external));
+      }
+    });
+    addTearDown(states.cancel);
+    final load = repository.applySession(const SessionRig());
+    expect(repository.setClockSettings(external), EngineResult.notReady);
+    await load;
+    await pumpEventQueue();
+    expect(answers.lastOrNull, EngineResult.ok);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(engine.simulatedClock.applied.sourcePort, 1);
+  });
 }

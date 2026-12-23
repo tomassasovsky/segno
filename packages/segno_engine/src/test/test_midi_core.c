@@ -539,6 +539,7 @@ static void test_midi_out_create_destroy_and_null_safety(void) {
   le_midi_out_destroy(NULL);                    /* safe */
   CHECK(le_midi_out_close(NULL) == LE_ERR_INVALID);
   CHECK(le_midi_out_open(NULL, "x") == LE_ERR_INVALID);
+  CHECK(le_midi_out_connected(NULL) == 0);
   const uint8_t b[] = {0xB0, 80, 127};
   CHECK(le_midi_out_send(NULL, b, 3) == LE_ERR_INVALID);
 }
@@ -568,6 +569,7 @@ static void test_midi_out_send_and_open_guards(void) {
   CHECK(le_midi_out_send(m, msg, 0) == LE_ERR_INVALID);
   /* A non-existent destination id fails as a device error. */
   CHECK(le_midi_out_open(m, "no-such-output-xyz") == LE_ERR_DEVICE);
+  CHECK(le_midi_out_connected(m) == 0);
   /* close is idempotent even when nothing was ever opened. */
   CHECK(le_midi_out_close(m) == LE_OK);
   CHECK(le_midi_out_close(m) == LE_OK);
@@ -694,6 +696,7 @@ static void test_din_enumerate_and_open(void) {
   /* A second reader would take half of the bytes. */
   CHECK(le_midi_open(m, r.id, cap_cb) == LE_ERR_DEVICE);
   CHECK(le_midi_out_open(o, r.id) == LE_OK);
+  CHECK(le_midi_out_connected(o) == 1);
   CHECK(strcmp(((le_midi_out_port*)(void*)o)->device,
                le_midi_sink_of(r.in)->device) == 0);
   /* Opened again in place, and by another once closed. */
