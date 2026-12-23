@@ -341,6 +341,27 @@ static void le_speed_log(le_engine* e, le_track* t, uint64_t frame,
                     (uint32_t)q, (uint32_t)(q >> 32)}});
 }
 
+/* A track's fades at the arm (LE_PLOG_TRACK_GATE, SEG-70): the play gain, and
+ * a Stop's tail while one sounds, as the last mixed frame left them. */
+static void le_gate_log(le_engine* e, int t, uint64_t frame) {
+  /* A take that finalized into playback in this block starts at full gain. */
+  const int32_t st = load_i32(&e->tracks[t].a_state);
+  const float play =
+      e->tracks[t].proc_prev_state == LE_TRACK_RECORDING &&
+              (st == LE_TRACK_PLAYING || st == LE_TRACK_OVERDUBBING)
+          ? 1.0f
+          : e->trk_play_gain[t];
+  const uint64_t head = le_head_index_q32(e->trk_head_index[t]);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_GATE,
+      .gate_log = {(uint8_t)t, 0, 0, play, (uint32_t)head,
+                   (uint32_t)(head >> 32)}});
+  if (e->trk_tail_gain[t] <= 0.0f) return;
+  const uint64_t tail = le_head_index_q32(e->trk_tail_index[t]);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_TRACK_GATE,
+      .gate_log = {(uint8_t)t, 1, 0, e->trk_tail_gain[t], (uint32_t)tail,
+                   (uint32_t)(tail >> 32)}});
+}
+
 /* The source fact (#1143, #1170): 322 names the staged image that became
  * the live source (the first fact for a slot), 323 the source's new state or
  * discontinuous phase, its image id 0 for the snapshot source. Both carry
@@ -5038,10 +5059,15 @@ static int le_apply_routing(le_engine* e, const le_mix_settings* mix,
     if (!(sources & (1u << ch))) continue;
     le_track* t = &e->tracks[ch];
     if (mix->lane_count_mask & (1u << ch)) {
+      /* A take needs the whole cap. A track that holds one needs its length:
+       * an Undo since the post may have made a history image live (SEG-96). */
+      const int32_t need = load_i32(&t->a_state) != LE_TRACK_EMPTY
+                               ? load_i32(&t->lanes[0].a_len)
+                               : e->max_loop_frames;
       for (int l = le_lanes_active(t); l < mix->lane_count[ch]; ++l) {
         const int live = load_i32(&t->lanes[l].a_live);
         if (t->lanes[l].pool[live] == NULL ||
-            t->lanes[l].pool_cap[live] < e->max_loop_frames) blocked = 1;
+            t->lanes[l].pool_cap[live] < need) blocked = 1;
       }
     }
     const int st = load_i32(&t->a_state);
@@ -7458,9 +7484,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * 17); every change logs again (le_apply_routing). */
         le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_COUNT,
           .lanei = {t, 0, le_lanes_active(&e->tracks[t])}});
+        le_track* tr = &e->tracks[t];
+        if (load_i32(&tr->a_state) != LE_TRACK_EMPTY) le_gate_log(e, t, frame);
         /* A track already reversed at arm logs its direction and the index
          * capture frame 0 reads (#1162); forward is the renderer's default. */
-        le_track* tr = &e->tracks[t];
         if (tr->head.reversed) {
           le_reverse_log(e, tr, frame, (int32_t)le_track_read_index(e, tr), 0);
         }
@@ -13485,7 +13512,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       store_f32(&ln->a_peak_bits, lane_peak[t][l]);
       if (recording) store_i32(&ln->a_len, rp > 0 ? rp : 0);
       /* #595: latch "this lane captured audio it could still give back" on
-       * exactly the WRITING lanes — the in-range-input predicate mirrors the
+       * exactly the WRITING lanes — the in-range-source predicate mirrors the
        * per-frame capture in mix_tracks_frame (an out-of-range or unrouted
        * lane writes nothing and must not read recoverable: a_len alone can't
        * tell, the shared write head grows it on every active lane). Reads the
@@ -13495,7 +13522,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
        * Cleared only on the control thread (history death / lane reset). */
       if (capturing && !load_i32(&ln->a_recoverable)) {
         const int32_t ic = load_i32(&ln->a_input_channel);
-        if (ic >= 0 && ic < ch_in) store_i32(&ln->a_recoverable, 1);
+        if ((ic >= 0 && ic < ch_in) || le_source_is_instrument(ic)) {
+          store_i32(&ln->a_recoverable, 1);
+        }
       }
     }
     store_f32(&e->tracks[t].a_trk_rms_bits,
