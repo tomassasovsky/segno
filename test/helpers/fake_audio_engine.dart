@@ -1889,7 +1889,11 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
       (result: EngineResult.invalid, request: 0);
 
   @override
-  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
 
   // --- Plugin hosting (scan: part 2; slots: part 3) ---
 

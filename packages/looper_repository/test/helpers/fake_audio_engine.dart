@@ -2072,6 +2072,48 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  // ---- Bounce (#1202): scripted by the tests ----
+
+  /// Admission of [bounce] and [recoverBounce].
+  EngineResult bounceAdmission = EngineResult.ok;
+
+  /// Receipt of [bounce] and [recoverBounce].
+  EngineResult bounceResult = EngineResult.ok;
+
+  /// Bounces sent, in order.
+  final List<BounceRequest> bounces = [];
+
+  /// Bounce Undos and Redos sent, in order.
+  final List<BounceRecovery> bounceRecoveries = [];
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
+
+  RequestAdmission _admitBounce(String kind) {
+    calls.add(kind);
+    if (!bounceAdmission.isOk) return (result: bounceAdmission, request: 0);
+    final request = ++_fadeRequest;
+    _fadeResults[request] = bounceResult;
+    if (withholdReceipts) withheldRequests.add(request);
+    return (result: EngineResult.ok, request: request);
+  }
+
+  @override
+  RequestAdmission bounce(BounceRequest request) {
+    bounces.add(request);
+    return _admitBounce('bounce');
+  }
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) {
+    bounceRecoveries.add(request);
+    return _admitBounce(request.redo ? 'redoBounce' : 'undoBounce');
+  }
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
   @override
   void dispose() => calls.add('dispose');
 

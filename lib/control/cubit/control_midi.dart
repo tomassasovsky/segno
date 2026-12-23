@@ -492,6 +492,7 @@ extension MidiControlEditing on ControlCubit {
     if (readings.isEmpty) return;
     final revision = _midiIngressRevision;
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final origins = {
       for (final event in readings)
         event: _controlOrigins([
@@ -514,6 +515,7 @@ extension MidiControlEditing on ControlCubit {
           await _applyMidiProposals(
             _midiEngine.prepare(event),
             dispatched: origins[event],
+            bounces: bounces,
           );
         }
       }),
@@ -619,6 +621,7 @@ extension MidiControlEditing on ControlCubit {
   Future<void> _applyMidiProposals(
     List<MidiProposal> proposals, {
     _ControlOrigins? dispatched,
+    int? bounces,
   }) async {
     final session = _looper.sessionRevision;
     final feedbackActions = <ExternalActionResult>[];
@@ -663,6 +666,11 @@ extension MidiControlEditing on ControlCubit {
           switch (op) {
             case MidiActionRun(:final key, :final expectsEnd):
               if (_takeLocked()) continue;
+              // Pressed before a Bounce cleared its sources: a Record would
+              // start over one.
+              if (bounces != null && bounces != _looper.bounceRevision) {
+                continue;
+              }
               final action = ControlAction.tryParse(key);
               if (action == null) {
                 // A mapping this build cannot honour says so, as any

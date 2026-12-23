@@ -1,0 +1,310 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show BounceGroup, EngineSnapshot, LaneSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart'
+    as le
+    show
+        EngineResult,
+        LatencyState,
+        RenderJobState,
+        RenderJobStatus,
+        TrackState;
+
+import 'helpers/fake_audio_engine.dart';
+
+/// Eight tracks, those in [playing] holding a take.
+EngineSnapshot _rig(Set<int> playing) => EngineSnapshot(
+  isRunning: true,
+  devicePresent: true,
+  sampleRate: 48000,
+  bufferFrames: 128,
+  inputChannels: 2,
+  outputChannels: 2,
+  framesProcessed: 0,
+  xrunCount: 0,
+  inputRms: 0,
+  inputPeak: 0,
+  outputRms: 0,
+  latencyState: le.LatencyState.idle,
+  measuredLatencyMs: -1,
+  tracks: [
+    for (var i = 0; i < 8; i++)
+      TrackSnapshot(
+        state: playing.contains(i)
+            ? le.TrackState.playing
+            : le.TrackState.empty,
+        volume: 1,
+        muted: false,
+        lengthFrames: playing.contains(i) ? 48000 : 0,
+        undoDepth: 0,
+        rms: 0,
+        peak: 0,
+        lanes: const [
+          LaneSnapshot(
+            inputChannel: 0,
+            outputMask: 3,
+            volume: 1,
+            muted: false,
+            lengthFrames: 0,
+            rms: 0,
+            peak: 0,
+          ),
+        ],
+      ),
+  ],
+);
+
+/// A Bounce's transaction in the repository (#1202, Part 5): what it sends,
+/// what it remembers when the engine answers, and what it holds until then.
+void main() {
+  const render = SelectedRender(sources: {0, 1}, tails: RenderTailRule.cut);
+  final drive = BuiltInEffect(type: TrackEffectType.drive);
+
+  late FakeAudioEngine engine;
+  late StreamController<void> ticker;
+  late LooperRepository repo;
+
+  setUp(() {
+    engine = FakeAudioEngine()..nextSnapshot = _rig({0, 1});
+    ticker = StreamController<void>.broadcast(sync: true);
+    repo = LooperRepository(
+      engine: engine,
+      ticker: ticker.stream,
+      renderPollInterval: const Duration(milliseconds: 1),
+    )..startEngine(const EngineConfig());
+  });
+
+  tearDown(() async {
+    engine.answerWithheld();
+    await repo.dispose();
+    await ticker.close();
+  });
+
+  Future<BounceOutcome> bounce({int to = 2, bool keep = false}) =>
+      repo.bounce(render, destination: to, keepSources: keep).run!.outcome;
+
+  /// Starts one and returns once the engine holds its request unanswered.
+  Future<({Future<BounceOutcome> outcome})> parked() async {
+    engine.withholdReceipts = true;
+    final outcome = bounce();
+    while (engine.bounces.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    return (outcome: outcome);
+  }
+
+  test('sends the rendered job with a stereo pair at unity', () async {
+    repo
+      ..setVolume(0.5, channel: 2)
+      ..setLaneInput(channel: 2, lane: 0, inputChannel: 1);
+    await repo.settleMixSettings();
+
+    expect(await bounce(), const BounceOutcome(result: EngineResult.ok));
+
+    final sent = engine.bounces.single;
+    expect(sent.job, 1);
+    expect(sent.destination, 2);
+    expect(sent.keepSources, isFalse);
+    expect(sent.topology!.laneCounts, {2: 2});
+    expect(sent.topology!.trackLevels, {2: 1});
+    expect(sent.topology!.laneInputs, {(2, 0): 1, (2, 1): 1});
+    expect(sent.topology!.images[(2, 0)]!.pan, -1);
+    expect(sent.topology!.images[(2, 1)]!.pan, 1);
+    expect(engine.renderRequests.last.mixFx, isFalse);
+  });
+
+  test('never renders All tracks effects', () async {
+    await repo
+        .bounce(render.copyWith(mixFx: true), destination: 2, keepSources: true)
+        .run!
+        .outcome;
+    expect(engine.renderRequests.last.mixFx, isFalse);
+  });
+
+  test('remembers the destination as the engine has it', () async {
+    final lanes = <(int, int)>[];
+    final tracks = <int>[];
+    repo
+      ..setVolume(0.5, channel: 2)
+      ..setLaneEffects(effects: [drive], channel: 2, lane: 0)
+      ..setTrackEffects(effects: [drive], channel: 2)
+      ..onLaneChainChanged = ((channel, lane) => lanes.add((channel, lane)))
+      ..onTrackChainChanged = tracks.add;
+    await repo.settleMixSettings();
+    await repo.settleFxRecipes();
+
+    expect((await bounce()).landed, isTrue);
+
+    expect(repo.laneCount(2), 2);
+    expect(repo.mixSettingsSnapshot.trackLevels[2] ?? 1, 1);
+    expect(repo.laneEffects(2, 0), isEmpty);
+    expect(repo.trackEffects(2), isEmpty);
+    expect(lanes, contains((2, 0)));
+    expect(tracks, [2]);
+  });
+
+  test('Undo puts the destination back as it was, and Redo repeats', () async {
+    repo
+      ..setVolume(0.5, channel: 2)
+      ..setLaneEffects(effects: [drive], channel: 2, lane: 0);
+    await repo.settleMixSettings();
+    await repo.settleFxRecipes();
+    await bounce();
+    const group = BounceGroup(destination: 2, sources: {0, 1}, whole: true);
+    for (final track in [0, 1, 2]) {
+      engine.bounceGroups[(track, redo: false)] = group;
+    }
+
+    expect(await repo.undoBounce(channel: 2), EngineResult.ok);
+    final undo = engine.bounceRecoveries.single;
+    expect(undo.redo, isFalse);
+    expect(undo.topology!.trackLevels, {2: 0.5});
+    expect(undo.laneFx.first.slots, hasLength(1));
+    // The lane the Redo still needs plays and records nothing.
+    expect(undo.topology!.laneInputs[(2, 1)], -1);
+    expect(undo.topology!.laneOutputs[(2, 1)], 0);
+    expect(repo.mixSettingsSnapshot.trackLevels[2], 0.5);
+    expect(repo.laneEffects(2, 0), hasLength(1));
+
+    engine.bounceGroups
+      ..clear()
+      ..[(2, redo: true)] = group;
+    expect(await repo.redoBounce(channel: 2), EngineResult.ok);
+    expect(engine.bounceRecoveries.last.topology!.trackLevels, {2: 1});
+    expect(engine.bounceRecoveries.last.laneFx.first.slots, isEmpty);
+    expect(repo.laneEffects(2, 0), isEmpty);
+  });
+
+  test('Undo on a cleared source undoes the whole Bounce', () async {
+    await bounce();
+    engine.bounceGroups[(0, redo: false)] = const BounceGroup(
+      destination: 2,
+      sources: {0, 1},
+      whole: true,
+    );
+    expect(repo.undo(), EngineResult.ok);
+    await pumpEventQueue();
+    expect(engine.bounceRecoveries.single.destination, 2);
+  });
+
+  test('Undo says a newer edit comes first and sends nothing', () async {
+    final refusals = <RecoveryRefusal>[];
+    final sub = repo.recoveryRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    engine.bounceGroups[(2, redo: false)] = const BounceGroup(
+      destination: 2,
+      sources: {0},
+      whole: false,
+    );
+    expect(repo.undo(channel: 2), EngineResult.tracksChanged);
+    await pumpEventQueue();
+    expect(engine.bounceRecoveries, isEmpty);
+    expect(refusals.single.result, EngineResult.tracksChanged);
+    expect(
+      repo.bounceStep(channel: 2, redo: false),
+      const BounceStep(destination: 2, sources: {0}, ready: false),
+    );
+  });
+
+  test('a refused Bounce changes nothing', () async {
+    repo
+      ..setVolume(0.5, channel: 2)
+      ..setLaneEffects(effects: [drive], channel: 2, lane: 0);
+    await repo.settleMixSettings();
+    await repo.settleFxRecipes();
+    for (final (admission, answer) in [
+      (le.EngineResult.tracksChanged, le.EngineResult.ok),
+      (le.EngineResult.ok, le.EngineResult.notReady),
+    ]) {
+      engine
+        ..bounceAdmission = admission
+        ..bounceResult = answer;
+      expect((await bounce()).landed, isFalse);
+      expect(repo.mixSettingsSnapshot.trackLevels[2], 0.5);
+      expect(repo.laneEffects(2, 0), hasLength(1));
+      expect(repo.laneCount(2), 1);
+      expect(repo.bounceRevision, 0);
+    }
+    // Nothing is held afterwards.
+    expect(repo.setVolume(0.6, channel: 2), EngineResult.ok);
+  });
+
+  test('cancelling before it is sent changes nothing', () async {
+    engine.renderStatuses = const [
+      le.RenderJobStatus(state: le.RenderJobState.rendering, permille: 10),
+    ];
+    final run = repo.bounce(render, destination: 2, keepSources: false).run!
+      ..cancel();
+    engine.renderStatuses = const [
+      le.RenderJobStatus(state: le.RenderJobState.done, permille: 1000),
+    ];
+    expect((await run.outcome).cancelled, isTrue);
+    expect(engine.bounces, isEmpty);
+  });
+
+  test('a Record press while it goes in is refused, not retried', () async {
+    final refusals = <int>[];
+    final sub = repo.recordRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    final (:outcome) = await parked();
+
+    expect(repo.record(), EngineResult.notReady);
+    expect(repo.recordRetryPending(0), isFalse);
+
+    engine
+      ..calls.clear()
+      ..nextSnapshot = _rig({2})
+      ..answerWithheld();
+    expect((await outcome).landed, isTrue);
+    for (var i = 0; i < 6; i++) {
+      ticker.add(null);
+      await pumpEventQueue();
+    }
+    expect(engine.calls.where((c) => c.startsWith('record')), isEmpty);
+    expect(refusals, [0]);
+    expect(repo.bounceRevision, 2);
+  });
+
+  test('its tracks take no edit while it goes in', () async {
+    final (:outcome) = await parked();
+    expect(repo.undo(), EngineResult.notReady);
+    expect(repo.redo(), EngineResult.notReady);
+    expect(repo.clear(), EngineResult.notReady);
+    expect(repo.peel(), EngineResult.notReady);
+    expect(repo.setVolume(0.5, channel: 2), EngineResult.notReady);
+    expect(
+      repo.setLaneMute(muted: true, channel: 2, lane: 0),
+      EngineResult.notReady,
+    );
+    expect(
+      repo.setLaneEffects(effects: [drive], channel: 2, lane: 0),
+      EngineResult.notReady,
+    );
+    // Other tracks do.
+    expect(repo.setVolume(0.5, channel: 4), EngineResult.ok);
+    engine.answerWithheld();
+    expect((await outcome).landed, isTrue);
+    expect(repo.mixSettingsSnapshot.trackLevels[4], 0.5);
+    expect(repo.setVolume(0.5, channel: 2), EngineResult.ok);
+  });
+
+  test('one applied just before the engine stops is remembered', () async {
+    final (:outcome) = await parked();
+    engine.answerWithheld();
+    repo.stopEngine();
+    await outcome;
+    expect(repo.laneCount(2), 2);
+    expect(repo.bounceRevision, 2);
+  });
+
+  test('one the engine stopped before applying changes nothing', () async {
+    final (:outcome) = await parked();
+    repo.stopEngine();
+    expect((await outcome).landed, isFalse);
+    expect(repo.laneCount(2), 1);
+    expect(repo.bounceRevision, 0);
+  });
+}

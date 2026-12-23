@@ -493,19 +493,34 @@ class _AppState extends State<App> {
   /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
+    final (title, body) = switch ((refusal.result, refusal.action)) {
+      (EngineResult.notReady, _) => (
+        (AppLocalizations l10n) => l10n.recoveryWaitTitle,
+        (AppLocalizations l10n) => l10n.recoveryWaitBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceUndoBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
+      ),
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+    };
     _notices.show(
       Notice(
         id: AppNoticeId.recoveryRefused,
         tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
+        title: title,
+        body: body,
       ),
     );
   }

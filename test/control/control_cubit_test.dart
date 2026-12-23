@@ -261,6 +261,7 @@ void main() {
       registerFallbackValue(const FxAddress(stage: FxStage.track));
       when(() => looper.fxChainHeld(any())).thenReturn(false);
       when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.bounceRevision).thenReturn(0);
       when(() => looper.refusalNotices).thenReturn(0);
       when(() => looper.mixGeneration).thenReturn(0);
       when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -5867,6 +5868,22 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 850));
             await release(PedalButton.track1);
             expect(chainEnabled, isEmpty);
+          },
+        );
+
+        test(
+          'a press begun before a Bounce cleared a source is dropped',
+          () async {
+            var bounces = 0;
+            when(() => looper.bounceRevision).thenAnswer((_) => bounces);
+            await assign();
+            await press(PedalButton.track1);
+            bounces = 1;
+            await release(PedalButton.track1);
+            expect(chainEnabled, isEmpty);
+            // The next press is a new one.
+            await stomp(PedalButton.track1);
+            expect(chainEnabled, isNotEmpty);
           },
         );
 

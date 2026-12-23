@@ -316,6 +316,7 @@ void main() {
     registerFallbackValue(<FxControlReach>[]);
     when(() => looper.fxReachFits(any())).thenReturn(true);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     stubScreenshotSettings(looper);
     when(() => looper.recordStartSettingsFailures)
         .thenAnswer((_) => const Stream<EngineResult>.empty());

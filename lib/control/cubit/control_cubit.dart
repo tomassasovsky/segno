@@ -4165,10 +4165,14 @@ class ControlCubit({
     Duration clearPause = Duration.zero,
   }) {
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final armed = gesture._active;
     final fillTime = _longPress;
     bool stillValid() =>
-        !isClosed && !_takeLocked() && _looper.sessionRevision == session;
+        !isClosed &&
+        !_takeLocked() &&
+        _looper.sessionRevision == session &&
+        _looper.bounceRevision == bounces;
     gesture.press(
       threshold: fillTime + clearPause,
       stillValid: stillValid,

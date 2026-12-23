@@ -144,6 +144,11 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.recoveryWaitBody,
   ),
   _copy(
+    'recovery bounce',
+    (l) => l.recoveryBounceTitle,
+    body: (l) => l.recoveryBounceRedoBody,
+  ),
+  _copy(
     'recovery mode',
     (l) => l.recoveryModeTitle,
     body: (l) => l.recoveryModeRedoBody,
