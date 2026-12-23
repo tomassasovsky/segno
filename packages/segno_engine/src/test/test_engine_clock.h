@@ -895,17 +895,18 @@ static void test_clock_retime_ramp(void) {
   le_engine_destroy(e);
 }
 
-/* Pulses stamped on audio-block edges (a DAW's, 512 frames at 44.1 kHz) seed a
- * tempo up to a tenth off. A loop already at the master's tempo is not retimed
+/* Pulses stamped on audio-block edges (a DAW's, 512 or 1024 frames at 44.1 kHz)
+ * seed a tempo a tenth or more off. A loop already at the master's tempo is not retimed
  * to that error, wherever the blocks fall. */
 static void test_clock_retime_not_on_a_young_estimate(void) {
   printf("test_clock_retime_not_on_a_young_estimate\n");
-  for (int phase = 0; phase < 12; ++phase) {
+  for (int phase = 0; phase < 24; ++phase) {
+    const double block = phase % 2 ? 1024e9 : 512e9;
     mi_fake_capture c;
     le_engine* e = cl_rig(&c, 96000, 120.0f, 4);
     cl_follow(e, -1, 1);
     cl_master m = cl_master_at(e, 120.0, 0.0, phase * 1e6);
-    m.grid_ns = 512e9 / 44100.0;
+    m.grid_ns = block / 44100.0;
     CHECK(cl_run_to_change(e, &c, &m, 120.0f, 12 * 48000) == 12 * 48000);
     CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_SYNCED);
     le_engine_destroy(e);

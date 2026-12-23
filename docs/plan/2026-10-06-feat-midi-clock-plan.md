@@ -1159,8 +1159,8 @@ As built (SEG-66, on master `18ef0bb53`):
   are counted through both, so a retime makes up all the time the follower
   took. The place is the nearest one by whole laps. A move that would cross
   the loop top waits until it does not.
-- **A change lasts a beat** after the follower is ready. During a re-fit
-  there is no retime.
+- **A change lasts a beat**, counted through the re-fit over a step, or from
+  the first ready block after Synced. During a re-fit there is no retime.
 - **An estimate younger than eight beats needs 0.2 BPM, not 0.05.** The seed
   is only good to 0.15 BPM (D3). On pulses stamped on 512-frame block edges a
   loop already at 120 was retimed to 119.91 and back in the first four
@@ -1185,6 +1185,11 @@ As built (SEG-66, on master `18ef0bb53`):
   in would click.
 - A Once take counts the frames it read, each at the rate of its moment, so a
   retime in the middle of its lap does not make it play a second one.
+- Open: a take switched to Once while it loops, retimed, and switched back
+  before its lap ends keeps its own place until the rig is stopped, as a
+  relaunched Once take does.
+- A Session saved under a clock stores its tempo as manual; the reader refuses
+  an external one.
 - Slips leave a detached track reading on.
 - `le_snapshot` gains `clock_tempo_held` and `clock_detaches`. No Dart code
   reads the clock fields yet (Parts 8 and 9c).

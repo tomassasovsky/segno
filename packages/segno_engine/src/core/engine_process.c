@@ -12451,8 +12451,9 @@ static void le_clock_lock_step(le_engine* e, uint64_t frame) {
   if (!(t_ns > 0.0) || !le_clock_follow_phase_at(f, (uint64_t)t_ns, &k)) {
     /* A tempo step is being fitted. The pulses are still counted, so the
      * anchor holds, and the beat the new tempo must last to be believed is
-     * the one the follower takes over it. */
-    if (!e->lock_off) {
+     * the one the follower takes over it. A first estimate has no step behind
+     * it: its beat starts when it is ready. */
+    if (f->refit && !e->lock_off) {
       e->lock_off = 1;
       e->lock_off_pulses = f->pulses;
     }
