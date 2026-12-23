@@ -330,6 +330,14 @@ class FakeDrives implements StorageRepository {
         onSwapStep: onSwapStep,
       );
 
+  /// The repository's own reading of a drive's text files.
+  @override
+  Future<Map<String, String>> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
   /// Anything a test does not drive is not part of this fake.
   @override
   dynamic noSuchMethod(Invocation invocation) =>

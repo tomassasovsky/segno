@@ -132,6 +132,7 @@ void main() {
     WidgetTester tester, {
     Locale? locale,
     StorageCubit? storageCubit,
+    StorageRepository? storage,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(
@@ -154,7 +155,7 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
-          RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<StorageRepository>.value(value: storage ?? drive),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -220,6 +221,24 @@ void main() {
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('The Backups page with two drives in', (tester) async {
+    Directory('${temp.path}/usb2').createSync();
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      label: 'STUDIO',
+    );
+    addTearDown(other.close);
+    final both = FakeDrives([drive, other]);
+    await openLibrary(tester, storage: both);
+    both.announce();
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backups_drive_4')));
+    await tester.pumpAndSettle();
+    await shot('usb_two_drives');
   }, skip: !rendersScreenshots);
 
   // The board's case: one of the drive's three is already saved, so Keep

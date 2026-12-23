@@ -362,6 +362,42 @@ void main() {
         verify(() => sessions.listBackups('${other.mount}/Segno/Sessions'));
       });
 
+      test('the Backups page keeps its drive while a backup ends, and a '
+          'selection does not follow to another drive', () async {
+        both.announce();
+        await pumpEventQueue();
+        when(() => sessions.listBackups(any()))
+            .thenReturn(const [SessionSummary(id: id, name: 'Evening loop')]);
+        await backUp(cubit);
+        cubit
+          ..setLocation(LibraryLocation.usb)
+          ..selectBackup(id);
+        await cubit.chooseBackupDrive(4);
+        expect(cubit.state.backup, isA<LibraryBackupDone>());
+        expect(cubit.state.backupsVolume?.generation, drive.generation);
+        expect(cubit.state.selectedBackup, id);
+
+        cubit.showBackupsOn(4);
+        expect(cubit.state.backupsVolume?.generation, 4);
+        expect(cubit.state.selectedBackup, isNull);
+      });
+
+      test('a retry asks when the only drive in is not the one the backup '
+          'began on', () async {
+        other.present = false;
+        drive
+          ..failOnCopy = 1
+          ..failure = const StorageVolumeLost(3);
+        await backUp(cubit);
+        expect(cubit.state.backup, isA<LibraryBackupInterrupted>());
+
+        drive.present = false;
+        other.present = true;
+        await cubit.retryBackup();
+        expect(cubit.state.backup, asking);
+        expect(other.copies, isEmpty);
+      });
+
       test('Replace answered about one drive never replaces on '
           'another', () async {
         existingBackup(id);

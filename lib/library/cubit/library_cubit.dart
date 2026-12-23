@@ -286,7 +286,7 @@ class LibraryCubit({
         query: state.query,
         folderFilter: state.folderFilter,
         volumes: state.volumes,
-        lastBackupDrive: state.lastBackupDrive,
+        backupsDrive: state.backupsDrive,
         dismissalRequested: state.dismissalRequested,
       ),
     );
@@ -316,6 +316,15 @@ class LibraryCubit({
   /// The drive the Library reads, or null.
   RemovableVolume? get _readableDrive => state.backupsVolume;
 
+  /// The drive [LibraryState.backups] was read from.
+  int? _listedDrive;
+
+  /// Shows the backups on the drive [generation].
+  void showBackupsOn(int generation) {
+    emit(state.copyWith(backupsDrive: generation));
+    loadBackups();
+  }
+
   /// Reads the backups on the readable drive (none without one). The
   /// selection stays while its backup is still there.
   void loadBackups() {
@@ -325,7 +334,11 @@ class LibraryCubit({
         : _sessions.listBackups(
             '${drive.mountPoint}/${AudioExportFolders.sessions}',
           );
-    final keep = backups.any((b) => b.id == state.selectedBackup);
+    // The same session can be on two drives: a selection stays on its own.
+    final keep =
+        drive?.generation == _listedDrive &&
+        backups.any((b) => b.id == state.selectedBackup);
+    _listedDrive = drive?.generation;
     emit(
       state.copyWith(
         backups: backups,
@@ -386,7 +399,7 @@ class LibraryCubit({
     if (id == null || state.backup is LibraryBackupRunning) return;
     _backupPurpose = purpose;
     _backupDrive = null;
-    _askedDrive = null;
+    _intendedDrive = null;
     await _runBackup(id, name, ConflictPolicy.ask);
   }
 
@@ -397,10 +410,9 @@ class LibraryCubit({
   /// no other drive takes its place unasked.
   int? _backupDrive;
 
-  /// The drive the player chose for it ([RemovableVolume.fingerprint]), or
-  /// null when there was nothing to choose. With only another one left, a
-  /// retry asks again.
-  String? _askedDrive;
+  /// The same drive by its [RemovableVolume.fingerprint], kept for a retry:
+  /// with only another drive in, it asks. Null before a drive is known.
+  String? _intendedDrive;
 
   /// Which drive [_backupPolicy] was answered about
   /// ([RemovableVolume.fingerprint]).
@@ -411,7 +423,7 @@ class LibraryCubit({
     final backup = state.backup;
     if (backup is! LibraryBackupChoosingDrive) return;
     _backupDrive = generation;
-    _askedDrive =
+    _intendedDrive =
         _storage.current
             .where((v) => v.generation == generation)
             .firstOrNull
@@ -469,9 +481,9 @@ class LibraryCubit({
     ];
     final another =
         chosen == null &&
-        _askedDrive != null &&
+        _intendedDrive != null &&
         writable.isNotEmpty &&
-        writable.first.fingerprint != _askedDrive;
+        writable.first.fingerprint != _intendedDrive;
     if (writable.length > 1 || another) {
       emit(
         state.copyWith(
@@ -499,6 +511,7 @@ class LibraryCubit({
       return;
     }
     _backupDrive = drive.generation;
+    _intendedDrive = drive.fingerprint;
     if (drive.fingerprint != _policyDrive) {
       _policyDrive = drive.fingerprint;
       _backupPolicy = policy = ConflictPolicy.ask;
@@ -559,7 +572,10 @@ class LibraryCubit({
       emit(
         state.copyWith(
           backup: LibraryBackupDone(id: id, name: name),
-          lastBackupDrive: drive.generation,
+          // A list being read is not swapped for another drive's.
+          backupsDrive: state.location == LibraryLocation.usb
+              ? null
+              : drive.generation,
         ),
       );
       if (state.location == LibraryLocation.usb) loadBackups();
