@@ -1715,6 +1715,26 @@ void main() {
       expect(manifest.armSnapshot!.tempoBpm, 96);
     });
 
+    test('defers a track whose last overdub is still being finished', () async {
+      engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      engine.setLayerInFlight(0, inFlight: true);
+
+      await repo.disarm();
+
+      final manifest = PerformanceManifest.fromJson(
+        jsonDecode(File('$dir/performance.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+      final lane = manifest.disarmSnapshot!.tracks
+          .firstWhere((t) => t.channel == 0)
+          .lanes
+          .single;
+      expect(lane.deferred, isTrue);
+      expect(lane.pcmFile, isNull);
+    });
+
     test(
       'a track recorded fresh while armed has its PCM in the disarm snapshot',
       () async {

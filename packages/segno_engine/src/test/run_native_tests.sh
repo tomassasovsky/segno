@@ -21,7 +21,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."   # src/test -> packages/segno_engine
 . src/test/engine_build.sh
 
-OUT="${TMPDIR:-/tmp}"
 CC="${CC:-gcc}"
 CXX="${CXX:-c++}"
 # Extra compile/link flags, e.g. EXTRA_CFLAGS="-fsanitize=address -g" for the
@@ -106,13 +105,14 @@ if [ -n "$bare" ]; then
   exit 1
 fi
 
-# Objects and logs go in a directory of this run's own, so two runs sharing
-# a TMPDIR (two worktrees) never mix them; the binaries keep their fixed
-# names in $OUT.
-WORK="$(mktemp -d "$OUT/segno_native.XXXXXX")"
+# Everything a run builds goes in a directory of its own, so two runs sharing
+# a TMPDIR (two worktrees) never run each other's binaries.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/segno_native.XXXXXX")"
 OBJ="$WORK/obj"
+OUT="$WORK/bin"
+mkdir -p "$OUT"
 # Removed when the run passes; kept, with its logs, when it does not.
-keep_work() { [ "${1:-1}" = 0 ] && rm -rf "$WORK" || echo "objects and logs kept in $WORK" >&2; }
+keep_work() { [ "${1:-1}" = 0 ] && rm -rf "$WORK" || echo "binaries, objects and logs kept in $WORK" >&2; }
 trap 'keep_work $?' EXIT
 F0="$STD $EXTRA_CFLAGS"
 F1="$STD $EXTRA_CFLAGS -DLE_NATIVE_TESTS"

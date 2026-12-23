@@ -221,6 +221,7 @@ void main() {
     when(() => repository.cancelArm(channel: any(named: 'channel')))
         .thenReturn(EngineResult.ok);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;

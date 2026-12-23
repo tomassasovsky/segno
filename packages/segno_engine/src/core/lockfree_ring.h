@@ -30,6 +30,9 @@ extern "C" {
  * named arms carry the addressed commands that previously field-packed their
  * arguments. For the monitor-lane commands, the `channel` field holds the input
  * index. Exactly one arm is valid per `code`; see apply_command. */
+/* evt.frame of a retire no armed capture logged. */
+#define LE_RETIRE_UNLOGGED UINT64_MAX
+
 typedef struct le_command {
   int32_t code;
   union {
@@ -80,6 +83,10 @@ typedef struct le_command {
     struct { /* LE_EVT_LAYER_RETIRED (audio -> control, on the evt_ring) */
       int32_t channel, slot;
       uint32_t generation;
+      int32_t frames; /* the retired image's length: the track's own may be
+                       * gone by the time the event is handled (a Clear) */
+      uint64_t frame; /* the capture frame of the logged retire, or
+                       * LE_RETIRE_UNLOGGED when no capture was armed */
     } evt;
     struct { /* LE_PLOG_RECORD_END (#819): which take on this channel finalized.
               * `channel` aliases the generic arm's arg_i, so the per-channel
@@ -261,9 +268,15 @@ typedef struct le_command {
               * base, exactly as LE_CMD_REDO_FROM_EMPTY does. `anchor` is the
               * lap the take was played on (le_track_anchor, #854).
               * LE_CMD_REDO_FROM_EMPTY and LE_EVT_TAKE_CANCELLED carry the
-              * channel, the take's len and its anchor here too. */
+              * channel, the take's len and its anchor here too.
+              * `transforms`: the take comes back with the direction, the
+              * Transpose and the head origin named here (a source of a Bounce
+              * that has ended, #1202); 0 brings it back forward and at its
+              * recorded pitch, as an ordinary Clear Undo does. */
       int32_t channel, len, state, span, anchor;
       float fade_amount;
+      int32_t transforms, reversed, transpose_st;
+      double head_origin;
     } restore;
   };
 } le_command;

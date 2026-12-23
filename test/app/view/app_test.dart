@@ -3840,6 +3840,31 @@ void main() {
       expect(title(), isNull);
     });
 
+    for (final redo in [false, true]) {
+      testWidgets('a Bounce ${redo ? 'Redo' : 'Undo'} behind a newer edit '
+          'says what to undo first', (tester) async {
+        await pumpApp(tester, NoopMainScreenLink());
+        engine.bounceGroups[(0, redo: redo)] = const le.BounceGroup(
+          destination: 1,
+          sources: {0},
+          whole: false,
+        );
+        final result = redo ? repository.redo() : repository.undo();
+        expect(result, EngineResult.tracksChanged);
+        await tester.pump();
+        await tester.pump();
+        final message = noticesOf(tester).state.message?.notice;
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        expect(message?.title(l10n), 'Tracks changed since the Bounce');
+        expect(
+          message?.body?.call(l10n),
+          redo
+              ? 'Undo the newer change on its tracks, then Redo'
+              : 'First undo the newer change on its tracks',
+        );
+      });
+    }
+
     group('USB-C power (#1352)', () {
       const stale = PedalPowerSupply(
         profile: PedalPowerProfile.matches,
