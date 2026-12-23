@@ -69,6 +69,16 @@ void main() {
     ]);
   });
 
+  test('an output unplugged and plugged in between two polls is opened '
+      'again', () {
+    repository.useOutputs({'synth'});
+    final before = open.byDevice['synth'];
+    bindings.disconnect();
+    repository.refresh();
+    expect(open.byDevice['synth'], isNotNull);
+    expect(open.byDevice['synth'], isNot(before));
+  });
+
   test('an output that does not open is tried again', () {
     bindings.openResult = 3;
     repository.useOutputs({'synth'});

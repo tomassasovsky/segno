@@ -307,6 +307,17 @@ class _AppState extends State<App> {
     );
   }
 
+  /// Loads the MIDI clock settings after the saved tempo: the engine refuses
+  /// a tempo once another device sets it.
+  Future<void> _loadMidiSync(MidiSyncCubit cubit) async {
+    try {
+      await _runtime.tempo.load();
+    } on Object catch (_) {
+      // The runtime's start reports it.
+    }
+    await cubit.load();
+  }
+
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
@@ -872,7 +883,7 @@ class _AppState extends State<App> {
                 instruments: widget.instrumentRepository,
                 log: AppLog.sink,
               );
-              unawaited(cubit.load());
+              unawaited(_loadMidiSync(cubit));
               return cubit;
             },
           ),

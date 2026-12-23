@@ -11,7 +11,8 @@ class MidiOutputs {
   final MidiOutputClient _scanner;
   final _open = <String, MidiOutputClient>{};
 
-  /// Closes the outputs that are gone or not in [wanted], opens those of
+  /// Closes the outputs that are gone, were plugged in again since they were
+  /// opened, or are not in [wanted]; opens those of
   /// [wanted] that are there, and returns every output plugged in. One that
   /// does not open is tried again on the next call.
   List<MidiOutputDevice> refresh(Set<String> wanted) {
@@ -21,8 +22,12 @@ class MidiOutputs {
       names.putIfAbsent(port.id, () => port.name);
     }
     for (final id in [..._open.keys]) {
-      if (wanted.contains(id) && names.containsKey(id)) continue;
-      _open.remove(id)!.dispose();
+      final client = _open[id]!;
+      if (wanted.contains(id) && names.containsKey(id) && client.isConnected) {
+        continue;
+      }
+      _open.remove(id);
+      client.dispose();
     }
     for (final id in names.keys) {
       if (!wanted.contains(id) || _open.containsKey(id)) continue;

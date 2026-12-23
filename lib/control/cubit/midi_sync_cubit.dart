@@ -205,17 +205,21 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
   ) async {
     // The source in force keeps its port until the engine has left it.
     _instruments?.keepMidiInputs({..._inputsOf(before), ..._inputsOf(next)});
-    // An engine start may be replaying the settings.
-    await _looper.settleClockSettings();
-    if (isClosed) return EngineResult.notReady;
-    final clock = _clockOf(next);
-    // A source that never got a port must not refuse the other changes.
-    var result = clock == null && next.source != before.source
-        ? EngineResult.capacity
-        : EngineResult.ok;
-    if (clock != null && clock != _looper.clockSettings) {
-      result = _looper.setClockSettings(clock);
-      if (result.isOk) result = await _looper.settleClockSettings();
+    var result = EngineResult.ok;
+    if (next.source != before.source ||
+        next.followTransport != before.followTransport ||
+        next.stopLoopsOnLoss != before.stopLoopsOnLoss) {
+      // An engine start may be replaying the settings.
+      await _looper.settleClockSettings();
+      if (isClosed) return EngineResult.notReady;
+      final clock = _clockOf(next);
+      if (clock == null) {
+        // A source that never got a port must not refuse the other settings.
+        if (next.source != before.source) result = EngineResult.capacity;
+      } else if (clock != _looper.clockSettings) {
+        result = _looper.setClockSettings(clock);
+        if (result.isOk) result = await _looper.settleClockSettings();
+      }
     }
     if (!isClosed) _useDevices(result.isOk ? next : before);
     return result;

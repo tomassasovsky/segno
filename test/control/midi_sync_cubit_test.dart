@@ -230,6 +230,25 @@ void main() {
     expect(cubit.state.outputOf('drums')!.playStop, isTrue);
   });
 
+  test('a source the looper has not taken yet does not hold up an output, and '
+      'is taken once it can be', () async {
+    await settings.saveMidiSync(
+      const MidiSyncSettings(source: (id: 'drums', name: 'Drum machine')),
+    );
+    engine.clockSyncRefusal = le.EngineResult.syncLocked;
+    final cubit = await open();
+    await cubit.setOutputClock('drums', on: true);
+    expect(cubit.state.notice, isNull);
+    expect(cubit.state.outputOf('drums')!.clock, isTrue);
+    expect(engine.simulatedOutputs, hasLength(1));
+
+    engine.clockSyncRefusal = null;
+    await looper.applySession(const SessionRig());
+    await pumpEventQueue();
+    await looper.settleClockSettings();
+    expect(port(), instruments.midiPortOf('drums'));
+  });
+
   test('a write that fails changes nothing', () async {
     final cubit = await open();
     store.failNextWrite = true;
