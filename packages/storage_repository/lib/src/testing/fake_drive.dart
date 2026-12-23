@@ -211,6 +211,20 @@ class FakeDrive implements StorageRepository {
     ]..sort();
   }
 
+  /// The reads held on the drive, in order.
+  final List<YieldingRead> reads = [];
+
+  @override
+  YieldingRead? beginYieldingRead(int generation, ReadPurpose purpose) {
+    final read = YieldingRead(
+      generation: generation,
+      purpose: purpose,
+      onRelease: reads.remove,
+    );
+    reads.add(read);
+    return read;
+  }
+
   /// Reports a change to listeners.
   void announce() => _changes.add(current);
 

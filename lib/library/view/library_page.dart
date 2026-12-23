@@ -125,19 +125,20 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
-  void _repair(BuildContext context, SessionState session) {
+  Future<void> _repair(BuildContext context, SessionState session) async {
     final id = session.failedSessionId;
     // A sheet already over the page is answered first.
     if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
-    unawaited(
-      showSessionRepair(
-        context,
-        id: id,
-        name: name ?? id,
-        recordings: session.audioToRepair,
-      ),
+    final repaired = await showSessionRepair(
+      context,
+      id: id,
+      name: name ?? id,
+      recordings: session.audioToRepair,
     );
+    // Asked again here: a track may have started while the copies were found.
+    if (!repaired || !context.mounted) return;
+    await openWithConfirm(context, SessionSummary(id: id, name: name ?? id));
   }
 
   void _dismissOnSelection(BuildContext context, LibraryState _) {
@@ -234,7 +235,7 @@ class _LibraryViewState extends State<LibraryView> {
           listenWhen: (previous, current) =>
               previous.failureCount != current.failureCount &&
               current.error == SessionError.audioDamaged,
-          listener: _repair,
+          listener: (context, state) => unawaited(_repair(context, state)),
         ),
         // The 19/05 line says when Internal is nearly full, and its space is
         // read on occasions only: read it as a save fails (SEG-174).

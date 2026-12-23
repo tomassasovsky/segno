@@ -12337,5 +12337,9 @@
     "sessionRepairHeard": "with effects",
     "@sessionRepairHeard": {
         "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the recording as heard through its effects."
+    },
+    "storagePurposeAudioCopy": "looking for session audio",
+    "@storagePurposeAudioCopy": {
+        "description": "What reads a drive without holding it: looking for a copy of a session's missing recording (SEG-58)."
     }
 }

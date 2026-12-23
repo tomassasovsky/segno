@@ -163,19 +163,47 @@ Future<Map<String, AudioProblem>> _checkShare(
   },
 );
 
-/// The intact copies of [identity] in the bundles directly under each of
-/// [roots] and one folder down, at most one per bundle, in the order of
-/// [roots]. A file counts by what it holds, never by its name; the name only
-/// says where to look first. Reads files whole, off the UI isolate.
-Future<List<({String path, String bundle, String root})>> copiesOf(
+/// A file in a bundle under one of the roots searched.
+typedef CopyFound = ({String path, String bundle, String root});
+
+/// The intact copies of [identity] in the bundles under each of [roots], at
+/// most one per bundle, in the order of [roots]. A file counts by what it
+/// holds, never by its name; the name only says where to look first. Reads
+/// files whole, off the UI isolate, and asks [stopped] before each: once it
+/// says so, the search ends with what it has.
+Future<List<CopyFound>> copiesOf(
   StorageIo io,
+  SessionAudioIdentity identity,
+  List<String> roots, {
+  required bool Function() stopped,
+}) async {
+  final (:named, :others) = await _candidates(identity, roots);
+  Future<List<CopyFound>> intact(List<CopyFound> candidates) async {
+    final found = <String, CopyFound>{};
+    for (final copy in candidates) {
+      if (found.containsKey(copy.bundle)) continue;
+      if (stopped()) break;
+      if (await holdsAudio(io, copy.path, identity)) found[copy.bundle] = copy;
+    }
+    return [...found.values];
+  }
+
+  // Files of the right length under other names are many in a session of equal
+  // loops, and each has to be read: only when none is found by name.
+  final byName = await intact(named);
+  return byName.isEmpty ? await intact(others) : byName;
+}
+
+/// The files under [roots] as long as [identity], those called by its digest
+/// apart.
+Future<({List<CopyFound> named, List<CopyFound> others})> _candidates(
   SessionAudioIdentity identity,
   List<String> roots,
 ) => Isolate.run(() {
   final hex = identity.audioId.substring('sha256:'.length);
   final length = WavCodec.headerBytes + dataBytesOf(identity);
-  final named = <({String path, String bundle, String root})>[];
-  final others = <({String path, String bundle, String root})>[];
+  final named = <CopyFound>[];
+  final others = <CopyFound>[];
   for (final root in roots) {
     for (final path in _wavsUnder(root)) {
       try {
@@ -187,23 +215,7 @@ Future<List<({String path, String bundle, String root})>> copiesOf(
       (path.contains(hex) ? named : others).add(copy);
     }
   }
-  List<({String path, String bundle, String root})> intact(
-    List<({String path, String bundle, String root})> candidates,
-  ) {
-    final bundles = <String>{};
-    return [
-      for (final copy in candidates)
-        if (!bundles.contains(copy.bundle) &&
-            audioProblemOf(io, copy.path, identity) == null &&
-            bundles.add(copy.bundle))
-          copy,
-    ];
-  }
-
-  // Files of the right length under other names are many in a session of equal
-  // loops, and each has to be read: only when none is found by name.
-  final byName = intact(named);
-  return byName.isEmpty ? intact(others) : byName;
+  return (named: named, others: others);
 });
 
 /// The WAVs in [directory] and below it, leaving out what cannot be read.

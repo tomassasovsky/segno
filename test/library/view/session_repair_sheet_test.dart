@@ -1,37 +1,39 @@
 import 'dart:async';
 
-import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/session_repair_sheet.dart';
-import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
 
-class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
-
 class _MockSessionRepository extends Mock implements SessionRepository;
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
-  late SessionCubit session;
+  bool? repaired;
   late SessionRepository sessions;
 
   setUpAll(() => registerFallbackValue(repairRecordings.first));
 
   setUp(() {
-    session = _MockSessionCubit();
-    when(() => session.open(any())).thenAnswer((_) async {});
+    repaired = null;
     sessions = _MockSessionRepository();
-    when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-        .thenAnswer((_) async => const [internalCopy]);
-    when(() => sessions.repairAudio(any(), any())).thenAnswer((_) async {});
+    when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenAnswer((_) async => const [internalCopy]);
+    when(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    ).thenAnswer((_) async {});
   });
 
   Future<void> openSheet(
@@ -48,20 +50,15 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<StorageRepository>.value(value: NoDrive()),
         ],
-        child: BlocProvider<SessionCubit>.value(
-          value: session,
-          child: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => unawaited(
-                showSessionRepair(
-                  context,
-                  id: 's-a',
-                  name: 'Evening loop',
-                  recordings: recordings,
-                ),
-              ),
-              child: const Text('open'),
+        child: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => repaired = await showSessionRepair(
+              context,
+              id: 's-a',
+              name: 'Evening loop',
+              recordings: recordings,
             ),
+            child: const Text('open'),
           ),
         ),
       ),
@@ -75,8 +72,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('lists what to find, takes a copy of each, and opens the '
-      'session', (tester) async {
+  testWidgets('lists what to find, takes a copy of each, and says the '
+      'session can open', (tester) async {
     await openSheet(tester);
     expect(find.text('Evening loop'), findsOneWidget);
     expect(find.text('2 audio files to find'), findsOneWidget);
@@ -87,7 +84,9 @@ void main() {
     final size = tester.getSize(find.byType(SessionRepairBody));
 
     await tap(tester, 'session_repair_open');
-    verifyNever(() => sessions.repairAudio(any(), any()));
+    verifyNever(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    );
 
     await tap(tester, 'session_repair_find_0');
     expect(find.text('Evening loop (2)'), findsOneWidget);
@@ -102,7 +101,7 @@ void main() {
 
     await tap(tester, 'session_repair_open');
     expect(find.byType(SessionRepairSheet), findsNothing);
-    verify(() => session.open('s-a')).called(1);
+    expect(repaired, isTrue);
   });
 
   testWidgets('Cancel changes nothing', (tester) async {
@@ -111,15 +110,22 @@ void main() {
     await tap(tester, 'session_repair_use_0');
     await tap(tester, 'session_repair_cancel');
     expect(find.byType(SessionRepairSheet), findsNothing);
-    verifyNever(() => sessions.repairAudio(any(), any()));
-    verifyNever(() => session.open(any()));
+    verifyNever(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    );
+    expect(repaired, isFalse);
   });
 
   testWidgets('with no copy it says to connect the drive, and Back returns', (
     tester,
   ) async {
-    when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-        .thenAnswer((_) async => const []);
+    when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenAnswer((_) async => const []);
     await openSheet(tester);
     await tap(tester, 'session_repair_find_0');
     expect(find.text(l10n.sessionRepairNone), findsOneWidget);
@@ -139,8 +145,9 @@ void main() {
   testWidgets('nothing closes it while the copies are written, and a failure '
       'is said in it', (tester) async {
     final written = Completer<void>();
-    when(() => sessions.repairAudio(any(), any()))
-        .thenAnswer((_) => written.future);
+    when(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    ).thenAnswer((_) => written.future);
     await openSheet(tester, recordings: [repairRecordings.first]);
     await tap(tester, 'session_repair_find_0');
     await tap(tester, 'session_repair_use_0');
@@ -153,6 +160,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.sessionRepairFailed), findsOneWidget);
     expect(find.text(l10n.sessionRepairReady), findsOneWidget);
-    verifyNever(() => session.open(any()));
+    expect(repaired, isNull);
   });
 }

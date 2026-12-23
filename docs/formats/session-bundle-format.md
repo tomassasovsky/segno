@@ -127,8 +127,9 @@ bundles on Internal and the backups on the connected drives for files that
 match the identity, whatever their name, and puts them under the names the
 manifest already holds: the manifest is not written. Each copy is written to
 `audio/.<n>.part`, flushed and checked before the first is renamed. A damaged
-file is moved to `<name>.damaged` in the bundle's own directory, which later
-saves and backups carry along.
+file is moved to `<name>.damaged` in the bundle's own directory. Later saves
+carry it over as a hard link; Duplicate and backups leave it out, as it may not
+even be readable.
 
 **Mixdown.** `mixdown.wav` is written when the saved mix has any audible
 content and deleted when it has none (every track empty or muted), so a

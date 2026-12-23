@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
@@ -27,9 +28,16 @@ void main() {
 
   setUp(() {
     sessions = _MockSessionRepository();
-    when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-        .thenAnswer((_) async => const [internalCopy, usbCopy]);
-    when(() => sessions.repairAudio(any(), any())).thenAnswer((_) async {});
+    when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenAnswer((_) async => const [internalCopy, usbCopy]);
+    when(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    ).thenAnswer((_) async {});
     drive = FakeDrive('/usb', storageIo: FakeStorageIo());
   });
 
@@ -71,17 +79,28 @@ void main() {
     verify: (cubit) {
       expect(cubit.state.toFind, 1);
       verify(
-        () => sessions.findCopies(missing, backups: ['/usb/Segno/Sessions']),
+        () => sessions.findCopies(
+          missing,
+          backups: ['/usb/Segno/Sessions'],
+          stopped: any(named: 'stopped'),
+        ),
       ).called(1);
-      verifyNever(() => sessions.repairAudio(any(), any()));
+      verifyNever(
+        () =>
+            sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+      );
     },
   );
 
   blocTest<SessionRepairCubit, SessionRepairState>(
     'a search that fails found nothing',
-    setUp: () =>
-        when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-            .thenThrow(const FileSystemException('gone')),
+    setUp: () => when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenThrow(const FileSystemException('gone')),
     build: build,
     act: (cubit) => cubit.find(missing),
     verify: (cubit) => expect(cubit.state.copies, isEmpty),
@@ -89,8 +108,13 @@ void main() {
 
   test('a search left with Back shows nothing when it ends', () async {
     final found = Completer<List<AudioCopy>>();
-    when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-        .thenAnswer((_) => found.future);
+    when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenAnswer((_) => found.future);
     final cubit = build();
     addTearDown(cubit.close);
     final search = cubit.find(missing);
@@ -115,7 +139,9 @@ void main() {
     await cubit.find(missing);
     cubit.choose(internalCopy);
     await cubit.repair();
-    verifyNever(() => sessions.repairAudio(any(), any()));
+    verifyNever(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    );
   });
 
   test('puts all the copies in place at once', () async {
@@ -128,7 +154,7 @@ void main() {
       () => sessions.repairAudio('s-a', {
         missing: internalCopy,
         damaged: usbCopy,
-      }),
+      }, stopped: any(named: 'stopped')),
     ).called(1);
   });
 
@@ -150,7 +176,10 @@ void main() {
     ),
   ]) {
     test('says $failure and keeps the other choices', () async {
-      when(() => sessions.repairAudio(any(), any())).thenThrow(error);
+      when(
+        () =>
+            sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+      ).thenThrow(error);
       final cubit = build();
       addTearDown(cubit.close);
       await chooseBoth(cubit);
@@ -160,6 +189,42 @@ void main() {
       expect(cubit.state.repaired, isFalse);
     });
   }
+
+  test('a search holds the drive for its eject to stop, and lets go when it '
+      'ends', () async {
+    bool Function()? stopped;
+    var found = Completer<List<AudioCopy>>();
+    when(
+      () => sessions.findCopies(
+        any(),
+        backups: any(named: 'backups'),
+        stopped: any(named: 'stopped'),
+      ),
+    ).thenAnswer((call) {
+      stopped = call.namedArguments[#stopped] as bool Function();
+      return found.future;
+    });
+    final cubit = build();
+    addTearDown(cubit.close);
+    final search = cubit.find(damaged);
+    expect(drive.reads.single.purpose, ReadPurpose.audioCopy);
+    expect(stopped!(), isFalse);
+    drive.reads.single.requestStop();
+    expect(stopped!(), isTrue);
+    found.complete(const []);
+    await search;
+    expect(drive.reads, isEmpty);
+
+    // Leaving the search stops it too.
+    found = Completer();
+    final again = cubit.find(damaged);
+    expect(stopped!(), isFalse);
+    cubit.back();
+    expect(stopped!(), isTrue);
+    found.complete(const []);
+    await again;
+    expect(drive.reads, isEmpty);
+  });
 
   test('a drive that leaves takes its chosen copies with it, and one that '
       'comes is searched', () async {
@@ -174,13 +239,19 @@ void main() {
       ..announce();
     await pumpEventQueue();
     expect(cubit.state.chosen, {missing: internalCopy});
-    verify(() => sessions.findCopies(damaged)).called(1);
+    verify(() => sessions.findCopies(damaged, stopped: any(named: 'stopped')))
+        .called(1);
 
     drive
       ..present = true
       ..announce();
     await pumpEventQueue();
-    verify(() => sessions.findCopies(damaged, backups: ['/usb/Segno/Sessions']))
-        .called(1);
+    verify(
+      () => sessions.findCopies(
+        damaged,
+        backups: ['/usb/Segno/Sessions'],
+        stopped: any(named: 'stopped'),
+      ),
+    ).called(1);
   });
 }

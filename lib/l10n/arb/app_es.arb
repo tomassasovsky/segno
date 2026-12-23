@@ -2976,5 +2976,6 @@
     "sessionRepairOriginal": "Original",
     "sessionRepairLayer": "Capa {number}",
     "sessionRepairLane": "Línea {number}",
-    "sessionRepairHeard": "con efectos"
+    "sessionRepairHeard": "con efectos",
+    "storagePurposeAudioCopy": "buscando audio de una sesión"
 }

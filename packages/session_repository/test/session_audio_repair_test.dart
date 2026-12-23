@@ -130,13 +130,16 @@ void main() {
       final name = 'audio/${file.uri.pathSegments.last}';
       // As a session saved by place names them.
       manifestFile.writeAsStringSync(
-        manifestFile.readAsStringSync().replaceFirst(name, 'audio/first.wav'),
+        manifestFile.readAsStringSync().replaceFirst(
+          name,
+          'track0_lane0_L0.wav',
+        ),
       );
       onDrive('gig', 'audio/x.wav', file.readAsBytesSync());
       file.deleteSync();
 
       final recording = (await refused()).single;
-      expect(recording.files, ['audio/first.wav', name]);
+      expect(recording.files, ['track0_lane0_L0.wav', name]);
       expect(recording.places, hasLength(2));
 
       final copies = await repo.findCopies(recording, backups: [usb.path]);
@@ -360,6 +363,97 @@ void main() {
         expect(filesOf(Directory(bundle())), before);
       });
     }
+
+    test('puts everything back when a rename fails, and a retry sets no good '
+        'copy aside', () async {
+      addTearDown(() => SessionRepository.debugOnRepairRename = null);
+      await saved();
+      await repo.duplicateSession('s-a', 'Evening copy');
+      layerFile(0, 0).writeAsBytesSync([1, 2, 3]);
+      layerFile(1, 0).writeAsBytesSync([4, 5, 6]);
+      final before = filesOf(Directory(bundle()));
+      final chosen = {
+        for (final r in await refused()) r: (await repo.findCopies(r)).first,
+      };
+      var renames = 0;
+      SessionRepository.debugOnRepairRename = (_) {
+        if (++renames == 4) throw const FileSystemException('I/O error');
+      };
+      await expectLater(
+        repo.repairAudio('s-a', chosen),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(renames, 4);
+      expect(filesOf(Directory(bundle())), before);
+
+      SessionRepository.debugOnRepairRename = null;
+      await repo.repairAudio('s-a', chosen);
+      final after = filesOf(Directory(bundle()));
+      await repo.repairAudio('s-a', chosen);
+      expect(filesOf(Directory(bundle())), after);
+    });
+
+    test('never touches a file outside the session', () async {
+      await saved();
+      await repo.duplicateSession('s-a', 'Evening copy');
+      final file = layerFile(0, 0);
+      final manifestFile = File('${bundle()}/session.json');
+      manifestFile.writeAsStringSync(
+        manifestFile.readAsStringSync().replaceFirst(
+          'audio/${file.uri.pathSegments.last}',
+          '../victim.wav',
+        ),
+      );
+      File('${root.path}/victim.wav').writeAsBytesSync([1]);
+      final before = filesOf(root);
+      final recording = (await refused()).single;
+      final copy = (await repo.findCopies(recording)).first;
+
+      await expectLater(
+        repo.repairAudio('s-a', {recording: copy}),
+        throwsStateError,
+      );
+      expect(filesOf(root), before);
+    });
+
+    test('a damaged file set aside is not duplicated or backed up', () async {
+      await saved();
+      await repo.duplicateSession('s-a', 'Evening copy');
+      layerFile(0, 0).writeAsBytesSync([1, 2, 3]);
+      final recording = (await refused()).single;
+      await repo.repairAudio('s-a', {
+        recording: (await repo.findCopies(recording)).first,
+      });
+      final copy = await repo.duplicateSession('s-a', 'Third');
+      bool aside(String file) => file.contains('.damaged');
+      expect(filesOf(Directory(bundle())).keys.where(aside), hasLength(1));
+      expect(filesOf(Directory(bundle(copy))).keys.where(aside), isEmpty);
+      expect((await repo.bundleFiles('s-a')).where(aside), isEmpty);
+    });
+
+    test('begins no copy from a drive being ejected', () async {
+      await saved();
+      final file = layerFile(0, 0);
+      onDrive('gig', 'audio/x.wav', file.readAsBytesSync());
+      file.deleteSync();
+      final recording = (await refused()).single;
+      final copy = (await repo.findCopies(
+        recording,
+        backups: [usb.path],
+      )).single;
+      expect(
+        await repo.findCopies(
+          recording,
+          backups: [usb.path],
+          stopped: () => true,
+        ),
+        isEmpty,
+      );
+      await expectLater(
+        repo.repairAudio('s-a', {recording: copy}, stopped: () => true),
+        throwsA(isA<SessionCopyLost>()),
+      );
+    });
 
     test('is refused during a shutdown, and changes nothing', () async {
       await saved();

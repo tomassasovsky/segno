@@ -13,15 +13,14 @@ import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// Asks for a copy of each of [recordings], which stopped the session [id]
-/// from opening (SEG-58), and opens it once they are all in place. Cancel, or
-/// a tap outside, changes nothing.
-Future<void> showSessionRepair(
+/// from opening (SEG-58), and puts them in place. True once the session can
+/// open; Cancel, or a tap outside, changes nothing and gives false.
+Future<bool> showSessionRepair(
   BuildContext context, {
   required SessionId id,
   required String name,
   required List<AudioToRepair> recordings,
 }) async {
-  final session = context.read<SessionCubit>();
   final sessions = context.read<SessionRepository>();
   final storage = context.read<StorageRepository>();
   final repaired = await showSystemSheet<bool>(
@@ -36,7 +35,7 @@ Future<void> showSessionRepair(
       child: SessionRepairSheet(name: name),
     ),
   );
-  if (repaired ?? false) await session.open(id);
+  return repaired ?? false;
 }
 
 /// The sheet: the recordings to find, and the copies found of one of them.

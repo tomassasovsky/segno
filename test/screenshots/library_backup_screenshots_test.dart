@@ -287,8 +287,13 @@ void main() {
           onDrive: true,
         ),
       ];
-      when(() => sessions.findCopies(any(), backups: any(named: 'backups')))
-          .thenAnswer((_) async => copies);
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => copies);
       await openLibrary(tester, locale: locale);
       Future<void> fail(List<AudioToRepair> recordings, int count) async {
         sessionStates.add(

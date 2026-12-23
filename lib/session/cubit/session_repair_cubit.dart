@@ -64,7 +64,9 @@ class SessionRepairCubit({
     SessionRepairFailure? failure;
     var chosen = state.chosen;
     try {
-      await _sessions.repairAudio(_id, chosen);
+      await _reading(
+        (_, stopped) => _sessions.repairAudio(_id, chosen, stopped: stopped),
+      );
     } on SessionCopyLost catch (lost) {
       failure = SessionRepairFailure.copyGone;
       chosen = {...chosen}..remove(lost.recording);
@@ -88,18 +90,47 @@ class SessionRepairCubit({
     final search = ++_search;
     List<AudioCopy> copies;
     try {
-      copies = await _sessions.findCopies(
-        recording,
-        backups: [
-          for (final mount in _mounts(_storage.current))
-            '$mount/${AudioExportFolders.sessions}',
-        ],
+      copies = await _reading(
+        (mounts, stopped) => _sessions.findCopies(
+          recording,
+          backups: [
+            for (final mount in mounts) '$mount/${AudioExportFolders.sessions}',
+          ],
+          stopped: () => isClosed || search != _search || stopped(),
+        ),
       );
     } on Object {
       copies = const [];
     }
     if (isClosed || search != _search) return;
     emit(state.copyWith(copies: () => copies));
+  }
+
+  /// Runs [body] with the mounts of the drives it may read, each held for a
+  /// read that gives way to its eject: `stopped` says when one was asked for.
+  Future<T> _reading<T>(
+    Future<T> Function(List<String> mounts, bool Function() stopped) body,
+  ) async {
+    final reads = <YieldingRead>[];
+    final mounts = <String>[];
+    for (final volume in _storage.current) {
+      final mount = volume.mountPoint;
+      if (!volume.readable || mount == null) continue;
+      final read = _storage.beginYieldingRead(
+        volume.generation,
+        ReadPurpose.audioCopy,
+      );
+      if (read == null) continue;
+      reads.add(read);
+      mounts.add(mount);
+    }
+    try {
+      return await body(mounts, () => reads.any((r) => r.isStopRequested));
+    } finally {
+      for (final read in reads) {
+        read.release();
+      }
+    }
   }
 
   /// A copy on a drive that left is no longer chosen, and one being looked

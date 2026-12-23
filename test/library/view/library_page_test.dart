@@ -128,6 +128,7 @@ void main() {
   setUpAll(() async {
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
     registerFallbackValue(_track(0, 1));
+    registerFallbackValue(repairRecordings.first);
     registerFallbackValue(<TrackEffect>[]);
   });
 
@@ -1709,6 +1710,51 @@ void main() {
         verify(() => session.open('s-gig')).called(1);
       });
     }
+
+    testWidgets('a session repaired while a track started is asked about '
+        'first (SEG-58)', (tester) async {
+      when(
+        () => repository.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => const [internalCopy]);
+      when(
+        () => repository.repairAudio(
+          any(),
+          any(),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async {});
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        states: states.stream,
+        looperState: withTrack(TrackState.playing),
+      );
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: [repairRecordings.first],
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['find_0', 'use_0', 'open']) {
+        await tester.tap(find.byKey(Key('session_repair_$key')));
+        await tester.pumpAndSettle();
+      }
+      verifyNever(() => session.open(any()));
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
+      verify(() => session.open('s-gig')).called(1);
+    });
 
     for (final (what, armed) in const [
       ('armed to record', Track(pending: true)),
