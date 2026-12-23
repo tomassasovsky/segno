@@ -2355,9 +2355,12 @@ void main() {
         expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
         await touchAll(tester);
         verify(repository.tapTempo).called(1);
+        // The typed one only: the slider can't fix a tempo in passing.
         verify(() => repository.setTempo(98)).called(1);
+        verifyNever(() => repository.setTempo(any()));
         verify(() => repository.setTimeSignature(7, 8)).called(1);
 
+        // During the take itself the line names the take.
         final take = LooperState(
           tracks: const [Track(state: TrackState.recording, lengthFrames: 1)],
           tempoFollow: TempoFollowState.noGrid,
@@ -2370,6 +2373,25 @@ void main() {
               .widget<SetupButton>(find.byKey(const Key('loop_tempo_tap')))
               .onTap,
           isNull,
+        );
+        expect(find.textContaining(l10n.readoutPanelBusy), findsOneWidget);
+      });
+
+      testWidgets('asked for the tempo while it is locked, the encoder starts '
+          'on the loop mode', (tester) async {
+        await pump(
+          tester,
+          initial: LoopSettingsTab.tempo,
+          state: rig(TempoFollowState.noFollower),
+        );
+        await tester.pumpAndSettle();
+        final focused = FocusManager.instance.primaryFocus!.context!;
+        expect(
+          find.ancestor(
+            of: find.byElementPredicate((element) => element == focused),
+            matching: find.byKey(const Key('loop_mode_song')),
+          ),
+          findsOneWidget,
         );
       });
     });

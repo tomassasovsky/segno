@@ -2868,6 +2868,27 @@ void main() {
       });
     }
 
+    testWidgets('loops recorded with no tempo take a typed or tapped first '
+        'tempo, not a step', (tester) async {
+      seed(
+        const LooperState(
+          tempoFollow: TempoFollowState.noGrid,
+          tracks: [Track(state: TrackState.playing, lengthFrames: 100)],
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+
+      expect(button(tester, 'stage_tempo_tap').onTap, isNotNull);
+      for (final step in ['stage_tempo_minus', 'stage_tempo_plus']) {
+        expect(button(tester, step).onTap, isNull);
+        await tester.tap(key(step), warnIfMissed: false);
+      }
+      verifyNever(() => tempo.setTempo(any()));
+      await tester.tap(key('stage_tempo_tap'));
+      verify(() => tempo.tapTempo()).called(1);
+    });
+
     testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
       seed(
         const LooperState(
