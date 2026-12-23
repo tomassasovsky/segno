@@ -171,6 +171,15 @@ final class LibraryBackupRunning extends LibraryBackup {
   List<Object?> get props => [id, name, fraction];
 }
 
+/// Two or more drives can take it: which one is being asked.
+final class LibraryBackupChoosingDrive extends LibraryBackup {
+  /// Creates the question for [id].
+  const new({required super.id, required super.name});
+
+  @override
+  List<Object?> get props => [id, name];
+}
+
 /// The drive already holds a backup of this session: `Keep both` or
 /// `Replace`.
 final class LibraryBackupConflict extends LibraryBackup {

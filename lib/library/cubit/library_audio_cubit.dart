@@ -71,6 +71,11 @@ class LibraryAudioCubit({
   _pending;
   bool _cancelRequested = false;
 
+  /// The drive the copy in hand goes to ([RemovableVolume.generation]): the
+  /// only one, or the one the player chose. Kept through its questions, so
+  /// no other drive takes its place unasked.
+  int? _drive;
+
   /// Reads both lists. The selection stays when its item is still there. A
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
@@ -311,13 +316,19 @@ class LibraryAudioCubit({
     if (!isClosed) emit(state.copyWith(clearPreview: true));
   }
 
-  /// `Copy to USB` on a recording: asks what to copy when a drive can take
-  /// it, asks for a drive when there is none, and says so when the drive is
-  /// read-only.
+  /// `Copy to USB` on a recording: asks which drive when more than one can
+  /// take it, then what to copy; asks for a drive when there is none, and
+  /// says so when the drive is read-only.
   void askWhatToCopy() {
-    final item = state.selected;
-    if (item == null || state.export is LibraryExportRunning) return;
+    if (state.export is LibraryExportRunning) return;
     _pending = null;
+    _drive = null;
+    _askWhatToCopy();
+  }
+
+  void _askWhatToCopy() {
+    final item = state.selected;
+    if (item == null) return emit(state.copyWith(clearExport: true));
     final drive = _driveFor(item);
     if (drive == null) return;
     emit(
@@ -329,19 +340,39 @@ class LibraryAudioCubit({
     );
   }
 
-  /// Copies the selected item to the drive as [kind]: asks first when the
-  /// name is taken, asks for a drive when there is none, says when the drive
-  /// is full or read-only, and where the copy is once done. [purpose] names
-  /// the copy beside the take's disabled Delete while it runs; the Storage
-  /// page names the drive's lease as an export.
+  /// Copies the selected item to the drive as [kind]: asks which drive when
+  /// more than one can take it, asks first when the name is taken, asks for a
+  /// drive when there is none, says when the drive is full or read-only, and
+  /// where the copy is once done. [purpose] names the copy beside the take's
+  /// disabled Delete while it runs; the Storage page names the drive's lease
+  /// as an export.
   Future<void> export(
     LibraryAudioExportKind kind, {
     required String purpose,
   }) async {
     final item = state.selected;
     if (item == null || state.export is LibraryExportRunning) return;
+    // What to copy is asked once its drive is known.
+    if (state.export is! LibraryExportChoosing) _drive = null;
     _pending = (item: item, kind: kind, purpose: purpose);
     await _run(ConflictPolicy.ask);
+  }
+
+  /// Answers `Which drive?` with the drive [generation], and goes on with the
+  /// copy that asked.
+  Future<void> chooseDrive(int generation) async {
+    if (state.export is! LibraryExportChoosingDrive) return;
+    _drive = generation;
+    await _resume();
+  }
+
+  /// Goes on with the copy in hand: what to copy, or the copy itself.
+  Future<void> _resume() async {
+    if (_pending == null) {
+      _askWhatToCopy();
+    } else {
+      await _run(ConflictPolicy.ask);
+    }
   }
 
   /// Answers a taken name with [policy] (`Keep both` or `Replace`).
@@ -355,11 +386,8 @@ class LibraryAudioCubit({
     if (state.export is! LibraryExportNeedsDrive) return;
     // The sheet closed on the answer: still no drive asks again.
     emit(state.copyWith(clearExport: true));
-    if (_pending == null) {
-      askWhatToCopy();
-    } else {
-      await _run(ConflictPolicy.ask);
-    }
+    _drive = null;
+    await _resume();
   }
 
   /// `Cancel`: stops a running copy at its next write (removing what it
@@ -400,23 +428,31 @@ class LibraryAudioCubit({
   }
 
   /// The drive a copy of [item] goes to; null, once the state says why, when
-  /// none can take it.
+  /// none can take it, when the chosen one is gone, or when the player has to
+  /// choose one.
   RemovableVolume? _driveFor(LibraryAudioItem item) {
     final volumes = _storage.current;
-    final drive = volumes
-        .where(
+    final writable = [
+      for (final v in volumes)
+        if (v.writable && (_drive == null || v.generation == _drive)) v,
+    ];
+    if (writable case [final drive]) {
+      _drive = drive.generation;
+      return drive;
+    }
+    final readOnly =
+        writable.isEmpty &&
+        volumes.any(
           (v) =>
-              v.status == RemovableVolumeStatus.mounted && v.mountPoint != null,
-        )
-        .firstOrNull;
-    if (drive != null) return drive;
-    final readOnly = volumes.any(
-      (v) => v.status == RemovableVolumeStatus.readOnly,
-    );
+              v.status == RemovableVolumeStatus.readOnly &&
+              (_drive == null || v.generation == _drive),
+        );
     if (readOnly) _pending = null;
     emit(
       state.copyWith(
-        export: readOnly
+        export: writable.isNotEmpty
+            ? LibraryExportChoosingDrive(item.key)
+            : readOnly
             ? LibraryExportFailed(item.key, LibraryAudioError.readOnly)
             : LibraryExportNeedsDrive(item.key),
         clearError: true,

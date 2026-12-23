@@ -377,17 +377,36 @@ class LibraryCubit({
     await select(id);
   }
 
-  /// `Back up to USB` for the selected session [name]d so: asks before a
+  /// `Back up to USB` for the selected session [name]d so: asks which drive
+  /// when more than one can take it, asks before a
   /// backup already on the drive is touched, and reports a missing drive,
   /// an interruption or a refusal with nothing changed.
   Future<void> backUp({required String name, required String purpose}) async {
     final id = state.selectedId;
     if (id == null || state.backup is LibraryBackupRunning) return;
     _backupPurpose = purpose;
+    _backupDrive = null;
     await _runBackup(id, name, ConflictPolicy.ask);
   }
 
   String _backupPurpose = '';
+
+  /// The drive the backup in hand goes to ([RemovableVolume.generation]): the
+  /// only one, or the one the player chose. Kept through its questions, so
+  /// no other drive takes its place unasked.
+  int? _backupDrive;
+
+  /// Which drive [_backupPolicy] was answered about
+  /// ([RemovableVolume.fingerprint]).
+  String? _policyDrive;
+
+  /// Answers `Which drive?` with the drive [generation].
+  Future<void> chooseBackupDrive(int generation) async {
+    final backup = state.backup;
+    if (backup is! LibraryBackupChoosingDrive) return;
+    _backupDrive = generation;
+    await _runBackup(backup.id, backup.name, _backupPolicy);
+  }
 
   /// Answers `A backup has this name` with `Keep both` or `Replace`.
   Future<void> resolveBackupConflict(ConflictPolicy policy) async {
@@ -396,10 +415,13 @@ class LibraryCubit({
     await _runBackup(backup.id, backup.name, policy);
   }
 
-  /// `Retry` on an interruption: the same backup under the same choice.
+  /// `Retry` on an interruption: the same backup under the same choice, on
+  /// the only drive or on the one the player chooses again. `Replace` counts
+  /// only for the drive it was answered about.
   Future<void> retryBackup() async {
     final backup = state.backup;
     if (backup is! LibraryBackupInterrupted) return;
+    _backupDrive = null;
     await _runBackup(backup.id, backup.name, _backupPolicy);
   }
 
@@ -416,9 +438,9 @@ class LibraryCubit({
   Future<void> _runBackup(
     SessionId id,
     String name,
-    ConflictPolicy policy,
+    ConflictPolicy answer,
   ) async {
-    _backupPolicy = policy;
+    var policy = _backupPolicy = answer;
     LibraryBackup interrupted(
       LibraryBackupProblem problem, [
       GuardKind? blockedBy,
@@ -428,12 +450,20 @@ class LibraryCubit({
       problem: problem,
       blockedBy: blockedBy,
     );
-    final drive = _storage.current
-        .where(
-          (v) =>
-              v.status == RemovableVolumeStatus.mounted && v.mountPoint != null,
-        )
-        .firstOrNull;
+    final chosen = _backupDrive;
+    final writable = [
+      for (final v in _storage.current)
+        if (v.writable && (chosen == null || v.generation == chosen)) v,
+    ];
+    if (writable.length > 1) {
+      emit(
+        state.copyWith(
+          backup: LibraryBackupChoosingDrive(id: id, name: name),
+        ),
+      );
+      return;
+    }
+    final drive = writable.firstOrNull;
     if (drive == null) {
       final readOnly = _storage.current.any(
         (v) => v.status == RemovableVolumeStatus.readOnly,
@@ -441,13 +471,20 @@ class LibraryCubit({
       emit(
         state.copyWith(
           backup: interrupted(
-            readOnly
+            chosen != null
+                ? LibraryBackupProblem.driveLost
+                : readOnly
                 ? LibraryBackupProblem.readOnly
                 : LibraryBackupProblem.noDrive,
           ),
         ),
       );
       return;
+    }
+    _backupDrive = drive.generation;
+    if (drive.fingerprint != _policyDrive) {
+      _policyDrive = drive.fingerprint;
+      _backupPolicy = policy = ConflictPolicy.ask;
     }
     _backupCancelRequested = false;
     emit(

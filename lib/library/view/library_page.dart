@@ -170,12 +170,13 @@ class _LibraryViewState extends State<LibraryView> {
               current.status == SessionStatus.success,
           listener: _reselect,
         ),
-        // Pen 34's questions: a backup already on the drive, an
-        // interruption, no drive.
+        // A backup's questions: which drive; and pen 34's: a backup already
+        // on the drive, an interruption, no drive.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>
               previous.backup != current.backup &&
-              (current.backup is LibraryBackupConflict ||
+              (current.backup is LibraryBackupChoosingDrive ||
+                  current.backup is LibraryBackupConflict ||
                   current.backup is LibraryBackupInterrupted),
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),

@@ -10,6 +10,7 @@ export 'fake_record_start_control.dart';
 export 'fake_record_timing_control.dart';
 export 'fake_storage_io.dart';
 export 'live_looper_repository.dart';
+export 'mock_storage_cubit.dart';
 export 'notice_log.dart';
 export 'power_storage.dart';
 export 'pump_app.dart';

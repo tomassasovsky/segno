@@ -18,6 +18,7 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -127,7 +128,11 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester, {Locale? locale}) async {
+  Future<void> openLibrary(
+    WidgetTester tester, {
+    Locale? locale,
+    StorageCubit? storageCubit,
+  }) async {
     final looper = _MockLooperBloc();
     whenListen(
       looper,
@@ -155,6 +160,9 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider<FxPresetsCubit>.value(value: presets ??= _presets()),
           ],

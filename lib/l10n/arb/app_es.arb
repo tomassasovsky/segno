@@ -1798,6 +1798,8 @@
     "libraryAudioLong": "{length} de duración",
     "libraryAudioWavFile": "Archivo {format}",
     "libraryAudioWavFiles": "Archivo {format} en {count} partes",
+    "libraryDriveTitle": "¿Qué unidad?",
+    "libraryDriveContinue": "Continuar",
     "libraryAudioCopyTitle": "Copiar a {drive}",
     "libraryAudioChooseRecordingBody": "{count, plural, =1{Un archivo WAV, tal como se tocó.} other{{count} archivos WAV, tal como se tocó.}}",
     "libraryAudioChooseDawBody": "Cada pista en su propio WAV, y un proyecto que las abre en su lugar.",

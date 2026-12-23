@@ -15,6 +15,7 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -110,7 +111,11 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester) async {
+  Future<void> openLibrary(
+    WidgetTester tester, {
+    StorageRepository? volumes,
+    StorageCubit? storageCubit,
+  }) async {
     final looper = _MockLooperBloc();
     whenListen(
       looper,
@@ -132,12 +137,15 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
-          RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<StorageRepository>.value(value: volumes ?? drive),
         ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider(
               create: (_) => FxPresetsCubit(
@@ -182,6 +190,35 @@ void main() {
     ]);
     expect(drive.leasePurposes, [WritePurpose.backup]);
     expect(find.text(l10n.libraryBackedUp), findsOneWidget);
+  });
+
+  testWidgets('with two drives it asks which one, and backs up there', (
+    tester,
+  ) async {
+    Directory('${temp.path}/usb2').createSync();
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+    );
+    addTearDown(other.close);
+    await openLibrary(
+      tester,
+      volumes: FakeDrives([drive, other]),
+      storageCubit: mockStorageCubit(
+        state: StorageState(volumes: [drive.volume, other.volume]),
+      ),
+    );
+    await backUp(tester);
+    expect(find.text(l10n.libraryDriveTitle), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library_drive_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_drive_continue')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_backed_up')), findsOneWidget);
+    expect(other.files, hasLength(2));
+    expect(drive.files, isEmpty);
   });
 
   testWidgets('Inline copy progress: Backing up with Cancel, which leaves '
