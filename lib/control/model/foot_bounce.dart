@@ -63,6 +63,7 @@ class FootBounceSelection extends Equatable {
     this.keepSources = true,
     this.verdict,
     this.plan,
+    this.longestBars,
     this.percent = 0,
     this.route,
     this.undone = false,
@@ -87,6 +88,10 @@ class FootBounceSelection extends Equatable {
 
   /// The plan of an accepted [render].
   final SelectedRenderPlan? plan;
+
+  /// The longest source's own length in bars, read when [render] has no plan
+  /// and no length was chosen.
+  final double? longestBars;
 
   /// Progress while [FootBounceStep.bouncing], 0 to 100.
   final int percent;
@@ -121,6 +126,7 @@ class FootBounceSelection extends Equatable {
     keepSources: keepSources ?? this.keepSources,
     verdict: verdict,
     plan: plan,
+    longestBars: longestBars,
     percent: percent ?? this.percent,
     route: route ?? this.route,
     undone: undone ?? this.undone,
@@ -132,6 +138,8 @@ class FootBounceSelection extends Equatable {
   FootBounceSelection reading({
     required EngineResult? verdict,
     required SelectedRenderPlan? plan,
+    required double? longestBars,
+    required bool undone,
     required BounceRecovery? undo,
     required BounceRecovery? redo,
   }) => FootBounceSelection(
@@ -141,6 +149,7 @@ class FootBounceSelection extends Equatable {
     keepSources: keepSources,
     verdict: verdict,
     plan: plan,
+    longestBars: longestBars,
     percent: percent,
     route: route,
     undone: undone,
@@ -174,6 +183,7 @@ class FootBounceSelection extends Equatable {
     keepSources,
     verdict,
     plan,
+    longestBars,
     percent,
     route,
     undone,
@@ -329,34 +339,21 @@ FootBounceProjection projectFootBounce(
     playing: where((track) => track.state == TrackState.playing),
     transposed: where((track) => track.transpose.effective != 0),
     hasGrid: hasGrid,
-    shorter: hasGrid ? _steppedBars(selection, looper, perBar, -1) : null,
-    longer: hasGrid ? _steppedBars(selection, looper, perBar, 1) : null,
+    shorter: hasGrid ? _steppedBars(selection, -1) : null,
+    longer: hasGrid ? _steppedBars(selection, 1) : null,
   );
 }
 
 /// The length [by] one bar from the one in force. With none in force (no
 /// common cycle), the longest source's length, rounded up, is the first.
-int? _steppedBars(
-  FootBounceSelection selection,
-  LooperState looper,
-  double? framesPerBar,
-  int by,
-) {
-  final sources = selection.render.sources;
-  if (sources.isEmpty) return null;
+int? _steppedBars(FootBounceSelection selection, int by) {
   final chosen = selection.render.lengthBars;
   // The engine holds a chosen length to its own limit.
   final planned = selection.plan?.bars;
   final now = planned ?? chosen;
   if (now == null) {
-    if (framesPerBar == null) return null;
-    var longest = 0;
-    for (final track in looper.tracks) {
-      if (sources.contains(track.channel)) {
-        longest = math.max(longest, track.lengthFrames);
-      }
-    }
-    return math.max(1, (longest / framesPerBar - 0.01).ceil());
+    final longest = selection.longestBars;
+    return longest == null ? null : math.max(1, (longest - 0.01).ceil());
   }
   // Already too long: only shorter helps.
   if (by > 0 &&

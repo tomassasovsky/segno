@@ -222,11 +222,14 @@ void main() {
     await pumpEventQueue();
     expect(refusals, hasLength(1));
 
+    final newest = repo.latestBounce(redo: false)!.bounce;
+    expect(repo.bounceInPlace(newest), isTrue);
     engine.bounceGroups[(3, redo: false)] = group(3);
     expect(await repo.undoBounce(channel: 3), EngineResult.ok);
     expect(repo.latestBounce(redo: false)!.bounce.destination, 2);
     engine.bounceGroups[(3, redo: true)] = group(3);
     expect(repo.latestBounce(redo: true)!.bounce.destination, 3);
+    expect(repo.bounceInPlace(newest), isFalse);
     // A newer edit ended the Redo.
     engine.bounceGroups.remove((3, redo: true));
     expect(repo.latestBounce(redo: true), isNull);

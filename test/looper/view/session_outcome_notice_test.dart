@@ -40,7 +40,7 @@ void main() {
     expect(notice.title(l10n), 'Session saved');
     expect(
       notice.body!(l10n),
-      'Bounce Undo and Redo are not kept in saved sessions.',
+      'Bounce Undo and Redo are not saved',
     );
   });
 

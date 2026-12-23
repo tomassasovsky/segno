@@ -139,6 +139,14 @@ class _Looper extends LooperRepository {
       redo ? redoStep : undoStep;
 
   @override
+  bool? bounceInPlace(BounceRecord bounce) =>
+      identical(bounce, undoStep?.bounce)
+      ? true
+      : identical(bounce, redoStep?.bounce)
+      ? false
+      : null;
+
+  @override
   Future<EngineResult> undoBounce({required int channel}) async {
     recoveries.add((channel, redo: false));
     await recovering?.future;
@@ -542,6 +550,33 @@ void main() {
     expect(bounce().step, FootBounceStep.sources);
     expect(bounce().render.sources, isEmpty);
     expect(bounce().undo, isNotNull);
+  });
+
+  test('a long press with nothing to redo still undoes', () async {
+    await enter();
+    await tapAll(commit);
+    await land();
+    rig.press(PedalButton.undo);
+    await _pump(const Duration(milliseconds: 900));
+    rig.release(PedalButton.undo);
+    await _pump();
+    expect(rig.looper.recoveries, [(2, redo: false)]);
+    expect(bounce().undone, isTrue);
+  });
+
+  test('the face follows an Undo from another control', () async {
+    await enter();
+    await tapAll(commit);
+    await land();
+    rig.looper
+      ..redoStep = rig.looper.undoStep
+      ..undoStep = null;
+    rig.engine
+      ..recorded.remove(1)
+      ..publish();
+    await rig.poll();
+    expect(bounce().step, FootBounceStep.done);
+    expect(bounce().undone, isTrue);
   });
 
   test('a slow Undo leaves a new choice alone', () async {

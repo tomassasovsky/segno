@@ -3004,5 +3004,5 @@
     "footBounceRefusedFailed": "El Bounce falló. No se reemplazó nada.",
     "readoutPedalBounceOptions": "Colas o fuentes",
     "readoutPedalHelpBounce": "Elige pistas y pisa Rec/Play para seguir y empezar. Stop vuelve; mantén Deshacer para rehacer.",
-    "sessionSavedBounceNotKept": "Deshacer y Rehacer del Bounce no se guardan con la sesión."
+    "sessionSavedBounceNotKept": "Deshacer el Bounce no se guarda"
 }

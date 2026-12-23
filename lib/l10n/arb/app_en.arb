@@ -12436,7 +12436,7 @@
     "@readoutPedalHelpBounce": {
         "description": "The 7-inch readout's Pedals view."
     },
-    "sessionSavedBounceNotKept": "Bounce Undo and Redo are not kept in saved sessions.",
+    "sessionSavedBounceNotKept": "Bounce Undo and Redo are not saved",
     "@sessionSavedBounceNotKept": {
         "description": "Second line of the Session saved notice while a Bounce can be undone or redone."
     }

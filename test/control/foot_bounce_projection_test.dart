@@ -36,6 +36,7 @@ FootBounceSelection _chosen({
   int? bars,
   EngineResult verdict = EngineResult.ok,
   double? planBars = 3,
+  double? longestBars,
 }) =>
     FootBounceSelection(
       step: step,
@@ -44,6 +45,8 @@ FootBounceSelection _chosen({
     ).reading(
       verdict: verdict,
       plan: planBars == null ? null : _plan(planBars),
+      longestBars: longestBars,
+      undone: false,
       undo: null,
       redo: null,
     );
@@ -73,6 +76,7 @@ void main() {
       final selection = _chosen(
         verdict: EngineResult.noCommonCycle,
         planBars: null,
+        longestBars: 2.5,
       );
       expect(steps(selection), (3, 3));
       expect(steps(selection, tempo: false), (null, null));

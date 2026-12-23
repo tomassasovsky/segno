@@ -11,18 +11,17 @@ extension _FootBounceControl on ControlCubit {
   FootBounceProjection _projectBounce() =>
       projectFootBounce(state.footBounce, _l, bank: state.activeBank);
 
-  /// Every Bounce role fires on contact but Undo, whose Hold is Redo.
+  /// Every Bounce role fires on contact but Undo while its Hold is Redo.
   void _onBouncePress(PedalButton button) {
-    if (button != PedalButton.undo) {
+    if (_bounceEditable) _syncBounce();
+    if (button != PedalButton.undo || state.footBounce.redo == null) {
       _dispatchBounce(button);
       return;
     }
-    if (!_bounceEditable) return;
-    _syncBounce();
-    if (!_projectBounce().enabled(button)) return;
+    if (!_bounceEditable || !_projectBounce().enabled(button)) return;
     _armGesture(
       _undoGesture,
-      cue: state.footBounce.redo == null ? null : button,
+      cue: button,
       onTap: () => _dispatchBounce(button),
       onHold: () => _dispatchBounce(button, hold: true),
     );
@@ -98,16 +97,31 @@ extension _FootBounceControl on ControlCubit {
     // One being made keeps the plan it was started with.
     var verdict = selection.verdict;
     var plan = selection.plan;
+    double? longest;
     if (choosing) {
       final measured = selection.render.sources.isEmpty
           ? null
           : _looper.measureBounce(selection.render);
       verdict = measured?.result;
       plan = measured?.plan;
+      if (plan == null && selection.render.lengthBars == null) {
+        // One alone always has a cycle: its own, at the tempo it plays at.
+        for (final source in selection.render.sources) {
+          final alone = _looper
+              .measureBounce(SelectedRender(sources: {source}))
+              .plan
+              ?.bars;
+          if (alone != null) longest = math.max(longest ?? 0, alone);
+        }
+      }
     }
+    final route = selection.route;
+    final inPlace = route == null ? null : _looper.bounceInPlace(route);
     return selection.reading(
       verdict: verdict,
       plan: plan,
+      longestBars: longest,
+      undone: inPlace == null ? selection.undone : !inPlace,
       undo: _looper.latestBounce(redo: false),
       redo: _looper.latestBounce(redo: true),
     );

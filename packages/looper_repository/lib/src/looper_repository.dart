@@ -5312,6 +5312,14 @@ class LooperRepository {
     return null;
   }
 
+  /// Whether [bounce], from [latestBounce], is in place (true) or undone
+  /// (false); null once neither Undo nor Redo knows it.
+  bool? bounceInPlace(BounceRecord bounce) {
+    bool same(BounceRecord other) => identical(bounce, other);
+    if (_bouncesIn.any(same)) return true;
+    return _bouncesOut.any(same) ? false : null;
+  }
+
   /// Undoes the Bounce that is track [channel]'s next Undo step. Completes
   /// with the engine's answer: [EngineResult.invalid] when there is none,
   /// [EngineResult.tracksChanged] while a newer edit on one of its tracks has
