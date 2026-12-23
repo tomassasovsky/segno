@@ -7,7 +7,12 @@ import 'package:material_ui/material_ui.dart';
 /// press steps once.
 class HoldToRepeat extends StatefulWidget {
   /// Creates a [HoldToRepeat].
-  const new({required this.onStep, required this.builder, super.key});
+  const new({
+    required this.onStep,
+    required this.builder,
+    this.refusal,
+    super.key,
+  });
 
   /// How long a hold waits before it repeats.
   static const Duration repeatDelay = Duration(milliseconds: 400);
@@ -17,6 +22,10 @@ class HoldToRepeat extends StatefulWidget {
 
   /// One step; null while the value cannot move that way.
   final VoidCallback? onStep;
+
+  /// Identifies the last step's refusal, or null when it was not refused. A
+  /// new one ends the hold in progress.
+  final Object? refusal;
 
   /// Builds the button, which calls `onTap` when it is tapped or activated;
   /// null while [onStep] is.
@@ -29,10 +38,15 @@ class HoldToRepeat extends StatefulWidget {
 class _HoldToRepeatState extends State<HoldToRepeat> {
   Timer? _hold;
 
+  /// The finger holding the button. Any other that touches it is ignored.
+  int? _pointer;
+
   /// Whether the hold in progress has stepped, so its release adds no step.
   bool _repeated = false;
 
-  void _down(PointerDownEvent _) {
+  void _down(PointerDownEvent event) {
+    if (_pointer != null) return;
+    _pointer = event.pointer;
     _repeated = false;
     _hold?.cancel();
     if (widget.onStep == null) return;
@@ -44,10 +58,15 @@ class _HoldToRepeatState extends State<HoldToRepeat> {
 
   void _repeat() {
     final step = widget.onStep;
-    if (!mounted || step == null) return _stop();
+    if (!mounted || step == null || _scrolling) return _stop();
     _repeated = true;
     step();
   }
+
+  /// Whether the finger is scrolling the page the button sits on, which has
+  /// taken its tap.
+  bool get _scrolling =>
+      Scrollable.maybeOf(context)?.position.isScrollingNotifier.value ?? false;
 
   void _stop() {
     _hold?.cancel();
@@ -57,19 +76,24 @@ class _HoldToRepeatState extends State<HoldToRepeat> {
   /// The release. The tap it makes, if it makes one, runs later in this
   /// same pointer event, and reads [_repeated]; after it the hold is over,
   /// so the encoder's next press steps.
-  void _up(PointerUpEvent _) {
+  void _up(PointerUpEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
     _stop();
     if (_repeated) scheduleMicrotask(() => _repeated = false);
   }
 
   /// A cancelled touch makes no tap.
-  void _cancel(PointerCancelEvent _) {
+  void _cancel(PointerCancelEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
     _stop();
     _repeated = false;
   }
 
   /// A finger that slides off the button ends the hold.
   void _move(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
     final box = context.findRenderObject();
     if (box is RenderBox &&
         !(Offset.zero & box.size).contains(event.localPosition)) {
@@ -89,8 +113,10 @@ class _HoldToRepeatState extends State<HoldToRepeat> {
   @override
   void didUpdateWidget(HoldToRepeat oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // A lock or the range's end that lands mid-hold ends the hold.
-    if (widget.onStep == null) _stop();
+    // A lock, the range's end or a refusal that lands mid-hold ends it.
+    final refused =
+        widget.refusal != null && widget.refusal != oldWidget.refusal;
+    if (widget.onStep == null || refused) _stop();
   }
 
   @override

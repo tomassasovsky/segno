@@ -1740,6 +1740,91 @@ void main() {
         });
       }
 
+      String shown(WidgetTester tester) => tester
+          .widget<Text>(find.byKey(const Key('loop_stepper_value')))
+          .data!;
+
+      testWidgets('counts on while an earlier step is still being answered', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        final answers = <Completer<EngineResult>>[];
+        when(() => repository.settleLengthSettings()).thenAnswer((_) {
+          answers.add(Completer<EngineResult>());
+          return answers.last.future;
+        });
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 1);
+        final l10n = l10nOf(tester);
+        expect(shown(tester), l10n.stageBarsFigure(6));
+        // Each answer that lands lets a step through; the count never goes
+        // back to it.
+        for (var i = 0; i < answers.length && i < 20; i++) {
+          answers[i].complete(EngineResult.ok);
+          await tester.pump();
+          await tester.pump();
+          expect(shown(tester), l10n.stageBarsFigure(6));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
+
+      testWidgets('stops at the first length the engine refuses', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
+          final bars = call.positionalArguments.single as int;
+          if (bars > 6) return EngineResult.capacity;
+          confirmedLength = bars;
+          return EngineResult.ok;
+        });
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 6);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        final l10n = l10nOf(tester);
+        expect(shown(tester), l10n.stageBarsFigure(7));
+        expect(
+          find.text(l10n.loopLengthCapacityNotApplied(l10n.stageBarsFigure(6))),
+          findsOneWidget,
+        );
+        expect(options.state.defaultLengthBars, 6);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('does nothing for a finger that scrolls the page', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await tester.pump(const Duration(milliseconds: 50));
+        // Past the touch slop, still inside where the button was.
+        await gesture.moveBy(const Offset(0, -20));
+        await gesture.moveBy(const Offset(0, -4));
+        await tester.pump();
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 4);
+      });
+
+      testWidgets('keeps to its first finger', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester);
+        final other = await tester.startGesture(
+          tester.getCenter(button('plus')),
+          pointer: 9,
+        );
+        await other.up();
+        await tester.pump(HoldToRepeat.repeatEvery);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
+
       testWidgets('stops when a take starts', (tester) async {
         await pumpAt(tester, 4);
         final gesture = await hold(tester, 'plus');
