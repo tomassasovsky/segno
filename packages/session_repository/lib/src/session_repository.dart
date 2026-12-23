@@ -2562,9 +2562,14 @@ class SessionRepository {
       // Running captures own the tempo and exact grid as one settled report.
       // Stopped saves retain the app's intended settings instead.
       tempoBpm: snapshot.isRunning ? snapshot.tempoBpm : settings.tempoBpm,
-      tempoSource: snapshot.isRunning
+      // The external clock is the appliance's, not the Session's: the tempo it
+      // set is saved as a manual one, as selecting the internal clock keeps it.
+      tempoSource: switch (snapshot.isRunning
           ? snapshot.tempoSource.toRepo
-          : settings.tempoSource,
+          : settings.tempoSource) {
+        TempoSource.external => TempoSource.manual,
+        final source => source,
+      },
       tsNum: snapshot.isRunning ? snapshot.tsNum : settings.tsNum,
       tsDen: snapshot.isRunning ? snapshot.tsDen : settings.tsDen,
       syncTempo: settings.syncTempo,

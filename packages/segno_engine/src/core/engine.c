@@ -737,6 +737,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->park = 0; /* #1782 */
     tr->gate_spared = 0;
     tr->once_current_pass = 0;
+    tr->once_lag = 0.0;
     tr->length_preset_target_frames = 0;
     tr->pending_record = 0;
     tr->pending_trigger = 0;
