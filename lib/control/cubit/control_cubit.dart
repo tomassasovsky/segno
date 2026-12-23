@@ -1615,6 +1615,10 @@ class ControlCubit({
   // leave to (SEG-148).
   InteractionMode _tracksMode = InteractionMode.record;
 
+  // The resume set of a stopped Mute the player left, for the way back.
+  // Empty once the rig runs again, or after Record.
+  Set<int> _mutedResume = const {};
+
   // The current FX door returns to the mode that entered it. Every entry
   // through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
@@ -1843,6 +1847,7 @@ class ControlCubit({
           t.hasContent &&
           (t.state == TrackState.playing || t.state == TrackState.overdubbing),
     );
+    if (wasParked && running) _mutedResume = const {};
     if (wasParked && running && state.parkedResume.isNotEmpty) {
       next = next.copyWith(parkedResume: const <int>{});
     } else if (state.parkedResume.any((c) => !playable(c))) {
@@ -1919,7 +1924,7 @@ class ControlCubit({
   /// or Mute, whichever they were in last (SEG-148). Mute itself leaves to
   /// Record, and FX and Sessions to the mode they were entered from.
   void exitMode() => setMode(switch (state.mode) {
-    InteractionMode.mute => InteractionMode.record,
+    InteractionMode.record || InteractionMode.mute => InteractionMode.record,
     InteractionMode.fx => _fxReturn,
     InteractionMode.sessions => _sessionsReturn,
     _ => _tracksMode,
@@ -2088,12 +2093,14 @@ class ControlCubit({
   /// (nothing has been captured yet). Overdubs are out of scope: bounded and
   /// cycling, they ride on under FX exactly as under Mute.
   ///
-  /// Entering Record or FX clears the stored mute-mode intent (the
-  /// invalidation table), and any entry opens on the mode's own bank
-  /// ([ControlState.entering]).
+  /// Any mode entry clears the stored mute-mode intent (the invalidation
+  /// table) and opens on the mode's own bank ([ControlState.entering]).
   void setMode(InteractionMode next) {
     if (next == state.mode) return;
     _surfaceVisit = Object();
+    if (state.mode == InteractionMode.mute) {
+      _mutedResume = isParked(_l) ? state.parkedResume : const {};
+    }
     if (state.mode == InteractionMode.tuner) _leaveTuner();
     // Leaving the mode the bindings live in strands any held momentary — the
     // release will arrive with the foot in a mode that no longer dispatches
@@ -2102,13 +2109,15 @@ class ControlCubit({
     switch (next) {
       case InteractionMode.record:
         _tracksMode = next;
+        _mutedResume = const {};
         emit(state.entering(next));
       case InteractionMode.mute:
+        _tracksMode = next;
+        final song = _l.transport.looperMode == LooperMode.song;
+        final latched = song && isParked(_l) && state.parkedResume.isNotEmpty;
         // On the way back from another mode, a stopped rig keeps the tracks
         // the player left on.
-        final latched = isParked(_l) && state.parkedResume.isNotEmpty;
-        final returning = _tracksMode == next;
-        _tracksMode = next;
+        final kept = _mutedResume.where((c) => _playable(_trackAt(c))).toSet();
         emit(
           state
               .entering(next)
@@ -2116,10 +2125,12 @@ class ControlCubit({
                 // Song plays one section: Rec/Play resumes the one that plays
                 // now (or the one a Stop latched), not every section with a
                 // take.
-                parkedResume:
-                    _l.transport.looperMode == LooperMode.song ||
-                        returning && latched
-                    ? (latched ? state.parkedResume : _running())
+                parkedResume: latched
+                    ? state.parkedResume
+                    : kept.isNotEmpty
+                    ? _oneSection(kept)
+                    : song
+                    ? _running()
                     // Band resumes its primary plus one section (#1323).
                     : _oneSection({
                         for (final track in _tracks)
@@ -4438,9 +4449,10 @@ class ControlCubit({
     );
   }
 
-  /// Enters [mode], or leaves it when it is the current one.
+  /// Enters [mode], or leaves it when it is the current one. The assigned
+  /// Tracks action is named Exit, so in any other mode it leaves as MODE does.
   void _enterPedalMode(InteractionMode mode) =>
-      state.mode == mode && mode != InteractionMode.record
+      mode == InteractionMode.record || mode == state.mode
       ? exitMode()
       : setMode(mode);
 
@@ -5047,12 +5059,6 @@ class ControlCubit({
       // Another session's rig: nothing the last one's controls held stays.
       _instrumentSession = _looper.sessionRevision;
       _letGoInstruments((_) => true);
-      // An empty rig has nothing for Mute to bring back: the mode a New
-      // session was asked from leaves for Record, ready for a first take.
-      if (state.mode != InteractionMode.mute &&
-          !looperState.tracks.any((track) => track.hasContent)) {
-        _tracksMode = InteractionMode.record;
-      }
     }
     final ownedLifetimes = _owned.lifetimes;
     if (_ownedLifetimes != ownedLifetimes) {

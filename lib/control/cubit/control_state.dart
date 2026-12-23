@@ -374,17 +374,14 @@ class ControlState extends Equatable {
     return first == null ? null : (binding: first, held: false);
   }
 
-  /// This state on arriving in [next], on the bank that mode opens on. The
-  /// mode and the bank change in one state, so the LEDs never show one mode on
-  /// another's bank. What a Stop latched for Mute's Rec/Play is cleared by
-  /// Record and FX; the other modes keep it for the way back (SEG-148).
+  /// This state on arriving in [next], on the bank that mode opens on and
+  /// with the stored mute-mode intent cleared. The mode and the bank change in
+  /// one state, so the LEDs never show one mode on another's bank.
   ControlState entering(InteractionMode next) => copyWith(
     mode: next,
     activeBank: next == InteractionMode.custom ? customBank : trackBank,
     excluded: const <int>{},
-    parkedResume: next == InteractionMode.record || next == InteractionMode.fx
-        ? const <int>{}
-        : null,
+    parkedResume: const <int>{},
   );
 
   /// This state with [bank] in view, remembered where [mode] keeps its bank.
