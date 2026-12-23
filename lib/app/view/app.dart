@@ -791,6 +791,9 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider(
+            // Not lazy: only the Displays page reads this cubit, but the saved
+            // rate paces the meters and playheads from startup.
+            lazy: false,
             create: (context) {
               final cubit = RefreshRateCubit(
                 repository: context.read<LooperRepository>(),
