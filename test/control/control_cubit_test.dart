@@ -332,6 +332,7 @@ void main() {
       when(() => looper.allMonitors()).thenReturn(const {});
       when(() => looper.allLaneChains()).thenReturn(const {});
       when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.inputChainRests(any())).thenReturn(false);
       when(() => looper.outputEffects(any())).thenReturn(const []);
       when(() => looper.masterGain).thenReturn(1);
       when(() => looper.clearAll(any())).thenReturn(EngineResult.ok);

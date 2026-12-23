@@ -54,6 +54,7 @@ extension FxBindingResolver on LooperRepository {
     }
 
     for (final input in allMonitors().keys.toList()..sort()) {
+      if (inputChainRests(input)) continue; // not heard, nor shown
       add(FxAddress(stage: FxStage.input, index: input), monitorEffects(input));
     }
     final laneKeys = allLaneChains().keys.toList()
@@ -106,10 +107,12 @@ extension FxBindingResolver on LooperRepository {
   /// An effect lights only while it sounds — its own switch, its rack's and
   /// its chain's all on, the chain not held off for room (#1515) — as the
   /// page dims a pedal whose rack or chain is off. Pressing still flips the
-  /// effect's own switch ([bindingEnabled]).
+  /// effect's own switch ([bindingEnabled]). Nothing lights on a chain at
+  /// rest: the own chain of a linked pair's right input (SEG-256).
   bool? bindingLit(FxBindingTarget target) {
     final enabled = bindingEnabled(target);
     if (enabled == null) return null;
+    if (_rests(target.address)) return false;
     return switch (target) {
       FxChainTarget() || FxRackTarget() => enabled,
       FxSlotTarget(:final address, :final slotId) =>
@@ -121,13 +124,19 @@ extension FxBindingResolver on LooperRepository {
     };
   }
 
+  /// Whether the chain at [address] is kept but not heard.
+  bool _rests(FxAddress address) =>
+      address.stage == FxStage.input && inputChainRests(address.index);
+
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
-  /// or when it already holds that value.
+  /// when its chain is at rest, or when it already holds that value.
   ///
   /// Returns whether anything was written, so a caller can skip the persist
   /// and the LED re-projection a no-op would not need.
   bool setBindingEnabled(FxBindingTarget target, {required bool enabled}) {
-    if (bindingEnabled(target) != !enabled) return false;
+    if (bindingEnabled(target) != !enabled || _rests(target.address)) {
+      return false;
+    }
     return switch (target) {
       FxChainTarget(:final address) => setChainEnabledAt(
         address,

@@ -48,6 +48,7 @@ void main() {
     masterChain = [_fx('mx-1')];
     chainEnabled = {'input:2': true, 'loop:1:0': true, 'track:5': true};
 
+    when(() => looper.inputChainRests(any())).thenReturn(false);
     when(() => looper.allMonitors()).thenAnswer(
       (_) => {
         for (final input in monitorChains.keys)
@@ -211,6 +212,28 @@ void main() {
           LooperRigReads(looper).bindingResolves(const FxChainTarget(_track5)),
           isTrue,
         );
+      });
+
+      test('a chain at rest under a linked pair is not offered, lights '
+          'nothing and takes no press (SEG-256)', () {
+        when(() => looper.fxChainHeld(any())).thenReturn(false);
+        when(() => looper.inputChainRests(2)).thenReturn(true);
+        const chain = FxChainTarget(FxAddress(stage: FxStage.input, index: 2));
+        const slot = FxSlotTarget(
+          address: FxAddress(stage: FxStage.input, index: 2),
+          slotId: 'm-1',
+        );
+        expect(
+          looper.availableBindingTargets().where(
+            (target) => target.address.stage == FxStage.input,
+          ),
+          isEmpty,
+        );
+        for (final target in [chain, slot]) {
+          expect(looper.bindingLit(target), isFalse);
+          expect(looper.bindingEnabled(target), isTrue);
+          expect(looper.setBindingEnabled(target, enabled: false), isFalse);
+        }
       });
 
       test("an effect's LED lights only while it sounds; pressing reads its "

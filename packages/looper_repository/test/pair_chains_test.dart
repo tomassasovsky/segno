@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -69,9 +71,13 @@ FxAddress _input(int index) => FxAddress(stage: FxStage.input, index: index);
 class _Engine extends FakeAudioEngine {
   int loads = 0;
 
+  /// How many loads succeed; those after it fail.
+  int maxLoads = 100;
+
   @override
   le.PluginSlotHandle? preparePlugin({required String pluginId}) {
     super.preparePlugin(pluginId: pluginId);
+    if (loads >= maxLoads) return null;
     return le.MockPluginSlotHandle('plugin-${loads++}');
   }
 }
@@ -310,6 +316,52 @@ void main() {
       ], unorderedEquals([left, right]));
     });
 
+    test('linking copies what the left plugin’s own window set, and keeps '
+        'what the right’s did for when it comes back', () {
+      unlink(0);
+      repo.setMonitorEffects(input: 1, effects: [_plugin]);
+      engine
+        ..nextState = Uint8List.fromList([1, 2, 3])
+        ..stateSets.clear();
+      link(0);
+      expect(engine.stateSets, [
+        [1, 2, 3],
+      ]);
+      final own = repo.monitorEffects(1).single as PluginEffect;
+      expect(own.state, 'AQID');
+      engine.stateSets.clear();
+      unlink(0);
+      expect(engine.stateSets, [
+        [1, 2, 3],
+      ]);
+    });
+
+    test('closing the plugin’s window hands its settings to the right '
+        'input’s', () {
+      engine
+        ..nextState = Uint8List.fromList([4])
+        ..stateSets.clear();
+      repo.closeMonitorPluginEditor(input: 0, index: 0);
+      expect(engine.stateSets, [
+        [4],
+      ]);
+    });
+
+    test('one that does not load for the right input shows as unavailable '
+        'while the pair is linked', () {
+      bool unavailable() =>
+          (repo.monitorEffects(0).single as PluginEffect).unavailable;
+      expect(unavailable(), isFalse);
+      unlink(0);
+      engine.maxLoads = engine.loads;
+      link(0);
+      expect(recipe(0).slots.single.plugin, isNotNull);
+      expect(recipe(1).slots.single.plugin, isNull);
+      expect(unavailable(), isTrue);
+      unlink(0);
+      expect(unavailable(), isFalse);
+    });
+
     test('an edit beside it keeps both instances; unlinking leaves the '
         'left’s', () {
       final left = recipe(0).slots.single.plugin;
@@ -411,6 +463,27 @@ void main() {
       expectBothHeld(2);
     });
 
+    test('two pairs restored at once hold only what has no room', () {
+      start();
+      repo
+        ..setMonitorEffects(input: 2, effects: _big())
+        ..setMonitorEffects(input: 4, effects: _big());
+      expect(
+        repo.applyMixSettings(
+          repo.mixSettingsSnapshot.copyWith(
+            inputSetup: InputSetup()
+                .withPair(2, paired: true)
+                .withPair(4, paired: true),
+          ),
+        ),
+        EngineResult.ok,
+      );
+      expect(repo.inputSetup.pairs.keys, [2, 4]);
+      expectBothHeld(4);
+      expect(chainOn(2), isTrue);
+      expect(chainOn(3), isTrue);
+    });
+
     test('a chain restored onto a pair already linked is held the same '
         'way', () {
       start();
@@ -469,6 +542,24 @@ void main() {
         expect(repo.monitorMode(input), MonitorMode.off);
       }
     });
+  });
+
+  test('what sounds on each input is told apart from what is saved', () {
+    start();
+    repo
+      ..setMonitorEffects(input: 0, effects: [_fx(_drive)])
+      ..setMonitorEffects(input: 2, effects: [_fx(_echo)])
+      ..setMonitorEffects(input: 3, effects: [_fx(_reverb)]);
+    link(0);
+    link(2);
+    final heard = repo.monitorsAsHeard();
+    expect(heard[1]!.effects.single, _isType(_drive));
+    expect(heard[3]!.effects.single, _isType(_echo));
+    expect(repo.allMonitors()[3]!.effects.single, _isType(_reverb));
+    expect(repo.inputChainRests(3), isTrue);
+    unlink(2);
+    expect(repo.monitorsAsHeard()[3]!.effects.single, _isType(_reverb));
+    expect(repo.inputChainRests(3), isFalse);
   });
 
   test('a session without the pair gives each input its own chain', () async {

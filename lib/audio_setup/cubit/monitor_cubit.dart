@@ -833,6 +833,8 @@ class MonitorCubit({
       if (!_repository.isMonitorPluginEditorOpen(input: input, index: index)) {
         timer.cancel();
         _editorTimers.remove(key);
+        // Its last settings, as when it is closed from here.
+        _repository.closeMonitorPluginEditor(input: input, index: index);
       }
     });
   }

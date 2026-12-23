@@ -732,7 +732,7 @@ void main() {
       when(looper.allTrackChains).thenReturn(const {});
       when(looper.allOutputChains).thenReturn(const {});
       when(looper.allTracksChainEnvelope).thenReturn(const FxChainEnvelope());
-      when(looper.allMonitors).thenReturn(const {});
+      when(looper.monitorsAsHeard).thenReturn(const {});
       when(() => looper.limiterEnabled).thenReturn(true);
       when(() => looper.limiterCeiling).thenReturn(0.99);
     });
@@ -814,7 +814,7 @@ void main() {
     });
 
     test('captures a monitor routing/mix and its chain', () {
-      when(looper.allMonitors).thenReturn({
+      when(looper.monitorsAsHeard).thenReturn({
         1: InputMonitor(
           input: 1,
           mode: MonitorMode.on,
@@ -843,7 +843,7 @@ void main() {
     test('captures an enabled DRY monitor (no FX)', () {
       // Same rule as the session save: the capture documents every configured
       // monitor, not just the ones carrying an FX chain.
-      when(looper.allMonitors)
+      when(looper.monitorsAsHeard)
           .thenReturn(const {0: InputMonitor(input: 0, mode: MonitorMode.on)});
 
       final monitor = performanceChainsFromLooper(looper).monitors.single;
@@ -874,7 +874,7 @@ void main() {
           ],
         ),
       });
-      when(looper.allMonitors).thenReturn(const {
+      when(looper.monitorsAsHeard).thenReturn(const {
         0: InputMonitor(input: 0, mode: MonitorMode.on, chainEnabled: false),
       });
 

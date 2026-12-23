@@ -51,6 +51,7 @@ void main() {
     trackChains = {};
     status = const EngineStatus();
     inputs = const InputSetup.empty();
+    when(() => looper.inputChainRests(any())).thenReturn(false);
     when(() => looper.allMonitors()).thenAnswer(
       (_) => {
         for (final input in monitorChains.keys)
