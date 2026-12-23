@@ -241,7 +241,7 @@ class FakeDrive implements StorageRepository {
 
   /// The repository's own reading of the drive's text files.
   @override
-  Map<String, String> readDriveTexts(
+  Future<Map<String, String>> readDriveTexts(
     int generation,
     String folder, {
     required String extension,

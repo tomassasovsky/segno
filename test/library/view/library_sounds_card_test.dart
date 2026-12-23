@@ -74,6 +74,8 @@ void main() {
     when(() => library.state).thenReturn(LibraryState(volumes: drive.current));
     sounds = LibrarySoundsCubit(storage: drive)..watchDrives();
     addTearDown(sounds.close);
+    // Real files: they are read outside the fake clock.
+    await tester.runAsync(sounds.readDrive);
     await tester.pumpApp(
       MultiBlocProvider(
         providers: [
@@ -105,7 +107,7 @@ void main() {
     // The copy writes real files: it runs outside the fake clock.
     await tester.runAsync(() async {
       final copied = sounds.stream.firstWhere(
-        (s) => s.copy == LibrarySoundsCopy.copied,
+        (s) => s.copy == LibrarySoundsCopy.copied && s.onDrive.isNotEmpty,
       );
       await tester.tap(find.byKey(const Key('library_sounds_copy')));
       await copied.timeout(const Duration(seconds: 10));
