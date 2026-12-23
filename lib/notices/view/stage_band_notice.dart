@@ -58,11 +58,14 @@ class StageNoticeBand extends StatelessWidget {
               opacity: critical ? 1 : 0,
               duration: critical ? stageNoticeIn : stageNoticeOut,
               curve: Curves.easeOut,
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: StagePalette.criticalTint,
+                  color: context.stagePalette.criticalTint,
                   border: Border(
-                    bottom: BorderSide(color: StagePalette.record, width: 3),
+                    bottom: BorderSide(
+                      color: context.stagePalette.record,
+                      width: 3,
+                    ),
                   ),
                 ),
               ),
@@ -383,14 +386,14 @@ class _MessageRow extends StatelessWidget {
   final int? channel;
   final String? Function(AppLocalizations l10n) body;
 
-  static const TextStyle _title = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _title(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 30,
     fontWeight: FontWeight.w600,
   );
 
-  static const TextStyle _rest = TextStyle(
-    color: StagePalette.muted,
+  static TextStyle _rest(BuildContext context) => TextStyle(
+    color: context.stagePalette.muted,
     fontSize: 30,
     fontWeight: FontWeight.w400,
   );
@@ -445,14 +448,15 @@ class _MessageRow extends StatelessWidget {
                 child: NoticeSentence(
                   key: const Key('notice_bar_text'),
                   title: notice.title(l10n),
-                  titleStyle: _title,
+                  titleStyle: _title(context),
                   body: body,
-                  bodyStyle: _rest,
+                  bodyStyle: _rest(context),
                   bodyMinWidth: notice.brief && body != null
-                      ? noticeValueSlotWidth(context, _rest)
+                      ? noticeValueSlotWidth(context, _rest(context))
                       : null,
                   source: trackName,
-                  sourceStyle: _rest.copyWith(fontWeight: FontWeight.w600),
+                  sourceStyle: _rest(context)
+                      .copyWith(fontWeight: FontWeight.w600),
                   // One line when it fits; otherwise two at 24, which the
                   // band's 112 holds, cut short only past them (owner,
                   // SEG-230).
@@ -486,8 +490,8 @@ class _ActionButton extends StatefulWidget {
   final NoticeTone tone;
   final bool quiet;
 
-  static const TextStyle _label = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _label(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 22,
     fontWeight: FontWeight.w600,
   );
@@ -498,8 +502,8 @@ class _ActionButton extends StatefulWidget {
   /// How long a press takes to ease back (brief rule 10).
   static const Duration _release = Duration(milliseconds: 150);
 
-  static const TextStyle _filledLabel = TextStyle(
-    color: StagePalette.band,
+  static TextStyle _filledLabel(BuildContext context) => TextStyle(
+    color: context.stagePalette.band,
     fontSize: 24,
     fontWeight: FontWeight.w800,
   );
@@ -507,8 +511,8 @@ class _ActionButton extends StatefulWidget {
   /// The white button's 28 each side of the word.
   static const double _filledPadding = 28;
 
-  static TextStyle _labelOf(NoticeAction action) =>
-      action.filled ? _filledLabel : _label;
+  static TextStyle _labelOf(BuildContext context, NoticeAction action) =>
+      action.filled ? _filledLabel(context) : _label(context);
 
   static double _paddingOf(NoticeAction action) =>
       action.filled ? _filledPadding : _padding;
@@ -516,7 +520,11 @@ class _ActionButton extends StatefulWidget {
   /// How wide [action]'s button is drawn.
   static double widthOf(BuildContext context, NoticeAction action) =>
       2 * _paddingOf(action) +
-      noticeTextWidth(context, action.label(context.l10n), _labelOf(action));
+      noticeTextWidth(
+        context,
+        action.label(context.l10n),
+        _labelOf(context, action),
+      );
 
   @override
   State<_ActionButton> createState() => _ActionButtonState();
@@ -539,10 +547,10 @@ class _ActionButtonState extends State<_ActionButton> {
     final edge = widget.quiet || action.filled
         ? null
         : _pressed
-        ? StagePalette.edgePressed
+        ? context.stagePalette.edgePressed
         : widget.tone == NoticeTone.critical
-        ? StagePalette.criticalEdge
-        : StagePalette.noticeEdge;
+        ? context.stagePalette.criticalEdge
+        : context.stagePalette.noticeEdge;
     return Listener(
       onPointerDown: (_) => _press(true),
       onPointerUp: (_) => _press(false),
@@ -565,21 +573,24 @@ class _ActionButtonState extends State<_ActionButton> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: action.filled
-                ? StagePalette.ink.withValues(alpha: _pressed ? 0.8 : 1)
+                ? context.stagePalette.ink.withValues(alpha: _pressed ? 0.8 : 1)
                 : _pressed
-                ? StagePalette.buttonPressed
-                : StagePalette.buttonPressed.withValues(alpha: 0),
+                ? context.stagePalette.buttonPressed
+                : context.stagePalette.buttonPressed.withValues(alpha: 0),
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: edge ?? StagePalette.noticeEdge.withValues(alpha: 0),
+              color:
+                  edge ?? context.stagePalette.noticeEdge.withValues(alpha: 0),
               width: 2,
             ),
           ),
           child: AppText(
             label,
             maxLines: 1,
-            style: _ActionButton._labelOf(action)
-                .copyWith(color: widget.quiet ? StagePalette.muted : null),
+            style: _ActionButton._labelOf(
+              context,
+              action,
+            ).copyWith(color: widget.quiet ? context.stagePalette.muted : null),
           ),
         ),
       ),
@@ -604,8 +615,8 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     key: const Key('notice_bar_progress'),
     width: _full,
-    decoration: const BoxDecoration(
-      color: StagePalette.noticeEdge,
+    decoration: BoxDecoration(
+      color: context.stagePalette.noticeEdge,
       borderRadius: _round,
     ),
     alignment: Alignment.centerLeft,
@@ -614,8 +625,8 @@ class _Progress extends StatelessWidget {
       duration: stageNoticeIn,
       curve: Curves.easeOut,
       width: _full * progress.clamp(0, 1),
-      decoration: const BoxDecoration(
-        color: StagePalette.ink,
+      decoration: BoxDecoration(
+        color: context.stagePalette.ink,
         borderRadius: _round,
       ),
     ),
@@ -637,10 +648,10 @@ class _TimeLeft extends StatelessWidget {
         key: const Key('notice_bar_time_left'),
         widthFactor: left,
         heightFactor: 1,
-        child: const DecoratedBox(
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            color: StagePalette.muted,
-            borderRadius: BorderRadius.all(Radius.circular(2)),
+            color: context.stagePalette.muted,
+            borderRadius: const BorderRadius.all(Radius.circular(2)),
           ),
         ),
       ),

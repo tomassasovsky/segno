@@ -56,6 +56,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
@@ -156,6 +157,7 @@ ThemeData _theme() => ThemeData(
   fontFamily: SurfaceTheme.displayFont,
   brightness: Brightness.dark,
   extensions: [
+    ...standardPalettes,
     SurfaceTheme.dark,
     routingGraphThemeFromSurface(SurfaceTheme.dark),
     SpacingTheme.standard,

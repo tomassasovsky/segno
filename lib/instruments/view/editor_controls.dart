@@ -633,19 +633,19 @@ class _EditorTileState extends State<EditorTile> {
                     : const EdgeInsets.fromLTRB(18, 12, 18, 12),
                 decoration: BoxDecoration(
                   color: row && focused
-                      ? StagePalette.focusFill
-                      : StagePalette.sheet,
+                      ? context.stagePalette.focusFill
+                      : context.stagePalette.sheet,
                   borderRadius: BorderRadius.circular(row ? 12 : 14),
                   border: Border.all(
                     color: focused
-                        ? StagePalette.accent
-                        : StagePalette.toggleOff,
+                        ? context.stagePalette.accent
+                        : context.stagePalette.toggleOff,
                     width: 2,
                   ),
                   boxShadow: focused && !row
-                      ? const [
+                      ? [
                           BoxShadow(
-                            color: StagePalette.focusGlow,
+                            color: context.stagePalette.focusGlow,
                             spreadRadius: 3,
                           ),
                         ]
@@ -671,7 +671,7 @@ class _EditorTileState extends State<EditorTile> {
                               weight: FontWeight.w600,
                               height: 1.1,
                               maxLines: 2,
-                              color: StagePalette.muted,
+                              color: context.stagePalette.muted,
                             ),
                           ),
                           // An option list's value is a name, often longer
@@ -686,8 +686,8 @@ class _EditorTileState extends State<EditorTile> {
                                 height: 1,
                                 maxLines: 2,
                                 color: off
-                                    ? StagePalette.barIdle
-                                    : StagePalette.ink,
+                                    ? context.stagePalette.barIdle
+                                    : context.stagePalette.ink,
                               ),
                             )
                           else
@@ -697,8 +697,8 @@ class _EditorTileState extends State<EditorTile> {
                               weight: FontWeight.w800,
                               tabular: true,
                               color: off
-                                  ? StagePalette.barIdle
-                                  : StagePalette.ink,
+                                  ? context.stagePalette.barIdle
+                                  : context.stagePalette.ink,
                             ),
                           if (options == 0)
                             Expanded(
@@ -728,7 +728,7 @@ class _EditorTileState extends State<EditorTile> {
                                   name,
                                   size: 22,
                                   weight: FontWeight.w600,
-                                  color: StagePalette.muted,
+                                  color: context.stagePalette.muted,
                                 ),
                               ),
                               if (sweep != null)
@@ -738,7 +738,7 @@ class _EditorTileState extends State<EditorTile> {
                                   size: 17,
                                   weight: FontWeight.w800,
                                   spacing: 1.2,
-                                  color: StagePalette.accent,
+                                  color: context.stagePalette.accent,
                                 ),
                             ],
                           ),
@@ -749,8 +749,8 @@ class _EditorTileState extends State<EditorTile> {
                             height: 1,
                             tabular: true,
                             color: off
-                                ? StagePalette.barIdle
-                                : StagePalette.ink,
+                                ? context.stagePalette.barIdle
+                                : context.stagePalette.ink,
                           ),
                           EditorBar(
                             position: position,
@@ -830,8 +830,11 @@ class EditorBar extends StatelessWidget {
         painter: _BarPainter(
           position: position,
           fromMiddle: fromMiddle,
-          fill: focused ? StagePalette.accent : StagePalette.barIdle,
+          fill: focused
+              ? context.stagePalette.accent
+              : context.stagePalette.barIdle,
           sweep: sweep,
+          stagePalette: context.stagePalette,
         ),
       ),
     ),
@@ -843,8 +846,11 @@ class _BarPainter extends CustomPainter {
     required this.position,
     required this.fromMiddle,
     required this.fill,
+    required this.stagePalette,
     this.sweep,
   });
+
+  final StagePalette stagePalette;
 
   final double position;
   final bool fromMiddle;
@@ -853,7 +859,7 @@ class _BarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = StagePalette.tag);
+    canvas.drawRect(Offset.zero & size, Paint()..color = stagePalette.tag);
     if (sweep case (final low, final high)) {
       canvas.drawRect(
         Rect.fromLTRB(
@@ -862,7 +868,7 @@ class _BarPainter extends CustomPainter {
           high.clamp(0.0, 1.0) * size.width,
           size.height,
         ),
-        Paint()..color = StagePalette.modBand,
+        Paint()..color = stagePalette.modBand,
       );
     }
     final at = position.clamp(0.0, 1.0) * size.width;
@@ -883,7 +889,7 @@ class _BarPainter extends CustomPainter {
           width: 2,
           height: size.height,
         ),
-        Paint()..color = StagePalette.edgePressed,
+        Paint()..color = stagePalette.edgePressed,
       );
     }
   }
@@ -893,7 +899,8 @@ class _BarPainter extends CustomPainter {
       old.position != position ||
       old.fromMiddle != fromMiddle ||
       old.fill != fill ||
-      old.sweep != sweep;
+      old.sweep != sweep ||
+      old.stagePalette != stagePalette;
 }
 
 /// A choice of four or fewer as the boards' segmented switch (InstrFilter's
@@ -928,12 +935,12 @@ class EditorSegment extends StatelessWidget {
         BoardText(
           l10n.deviceEditorControl(control.label),
           size: 20,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
         ),
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: StagePalette.block,
+            color: context.stagePalette.block,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -958,9 +965,9 @@ class EditorSegment extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: i == selected
-                          ? StagePalette.ink
+                          ? context.stagePalette.ink
                           : pressed
-                          ? StagePalette.buttonPressed
+                          ? context.stagePalette.buttonPressed
                           : null,
                       borderRadius: BorderRadius.circular(9),
                     ),
@@ -969,8 +976,8 @@ class EditorSegment extends StatelessWidget {
                       size: 22,
                       weight: FontWeight.w800,
                       color: i == selected
-                          ? StagePalette.band
-                          : StagePalette.muted,
+                          ? context.stagePalette.band
+                          : context.stagePalette.muted,
                     ),
                   ),
                 ),
@@ -985,13 +992,13 @@ class EditorSegment extends StatelessWidget {
 /// A caption over a drawing or a section (InstrMain's "FILTER").
 class EditorCaption extends StatelessWidget {
   /// Creates an [EditorCaption].
-  const new(this.text, {this.color = StagePalette.keyLabel, super.key});
+  const new(this.text, {this.color, super.key});
 
   /// The words, shown in capitals.
   final String text;
 
-  /// Its colour.
-  final Color color;
+  /// Its colour, or null for the usual one.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => BoardText(
@@ -999,7 +1006,7 @@ class EditorCaption extends StatelessWidget {
     size: 18,
     weight: FontWeight.w800,
     spacing: 1.6,
-    color: color,
+    color: color ?? context.stagePalette.keyLabel,
   );
 }
 

@@ -302,19 +302,19 @@ class _TempoControlsState extends State<_TempoControls> {
                           _figure(bpm),
                           key: const Key('stage_tempo_figure'),
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: StagePalette.ink,
+                          style: TextStyle(
+                            color: context.stagePalette.ink,
                             fontSize: 88,
                             fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                             height: 1,
                           ),
                         ),
                         AppText(
                           l10n.stageBpmUnit,
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: StagePalette.muted,
+                          style: TextStyle(
+                            color: context.stagePalette.muted,
                             fontSize: 26,
                             height: 1,
                           ),
@@ -343,7 +343,7 @@ class _TempoControlsState extends State<_TempoControls> {
                             // refused Clear; a lock is a plain statement.
                             color: warns
                                 ? context.surface.warning
-                                : StagePanelPalette.faint,
+                                : context.stagePanelPalette.faint,
                             fontSize: 18,
                             height: 1.2,
                           ),
@@ -682,8 +682,8 @@ class _Foot extends StatelessWidget {
     });
     return Container(
       padding: const EdgeInsets.only(top: 22),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: StagePanelPalette.rule)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.stagePanelPalette.rule)),
       ),
       child: Row(
         children: [
@@ -694,7 +694,7 @@ class _Foot extends StatelessWidget {
             child: AppText(
               l10n.stageTempoFoot(signature, l10n.stageTempoAllSettings),
               maxLines: 1,
-              style: const TextStyle(color: StagePalette.muted, fontSize: 22),
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 22),
             ),
           ),
           const Spacer(),

@@ -212,9 +212,9 @@ class _Instruction extends StatelessWidget {
           child: AppText(
             heading,
             key: const Key('touch_calibration_heading'),
-            style: SetupText.blockTitle.copyWith(
+            style: SetupText.blockTitle(context).copyWith(
               color: state.phase == .failed || state.phase == .refused
-                  ? SetupPalette.amber
+                  ? context.setupPalette.amber
                   : null,
             ),
           ),
@@ -223,7 +223,7 @@ class _Instruction extends StatelessWidget {
           AppText(
             _stepLabel(l10n, state),
             key: const Key('touch_calibration_step'),
-            style: SetupText.rowValue,
+            style: SetupText.rowValue(context),
           ),
       ],
     );
@@ -285,9 +285,9 @@ class _AreaBox extends StatelessWidget {
       size: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: SetupPalette.ground,
+          color: context.setupPalette.ground,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: SetupPalette.line),
+          border: Border.all(color: context.setupPalette.line),
         ),
         child: Stack(
           children: [
@@ -300,7 +300,11 @@ class _AreaBox extends StatelessWidget {
                     child: CustomPaint(
                       key: const Key('touch_calibration_track_line'),
                       size: VisibleAreaMetrics.readout.panel,
-                      painter: VisibleAreaLinePainter(area),
+                      painter: VisibleAreaLinePainter(
+                        area,
+                        systemPalette: context.systemPalette,
+                        stagePalette: context.stagePalette,
+                      ),
                     ),
                   ),
                 ),
@@ -323,7 +327,7 @@ class _Footer extends StatelessWidget {
     final cubit = context.read<TouchCalibrationCubit>();
     final state = context.watch<TouchCalibrationCubit>().state;
     final testing = state.phase == .test;
-    const note = SetupText.rowValue;
+    final note = SetupText.rowValue(context);
     return SizedBox(
       height: 64,
       child: Row(

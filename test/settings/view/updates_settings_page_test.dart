@@ -250,7 +250,7 @@ void main() {
             .widget<Text>(find.byKey(const Key('updates_status_sentence')))
             .style!
             .color,
-        SetupPalette.muted,
+        SetupPalette.standard.muted,
       );
       expect(find.byKey(const Key('updates_retry')), findsNothing);
       expect(find.byKey(const Key('updates_discard')), findsNothing);

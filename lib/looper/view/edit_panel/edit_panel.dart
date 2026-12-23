@@ -38,19 +38,19 @@ class EditPanelFrame extends StatelessWidget {
     key: const Key('edit_panel'),
     padding: EdgeInsets.fromLTRB(24, docked ? 18 : 20, 24, 20),
     decoration: BoxDecoration(
-      color: StagePalette.panel,
+      color: context.stagePalette.panel,
       borderRadius: const BorderRadius.only(
         topLeft: Radius.circular(20),
         topRight: Radius.circular(20),
         bottomLeft: Radius.circular(14),
         bottomRight: Radius.circular(14),
       ),
-      border: Border.all(color: StagePalette.edge, width: 2),
+      border: Border.all(color: context.stagePalette.edge, width: 2),
       boxShadow: [
         if (!docked)
-          const BoxShadow(
-            color: StagePalette.panelShadow,
-            offset: Offset(0, -20),
+          BoxShadow(
+            color: context.stagePalette.panelShadow,
+            offset: const Offset(0, -20),
             blurRadius: 60,
           ),
       ],
@@ -186,8 +186,8 @@ class EditPanelTitle extends StatelessWidget {
       Flexible(
         child: FitText(
           name,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 36,
             fontWeight: FontWeight.w700,
           ),
@@ -197,7 +197,7 @@ class EditPanelTitle extends StatelessWidget {
         word,
         maxLines: 1,
         style: TextStyle(
-          color: wordColor ?? StagePalette.muted,
+          color: wordColor ?? context.stagePalette.muted,
           fontSize: 22,
           fontWeight: wordColor == null ? FontWeight.w400 : FontWeight.w700,
         ),
@@ -240,7 +240,7 @@ class _PanelTitle extends StatelessWidget {
       return EditPanelTitle(
         name: name,
         word: l10n.fxAllTracksCaption,
-        bar: StagePalette.soft,
+        bar: context.stagePalette.soft,
       );
     }
     if (destination.kind == FxDestinationKind.recordedTrack) {
@@ -252,7 +252,12 @@ class _PanelTitle extends StatelessWidget {
             .firstOrNull;
         return (track?.state, track?.muted ?? false);
       });
-      final (word, color) = _stateWord(l10n, state, muted: muted);
+      final (word, color) = _stateWord(
+        context.stagePalette,
+        l10n,
+        state,
+        muted: muted,
+      );
       return EditPanelTitle(
         name: name,
         word: word,
@@ -277,24 +282,25 @@ class _PanelTitle extends StatelessWidget {
 
   /// A track's state as the header says it, and its colour.
   static (String, Color) _stateWord(
+    StagePalette stagePalette,
     AppLocalizations l10n,
     TrackState? state, {
     required bool muted,
   }) {
-    if (muted) return (l10n.editPanelStateMuted, StagePalette.mutedState);
+    if (muted) return (l10n.editPanelStateMuted, stagePalette.mutedState);
     return switch (state) {
       TrackState.recording => (
         l10n.editPanelStateRecording,
-        StagePalette.record,
+        stagePalette.record,
       ),
       TrackState.overdubbing => (
         l10n.editPanelStateOverdub,
-        StagePalette.amber,
+        stagePalette.amber,
       ),
-      TrackState.playing => (l10n.editPanelStatePlaying, StagePalette.green),
-      TrackState.stopped => (l10n.editPanelStateStopped, StagePalette.dim),
+      TrackState.playing => (l10n.editPanelStatePlaying, stagePalette.green),
+      TrackState.stopped => (l10n.editPanelStateStopped, stagePalette.dim),
       TrackState.empty ||
-      null => (l10n.editPanelStateEmpty, StagePalette.faintText),
+      null => (l10n.editPanelStateEmpty, stagePalette.faintText),
     };
   }
 }

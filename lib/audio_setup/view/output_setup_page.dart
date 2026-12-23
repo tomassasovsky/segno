@@ -211,10 +211,10 @@ class _OutputBlockState extends State<_OutputBlock> {
     }
     final level = _dragLevel ?? bus.level;
     final balance = _dragBalance ?? bus.balance;
-    const label = TextStyle(
+    final label = TextStyle(
       fontSize: 22,
       fontWeight: FontWeight.w700,
-      color: SetupPalette.ink,
+      color: context.setupPalette.ink,
       height: 1.2,
     );
     return SetupBlock(
@@ -236,9 +236,9 @@ class _OutputBlockState extends State<_OutputBlock> {
             children: [
               Text(
                 l10n.setupOutputsMute,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
-                  color: SetupPalette.muted,
+                  color: context.setupPalette.muted,
                   height: 1.2,
                 ),
               ),
@@ -286,9 +286,9 @@ class _OutputBlockState extends State<_OutputBlock> {
                   ? l10n.routingOutputMonoNote
                   : l10n.setupOutputsStereoNote,
               key: Key('output_format_note_$_bus'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 19,
-                color: SetupPalette.muted,
+                color: context.setupPalette.muted,
                 height: 1.2,
               ),
             ),

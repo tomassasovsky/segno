@@ -290,7 +290,7 @@ class _BarTile extends StatelessWidget {
     height: 120,
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     decoration: BoxDecoration(
-      color: on ? StagePalette.tileOn : StagePalette.tileOff,
+      color: on ? context.stagePalette.tileOn : context.stagePalette.tileOff,
       borderRadius: BorderRadius.circular(8),
     ),
     child: Column(
@@ -304,7 +304,7 @@ class _BarTile extends StatelessWidget {
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w500,
-            color: on ? StagePalette.ink : StagePalette.faint,
+            color: on ? context.stagePalette.ink : context.stagePalette.faint,
           ),
         ),
         Expanded(
@@ -318,8 +318,8 @@ class _BarTile extends StatelessWidget {
                       border: BorderDirectional(
                         start: BorderSide(
                           color: on
-                              ? StagePalette.tickOn
-                              : StagePalette.segment,
+                              ? context.stagePalette.tickOn
+                              : context.stagePalette.segment,
                         ),
                       ),
                     ),

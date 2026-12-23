@@ -15,7 +15,7 @@ Future<T?> showKeyboardPanel<T>(
   context: context,
   useRootNavigator: useRootNavigator,
   routeSettings: routeSettings,
-  barrierColor: SetupPalette.keyboardScrim,
+  barrierColor: context.setupPalette.keyboardScrim,
   enableDrag: false,
   backgroundColor: Colors.transparent,
   elevation: 0,
@@ -47,7 +47,7 @@ class KeyboardPanel extends StatelessWidget {
     required this.onCancel,
     this.subtitle,
     this.note,
-    this.noteColor = SetupPalette.faint,
+    this.noteColor,
     this.noteKey,
     this.cancelKey = const Key('keyboard_cancel'),
     this.width = textWidth,
@@ -73,8 +73,8 @@ class KeyboardPanel extends StatelessWidget {
   /// The line under the field: what the entry is for, or why it was refused.
   final String? note;
 
-  /// The note's colour: faint for a hint, red for a refusal.
-  final Color noteColor;
+  /// The note's colour, or null for a hint's faint one.
+  final Color? noteColor;
 
   /// The note's key, for tests.
   final Key? noteKey;
@@ -97,25 +97,28 @@ class KeyboardPanel extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: SetupPalette.ink,
+          color: context.setupPalette.ink,
         ),
         child: Container(
           width: width,
           padding: const EdgeInsets.all(24),
-          decoration: const BoxDecoration(
-            color: SetupPalette.sheet,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          decoration: BoxDecoration(
+            color: context.setupPalette.sheet,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
             border: Border(
-              top: BorderSide(color: SetupPalette.sheetEdge, width: 2),
-              left: BorderSide(color: SetupPalette.sheetEdge, width: 2),
-              right: BorderSide(color: SetupPalette.sheetEdge, width: 2),
+              top: BorderSide(color: context.setupPalette.sheetEdge, width: 2),
+              left: BorderSide(color: context.setupPalette.sheetEdge, width: 2),
+              right: BorderSide(
+                color: context.setupPalette.sheetEdge,
+                width: 2,
+              ),
             ),
             boxShadow: [
               BoxShadow(
-                color: SetupPalette.sheetShadow,
-                offset: Offset(0, -20),
+                color: context.setupPalette.sheetShadow,
+                offset: const Offset(0, -20),
                 blurRadius: 60,
               ),
             ],
@@ -147,9 +150,9 @@ class KeyboardPanel extends StatelessWidget {
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 30,
-                          color: SetupPalette.muted,
+                          color: context.setupPalette.muted,
                           height: 1.2,
                         ),
                       ),
@@ -167,7 +170,9 @@ class KeyboardPanel extends StatelessWidget {
                 child: note == null
                     ? null
                     : Semantics(
-                        liveRegion: noteColor != SetupPalette.faint,
+                        liveRegion:
+                            noteColor != null &&
+                            noteColor != context.setupPalette.faint,
                         child: Text(
                           note!,
                           key: noteKey,
@@ -175,7 +180,7 @@ class KeyboardPanel extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 20,
-                            color: noteColor,
+                            color: noteColor ?? context.setupPalette.faint,
                             height: 1.2,
                           ),
                         ),
@@ -227,10 +232,10 @@ class _CancelTextState extends State<_CancelText> {
               : const Duration(milliseconds: 150),
           child: Text(
             context.l10n.cancel,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w600,
-              color: SetupPalette.muted,
+              color: context.setupPalette.muted,
             ),
           ),
         ),
@@ -289,10 +294,12 @@ class KeyboardField extends StatelessWidget {
         height: 88,
         padding: const EdgeInsets.only(left: 22, right: 20),
         decoration: BoxDecoration(
-          color: SetupPalette.fieldGround,
+          color: context.setupPalette.fieldGround,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: refused ? SetupPalette.red : SetupPalette.ink,
+            color: refused
+                ? context.setupPalette.red
+                : context.setupPalette.ink,
             width: 2,
           ),
         ),
@@ -319,7 +326,7 @@ class KeyboardField extends StatelessWidget {
                     width: 3,
                     height: 46,
                     margin: const EdgeInsets.only(left: 2),
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                   ),
                 ],
               ),
@@ -336,6 +343,7 @@ class KeyboardField extends StatelessWidget {
                   painter: _LinePainter(
                     d: masked ? _eye : '$_eye$_eyeSlash',
                     stroke: 2,
+                    setupPalette: context.setupPalette,
                   ),
                 ),
               )
@@ -348,15 +356,16 @@ class KeyboardField extends StatelessWidget {
                   width: 44,
                   height: 44,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: SetupPalette.sheetEdge,
+                  decoration: BoxDecoration(
+                    color: context.setupPalette.sheetEdge,
                     shape: BoxShape.circle,
                   ),
-                  child: const CustomPaint(
-                    size: Size.square(22),
+                  child: CustomPaint(
+                    size: const Size.square(22),
                     painter: _LinePainter(
                       d: 'M6 6l12 12M18 6L6 18',
                       stroke: 2.5,
+                      setupPalette: context.setupPalette,
                     ),
                   ),
                 ),
@@ -425,7 +434,13 @@ class _FieldButtonState extends State<_FieldButton> {
 }
 
 class _LinePainter extends CustomPainter {
-  const new({required this.d, required this.stroke});
+  const new({
+    required this.d,
+    required this.stroke,
+    required this.setupPalette,
+  });
+
+  final SetupPalette setupPalette;
 
   final String d;
   final double stroke;
@@ -437,7 +452,7 @@ class _LinePainter extends CustomPainter {
       ..drawPath(
         svgPath(d),
         Paint()
-          ..color = SetupPalette.muted
+          ..color = setupPalette.muted
           ..style = PaintingStyle.stroke
           ..strokeWidth = stroke
           ..strokeCap = StrokeCap.round
@@ -447,5 +462,7 @@ class _LinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinePainter oldDelegate) =>
-      oldDelegate.d != d || oldDelegate.stroke != stroke;
+      oldDelegate.d != d ||
+      oldDelegate.stroke != stroke ||
+      oldDelegate.setupPalette != setupPalette;
 }

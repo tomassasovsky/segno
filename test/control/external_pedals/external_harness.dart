@@ -41,6 +41,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/mock_click_tempo_settings.dart';
 import '../../helpers/mock_decay_playback_settings.dart';
+import '../../helpers/standard_palettes.dart';
 import '../../helpers/test_log.dart';
 import '../../instruments/helpers/instruments_rig.dart';
 
@@ -348,6 +349,7 @@ class ExternalHarness {
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,

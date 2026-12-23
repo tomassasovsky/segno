@@ -149,11 +149,11 @@ class _FadeColumn extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 10,
               children: [
-                const Expanded(
+                Expanded(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: StagePalette.well,
-                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                      color: context.stagePalette.well,
+                      borderRadius: const BorderRadius.all(Radius.circular(10)),
                     ),
                   ),
                 ),
@@ -221,7 +221,7 @@ class _FadeBody extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: ColoredBox(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final h = constraints.maxHeight;
@@ -233,12 +233,12 @@ class _FadeBody extends StatelessWidget {
                         right: 0,
                         bottom: 0,
                         height: h * fill,
-                        child: const DecoratedBox(
+                        child: DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: StagePalette.meterGrey,
+                              colors: context.stagePalette.meterGrey,
                             ),
                           ),
                         ),
@@ -248,16 +248,16 @@ class _FadeBody extends StatelessWidget {
                         right: 0,
                         bottom: h * line,
                         height: 2,
-                        child: const ColoredBox(color: StagePalette.dim),
+                        child: ColoredBox(color: context.stagePalette.dim),
                       ),
                       Positioned(
                         left: 12,
                         bottom: h * line + 6,
                         child: AppText(
                           l10n.footFadeMixerLevel,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
-                            color: StagePalette.dim,
+                            color: context.stagePalette.dim,
                           ),
                         ),
                       ),
@@ -273,7 +273,7 @@ class _FadeBody extends StatelessWidget {
           style: TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w500,
-            color: lit ? StagePalette.ink : StagePalette.dim,
+            color: lit ? context.stagePalette.ink : context.stagePalette.dim,
           ),
         ),
         if (showsTime)
@@ -291,15 +291,15 @@ class _FadeBody extends StatelessWidget {
               children: [
                 TextSpan(
                   text: source,
-                  style: const TextStyle(color: StagePalette.faint),
+                  style: TextStyle(color: context.stagePalette.faint),
                 ),
               ],
             ),
             maxLines: 1,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 20,
               height: 1.35,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
             ),
           ),
       ],

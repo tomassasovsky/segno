@@ -243,7 +243,7 @@ void main() {
       );
       for (final key in ['foot_card_track1', 'foot_cell_undo']) {
         final decoration = card(tester, key);
-        expect(decoration.color, StagePalette.cellDark, reason: key);
+        expect(decoration.color, StagePalette.standard.cellDark, reason: key);
         expect(decoration.border, isNotNull, reason: key);
       }
       expect(
@@ -254,8 +254,8 @@ void main() {
   });
 
   for (final (overdub, colour) in [
-    (OverdubColour.amber, StagePalette.dub),
-    (OverdubColour.red, StagePalette.rec),
+    (OverdubColour.amber, StagePalette.standard.dub),
+    (OverdubColour.red, StagePalette.standard.rec),
   ]) {
     testWidgets('Loop colours draws an overdubbing loop in the '
         '${overdub.name} Overdub colour', (tester) async {
@@ -284,7 +284,9 @@ void main() {
       expect(filled(colour), findsWidgets);
       expect(
         filled(
-          overdub == OverdubColour.red ? StagePalette.dub : StagePalette.rec,
+          overdub == OverdubColour.red
+              ? StagePalette.standard.dub
+              : StagePalette.standard.rec,
         ),
         findsNothing,
       );

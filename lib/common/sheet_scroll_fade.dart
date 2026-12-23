@@ -64,10 +64,10 @@ class _SheetScrollFadeState extends State<SheetScrollFade> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  StagePalette.ink.withValues(alpha: 1 - fade.dx),
-                  StagePalette.ink,
-                  StagePalette.ink,
-                  StagePalette.ink.withValues(alpha: 1 - fade.dy),
+                  context.stagePalette.ink.withValues(alpha: 1 - fade.dx),
+                  context.stagePalette.ink,
+                  context.stagePalette.ink,
+                  context.stagePalette.ink.withValues(alpha: 1 - fade.dy),
                 ],
                 stops: [0, edge, 1 - edge, 1],
               ).createShader(bounds);

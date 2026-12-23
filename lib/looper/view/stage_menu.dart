@@ -170,7 +170,7 @@ class _StageMenuLayerState extends State<StageMenuLayer>
                     onTap: _close,
                     child: FadeTransition(
                       opacity: _eased,
-                      child: const ColoredBox(color: StagePalette.scrim),
+                      child: ColoredBox(color: context.stagePalette.scrim),
                     ),
                   ),
                 ),
@@ -281,13 +281,13 @@ class _MenuSheet extends StatelessWidget {
     return DecoratedBox(
       key: const Key('stage_menu'),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: StagePalette.edge, width: 2),
-        boxShadow: const [
+        border: Border.all(color: context.stagePalette.edge, width: 2),
+        boxShadow: [
           BoxShadow(
-            color: StagePalette.shadow,
-            offset: Offset(0, 24),
+            color: context.stagePalette.shadow,
+            offset: const Offset(0, 24),
             blurRadius: 60,
           ),
         ],
@@ -367,11 +367,11 @@ class _MenuSheet extends StatelessWidget {
                 Expanded(
                   child: _MenuCard(
                     key: const Key('stage_menu_record'),
-                    lead: const SizedBox.square(
+                    lead: SizedBox.square(
                       dimension: 18,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: StagePalette.record,
+                          color: context.stagePalette.record,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -394,9 +394,9 @@ class _MenuSheet extends StatelessWidget {
                 Expanded(
                   child: _MenuCard(
                     key: const Key('stage_menu_backing'),
-                    lead: const CustomPaint(
-                      size: Size.square(28),
-                      painter: _DiscPainter(),
+                    lead: CustomPaint(
+                      size: const Size.square(28),
+                      painter: _DiscPainter(stagePalette: context.stagePalette),
                     ),
                     title: l10n.stageMenuBacking,
                     line: _backingLine(l10n, backing),
@@ -409,7 +409,10 @@ class _MenuSheet extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: AppText(
                 l10n.stageMenuNote,
-                style: const TextStyle(color: StagePalette.muted, fontSize: 20),
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 20,
+                ),
               ),
             ),
           ],
@@ -445,15 +448,19 @@ class _MenuTile extends StatelessWidget {
       // The board's 22 by 24 inside the 2 px edge.
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
       decoration: BoxDecoration(
-        color: StagePalette.tile,
+        color: context.stagePalette.tile,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: StagePalette.edge, width: 2),
+        border: Border.all(color: context.stagePalette.edge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          StageGlyphView(glyph: glyph, color: StagePalette.ink, size: 40),
+          StageGlyphView(
+            glyph: glyph,
+            color: context.stagePalette.ink,
+            size: 40,
+          ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 4,
@@ -462,8 +469,8 @@ class _MenuTile extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 30,
                   fontWeight: FontWeight.w700,
                 ),
@@ -472,7 +479,10 @@ class _MenuTile extends StatelessWidget {
                 note,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: StagePalette.muted, fontSize: 20),
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 20,
+                ),
               ),
             ],
           ),
@@ -515,9 +525,9 @@ class _MenuCard extends StatelessWidget {
           // The board's 24 inside the 2 px edge.
           padding: const EdgeInsets.symmetric(horizontal: 22),
           decoration: BoxDecoration(
-            color: StagePalette.tile,
+            color: context.stagePalette.tile,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: StagePalette.edge, width: 2),
+            border: Border.all(color: context.stagePalette.edge, width: 2),
           ),
           child: Row(
             spacing: 16,
@@ -533,8 +543,8 @@ class _MenuCard extends StatelessWidget {
                       title,
                       maxLines: 1,
                       softWrap: false,
-                      style: const TextStyle(
-                        color: StagePalette.ink,
+                      style: TextStyle(
+                        color: context.stagePalette.ink,
                         fontSize: 28,
                         fontWeight: FontWeight.w700,
                       ),
@@ -543,8 +553,8 @@ class _MenuCard extends StatelessWidget {
                       line,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 20,
                       ),
                     ),
@@ -577,13 +587,15 @@ String _backingLine(AppLocalizations l10n, _Backing? backing) {
 /// The Backing track mark: a disc, `circle r10`, `circle r2` and two arcs,
 /// stroke 2 in a 24-unit box.
 class _DiscPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24, size.height / 24);
     final paint = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round;
@@ -606,5 +618,6 @@ class _DiscPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DiscPainter oldDelegate) => false;
+  bool shouldRepaint(_DiscPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }

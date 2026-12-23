@@ -114,18 +114,21 @@ QueueTiming queueTimingOf(Track track, GridDivision division) {
 /// code (`LOOK AND FEEL / Tokens`): the sounding states from the theme, so
 /// Setup › Appearance's overdub colour and the high-contrast palette reach
 /// the column, the quiet ones from the board.
-Color trackStateColour(LooperTheme looper, LooperMeterState state) =>
-    switch (state) {
-      LooperMeterState.recording ||
-      LooperMeterState.overdubbing ||
-      LooperMeterState.playing => looper.meterColor(
-        state,
-        mode: InteractionMode.record,
-      ),
-      LooperMeterState.stopped => StagePalette.stopped,
-      LooperMeterState.muted => StagePalette.mutedState,
-      LooperMeterState.empty => StagePalette.empty,
-    };
+Color trackStateColour(
+  StagePalette stagePalette,
+  LooperTheme looper,
+  LooperMeterState state,
+) => switch (state) {
+  LooperMeterState.recording ||
+  LooperMeterState.overdubbing ||
+  LooperMeterState.playing => looper.meterColor(
+    state,
+    mode: InteractionMode.record,
+  ),
+  LooperMeterState.stopped => stagePalette.stopped,
+  LooperMeterState.muted => stagePalette.mutedState,
+  LooperMeterState.empty => stagePalette.empty,
+};
 
 /// The FX chip's three readings: drawn when the track's chain is engaged,
 /// dimmed when it is bypassed, absent when no effect is assigned.
@@ -248,7 +251,7 @@ class TrackColumn extends StatelessWidget {
     );
 
     final meterState = looperMeterStateOf(track.state, muted: track.muted);
-    final colour = trackStateColour(looper, meterState);
+    final colour = trackStateColour(context.stagePalette, looper, meterState);
     final stateWord = switch (meterState) {
       LooperMeterState.empty => l10n.trackStateEmpty,
       LooperMeterState.recording => l10n.trackStateRecording,
@@ -276,10 +279,15 @@ class TrackColumn extends StatelessWidget {
     final queueColour = switch (queueAction) {
       QueueAction.record => recording,
       QueueAction.overdub => trackStateColour(
+        context.stagePalette,
         looper,
         LooperMeterState.overdubbing,
       ),
-      QueueAction.play => trackStateColour(looper, LooperMeterState.playing),
+      QueueAction.play => trackStateColour(
+        context.stagePalette,
+        looper,
+        LooperMeterState.playing,
+      ),
     };
 
     final body = switch (view) {
@@ -391,7 +399,7 @@ class TrackColumn extends StatelessWidget {
                           ].join(', '),
                           selected: selected,
                           borderRadius: 10,
-                          focusColor: StagePalette.focus,
+                          focusColor: context.stagePalette.focus,
                           onTap: () {
                             final control = context.read<ControlCubit>();
                             if (mode == InteractionMode.mute) {
@@ -501,8 +509,9 @@ class TrackColumnFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final looper = Theme.of(context).extension<LooperTheme>()!;
-    final colour = trackStateColour(looper, state);
+    final colour = trackStateColour(context.stagePalette, looper, state);
     final recordingColour = trackStateColour(
+      context.stagePalette,
       looper,
       LooperMeterState.recording,
     );
@@ -512,29 +521,29 @@ class TrackColumnFrame extends StatelessWidget {
     // An overdub drawn in red (Appearance › Overdub colour) tints red too.
     final tint =
         state == LooperMeterState.recording || colour == recordingColour
-        ? StagePalette.recordingTint
-        : StagePalette.overdubTint;
+        ? context.stagePalette.recordingTint
+        : context.stagePalette.overdubTint;
     final edgeWidth = tinted ? 3.0 : 2.0;
-    final edge = tinted ? colour : StagePalette.columnEdge;
+    final edge = tinted ? colour : context.stagePalette.columnEdge;
     final dashed = state == LooperMeterState.empty;
     const outer = BorderRadius.all(Radius.circular(TrackColumn.radius));
     final inner = BorderRadius.circular(TrackColumn.radius - edgeWidth);
     return CustomPaint(
       foregroundPainter: dashed
-          ? const _DashedEdgePainter(
-              colour: StagePalette.empty,
+          ? _DashedEdgePainter(
+              colour: context.stagePalette.empty,
               width: 2,
               radius: TrackColumn.radius,
             )
           : null,
       child: Container(
         decoration: BoxDecoration(
-          color: tinted ? null : StagePalette.surface,
+          color: tinted ? null : context.stagePalette.surface,
           gradient: tinted
               ? LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [tint, StagePalette.surface],
+                  colors: [tint, context.stagePalette.surface],
                   stops: [
                     0,
                     if (state == LooperMeterState.recording) 0.55 else 0.5,
@@ -550,7 +559,7 @@ class TrackColumnFrame extends StatelessWidget {
         foregroundDecoration: selected
             ? BoxDecoration(
                 borderRadius: inner,
-                border: Border.all(color: StagePalette.ink, width: 4),
+                border: Border.all(color: context.stagePalette.ink, width: 4),
               )
             : null,
         child: ClipRRect(borderRadius: inner, child: child),
@@ -650,17 +659,20 @@ class TrackColumnHeader extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: StagePalette.numberEdge, width: 2),
+                border: Border.all(
+                  color: context.stagePalette.numberEdge,
+                  width: 2,
+                ),
               ),
               child: AppText(
                 '${channel + 1}',
                 maxLines: 1,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: SurfaceTheme.displayFont,
-                  color: StagePalette.inkSoft,
+                  color: context.stagePalette.inkSoft,
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   height: 1,
                 ),
               ),
@@ -673,7 +685,7 @@ class TrackColumnHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: Key('tracks_name_$channel'),
               semanticLabel: l10n.a11yRenameTrack(name),
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               onTap: () => showRenameTrackDialog(
                 context: context,
                 cubit: context.read<TracksCubit>(),
@@ -687,7 +699,9 @@ class TrackColumnHeader extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamily: SurfaceTheme.displayFont,
-                  color: muted ? StagePalette.inkDim : StagePalette.ink,
+                  color: muted
+                      ? context.stagePalette.inkDim
+                      : context.stagePalette.ink,
                   fontSize: 44,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.44,
@@ -729,7 +743,7 @@ class MuteChip extends StatelessWidget {
   // The column's own press dim covers the chip: one dim, not two.
   Widget build(BuildContext context) => FocusableTapTarget(
     semanticLabel: context.l10n.a11yUnmuteTrack(name),
-    focusColor: StagePalette.focus,
+    focusColor: context.stagePalette.focus,
     borderRadius: 10,
     onTap: onTap,
     child: Container(
@@ -737,14 +751,14 @@ class MuteChip extends StatelessWidget {
       height: TrackColumnHeader.boxSize,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: StagePalette.ink,
+        color: context.stagePalette.ink,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: StagePalette.ink, width: 2),
+        border: Border.all(color: context.stagePalette.ink, width: 2),
       ),
-      child: const SizedBox.square(
+      child: SizedBox.square(
         dimension: 28,
         child: CustomPaint(
-          painter: SpeakerPainter(colour: StagePalette.ground),
+          painter: SpeakerPainter(colour: context.stagePalette.ground),
         ),
       ),
     ),
@@ -807,7 +821,7 @@ class _PedalVerbChip extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: StagePalette.inkSoft, width: 2),
+      border: Border.all(color: context.stagePalette.inkSoft, width: 2),
     ),
     child: AnimatedSize(
       duration: MediaQuery.disableAnimationsOf(context)
@@ -820,9 +834,9 @@ class _PedalVerbChip extends StatelessWidget {
           key: ValueKey(verb),
           maxLines: 1,
           softWrap: false,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.inkSoft,
+            color: context.stagePalette.inkSoft,
             fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1,
@@ -873,7 +887,7 @@ class _FxTouch extends StatelessWidget {
                 l10n.a11yStageFxBypassed,
             ].join(', '),
             borderRadius: 14,
-            focusColor: StagePalette.focus,
+            focusColor: context.stagePalette.focus,
             onTap: () => unawaited(
               openFx(destination: FxDestination.recordedTrack(channel)),
             ),
@@ -904,7 +918,9 @@ class _FxChip extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? StagePalette.chipEdge : StagePalette.line,
+            color: active
+                ? context.stagePalette.chipEdge
+                : context.stagePalette.line,
             width: 2,
           ),
         ),
@@ -913,7 +929,9 @@ class _FxChip extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: active ? StagePalette.inkSoft : StagePalette.empty,
+            color: active
+                ? context.stagePalette.inkSoft
+                : context.stagePalette.empty,
             fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1,
@@ -1006,7 +1024,7 @@ class TrackMeterBody extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: ColoredBox(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1065,7 +1083,7 @@ class MeterMarks extends StatelessWidget {
                     right: 0,
                     top: height * (1 - mark.height),
                     height: 1,
-                    child: const ColoredBox(color: StagePalette.meterMark),
+                    child: ColoredBox(color: context.stagePalette.meterMark),
                   ),
                   Positioned(
                     right: 8,
@@ -1077,9 +1095,9 @@ class MeterMarks extends StatelessWidget {
                           ? l10n.stageMeterZeroDb
                           : '−${(-mark.db).round()}',
                       maxLines: 1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: SurfaceTheme.displayFont,
-                        color: StagePalette.meterMarkText,
+                        color: context.stagePalette.meterMarkText,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         height: _markLine / 16,
@@ -1111,21 +1129,21 @@ class _StoppedMark extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
-        const SizedBox.square(
+        SizedBox.square(
           dimension: 34,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: StagePalette.chipEdge,
-              borderRadius: BorderRadius.all(Radius.circular(6)),
+              color: context.stagePalette.chipEdge,
+              borderRadius: const BorderRadius.all(Radius.circular(6)),
             ),
           ),
         ),
         AppText(
           text,
           maxLines: 1,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.inkSoft,
+            color: context.stagePalette.inkSoft,
             fontSize: 32,
             fontWeight: FontWeight.w800,
             height: 1.2,
@@ -1149,9 +1167,9 @@ class _EmptyHint extends StatelessWidget {
       child: AppText(
         text,
         textAlign: TextAlign.center,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.inkDim,
+          color: context.stagePalette.inkDim,
           fontSize: 24,
           height: 1.35,
         ),
@@ -1200,21 +1218,21 @@ class TrackCountRow extends StatelessWidget {
   final int layers;
 
   /// The unit's style.
-  static const TextStyle unitStyle = TextStyle(
+  static TextStyle unitStyle(BuildContext context) => TextStyle(
     fontFamily: SurfaceTheme.displayFont,
-    color: StagePalette.muted,
+    color: context.stagePalette.muted,
     fontSize: 22,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
     height: 1.2,
   );
 
   /// The figure's style.
-  static const TextStyle figureStyle = TextStyle(
+  static TextStyle figureStyle(BuildContext context) => TextStyle(
     fontFamily: SurfaceTheme.displayFont,
-    color: StagePalette.ink,
+    color: context.stagePalette.ink,
     fontSize: 22,
     fontWeight: FontWeight.w700,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
     height: 1.2,
   );
 
@@ -1231,8 +1249,8 @@ class TrackCountRow extends StatelessWidget {
               child: recording
                   ? TrackCaptureCount(
                       channel: channel,
-                      figureStyle: figureStyle,
-                      unitStyle: unitStyle,
+                      figureStyle: figureStyle(context),
+                      unitStyle: unitStyle(context),
                     )
                   : Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -1240,8 +1258,8 @@ class TrackCountRow extends StatelessWidget {
                         key: Key('tracks_bars_$channel'),
                         figure: count.figure,
                         unit: count.unit,
-                        figureStyle: figureStyle,
-                        unitStyle: unitStyle,
+                        figureStyle: figureStyle(context),
+                        unitStyle: unitStyle(context),
                       ),
                     ),
             ),
@@ -1253,8 +1271,8 @@ class TrackCountRow extends StatelessWidget {
                 key: Key('tracks_layers_$channel'),
                 figure: '$layers',
                 unit: l10n.stageLayersUnit(layers),
-                figureStyle: figureStyle,
-                unitStyle: unitStyle,
+                figureStyle: figureStyle(context),
+                unitStyle: unitStyle(context),
               ),
             ),
           ],
@@ -1311,11 +1329,11 @@ class TrackBarSegments extends StatelessWidget {
         count: count,
         progress: state == LooperMeterState.stopped ? 1 : 0,
         colour: state == LooperMeterState.stopped
-            ? StagePalette.segmentStopped
+            ? context.stagePalette.segmentStopped
             : colour,
         ground: state == LooperMeterState.empty
-            ? StagePalette.segmentEmpty
-            : StagePalette.segment,
+            ? context.stagePalette.segmentEmpty
+            : context.stagePalette.segment,
       );
     }
     return LivePlayhead<double>(
@@ -1325,7 +1343,7 @@ class TrackBarSegments extends StatelessWidget {
         count: count,
         progress: progress,
         colour: colour,
-        ground: StagePalette.segment,
+        ground: context.stagePalette.segment,
       ),
     );
   }
@@ -1427,7 +1445,7 @@ class QueuedCue extends StatelessWidget {
         width: width,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: StagePalette.ground.withValues(alpha: cardAlpha),
+          color: context.stagePalette.ground.withValues(alpha: cardAlpha),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: colour, width: 3),
         ),
@@ -1458,9 +1476,9 @@ class QueuedCue extends StatelessWidget {
                     when,
                     textAlign: TextAlign.center,
                     maxLines: 1,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: SurfaceTheme.displayFont,
-                      color: StagePalette.inkSoft,
+                      color: context.stagePalette.inkSoft,
                       fontSize: 22,
                       height: 1.2,
                     ),
@@ -1563,9 +1581,11 @@ class _ClearingBarState extends State<ClearingBar>
   Widget build(BuildContext context) => Container(
     height: ClearingBar.height,
     padding: const EdgeInsets.symmetric(horizontal: 20),
-    decoration: const BoxDecoration(
-      color: StagePalette.cueCard,
-      border: Border(top: BorderSide(color: StagePalette.ink, width: 2)),
+    decoration: BoxDecoration(
+      color: context.stagePalette.cueCard,
+      border: Border(
+        top: BorderSide(color: context.stagePalette.ink, width: 2),
+      ),
     ),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1576,9 +1596,9 @@ class _ClearingBarState extends State<ClearingBar>
           context.l10n.stageTrackClearing(widget.name),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
             fontSize: 26,
             fontWeight: FontWeight.w800,
             height: 1.2,
@@ -1589,7 +1609,7 @@ class _ClearingBarState extends State<ClearingBar>
           child: SizedBox(
             height: 12,
             child: ColoredBox(
-              color: StagePalette.clearTrack,
+              color: context.stagePalette.clearTrack,
               child: AnimatedBuilder(
                 animation: _fill,
                 builder: (context, _) => Align(
@@ -1597,7 +1617,7 @@ class _ClearingBarState extends State<ClearingBar>
                   child: FractionallySizedBox(
                     widthFactor: _fill.value,
                     heightFactor: 1,
-                    child: const ColoredBox(color: StagePalette.ink),
+                    child: ColoredBox(color: context.stagePalette.ink),
                   ),
                 ),
               ),

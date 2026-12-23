@@ -4,158 +4,208 @@ import 'package:material_ui/material_ui.dart';
 /// and Setup` and `Setup pages` canvas pages, written by
 /// `gen_setup_pages.py`). Setup's frame, blocks, options and rows use these
 /// values exactly.
-abstract final class SetupPalette {
+@immutable
+class const SetupPalette({
   /// The page ground and the band.
-  static const Color ground = Color(0xFF050506);
+  final Color ground = const Color(0xFF050506),
 
   /// The rule under the band, a block's edge and a row's divider.
-  static const Color rule = Color(0xFF1A1A1F);
+  final Color rule = const Color(0xFF1A1A1F),
 
   /// Primary text.
-  static const Color ink = Color(0xFFF3F4F7);
+  final Color ink = const Color(0xFFF3F4F7),
 
   /// Secondary text: a block's help, a row's value.
-  static const Color muted = Color(0xFFA0A0AA);
+  final Color muted = const Color(0xFFA0A0AA),
 
   /// Quieter text: the home's hint, a chevron.
-  static const Color dim = Color(0xFF8C8C96);
+  final Color dim = const Color(0xFF8C8C96),
 
   /// An outlined button's label.
-  static const Color buttonText = Color(0xFFD4D4DA);
+  final Color buttonText = const Color(0xFFD4D4DA),
 
   /// An option's and an outlined button's edge.
-  static const Color line = Color(0xFF2E2E36);
+  final Color line = const Color(0xFF2E2E36),
 
   /// A block's ground.
-  static const Color block = Color(0xFF08080A);
+  final Color block = const Color(0xFF08080A),
 
   /// A pick row's edge (an update package, an interface).
-  static const Color pickEdge = Color(0xFF2A2A32);
+  final Color pickEdge = const Color(0xFF2A2A32),
 
   /// A tag's ground (IN USE).
-  static const Color tag = Color(0xFF1C1C22);
+  final Color tag = const Color(0xFF1C1C22),
 
   /// An option's ground.
-  static const Color option = Color(0xFF0D0D10);
+  final Color option = const Color(0xFF0D0D10),
 
   /// A chosen option's ground.
-  static const Color optionChosen = Color(0xFF17171C);
+  final Color optionChosen = const Color(0xFF17171C),
 
   /// A slider's track, and the stepper's buttons.
-  static const Color track = Color(0xFF15151A);
+  final Color track = const Color(0xFF15151A),
 
   /// A slider's filled part.
-  static const Color trackFill = Color(0xFF3A3A44);
+  final Color trackFill = const Color(0xFF3A3A44),
 
   /// The chosen loop mode's picture fill, the board's light sky (SetupLoop).
-  static const Color loopModePicture = Color(0xFF7DD3FC);
+  final Color loopModePicture = const Color(0xFF7DD3FC),
 
   /// A switch's ground when off.
-  static const Color switchOff = Color(0xFF26262C);
+  final Color switchOff = const Color(0xFF26262C),
 
   /// A switch's knob when off.
-  static const Color knobOff = Color(0xFF6B6B75);
+  final Color knobOff = const Color(0xFF6B6B75),
 
   /// The encoder's focus: a block's edge while a control in it has focus.
-  static const Color focus = Color(0xFF38BDF8);
+  final Color focus = const Color(0xFF38BDF8),
 
   /// The ring outside the focus edge, the focus at 25%.
-  static const Color focusRing = Color(0x4038BDF8);
+  final Color focusRing = const Color(0x4038BDF8),
 
   /// A home tile's ground, top to bottom.
-  static const List<Color> tileGround = [Color(0xFF121217), Color(0xFF0B0B0E)];
+  final List<Color> tileGround = const [Color(0xFF121217), Color(0xFF0B0B0E)],
 
   /// A home tile's edge.
-  static const Color tileEdge = Color(0xFF222228);
+  final Color tileEdge = const Color(0xFF222228),
 
   /// The small captions of a range's ends (MIDI mapping).
-  static const Color caption = Color(0xFF6B6B75);
+  final Color caption = const Color(0xFF6B6B75),
 
   /// The dashed edge of the Learn row while it listens, and the quiet lines
   /// of the controller drawing.
-  static const Color outline = Color(0xFF4A4A55);
+  final Color outline = const Color(0xFF4A4A55),
 
   /// A mix value's dot and range (a level, a pan).
-  static const Color mixValue = Color(0xFF3B82F6);
+  final Color mixValue = const Color(0xFF3B82F6),
 
   /// An effect's dot and range.
-  static const Color fxValue = Color(0xFFC084FC);
+  final Color fxValue = const Color(0xFFC084FC),
 
   /// The page under an open sheet: the ground at 62 %.
-  static const Color scrim = Color(0x9E050506);
+  final Color scrim = const Color(0x9E050506),
 
   /// My sounds under one of its bottom sheets, dimmed to 72%.
-  static const Color bottomSheetScrim = Color(0xB8050506);
+  final Color bottomSheetScrim = const Color(0xB8050506),
 
   /// A sheet's ground.
-  static const Color sheet = Color(0xFF121216);
+  final Color sheet = const Color(0xFF121216),
 
   /// A sheet's edge.
-  static const Color sheetEdge = Color(0xFF2A2A32);
+  final Color sheetEdge = const Color(0xFF2A2A32),
 
   /// Green: connected, playing, a level.
-  static const Color green = Color(0xFF4CDA4A);
+  final Color green = const Color(0xFF4CDA4A),
 
   /// Amber: overdub.
-  static const Color amber = Color(0xFFFFB020);
+  final Color amber = const Color(0xFFFFB020),
 
   /// Red: recording.
-  static const Color red = Color(0xFFFF3B4E);
+  final Color red = const Color(0xFFFF3B4E),
 
   /// A tile picture's empty well (the pedal keys' ground, the storage bar).
-  static const Color artWell = Color(0xFF121216);
+  final Color artWell = const Color(0xFF121216),
 
   /// A tile picture's unlit key.
-  static const Color artKey = Color(0xFF17171C);
+  final Color artKey = const Color(0xFF17171C),
 
   /// A tile picture's key edge.
-  static const Color artKeyEdge = Color(0xFF3A3A42);
+  final Color artKeyEdge = const Color(0xFF3A3A42),
 
   /// A tile picture's faint line.
-  static const Color artFaint = Color(0xFF1C1C22);
+  final Color artFaint = const Color(0xFF1C1C22),
 
   /// A tile picture's arrow.
-  static const Color artArrow = Color(0xFF5A5A64);
+  final Color artArrow = const Color(0xFF5A5A64),
 
   /// The Loop picture's unplayed ring.
-  static const Color artRingOff = Color(0xFF22322A);
+  final Color artRingOff = const Color(0xFF22322A),
 
   /// The storage bar's sessions and takes.
-  static const Color storageSessions = Color(0xFF7DD3FC);
+  final Color storageSessions = const Color(0xFF7DD3FC),
 
   /// The storage bar's captures.
-  static const Color storageCaptures = Color(0xFFA78BFA);
+  final Color storageCaptures = const Color(0xFFA78BFA),
 
   /// The storage bar's plug-ins.
-  static const Color storagePlugins = Color(0xFF2DD4BF);
+  final Color storagePlugins = const Color(0xFF2DD4BF),
 
   /// The storage bar's system and updates (the off knob's grey).
-  static const Color storageSystem = knobOff;
+  final Color storageSystem = const Color(0xFF6B6B75),
 
   /// A Setup sheet's drop shadow.
-  static const Color sheetShadow = Color(0xB3000000);
+  final Color sheetShadow = const Color(0xB3000000),
 
   /// The input meter's good-level band.
-  static const Color meterBand = Color(0x294CDA4A);
+  final Color meterBand = const Color(0x294CDA4A),
 
   /// The input meter's good-level band edges.
-  static const Color meterBandEdge = Color(0x804CDA4A);
+  final Color meterBandEdge = const Color(0x804CDA4A),
 
   /// A pedal cap's ground under its label, in the pedal board drawing.
-  static const Color capGround = Color(0xFF0B0B0E);
+  final Color capGround = const Color(0xFF0B0B0E),
 
   /// A character key on the on-screen keyboard (Keyboard boards).
-  static const Color keyChar = Color(0xFF24242C);
+  final Color keyChar = const Color(0xFF24242C),
 
   /// A modifier key: shift off, delete, 123, the pad's point.
-  static const Color keyMod = Color(0xFF17171C);
+  final Color keyMod = const Color(0xFF17171C),
 
   /// The keyboard panel's text field ground.
-  static const Color fieldGround = Color(0xFF0B0B0E);
+  final Color fieldGround = const Color(0xFF0B0B0E),
 
   /// The line under the keyboard panel's field.
-  static const Color faint = Color(0xFF5A5A64);
+  final Color faint = const Color(0xFF5A5A64),
 
   /// The dimmed screen behind the keyboard panel.
-  static const Color keyboardScrim = Color(0x8C050506);
+  final Color keyboardScrim = const Color(0x8C050506),
+}) extends ThemeExtension<SetupPalette> {
+  /// The boards' colours.
+  static const standard = SetupPalette();
+
+  /// The same roles at high contrast: lighter text, edges that show, black
+  /// grounds and brighter state colours.
+  static const highContrast = SetupPalette(
+    ground: Color(0xFF000000),
+    rule: Color(0xFF6E6E74),
+    ink: Color(0xFFFFFFFF),
+    muted: Color(0xFFD8D8D8),
+    dim: Color(0xFFC4C4C8),
+    buttonText: Color(0xFFFFFFFF),
+    line: Color(0xFF8A8A90),
+    block: Color(0xFF000000),
+    pickEdge: Color(0xFF8A8A90),
+    option: Color(0xFF0A0A0B),
+    knobOff: Color(0xFFB4B4B4),
+    focus: Color(0xFF7DD8FF),
+    tileEdge: Color(0xFF6E6E74),
+    caption: Color(0xFFB4B4B4),
+    outline: Color(0xFF8A8A90),
+    mixValue: Color(0xFF7FB0FF),
+    fxValue: Color(0xFFD6ADFF),
+    sheet: Color(0xFF0A0A0B),
+    sheetEdge: Color(0xFF8A8A90),
+    green: Color(0xFF6EE77F),
+    amber: Color(0xFFFFC24D),
+    red: Color(0xFFFF5470),
+    storageCaptures: Color(0xFFC9B4FF),
+    storagePlugins: Color(0xFF5EEAD4),
+    storageSystem: Color(0xFFB4B4B4),
+    capGround: Color(0xFF000000),
+    fieldGround: Color(0xFF000000),
+    faint: Color(0xFFA8A8AC),
+  );
+
+  @override
+  SetupPalette copyWith() => this;
+
+  @override
+  SetupPalette lerp(SetupPalette? other, double t) =>
+      other == null || t < 0.5 ? this : other;
+}
+
+/// The [SetupPalette] of a [BuildContext].
+extension SetupPaletteX on BuildContext {
+  /// The [SetupPalette] for this context.
+  SetupPalette get setupPalette => Theme.of(this).extension<SetupPalette>()!;
 }

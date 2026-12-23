@@ -476,23 +476,23 @@ class _KeyCapState extends State<_KeyCap> {
   Widget build(BuildContext context) {
     final (ground, ink, weight) = switch (widget.kind) {
       _KeyKind.char => (
-        SetupPalette.keyChar,
-        SetupPalette.ink,
+        context.setupPalette.keyChar,
+        context.setupPalette.ink,
         FontWeight.w500,
       ),
       _KeyKind.modifier => (
-        SetupPalette.keyMod,
-        SetupPalette.muted,
+        context.setupPalette.keyMod,
+        context.setupPalette.muted,
         FontWeight.w600,
       ),
       _KeyKind.on => (
-        SetupPalette.trackFill,
-        SetupPalette.ink,
+        context.setupPalette.trackFill,
+        context.setupPalette.ink,
         FontWeight.w600,
       ),
       _KeyKind.action => (
-        SetupPalette.ink,
-        SetupPalette.ground,
+        context.setupPalette.ink,
+        context.setupPalette.ground,
         FontWeight.w700,
       ),
     };
@@ -577,7 +577,7 @@ class _Glyph extends StatelessWidget {
     painter: _GlyphPainter(
       d: d,
       filled: filled,
-      color: IconTheme.of(context).color ?? SetupPalette.ink,
+      color: IconTheme.of(context).color ?? context.setupPalette.ink,
     ),
   );
 }

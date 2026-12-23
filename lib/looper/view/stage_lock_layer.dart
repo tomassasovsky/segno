@@ -125,9 +125,9 @@ class _UnlockHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: StagePalette.toast,
+      color: context.stagePalette.toast,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: StagePalette.edge, width: 2),
+      border: Border.all(color: context.stagePalette.edge, width: 2),
     ),
     child: Padding(
       // The board's 16 by 24 inside the 2 px edge.
@@ -136,9 +136,9 @@ class _UnlockHint extends StatelessWidget {
         context.l10n.stageLockedHint,
         key: const Key('stage_lock_hint'),
         maxLines: 1,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
           fontSize: 22,
           fontWeight: FontWeight.w700,
         ),
@@ -188,7 +188,7 @@ class StageLockButton extends StatefulWidget {
       noticeTextWidth(
         context,
         context.l10n.stageLockedHold,
-        _LockFace.labelStyle,
+        _LockFace.labelStyle(context),
       ) +
       heldPadding;
 
@@ -401,8 +401,8 @@ class _LockFace extends StatelessWidget {
   final double heldWidth;
 
   /// The pill's words: the board's 24/800.
-  static const TextStyle labelStyle = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle labelStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 24,
     fontWeight: FontWeight.w800,
   );
@@ -412,38 +412,56 @@ class _LockFace extends StatelessWidget {
     final width = lerpDouble(StageLockButton.size, heldWidth, expand)!;
     final ground = Color.lerp(
       Color.lerp(
-        Color.lerp(StagePalette.button, StagePalette.buttonPressed, pressed),
-        StagePalette.ink,
+        Color.lerp(
+          context.stagePalette.button,
+          context.stagePalette.buttonPressed,
+          pressed,
+        ),
+        context.stagePalette.ink,
         locked,
       ),
-      StagePalette.button,
+      context.stagePalette.button,
       expand,
     )!;
     final edge = Color.lerp(
       Color.lerp(
-        Color.lerp(StagePalette.edge, StagePalette.edgePressed, pressed),
-        StagePalette.ink,
+        Color.lerp(
+          context.stagePalette.edge,
+          context.stagePalette.edgePressed,
+          pressed,
+        ),
+        context.stagePalette.ink,
         locked,
       ),
-      StagePalette.ink,
+      context.stagePalette.ink,
       expand,
     )!;
     // The padlock and the words: white on the dark pill, dark on white.
     final open = Color.lerp(
-      Color.lerp(StagePalette.ink, StagePalette.band, locked),
-      StagePalette.ink,
+      Color.lerp(context.stagePalette.ink, context.stagePalette.band, locked),
+      context.stagePalette.ink,
       expand,
     )!;
     return SizedBox(
       width: width,
       height: StageLockButton.size,
       child: CustomPaint(
-        painter: _LockGroundPainter(ground: ground, edge: edge, fill: hold),
+        painter: _LockGroundPainter(
+          ground: ground,
+          edge: edge,
+          fill: hold,
+          stagePalette: context.stagePalette,
+        ),
         child: ShaderMask(
           // Where the fill has reached, the content is dark.
           blendMode: BlendMode.srcIn,
           shaderCallback: (bounds) => LinearGradient(
-            colors: [StagePalette.band, StagePalette.band, open, open],
+            colors: [
+              context.stagePalette.band,
+              context.stagePalette.band,
+              open,
+              open,
+            ],
             stops: [0, hold, hold, 1],
           ).createShader(bounds),
           child: ClipRRect(
@@ -462,7 +480,7 @@ class _LockFace extends StatelessWidget {
                   children: [
                     StageGlyphView(
                       glyph: StageGlyph.lock,
-                      color: StagePalette.ink,
+                      color: context.stagePalette.ink,
                       stroke: lerpDouble(2, 2.4, locked)!,
                     ),
                     // Only while the pill opens: the square has no words.
@@ -473,7 +491,7 @@ class _LockFace extends StatelessWidget {
                           label,
                           key: const Key('stage_unlock_label'),
                           maxLines: 1,
-                          style: labelStyle,
+                          style: labelStyle(context),
                         ),
                       ),
                   ],
@@ -490,7 +508,14 @@ class _LockFace extends StatelessWidget {
 /// The lock button's ground, its white hold fill from the left to [fill] of
 /// the width, and its 2 px edge, at radius 12.
 class _LockGroundPainter extends CustomPainter {
-  const new({required this.ground, required this.edge, required this.fill});
+  const new({
+    required this.ground,
+    required this.edge,
+    required this.fill,
+    required this.stagePalette,
+  });
+
+  final StagePalette stagePalette;
 
   final Color ground;
   final Color edge;
@@ -508,7 +533,7 @@ class _LockGroundPainter extends CustomPainter {
       ..drawRect(Offset.zero & size, Paint()..color = ground)
       ..drawRect(
         Offset.zero & Size(size.width * fill, size.height),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       )
       ..restore()
       ..drawRRect(
@@ -522,5 +547,8 @@ class _LockGroundPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LockGroundPainter old) =>
-      old.ground != ground || old.edge != edge || old.fill != fill;
+      old.ground != ground ||
+      old.edge != edge ||
+      old.fill != fill ||
+      old.stagePalette != stagePalette;
 }

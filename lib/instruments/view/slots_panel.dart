@@ -57,7 +57,7 @@ class _SlotsPanelState extends State<SlotsPanel> {
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: StagePalette.block,
+            color: context.stagePalette.block,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -83,9 +83,9 @@ class _SlotsPanelState extends State<SlotsPanel> {
                     ),
                     decoration: BoxDecoration(
                       color: slot == _slot
-                          ? StagePalette.ink
+                          ? context.stagePalette.ink
                           : pressed
-                          ? StagePalette.buttonPressed
+                          ? context.stagePalette.buttonPressed
                           : null,
                       borderRadius: BorderRadius.circular(9),
                     ),
@@ -94,8 +94,8 @@ class _SlotsPanelState extends State<SlotsPanel> {
                       size: 22,
                       weight: FontWeight.w800,
                       color: slot == _slot
-                          ? StagePalette.band
-                          : StagePalette.muted,
+                          ? context.stagePalette.band
+                          : context.stagePalette.muted,
                     ),
                   ),
                 ),

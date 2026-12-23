@@ -219,7 +219,7 @@ void main() {
     final note = tester.widget<AppText>(
       find.byKey(const Key('foot_tuner_note')),
     );
-    expect(note.style?.color, StagePalette.dim);
+    expect(note.style?.color, StagePalette.standard.dim);
   });
 
   testWidgets('a reading for another input is not drawn', (tester) async {

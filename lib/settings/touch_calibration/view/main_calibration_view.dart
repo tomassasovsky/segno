@@ -34,7 +34,7 @@ class MainCalibrationView extends StatelessWidget {
           ),
         );
     return Scaffold(
-      backgroundColor: SystemPalette.ground,
+      backgroundColor: context.systemPalette.ground,
       // One step fades into the next (the Setup motion board's 120 ms page
       // cross-fade).
       body: AnimatedSwitcher(
@@ -147,7 +147,7 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
     };
     final targets = state.targets;
     return ColoredBox(
-      color: SystemPalette.ground,
+      color: context.systemPalette.ground,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final screen = constraints.biggest;
@@ -166,14 +166,14 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
                   Positioned(
                     left: dot.dx - 13,
                     top: dot.dy - 13,
-                    child: const IgnorePointer(
+                    child: IgnorePointer(
                       child: DecoratedBox(
-                        key: Key('touch_calibration_dot'),
+                        key: const Key('touch_calibration_dot'),
                         decoration: BoxDecoration(
-                          color: SystemPalette.sky,
+                          color: context.systemPalette.sky,
                           shape: BoxShape.circle,
                         ),
-                        child: SizedBox.square(dimension: 26),
+                        child: const SizedBox.square(dimension: 26),
                       ),
                     ),
                   )
@@ -266,8 +266,8 @@ class _CaptureMiddle extends StatelessWidget {
           heading,
           key: const Key('touch_calibration_heading'),
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 48,
             fontWeight: FontWeight.w700,
           ),
@@ -278,7 +278,7 @@ class _CaptureMiddle extends StatelessWidget {
           child: AppText(
             l10n.touchCalibrationStep(state.step + 1, state.steps),
             key: const Key('touch_calibration_step'),
-            style: const TextStyle(color: StagePalette.muted, fontSize: 28),
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
           ),
         ),
         Padding(
@@ -325,8 +325,8 @@ class _TestMiddle extends StatelessWidget {
           l10n.touchCalibrationDrawInstruction,
           key: const Key('touch_calibration_heading'),
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 48,
             fontWeight: FontWeight.w700,
           ),
@@ -357,7 +357,7 @@ class _TestMiddle extends StatelessWidget {
             l10n.touchCalibrationKeepsOldIn(secondsLeft ?? 0),
             key: const Key('touch_calibration_keeps_old'),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: SystemPalette.faint, fontSize: 24),
+            style: TextStyle(color: context.systemPalette.faint, fontSize: 24),
           ),
         ),
       ],
@@ -384,10 +384,10 @@ class _Target extends StatelessWidget {
         dimension: span,
         child: Center(
           child: switch (progress) {
-            _TargetProgress.done => const DecoratedBox(
-              key: Key('touch_calibration_done'),
+            _TargetProgress.done => DecoratedBox(
+              key: const Key('touch_calibration_done'),
               decoration: BoxDecoration(
-                color: StagePalette.ink,
+                color: context.stagePalette.ink,
                 shape: BoxShape.circle,
               ),
               child: SizedBox.square(
@@ -396,16 +396,16 @@ class _Target extends StatelessWidget {
                   child: SystemGlyphIcon(
                     SystemGlyph.check,
                     size: 32,
-                    color: SystemPalette.ground,
+                    color: context.systemPalette.ground,
                     stroke: 3,
                   ),
                 ),
               ),
             ),
-            _TargetProgress.now => const CustomPaint(
-              key: Key('touch_calibration_target'),
-              size: Size.square(span),
-              painter: _CrosshairPainter(),
+            _TargetProgress.now => CustomPaint(
+              key: const Key('touch_calibration_target'),
+              size: const Size.square(span),
+              painter: _CrosshairPainter(stagePalette: context.stagePalette),
             ),
             // The board's 20 px box with a 3 px edge outside it: 26 across,
             // its corners rounded by 10.
@@ -415,7 +415,7 @@ class _Target extends StatelessWidget {
               height: 26,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: SystemPalette.line, width: 3),
+                border: Border.all(color: context.systemPalette.line, width: 3),
               ),
             ),
           },
@@ -428,20 +428,22 @@ class _Target extends StatelessWidget {
 /// Rings of radius 70 and 34, a dot of 6, and the four arms from the edge to
 /// 64 px of the centre's 100, all 3 px in ink.
 class _CrosshairPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 200);
     final paint = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
     const c = Offset(100, 100);
     canvas
       ..drawCircle(c, 70, paint)
       ..drawCircle(c, 34, paint)
-      ..drawCircle(c, 6, Paint()..color = StagePalette.ink)
+      ..drawCircle(c, 6, Paint()..color = stagePalette.ink)
       ..drawLine(const Offset(100, 0), const Offset(100, 64), paint)
       ..drawLine(const Offset(100, 136), const Offset(100, 200), paint)
       ..drawLine(const Offset(0, 100), const Offset(64, 100), paint)
@@ -449,5 +451,6 @@ class _CrosshairPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CrosshairPainter oldDelegate) => false;
+  bool shouldRepaint(_CrosshairPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }

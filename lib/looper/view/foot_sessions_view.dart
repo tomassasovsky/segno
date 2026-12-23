@@ -285,14 +285,14 @@ class _SessionCard extends StatelessWidget {
       (bloc) => footSessionsInterruption(bloc.state, recording: recording),
     );
     final (String sub, Color subColour) = pedal.opening
-        ? (l10n.footSessionsOpening, StagePalette.ink)
+        ? (l10n.footSessionsOpening, context.stagePalette.ink)
         : pedal.current
-        ? (l10n.footSessionsOpenNow, StagePalette.ink)
+        ? (l10n.footSessionsOpenNow, context.stagePalette.ink)
         : pedal.failed
-        ? (l10n.footSessionsCouldNotOpen, StagePalette.dub)
+        ? (l10n.footSessionsCouldNotOpen, context.stagePalette.dub)
         : pedal.previewed
-        ? (l10n.footSessionsShown, StagePalette.dim)
-        : (_setupWords(l10n, session), StagePalette.dim);
+        ? (l10n.footSessionsShown, context.stagePalette.dim)
+        : (_setupWords(l10n, session), context.stagePalette.dim);
     final shown = pedal.previewed;
     // Only the session shown says what opening it ends and fills as it is
     // held; the others are their name and setup.
@@ -312,11 +312,11 @@ class _SessionCard extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
         decoration: BoxDecoration(
-          color: StagePalette.column,
+          color: context.stagePalette.column,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             width: 2,
-            color: shown ? StagePalette.muted : Colors.transparent,
+            color: shown ? context.stagePalette.muted : Colors.transparent,
           ),
         ),
         child: IntrinsicHeight(
@@ -394,7 +394,7 @@ class _SessionDetails extends StatelessWidget {
         l10n.libraryPreviewUnreadable,
         key: const Key('foot_sessions_preview_unreadable'),
         size: 20,
-        colour: StagePalette.dub,
+        colour: context.stagePalette.dub,
         maxLines: 2,
       );
     }
@@ -445,7 +445,10 @@ class _SessionDetails extends StatelessWidget {
                 AppText(
                   label,
                   maxLines: 1,
-                  style: const TextStyle(fontSize: 20, color: StagePalette.dim),
+                  style: TextStyle(
+                    fontSize: 20,
+                    color: context.stagePalette.dim,
+                  ),
                 ),
                 Expanded(child: _ReadoutValue(value)),
               ],
@@ -482,7 +485,7 @@ class _HoldToOpen extends StatelessWidget {
           child: SizedBox(
             height: 6,
             child: ColoredBox(
-              color: StagePalette.segment,
+              color: context.stagePalette.segment,
               child: TweenAnimationBuilder<double>(
                 key: Key('foot_sessions_hold_${button.name}_${hold.pending}'),
                 tween: Tween(begin: 0, end: hold.pending ? 1 : 0),

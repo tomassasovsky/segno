@@ -244,7 +244,7 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
       canSave: conflict == null,
       onSave: () => unawaited(_save()),
       child: ColoredBox(
-        color: StagePalette.band,
+        color: context.stagePalette.band,
         child: Material(
           type: MaterialType.transparency,
           child: Column(
@@ -331,7 +331,7 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                           : 'ext_unavailable',
                     ),
                     size: 21,
-                    color: StagePalette.record,
+                    color: context.stagePalette.record,
                   ),
                 ),
             ],
@@ -699,20 +699,22 @@ class _LearnAgainButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: BoxDecoration(
           color: pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.buttonPressed.withValues(alpha: 0),
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: pressed ? StagePalette.edgePressed : StagePalette.edge,
+            color: pressed
+                ? context.stagePalette.edgePressed
+                : context.stagePalette.edge,
             width: 2,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               LucideIcons.rotateCcw,
-              color: StagePalette.soft,
+              color: context.stagePalette.soft,
               size: 26,
             ),
             const SizedBox(width: 10),
@@ -720,7 +722,7 @@ class _LearnAgainButton extends StatelessWidget {
               label,
               size: 23,
               weight: FontWeight.w700,
-              color: StagePalette.soft,
+              color: context.stagePalette.soft,
             ),
           ],
         ),

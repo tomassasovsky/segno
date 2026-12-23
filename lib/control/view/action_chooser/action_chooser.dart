@@ -27,7 +27,7 @@ Future<PedalChoiceResult<T?>?> showActionChooser<T>(
       opaque: false,
       barrierDismissible: true,
       barrierLabel: context.l10n.pedalSetupCancel,
-      barrierColor: PedalBoardPalette.chooserScrim,
+      barrierColor: context.pedalBoardPalette.chooserScrim,
       transitionDuration: const Duration(milliseconds: 160),
       reverseTransitionDuration: const Duration(milliseconds: 120),
       pageBuilder: (context, _, _) =>
@@ -134,14 +134,17 @@ class _ActionChooserState<T> extends State<ActionChooser<T>> {
                   type: MaterialType.transparency,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: StagePalette.sheet,
+                      color: context.stagePalette.sheet,
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: StagePalette.edge, width: 2),
-                      boxShadow: const [
+                      border: Border.all(
+                        color: context.stagePalette.edge,
+                        width: 2,
+                      ),
+                      boxShadow: [
                         BoxShadow(
-                          color: PedalBoardPalette.chooserShadow,
+                          color: context.pedalBoardPalette.chooserShadow,
                           blurRadius: 80,
-                          offset: Offset(0, 24),
+                          offset: const Offset(0, 24),
                         ),
                       ],
                     ),
@@ -218,7 +221,7 @@ class _ActionChooserState<T> extends State<ActionChooser<T>> {
                                               'pedal_choice_no_match',
                                             ),
                                             size: 24,
-                                            color: StagePalette.muted,
+                                            color: context.stagePalette.muted,
                                           ),
                                         )
                                       : GridView.builder(
@@ -281,21 +284,23 @@ class _SearchBox extends StatelessWidget {
         height: 72,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: BoxDecoration(
-          color: pressed ? StagePalette.buttonPressed : StagePalette.detail,
+          color: pressed
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.detail,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: StagePalette.edge, width: 2),
+          border: Border.all(color: context.stagePalette.edge, width: 2),
         ),
         child: Row(
           spacing: 14,
           children: [
-            const Icon(LucideIcons.search, size: 28, color: StagePalette.dim),
+            Icon(LucideIcons.search, size: 28, color: context.stagePalette.dim),
             Expanded(
               child: BoardText(
                 query.isEmpty ? l10n.actionChooserSearch : query,
                 size: 24,
                 color: query.isEmpty
-                    ? PedalBoardPalette.faint
-                    : StagePalette.ink,
+                    ? context.pedalBoardPalette.faint
+                    : context.stagePalette.ink,
               ),
             ),
           ],
@@ -332,16 +337,16 @@ class _GroupRow extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
         color: selected
-            ? PedalBoardPalette.rangeGround
+            ? context.pedalBoardPalette.rangeGround
             : pressed
-            ? StagePalette.buttonPressed
-            : PedalBoardPalette.rangeGround.withValues(alpha: 0),
+            ? context.stagePalette.buttonPressed
+            : context.pedalBoardPalette.rangeGround.withValues(alpha: 0),
         borderRadius: BorderRadius.circular(12),
         border: BorderDirectional(
           start: BorderSide(
             color: selected
-                ? StagePalette.ink
-                : StagePalette.ink.withValues(alpha: 0),
+                ? context.stagePalette.ink
+                : context.stagePalette.ink.withValues(alpha: 0),
             width: 4,
           ),
         ),
@@ -350,7 +355,7 @@ class _GroupRow extends StatelessWidget {
         label,
         size: 23,
         weight: selected ? FontWeight.w700 : FontWeight.w600,
-        color: selected ? StagePalette.ink : StagePalette.muted,
+        color: selected ? context.stagePalette.ink : context.stagePalette.muted,
       ),
     ),
   );
@@ -380,13 +385,15 @@ class _ActionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 22),
       decoration: BoxDecoration(
         color: current
-            ? PedalBoardPalette.pedalPicked
+            ? context.pedalBoardPalette.pedalPicked
             : pressed
-            ? StagePalette.buttonPressed
-            : StagePalette.buttonPressed.withValues(alpha: 0),
+            ? context.stagePalette.buttonPressed
+            : context.stagePalette.buttonPressed.withValues(alpha: 0),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: current ? StagePalette.ink : StagePalette.detailEdge,
+          color: current
+              ? context.stagePalette.ink
+              : context.stagePalette.detailEdge,
           width: current ? 3 : 2,
         ),
       ),
@@ -395,17 +402,17 @@ class _ActionRow extends StatelessWidget {
         children: [
           Expanded(child: BoardText(label, size: 25, weight: FontWeight.w700)),
           if (current)
-            const SizedBox.square(
+            SizedBox.square(
               dimension: 30,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: StagePalette.ink,
+                  color: context.stagePalette.ink,
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: BoardGlyphView(
                     glyph: BoardGlyph.tick,
-                    color: StagePalette.band,
+                    color: context.stagePalette.band,
                     size: 20,
                     stroke: 3,
                   ),

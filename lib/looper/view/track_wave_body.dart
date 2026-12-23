@@ -55,7 +55,7 @@ class TrackWaveBody extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: ColoredBox(
-        color: StagePalette.well,
+        color: context.stagePalette.well,
         child: state == LooperMeterState.empty
             ? const TrackEmptyHint()
             : BlocProvider(
@@ -104,6 +104,7 @@ class TrackWaveBody extends StatelessWidget {
                         upto: upto,
                         bars: barLines,
                         head: head,
+                        stagePalette: context.stagePalette,
                       ),
                     );
                   },
@@ -125,7 +126,10 @@ class TrackWavePainter extends CustomPainter {
     required this.upto,
     required this.bars,
     required this.head,
+    required this.stagePalette,
   });
+
+  final StagePalette stagePalette;
 
   /// Peaks (`0..1`) across the loop.
   final Float32List samples;
@@ -156,7 +160,7 @@ class TrackWavePainter extends CustomPainter {
     // The board's 100-unit box, stretched: a bar line is 0.5 units wide, a
     // wave bar 0.9, and a peak's half-height 44 of the 50.
     final line = Paint()
-      ..color = StagePalette.waveLine
+      ..color = stagePalette.waveLine
       ..strokeWidth = 0.5 * w / 100;
     for (var i = 1; i < bars; i++) {
       final x = i / bars * w;
@@ -194,7 +198,7 @@ class TrackWavePainter extends CustomPainter {
     if (head case final at?) {
       canvas.drawRect(
         Rect.fromLTWH(at.clamp(0.0, 1.0) * w, 0, 3, h),
-        Paint()..color = StagePalette.playhead,
+        Paint()..color = stagePalette.playhead,
       );
     }
   }
@@ -206,5 +210,6 @@ class TrackWavePainter extends CustomPainter {
       oldDelegate.opacity != opacity ||
       oldDelegate.upto != upto ||
       oldDelegate.bars != bars ||
-      oldDelegate.head != head;
+      oldDelegate.head != head ||
+      oldDelegate.stagePalette != stagePalette;
 }

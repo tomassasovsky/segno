@@ -197,9 +197,9 @@ class _OscillatorCard extends StatelessWidget {
       key: Key('editor_osc_card_${section.label}'),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: StagePalette.detail,
+        color: context.stagePalette.detail,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StagePalette.detailEdge, width: 2),
+        border: Border.all(color: context.stagePalette.detailEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,7 +309,7 @@ class _CardSwitch extends StatelessWidget {
         BoardText(
           value ? l10n.toggleOn : l10n.toggleOff,
           size: 20,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
         ),
         BoardTappable(
           key: Key('editor_control_${control.parameter}'),
@@ -329,18 +329,20 @@ class _CardSwitch extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: value ? StagePalette.accent : StagePalette.toggleOff,
+              color: value
+                  ? context.stagePalette.accent
+                  : context.stagePalette.toggleOff,
               borderRadius: BorderRadius.circular(18),
             ),
             child: AnimatedAlign(
               duration: duration,
               curve: Curves.easeOut,
               alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 30,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: StagePalette.ink,
+                    color: context.stagePalette.ink,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -395,21 +397,26 @@ class _WaveIcons extends StatelessWidget {
                   curve: Curves.easeOut,
                   decoration: BoxDecoration(
                     color: index == selected
-                        ? StagePalette.ink
+                        ? context.stagePalette.ink
                         : pressed
-                        ? StagePalette.buttonPressed
-                        : StagePalette.buttonPressed.withValues(alpha: 0),
+                        ? context.stagePalette.buttonPressed
+                        : context.stagePalette.buttonPressed.withValues(
+                            alpha: 0,
+                          ),
                     borderRadius: BorderRadius.circular(10),
                     border: index == selected
                         ? null
-                        : Border.all(color: StagePalette.toggleOff, width: 2),
+                        : Border.all(
+                            color: context.stagePalette.toggleOff,
+                            width: 2,
+                          ),
                   ),
                   child: Center(
                     child: TweenAnimationBuilder<Color?>(
                       tween: ColorTween(
                         end: index == selected
-                            ? StagePalette.band
-                            : StagePalette.muted,
+                            ? context.stagePalette.band
+                            : context.stagePalette.muted,
                       ),
                       duration: boardPressEase(pressed),
                       curve: Curves.easeOut,

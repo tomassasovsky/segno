@@ -128,7 +128,11 @@ class _Layers extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        FootSoft(l10n.footPeelHeading, size: 16, colour: StagePalette.faint),
+        FootSoft(
+          l10n.footPeelHeading,
+          size: 16,
+          colour: context.stagePalette.faint,
+        ),
         // The rows scroll out of sight below rather than overflow; the
         // newest layers, the ones Peel acts on, stay on top.
         Expanded(
@@ -168,8 +172,8 @@ class _LayerRow extends StatelessWidget {
     final original = layer == 1;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: StagePalette.bandRule)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.stagePalette.bandRule)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -182,10 +186,10 @@ class _LayerRow extends StatelessWidget {
                 fontSize: 26,
                 fontWeight: next ? FontWeight.w600 : FontWeight.w500,
                 color: next
-                    ? StagePalette.ink
+                    ? context.stagePalette.ink
                     : original
-                    ? StagePalette.segmentGrey
-                    : StagePalette.muted,
+                    ? context.stagePalette.segmentGrey
+                    : context.stagePalette.muted,
               ),
             ),
           ),
@@ -197,7 +201,9 @@ class _LayerRow extends StatelessWidget {
                 : '',
             style: TextStyle(
               fontSize: 18,
-              color: next ? StagePalette.ink : StagePalette.faint,
+              color: next
+                  ? context.stagePalette.ink
+                  : context.stagePalette.faint,
             ),
           ),
         ],

@@ -72,7 +72,7 @@ class SoundPage extends StatelessWidget {
     // A page of its own route: the Material gives its text the theme's
     // typeface.
     child: Material(
-      color: SoundBoardPalette.ground,
+      color: context.soundBoardPalette.ground,
       child: SoundView(initial: initial, player: player),
     ),
   );
@@ -1216,7 +1216,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           child: IgnorePointer(
             child: RepaintBoundary(
               child: CustomPaint(
-                painter: BoardCablePainter(cables: _cables, motion: _motion),
+                painter: BoardCablePainter(
+                  cables: _cables,
+                  motion: _motion,
+                  soundBoardPalette: context.soundBoardPalette,
+                ),
               ),
             ),
           ),
@@ -1229,6 +1233,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                   cables: _cables,
                   motion: _motion,
                   phase: _light,
+                  soundBoardPalette: context.soundBoardPalette,
                 ),
               ),
             ),
@@ -1238,7 +1243,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           child: IgnorePointer(
             child: RepaintBoundary(
               child: CustomPaint(
-                painter: BoardMetalPainter(cables: _cables, motion: _motion),
+                painter: BoardMetalPainter(
+                  cables: _cables,
+                  motion: _motion,
+                  soundBoardPalette: context.soundBoardPalette,
+                ),
               ),
             ),
           ),
@@ -1313,7 +1322,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
             focusNode: _focus,
             autofocus: true,
             child: DefaultTextStyle.merge(
-              style: const TextStyle(color: SoundBoardPalette.ink),
+              style: TextStyle(color: context.soundBoardPalette.ink),
               child: Listener(
                 onPointerDown: _down,
                 onPointerMove: _move,
@@ -1356,8 +1365,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                                 ? Duration.zero
                                 : const Duration(milliseconds: 300),
                             curve: boardEase,
-                            child: const ColoredBox(
-                              color: SoundBoardPalette.ground,
+                            child: ColoredBox(
+                              color: context.soundBoardPalette.ground,
                             ),
                           ),
                         ),
@@ -1716,18 +1725,23 @@ class _Floor extends StatelessWidget {
   const new();
 
   @override
-  Widget build(BuildContext context) =>
-      const RepaintBoundary(child: CustomPaint(painter: _FloorPainter()));
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      painter: _FloorPainter(soundBoardPalette: context.soundBoardPalette),
+    ),
+  );
 }
 
 class _FloorPainter extends CustomPainter {
-  const new();
+  const new({required this.soundBoardPalette});
+
+  final SoundBoardPalette soundBoardPalette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final centre = Offset(size.width / 2, size.height * 0.44);
     canvas
-      ..drawRect(Offset.zero & size, Paint()..color = SoundBoardPalette.ground)
+      ..drawRect(Offset.zero & size, Paint()..color = soundBoardPalette.ground)
       ..save()
       ..translate(centre.dx, centre.dy)
       ..scale(1100, 520)
@@ -1735,16 +1749,17 @@ class _FloorPainter extends CustomPainter {
         Offset.zero,
         1,
         Paint()
-          ..shader = const RadialGradient(
-            colors: SoundBoardPalette.floor,
-            stops: [0, 0.55, 1],
+          ..shader = RadialGradient(
+            colors: soundBoardPalette.floor,
+            stops: const [0, 0.55, 1],
           ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1)),
       )
       ..restore();
   }
 
   @override
-  bool shouldRepaint(_FloorPainter oldDelegate) => false;
+  bool shouldRepaint(_FloorPainter oldDelegate) =>
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Runs [then] once the frame is drawn: with motion reduced, what closes has
@@ -1874,7 +1889,9 @@ class _DropPill extends StatelessWidget {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : boardBack;
-    final ink = hot ? SoundBoardPalette.bright : SoundBoardPalette.removeInk;
+    final ink = hot
+        ? context.soundBoardPalette.bright
+        : context.soundBoardPalette.removeInk;
     return AnimatedPositioned(
       duration: duration,
       curve: boardEase,
@@ -1896,8 +1913,8 @@ class _DropPill extends StatelessWidget {
                 height: 92,
                 decoration: BoxDecoration(
                   color: hot
-                      ? SoundBoardPalette.removeHot
-                      : SoundBoardPalette.remove,
+                      ? context.soundBoardPalette.removeHot
+                      : context.soundBoardPalette.remove,
                   borderRadius: BorderRadius.circular(46),
                 ),
                 child: Row(

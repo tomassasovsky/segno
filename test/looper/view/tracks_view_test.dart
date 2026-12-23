@@ -4279,10 +4279,10 @@ void main() {
       Border edge(int channel) =>
           (frame(channel).decoration! as BoxDecoration).border! as Border;
 
-      expect(ring(0)!.top.color, StagePalette.ink);
+      expect(ring(0)!.top.color, StagePalette.standard.ink);
       expect(ring(0)!.top.width, 4);
       expect(ring(1), isNull);
-      expect(edge(1).top.color, StagePalette.columnEdge);
+      expect(edge(1).top.color, StagePalette.standard.columnEdge);
       expect(edge(1).top.width, 2);
     });
 
@@ -6291,7 +6291,7 @@ void main() {
             .first,
       );
       final edge = (frame.decoration! as BoxDecoration).border! as Border;
-      expect(edge.top.color, StagePalette.overdub);
+      expect(edge.top.color, StagePalette.standard.overdub);
       expect(edge.top.width, 3);
     });
   });

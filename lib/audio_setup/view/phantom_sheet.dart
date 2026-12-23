@@ -79,17 +79,17 @@ class PhantomSheet extends StatelessWidget {
                   phantom.firstInput + 1,
                   phantom.lastInput + 1,
                 ),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 28,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             height: 1.4,
           ),
         ),
         Text(
           l10n.setupPhantomNote,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 24,
-            color: SetupPalette.muted,
+            color: context.setupPalette.muted,
             height: 1.2,
           ),
         ),

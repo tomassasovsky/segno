@@ -42,6 +42,7 @@ import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
@@ -215,6 +216,7 @@ void main() {
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,
@@ -1266,7 +1268,7 @@ void main() {
   testWidgets('the board follows published LEDs independently of edit '
       'selection', (tester) async {
     await pump(tester);
-    const off = SetupPalette.switchOff;
+    final off = SetupPalette.standard.switchOff;
     Color led(PedalButton button) =>
         (tester
                     .widget<DecoratedBox>(

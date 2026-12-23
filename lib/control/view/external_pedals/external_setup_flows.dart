@@ -414,7 +414,7 @@ class _LearnStepView extends StatelessWidget {
               child: BoardText(
                 l10n.extLearnOneSwitch,
                 size: 24,
-                color: PedalBoardPalette.faint,
+                color: context.pedalBoardPalette.faint,
               ),
             ),
           ),
@@ -483,8 +483,10 @@ class _PairRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final ink = selected ? StagePalette.band : StagePalette.ink;
-    final tag = selected ? StagePalette.band : PedalBoardPalette.faint;
+    final ink = selected ? context.stagePalette.band : context.stagePalette.ink;
+    final tag = selected
+        ? context.stagePalette.band
+        : context.pedalBoardPalette.faint;
     final right = this.right;
     return BoardTappable(
       semanticLabel: right == null ? left : '$left, $right',
@@ -498,13 +500,17 @@ class _PairRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 28),
         decoration: BoxDecoration(
           color: selected
-              ? (pressed ? StagePalette.buttonInk : StagePalette.ink)
+              ? (pressed
+                    ? context.stagePalette.buttonInk
+                    : context.stagePalette.ink)
               : pressed
-              ? StagePalette.buttonPressed
-              : PedalBoardPalette.sheet,
+              ? context.stagePalette.buttonPressed
+              : context.pedalBoardPalette.sheet,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? StagePalette.ink : PedalBoardPalette.sheetEdge,
+            color: selected
+                ? context.stagePalette.ink
+                : context.pedalBoardPalette.sheetEdge,
             width: 2,
           ),
         ),
@@ -554,12 +560,14 @@ class _FoundStrip extends StatelessWidget {
     height: 80,
     padding: const EdgeInsets.fromLTRB(26, 0, 10, 0),
     decoration: BoxDecoration(
-      color: PedalBoardPalette.found,
+      color: context.pedalBoardPalette.found,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Row(
       children: [
-        Expanded(child: BoardText(text, size: 24, color: StagePalette.muted)),
+        Expanded(
+          child: BoardText(text, size: 24, color: context.stagePalette.muted),
+        ),
         BoardButton(
           key: const Key('ext_found_change'),
           label: context.l10n.extChangeType,
@@ -848,7 +856,11 @@ class _RockStepView extends StatelessWidget {
           height: 72,
           child: CustomPaint(
             key: const Key('ext_rock_bar'),
-            painter: _TravelBarPainter(position: position),
+            painter: _TravelBarPainter(
+              position: position,
+              pedalBoardPalette: context.pedalBoardPalette,
+              stagePalette: context.stagePalette,
+            ),
           ),
         ),
         SizedBox(
@@ -868,7 +880,7 @@ class _RockStepView extends StatelessWidget {
             status,
             key: ValueKey(status),
             size: 26,
-            color: got ? StagePalette.ink : StagePalette.muted,
+            color: got ? context.stagePalette.ink : context.stagePalette.muted,
           ),
         ),
       ],
@@ -877,7 +889,15 @@ class _RockStepView extends StatelessWidget {
 }
 
 class _TravelBarPainter extends CustomPainter {
-  const new({required this.position});
+  const new({
+    required this.position,
+    required this.pedalBoardPalette,
+    required this.stagePalette,
+  });
+
+  final PedalBoardPalette pedalBoardPalette;
+
+  final StagePalette stagePalette;
 
   final double? position;
 
@@ -887,7 +907,7 @@ class _TravelBarPainter extends CustomPainter {
     final top = (size.height - 48) / 2;
     canvas.drawRRect(
       RRect.fromLTRBR(0, top, size.width, top + 48, radius),
-      Paint()..color = PedalBoardPalette.found,
+      Paint()..color = pedalBoardPalette.found,
     );
     final position = this.position;
     if (position == null) return;
@@ -895,17 +915,19 @@ class _TravelBarPainter extends CustomPainter {
     canvas
       ..drawRRect(
         RRect.fromLTRBR(0, top, x, top + 48, radius),
-        Paint()..color = StagePalette.edgePressed,
+        Paint()..color = stagePalette.edgePressed,
       )
       ..drawRRect(
         RRect.fromLTRBR(x - 3, 0, x + 3, size.height, const Radius.circular(3)),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       );
   }
 
   @override
   bool shouldRepaint(_TravelBarPainter oldDelegate) =>
-      oldDelegate.position != position;
+      oldDelegate.position != position ||
+      oldDelegate.pedalBoardPalette != pedalBoardPalette ||
+      oldDelegate.stagePalette != stagePalette;
 }
 
 class _ExpressionSetView extends StatelessWidget {
@@ -961,7 +983,7 @@ class _ExpressionSetView extends StatelessWidget {
                           l10n.extAddAnother,
                           size: 26,
                           weight: FontWeight.w700,
-                          color: StagePalette.soft,
+                          color: context.stagePalette.soft,
                         ),
                       ),
                     ),
@@ -1012,10 +1034,13 @@ class _ExpressionSetRow extends StatelessWidget {
         height: 104,
         decoration: BoxDecoration(
           color: pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.buttonPressed.withValues(alpha: 0),
-          border: const Border(
-            bottom: BorderSide(color: PedalBoardPalette.sheetRule, width: 2),
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
+          border: Border(
+            bottom: BorderSide(
+              color: context.pedalBoardPalette.sheetRule,
+              width: 2,
+            ),
           ),
         ),
         child: Row(
@@ -1024,7 +1049,7 @@ class _ExpressionSetRow extends StatelessWidget {
               width: 16,
               height: 16,
               decoration: BoxDecoration(
-                color: expressionValueColor(target),
+                color: expressionValueColor(context.pedalBoardPalette, target),
                 shape: BoxShape.circle,
               ),
             ),
@@ -1040,9 +1065,9 @@ class _ExpressionSetRow extends StatelessWidget {
             const SizedBox(width: 22),
             _SetValue(controlValueReadout(l10n, target, mapping.toe)),
             const SizedBox(width: 22),
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.muted,
+              color: context.stagePalette.muted,
               size: 26,
             ),
           ],

@@ -368,7 +368,7 @@ void main() {
         tester
             .widget<SetupBlock>(find.byKey(const Key('displays_block_track')))
             .helpColor,
-        SetupPalette.red,
+        SetupPalette.standard.red,
       );
       await tester.tap(find.byKey(const Key('displays_waveform_retry')));
       verify(harness.waveform.retryOpen).called(1);

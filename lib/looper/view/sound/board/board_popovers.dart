@@ -55,13 +55,13 @@ class BoardPopover extends StatelessWidget {
                 width: width,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: SoundBoardPalette.popover,
+                  color: context.soundBoardPalette.popover,
                   borderRadius: BorderRadius.circular(28),
-                  boxShadow: const [
+                  boxShadow: [
                     BoxShadow(
-                      color: SoundBoardPalette.popoverShadow,
+                      color: context.soundBoardPalette.popoverShadow,
                       blurRadius: 40,
-                      offset: Offset(0, 14),
+                      offset: const Offset(0, 14),
                     ),
                   ],
                 ),
@@ -88,8 +88,8 @@ class BoardPopoverTitle extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
     child: AppText(
       text,
-      style: const TextStyle(
-        color: SoundBoardPalette.muted,
+      style: TextStyle(
+        color: context.soundBoardPalette.muted,
         fontSize: 24,
         fontWeight: FontWeight.w600,
       ),
@@ -122,12 +122,14 @@ class BoardPopoverRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = onTap == null ? SoundBoardPalette.faint : SoundBoardPalette.ink;
+    final ink = onTap == null
+        ? context.soundBoardPalette.faint
+        : context.soundBoardPalette.ink;
     return BoardTap(
       selected: on,
       semanticLabel: label,
       borderRadius: 18,
-      pressedColor: SoundBoardPalette.rim,
+      pressedColor: context.soundBoardPalette.rim,
       back: Duration.zero,
       onTap: onTap,
       child: SizedBox(
@@ -326,8 +328,10 @@ class _Pick extends StatelessWidget {
     selected: on,
     semanticLabel: label,
     borderRadius: 18,
-    color: on ? SoundBoardPalette.ink : SoundBoardPalette.button,
-    pressedColor: on ? null : SoundBoardPalette.buttonPressed,
+    color: on
+        ? context.soundBoardPalette.ink
+        : context.soundBoardPalette.button,
+    pressedColor: on ? null : context.soundBoardPalette.buttonPressed,
     back: Duration.zero,
     onTap: onTap,
     child: Container(
@@ -341,7 +345,9 @@ class _Pick extends StatelessWidget {
         textAlign: TextAlign.center,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: on ? SoundBoardPalette.onInk : SoundBoardPalette.ink,
+          color: on
+              ? context.soundBoardPalette.onInk
+              : context.soundBoardPalette.ink,
           fontSize: lines == 1 ? 28 : 24,
           height: 1.15,
           fontWeight: FontWeight.w600,

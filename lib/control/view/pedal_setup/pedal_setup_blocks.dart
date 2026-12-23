@@ -354,9 +354,9 @@ class _LightSwatch extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 18,
-          color: SetupPalette.muted,
+          color: context.setupPalette.muted,
           height: 1.17,
         ),
       ),
@@ -486,7 +486,9 @@ class _ContactDot extends StatelessWidget {
         height: 12,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: closed ? SetupPalette.green : SetupPalette.switchOff,
+          color: closed
+              ? context.setupPalette.green
+              : context.setupPalette.switchOff,
         ),
       ),
     );

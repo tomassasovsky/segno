@@ -140,10 +140,10 @@ class _TempoReadout extends StatelessWidget {
       return Text(
         l10n.loopTempoUnset,
         key: const Key('loop_tempo_readout'),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 40,
           fontWeight: FontWeight.w700,
-          color: SetupPalette.muted,
+          color: context.setupPalette.muted,
           height: 1,
         ),
       );
@@ -156,20 +156,20 @@ class _TempoReadout extends StatelessWidget {
         Text(
           _bpmText(bpm),
           key: const Key('loop_tempo_readout'),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 76,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             height: 1,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(width: 8),
         Text(
           l10n.loopTempoBpmUnit,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 22,
-            color: SetupPalette.muted,
+            color: context.setupPalette.muted,
             height: 1.2,
           ),
         ),

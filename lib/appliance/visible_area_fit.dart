@@ -114,7 +114,7 @@ class RenderVisibleAreaFit extends RenderProxyBox {
         0,
         0,
       ),
-      Paint()..color = SystemPalette.covered,
+      Paint()..color = SystemPalette.standard.covered,
     );
     _transformLayer.layer = context.pushTransform(
       needsCompositing,

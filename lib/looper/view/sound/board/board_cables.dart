@@ -20,7 +20,8 @@ class BoardCables {
   /// The thick cable from the box of inputs, or empty.
   final Path loom = Path();
 
-  final List<void Function(Canvas canvas)> _metal = [];
+  final List<void Function(Canvas canvas, SoundBoardPalette soundBoardPalette)>
+  _metal = [];
 
   /// The stretches between pedals.
   final List<CableGap> gaps = [];
@@ -87,15 +88,16 @@ class BoardCables {
       w * 0.56,
       14 * k,
     );
-    _metal.add((canvas) {
+    _metal.add((canvas, soundBoardPalette) {
       if (socket) {
         _metalBox(
           canvas,
           Rect.fromLTWH(at.dx - 2, at.dy - 14, 14, 28),
           3,
-          SoundBoardPalette.nut,
+          soundBoardPalette.nut,
           _nutStops,
           down: true,
+          edge: soundBoardPalette.softEdge,
         );
       }
       canvas
@@ -106,14 +108,14 @@ class BoardCables {
             6 * k + 3,
             14 * k,
           ),
-          Paint()..color = SoundBoardPalette.pin,
+          Paint()..color = soundBoardPalette.pin,
         )
         ..drawRRect(
           RRect.fromRectAndRadius(boot, Radius.circular(3 * k)),
-          Paint()..color = SoundBoardPalette.boot,
+          Paint()..color = soundBoardPalette.boot,
         );
       final rib = Paint()
-        ..color = SoundBoardPalette.bootRib
+        ..color = soundBoardPalette.bootRib
         ..strokeWidth = 1.5 * k;
       for (final dy
           in up
@@ -129,29 +131,30 @@ class BoardCables {
         canvas,
         body,
         6 * k,
-        SoundBoardPalette.plug,
+        soundBoardPalette.plug,
         _plugStops,
-        edge: SoundBoardPalette.plugEdge,
+        edge: soundBoardPalette.plugEdge,
       );
       _metalBox(
         canvas,
         cap,
         4.5 * k,
-        SoundBoardPalette.plugCap,
+        soundBoardPalette.plugCap,
         _plugStops,
         edgeWidth: 0.8,
+        edge: soundBoardPalette.softEdge,
       );
     });
     return Offset(x + w / 2, up ? y - 9 * k : body.bottom + 9 * k);
   }
 
   /// The ring a cable comes out of at the edge of the thing at [x], [y].
-  void collar(double x, double y) => _metal.add((canvas) {
+  void collar(double x, double y) => _metal.add((canvas, soundBoardPalette) {
     _metalBox(
       canvas,
       Rect.fromLTWH(x - 6, y - 13, 24, 26),
       6,
-      SoundBoardPalette.plug,
+      soundBoardPalette.plug,
       _plugStops,
       edge: null,
     );
@@ -160,35 +163,42 @@ class BoardCables {
         Rect.fromLTWH(x + 14, y - 8, 10, 16),
         const Radius.circular(3),
       ),
-      Paint()..color = SoundBoardPalette.boot,
+      Paint()..color = soundBoardPalette.boot,
     );
   });
 
   /// The box where cables meet or split, round [centre].
-  void junction(Offset centre, Size size) => _metal.add((canvas) {
+  void junction(Offset centre, Size size) => _metal.add((
+    canvas,
+    soundBoardPalette,
+  ) {
     _metalBox(
       canvas,
       Rect.fromCenter(center: centre, width: size.width, height: size.height),
       11,
-      SoundBoardPalette.plug,
+      soundBoardPalette.plug,
       _plugStops,
-      edge: SoundBoardPalette.deepShadow,
+      edge: soundBoardPalette.deepShadow,
     );
-    canvas.drawCircle(centre, 5, Paint()..color = SoundBoardPalette.sky);
+    canvas.drawCircle(centre, 5, Paint()..color = soundBoardPalette.sky);
   });
 
   /// The ends of the thick cable: out of the box of inputs at [from] and up
   /// into the junction over [to].
-  void loomEnds(Offset from, Offset to) => _metal.add((canvas) {
+  void loomEnds(Offset from, Offset to) => _metal.add((
+    canvas,
+    soundBoardPalette,
+  ) {
     _metalBox(
       canvas,
       Rect.fromCenter(center: from.translate(4, 0), width: 20, height: 44),
       6,
-      SoundBoardPalette.nut,
+      soundBoardPalette.nut,
       _nutStops,
       down: true,
+      edge: soundBoardPalette.softEdge,
     );
-    final boot = Paint()..color = SoundBoardPalette.boot;
+    final boot = Paint()..color = soundBoardPalette.boot;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: from.translate(18, 0), width: 16, height: 30),
@@ -200,8 +210,9 @@ class BoardCables {
       canvas,
       Rect.fromLTWH(to.dx - 17, to.dy - 18, 34, 16),
       4,
-      SoundBoardPalette.plug,
+      soundBoardPalette.plug,
       _plugStops,
+      edge: soundBoardPalette.softEdge,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -213,26 +224,27 @@ class BoardCables {
   });
 
   /// The small plug that drops into the pad of track numbers at [at].
-  void padPlug(Offset at) => _metal.add((canvas) {
+  void padPlug(Offset at) => _metal.add((canvas, soundBoardPalette) {
     _metalBox(
       canvas,
       Rect.fromLTWH(at.dx - 19, at.dy + 25, 38, 12),
       3,
-      SoundBoardPalette.nut,
+      soundBoardPalette.nut,
       _nutStops,
       down: true,
+      edge: soundBoardPalette.softEdge,
     );
     canvas.drawRect(
       Rect.fromLTWH(at.dx - 7, at.dy + 21, 14, 6),
-      Paint()..color = SoundBoardPalette.pin,
+      Paint()..color = soundBoardPalette.pin,
     );
     _metalBox(
       canvas,
       Rect.fromLTWH(at.dx - 13, at.dy - 6, 26, 28),
       6,
-      SoundBoardPalette.plug,
+      soundBoardPalette.plug,
       _plugStops,
-      edge: SoundBoardPalette.plugEdge,
+      edge: soundBoardPalette.plugEdge,
     );
   });
 
@@ -246,8 +258,8 @@ void _metalBox(
   double radius,
   List<Color> colors,
   List<double> stops, {
+  required Color? edge,
   bool down = false,
-  Color? edge = SoundBoardPalette.softEdge,
   double edgeWidth = 1,
 }) {
   final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius));
@@ -275,7 +287,9 @@ void _metalBox(
 /// it fills. [right] is the pedal's right side.
 class BoardSocketPainter extends CustomPainter {
   /// Creates a [BoardSocketPainter].
-  const new({required this.right});
+  const new({required this.right, required this.soundBoardPalette});
+
+  final SoundBoardPalette soundBoardPalette;
 
   /// Whether it is on the right side of the pedal.
   final bool right;
@@ -291,13 +305,13 @@ class BoardSocketPainter extends CustomPainter {
       canvas,
       const Rect.fromLTWH(1, 7, 16, 46),
       3,
-      SoundBoardPalette.thread,
+      soundBoardPalette.thread,
       const [0, 0.5, 1],
       down: true,
       edge: null,
     );
     final groove = Paint()
-      ..color = SoundBoardPalette.softEdge
+      ..color = soundBoardPalette.softEdge
       ..strokeWidth = 1.6;
     for (final x in const [5.5, 9.5, 13.5]) {
       canvas.drawLine(Offset(x, 8), Offset(x, 52), groove);
@@ -307,19 +321,19 @@ class BoardSocketPainter extends CustomPainter {
         const Rect.fromLTWH(0, 12, 3.5, 36),
         const Radius.circular(1.5),
       ),
-      Paint()..color = SoundBoardPalette.socketHole,
+      Paint()..color = soundBoardPalette.socketHole,
     );
     _metalBox(
       canvas,
       const Rect.fromLTWH(16, 1, 14, 58),
       3,
-      SoundBoardPalette.nut,
+      soundBoardPalette.nut,
       BoardCables._nutStops,
       down: true,
-      edge: SoundBoardPalette.nutEdge,
+      edge: soundBoardPalette.nutEdge,
     );
     final flat = Paint()
-      ..color = SoundBoardPalette.nutFlat
+      ..color = soundBoardPalette.nutFlat
       ..strokeWidth = 1.5;
     for (final y in const [20.0, 40.0]) {
       canvas.drawLine(Offset(17, y), Offset(29, y), flat);
@@ -328,13 +342,20 @@ class BoardSocketPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(BoardSocketPainter oldDelegate) =>
-      oldDelegate.right != right;
+      oldDelegate.right != right ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Draws the cables under the light that travels along them.
 class BoardCablePainter extends CustomPainter {
   /// Creates a [BoardCablePainter] that redraws with [motion].
-  new({required this.cables, required this.motion}) : super(repaint: motion);
+  new({
+    required this.cables,
+    required this.motion,
+    required this.soundBoardPalette,
+  }) : super(repaint: motion);
+
+  final SoundBoardPalette soundBoardPalette;
 
   /// What to draw.
   final BoardCables cables;
@@ -354,18 +375,20 @@ class BoardCablePainter extends CustomPainter {
             ..color = color,
         );
     const under = Offset(0, 12);
-    stroke(cables.loom, SoundBoardPalette.cableShadow, 32, under);
-    stroke(cables.loom, SoundBoardPalette.cableEdge, 30);
-    stroke(cables.loom, SoundBoardPalette.loom, 25);
-    stroke(cables.path, SoundBoardPalette.cableShadow, 20, under);
-    stroke(cables.path, SoundBoardPalette.cableEdge, 17);
-    stroke(cables.path, SoundBoardPalette.cable, 13);
-    stroke(cables.path, SoundBoardPalette.cableShine, 3, const Offset(0, -2.5));
+    stroke(cables.loom, soundBoardPalette.cableShadow, 32, under);
+    stroke(cables.loom, soundBoardPalette.cableEdge, 30);
+    stroke(cables.loom, soundBoardPalette.loom, 25);
+    stroke(cables.path, soundBoardPalette.cableShadow, 20, under);
+    stroke(cables.path, soundBoardPalette.cableEdge, 17);
+    stroke(cables.path, soundBoardPalette.cable, 13);
+    stroke(cables.path, soundBoardPalette.cableShine, 3, const Offset(0, -2.5));
   }
 
   @override
   bool shouldRepaint(BoardCablePainter oldDelegate) =>
-      oldDelegate.cables != cables || oldDelegate.motion != motion;
+      oldDelegate.cables != cables ||
+      oldDelegate.motion != motion ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Draws the light that travels along the cables: short dashes, moved on by
@@ -373,8 +396,14 @@ class BoardCablePainter extends CustomPainter {
 /// frame of a board that is standing still.
 class BoardSignalPainter extends CustomPainter {
   /// Creates a [BoardSignalPainter].
-  new({required this.cables, required this.motion, required this.phase})
-    : super(repaint: Listenable.merge([motion, phase]));
+  new({
+    required this.cables,
+    required this.motion,
+    required this.phase,
+    required this.soundBoardPalette,
+  }) : super(repaint: Listenable.merge([motion, phase]));
+
+  final SoundBoardPalette soundBoardPalette;
 
   /// The cables it travels along.
   final BoardCables cables;
@@ -414,19 +443,28 @@ class BoardSignalPainter extends CustomPainter {
       );
     }
 
-    light(cables.loom, SoundBoardPalette.signal.withValues(alpha: 0.45));
-    light(cables.path, SoundBoardPalette.signal.withValues(alpha: 0.8));
+    light(cables.loom, soundBoardPalette.signal.withValues(alpha: 0.45));
+    light(cables.path, soundBoardPalette.signal.withValues(alpha: 0.8));
   }
 
   @override
   bool shouldRepaint(BoardSignalPainter oldDelegate) =>
-      oldDelegate.cables != cables || oldDelegate.phase != phase;
+      oldDelegate.cables != cables ||
+      oldDelegate.phase != phase ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Draws the plugs, collars and boxes over the cables.
 class BoardMetalPainter extends CustomPainter {
   /// Creates a [BoardMetalPainter] that redraws with [motion].
-  new({required this.cables, required this.motion}) : super(repaint: motion);
+  new({
+    required this.cables,
+    required this.motion,
+    required this.soundBoardPalette,
+  }) : super(repaint: motion);
+
+  /// The colours.
+  final SoundBoardPalette soundBoardPalette;
 
   /// What to draw.
   final BoardCables cables;
@@ -437,13 +475,15 @@ class BoardMetalPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final draw in cables._metal) {
-      draw(canvas);
+      draw(canvas, soundBoardPalette);
     }
   }
 
   @override
   bool shouldRepaint(BoardMetalPainter oldDelegate) =>
-      oldDelegate.cables != cables || oldDelegate.motion != motion;
+      oldDelegate.cables != cables ||
+      oldDelegate.motion != motion ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Lays the cable of one [section]: from [source] through every pedal still

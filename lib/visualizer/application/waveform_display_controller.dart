@@ -24,6 +24,7 @@ class WaveformDisplayContext extends Equatable {
     this.brightness = 1,
     this.dimmed = false,
     this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
+    this.highContrast = false,
     this.names = const [],
     this.defaultNames = const [],
     this.views = const ReadoutViews(),
@@ -66,6 +67,9 @@ class WaveformDisplayContext extends Equatable {
   /// What the metal covers of the second screen's panel.
   final ReadoutVisibleArea visibleArea;
 
+  /// Whether the high-contrast colours are on.
+  final bool highContrast;
+
   /// Every track's stored name, by channel (SEG-237).
   final List<String> names;
 
@@ -100,6 +104,7 @@ class WaveformDisplayContext extends Equatable {
     brightness,
     dimmed,
     visibleArea,
+    highContrast,
     names,
     defaultNames,
     views,
@@ -445,6 +450,7 @@ class WaveformDisplayController {
       brightness: _context.brightness,
       dimmed: _context.dimmed,
       visibleArea: _context.visibleArea,
+      highContrast: _context.highContrast,
       tracks: [
         for (final track in looper.tracks)
           ReadoutTrack(

@@ -413,10 +413,10 @@ class _WifiBlock extends StatelessWidget {
                       Text(
                         title,
                         key: const Key('network_card_title'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.w700,
-                          color: SetupPalette.ink,
+                          color: context.setupPalette.ink,
                           height: 1.2,
                         ),
                       ),
@@ -424,9 +424,9 @@ class _WifiBlock extends StatelessWidget {
                       Text(
                         detail,
                         key: const Key('network_card_detail'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 20,
-                          color: SetupPalette.muted,
+                          color: context.setupPalette.muted,
                           height: 1.2,
                         ),
                       ),
@@ -464,9 +464,9 @@ class _WifiBlock extends StatelessWidget {
                   child: Text(
                     error,
                     key: const Key('network_card_error'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
-                      color: SetupPalette.amber,
+                      color: context.setupPalette.amber,
                       height: 1.3,
                     ),
                   ),
@@ -512,7 +512,7 @@ class _NetworkList extends StatelessWidget {
         child: Text(
           message,
           key: const Key('network_list_empty'),
-          style: SetupText.rowValue,
+          style: SetupText.rowValue(context),
         ),
       );
     }
@@ -567,9 +567,12 @@ class _NetworkRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 86),
           decoration: last
               ? null
-              : const BoxDecoration(
+              : BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                    bottom: BorderSide(
+                      color: context.setupPalette.rule,
+                      width: 2,
+                    ),
                   ),
                 ),
           child: Row(
@@ -587,30 +590,30 @@ class _NetworkRow extends StatelessWidget {
                       network.ssid,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: SetupText.rowLabel.copyWith(fontSize: 24),
+                      style: SetupText.rowLabel(context).copyWith(fontSize: 24),
                     ),
                     if (note != null) ...[
                       const SizedBox(height: 3),
-                      Text(note, style: SetupText.rowSub),
+                      Text(note, style: SetupText.rowSub(context)),
                     ],
                   ],
                 ),
               ),
               if (network.secured) ...[
                 const SizedBox(width: 18),
-                const SetupGlyphIcon(
+                SetupGlyphIcon(
                   SetupGlyph.lock,
                   size: 24,
                   stroke: 2.2,
-                  color: SetupPalette.dim,
+                  color: context.setupPalette.dim,
                 ),
               ],
               const SizedBox(width: 18),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -633,12 +636,14 @@ class WifiBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: const Size.square(40),
-    painter: _WifiBarsPainter(bars: bars),
+    painter: _WifiBarsPainter(bars: bars, setupPalette: context.setupPalette),
   );
 }
 
 class _WifiBarsPainter extends CustomPainter {
-  const new({required this.bars});
+  const new({required this.bars, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final int bars;
 
@@ -657,16 +662,17 @@ class _WifiBarsPainter extends CustomPainter {
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
     for (final (i, d) in _arcs.indexed) {
-      stroke.color = i < bars ? SetupPalette.ink : SetupPalette.trackFill;
+      stroke.color = i < bars ? setupPalette.ink : setupPalette.trackFill;
       canvas.drawPath(svgPath(d), stroke);
     }
     canvas.drawCircle(
       const Offset(12, 19),
       1.6,
-      Paint()..color = bars > 0 ? SetupPalette.ink : SetupPalette.trackFill,
+      Paint()..color = bars > 0 ? setupPalette.ink : setupPalette.trackFill,
     );
   }
 
   @override
-  bool shouldRepaint(_WifiBarsPainter oldDelegate) => oldDelegate.bars != bars;
+  bool shouldRepaint(_WifiBarsPainter oldDelegate) =>
+      oldDelegate.bars != bars || oldDelegate.setupPalette != setupPalette;
 }

@@ -13,6 +13,7 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/standard_palettes.dart';
 import '../looper/view/fx/stomp/factory_pedals.dart';
 
 /// Every catalogue pedal, each as the first factory preset that holds it
@@ -51,6 +52,7 @@ void main() {
       MaterialApp(
         theme: ThemeData(
           extensions: const [
+            ...standardPalettes,
             SurfaceTheme.dark,
             SpacingTheme.standard,
             NoticeTheme.standard,

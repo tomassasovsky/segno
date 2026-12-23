@@ -95,7 +95,7 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
         // typeface.
         child: Material(
           key: const Key('fx_pedal_assignments_body'),
-          color: StagePalette.band,
+          color: context.stagePalette.band,
           child: Stack(
             children: [
               Column(
@@ -164,9 +164,9 @@ class _PedalsBand extends StatelessWidget {
     return Container(
       height: 112,
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
         ),
       ),
       child: Row(
@@ -179,12 +179,12 @@ class _PedalsBand extends StatelessWidget {
               semanticLabel: l10n.fxPedalsBack,
               borderRadius: 14,
               onTap: onBack,
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 64,
                 child: Center(
                   child: StageGlyphView(
                     glyph: StageGlyph.back,
-                    color: StagePalette.ink,
+                    color: context.stagePalette.ink,
                     size: 32,
                     stroke: 2.6,
                   ),
@@ -194,8 +194,8 @@ class _PedalsBand extends StatelessWidget {
           ),
           AppText(
             l10n.fxPedalsTitle,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 36,
               fontWeight: FontWeight.w800,
             ),
@@ -227,9 +227,9 @@ class _PedalCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
     decoration: BoxDecoration(
-      color: StagePalette.well,
+      color: context.stagePalette.well,
       borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: StagePalette.rowEdge, width: 2),
+      border: Border.all(color: context.stagePalette.rowEdge, width: 2),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,16 +242,16 @@ class _PedalCard extends StatelessWidget {
           children: [
             AppText(
               title,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: context.stagePalette.ink,
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
               ),
             ),
             AppText(
               note,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 19,
                 height: 1.3,
               ),
@@ -348,8 +348,11 @@ class _PedalRow extends StatelessWidget {
         decoration: BoxDecoration(
           border: last
               ? null
-              : const Border(
-                  bottom: BorderSide(color: StagePalette.rowEdge, width: 2),
+              : Border(
+                  bottom: BorderSide(
+                    color: context.stagePalette.rowEdge,
+                    width: 2,
+                  ),
                 ),
         ),
         child: Row(
@@ -370,8 +373,8 @@ class _PedalRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: missing
-                            ? StagePalette.amber
-                            : StagePalette.faintText,
+                            ? context.stagePalette.amber
+                            : context.stagePalette.faintText,
                         fontSize: 24,
                       ),
                     )
@@ -384,8 +387,8 @@ class _PedalRow extends StatelessWidget {
                           value,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: StagePalette.ink,
+                          style: TextStyle(
+                            color: context.stagePalette.ink,
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
                           ),
@@ -394,17 +397,17 @@ class _PedalRow extends StatelessWidget {
                           _targetWhere(l10n, trackNames, target),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: StagePalette.muted,
+                          style: TextStyle(
+                            color: context.stagePalette.muted,
                             fontSize: 19,
                           ),
                         ),
                       ],
                     ),
             ),
-            const StageGlyphView(
+            StageGlyphView(
               glyph: StageGlyph.chevron,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
               size: 26,
               stroke: 2.6,
             ),
@@ -425,14 +428,14 @@ class _SwitchChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
-      color: StagePalette.toast,
+      color: context.stagePalette.toast,
       borderRadius: BorderRadius.circular(8),
     ),
     child: AppText(
       label,
       maxLines: 1,
-      style: const TextStyle(
-        color: StagePalette.ink,
+      style: TextStyle(
+        color: context.stagePalette.ink,
         fontSize: 18,
         fontWeight: FontWeight.w800,
         letterSpacing: 1,
@@ -471,7 +474,7 @@ class _TargetSheetLayer extends StatelessWidget {
             onTap: onClose,
             child: FadeTransition(
               opacity: motion,
-              child: const ColoredBox(color: StagePalette.sheetScrim),
+              child: ColoredBox(color: context.stagePalette.sheetScrim),
             ),
           ),
         ),
@@ -541,14 +544,14 @@ class _TargetSheet extends StatelessWidget {
       height: 760,
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: StagePalette.sheetEdge, width: 2),
-        boxShadow: const [
+        border: Border.all(color: context.stagePalette.sheetEdge, width: 2),
+        boxShadow: [
           BoxShadow(
-            color: StagePalette.panelShadow,
+            color: context.stagePalette.panelShadow,
             blurRadius: 60,
-            offset: Offset(0, 24),
+            offset: const Offset(0, 24),
           ),
         ],
       ),
@@ -565,8 +568,8 @@ class _TargetSheet extends StatelessWidget {
                   l10n.fxPedalsFrontNote,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 19,
                   ),
                 ),
@@ -580,13 +583,13 @@ class _TargetSheet extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: StagePalette.ink,
+                    color: context.stagePalette.ink,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: AppText(
                     l10n.done,
-                    style: const TextStyle(
-                      color: StagePalette.band,
+                    style: TextStyle(
+                      color: context.stagePalette.band,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
                     ),
@@ -598,9 +601,12 @@ class _TargetSheet extends StatelessWidget {
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: StagePalette.well,
+                color: context.stagePalette.well,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: StagePalette.rowEdge, width: 2),
+                border: Border.all(
+                  color: context.stagePalette.rowEdge,
+                  width: 2,
+                ),
               ),
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -714,8 +720,11 @@ class _TargetRow extends StatelessWidget {
         decoration: BoxDecoration(
           border: last
               ? null
-              : const Border(
-                  bottom: BorderSide(color: StagePalette.rowEdge, width: 2),
+              : Border(
+                  bottom: BorderSide(
+                    color: context.stagePalette.rowEdge,
+                    width: 2,
+                  ),
                 ),
         ),
         child: Row(
@@ -732,7 +741,9 @@ class _TargetRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: indented ? StagePalette.soft : StagePalette.ink,
+                      color: indented
+                          ? context.stagePalette.soft
+                          : context.stagePalette.ink,
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
                     ),
@@ -742,8 +753,8 @@ class _TargetRow extends StatelessWidget {
                       where,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 19,
                       ),
                     ),
@@ -755,10 +766,10 @@ class _TargetRow extends StatelessWidget {
               opacity: chosen ? 1 : 0,
               duration: const Duration(milliseconds: 150),
               curve: Curves.easeOut,
-              child: const StageGlyphView(
-                key: Key('pedal_target_current_mark'),
+              child: StageGlyphView(
+                key: const Key('pedal_target_current_mark'),
                 glyph: StageGlyph.tick,
-                color: StagePalette.sky,
+                color: context.stagePalette.sky,
                 size: 28,
                 stroke: 2.8,
               ),

@@ -237,7 +237,7 @@ class _PowerOptionsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(color: StagePalette.muted, fontSize: 28);
+    final style = TextStyle(color: context.stagePalette.muted, fontSize: 28);
     final parts = line.split(_nameMark);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -248,12 +248,12 @@ class _PowerOptionsBody extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: SystemPalette.line, width: 3),
+            border: Border.all(color: context.systemPalette.line, width: 3),
           ),
-          child: const SystemGlyphIcon(
+          child: SystemGlyphIcon(
             SystemGlyph.power,
             size: 64,
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
           ),
         ),
         const SizedBox(height: 36),
@@ -265,8 +265,8 @@ class _PowerOptionsBody extends StatelessWidget {
                 if (i > 0)
                   TextSpan(
                     text: session,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -283,7 +283,7 @@ class _PowerOptionsBody extends StatelessWidget {
             note,
             key: const Key('power_note'),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: StagePalette.muted, fontSize: 26),
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
           ),
         ],
       ],
@@ -309,7 +309,9 @@ class _Lines extends StatelessWidget {
             lines[i],
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: i == 0 ? StagePalette.ink : StagePalette.muted,
+              color: i == 0
+                  ? context.stagePalette.ink
+                  : context.stagePalette.muted,
               fontSize: i == 0 ? 30 : 26,
             ),
           ),

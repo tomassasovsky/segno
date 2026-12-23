@@ -197,7 +197,7 @@ void main() {
       tester
           .widget<SetupBlock>(find.byKey(const Key('displays_block_lights')))
           .helpColor,
-      SetupPalette.amber,
+      SetupPalette.standard.amber,
     );
     await tester.tap(find.byKey(const Key('displays_console_leds')));
     await tester.pumpAndSettle();

@@ -64,6 +64,7 @@ class TakeBarSegments extends StatelessWidget {
             colour: colour,
             gap: gap,
             radius: radius,
+            stagePalette: context.stagePalette,
           ),
         ),
       ),
@@ -84,7 +85,10 @@ class TakeBlocksPainter extends CustomPainter {
     required this.colour,
     required this.gap,
     required this.radius,
+    required this.stagePalette,
   });
+
+  final StagePalette stagePalette;
 
   /// The bars drawn; not whole while one joins or leaves.
   final double bars;
@@ -143,7 +147,7 @@ class TakeBlocksPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final ground = Paint()..color = StagePalette.segment;
+    final ground = Paint()..color = stagePalette.segment;
     final fill = Paint()..color = colour;
     for (final block in blocksIn(size.width)) {
       final rect = Rect.fromLTRB(block.left, 0, block.right, size.height);
@@ -174,5 +178,6 @@ class TakeBlocksPainter extends CustomPainter {
       oldDelegate.wraps != wraps ||
       oldDelegate.colour != colour ||
       oldDelegate.gap != gap ||
-      oldDelegate.radius != radius;
+      oldDelegate.radius != radius ||
+      oldDelegate.stagePalette != stagePalette;
 }
