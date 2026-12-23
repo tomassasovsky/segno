@@ -3433,7 +3433,11 @@ void main() {
         );
         cubit.recPlay();
         verify(() => looper.setMute(muted: false)).called(1);
-        verify(() => looper.cancelArm(channel: 0)).called(1);
+        // The stop ends a pass the arm started since the last poll.
+        verifyInOrder([
+          () => looper.cancelArm(channel: 0),
+          () => looper.stopRecordControl(channel: 0),
+        ]);
         verifyNever(() => looper.record(channel: any(named: 'channel')));
       });
 

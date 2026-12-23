@@ -2268,7 +2268,11 @@ class ControlCubit({
       // would cancel its request (#1323).
       if (channel == _l.songWaitingSection) return true;
       if (track.state == TrackState.playing) {
-        return !track.pending || _looper.cancelArm(channel: channel).isOk;
+        if (!track.pending) return true;
+        // The queued overdub may have fired since the last poll: the cancel
+        // then finds nothing, and the stop ends the pass it started.
+        return _looper.cancelArm(channel: channel).isOk &&
+            _looper.stopRecordControl(channel: channel).isOk;
       }
       if (track.state == TrackState.stopped) {
         return _looper.play(channel: channel).isOk; // parked -> resume
