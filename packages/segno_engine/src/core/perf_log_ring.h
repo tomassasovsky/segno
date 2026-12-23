@@ -246,6 +246,16 @@ typedef enum le_perf_log_code {
                             * le_fx_tempo::chords. Logged at PERF_ARM and at
                             * every change; a render with none sings on
                             * A major (0), so an arm on that logs nothing. */
+  LE_PLOG_LANE_FX_ENTRY = 335, /* fx_entry_log: a lane recipe applied
+                                * (SEG-199, events.log version 22): what one
+                                * slot holds from this frame, its type, switch
+                                * and channel handling, and whether the entry
+                                * is new there. After the recipe's
+                                * LE_PLOG_SET_LANE_FX_CHAIN_ENABLED and
+                                * LE_CMD_SET_LANE_FX_COUNT, one per slot of the
+                                * chain, each followed by the settings that
+                                * moved (306), then one per slot that left it.
+                                * A new entry starts at its type's defaults. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -264,6 +274,21 @@ enum {
   LE_PLOG_HEARD_CLEAN = 0,
   LE_PLOG_HEARD_IMAGE = 1,
   LE_PLOG_HEARD_UNAVAILABLE = 2,
+};
+
+/* LE_PLOG_LANE_FX_ENTRY's flags. Without RENEWED the slot's DSP state goes
+ * on; with it the state is reset, and the entry ramps in from bypass
+ * (FROM_BYPASS) or plays at full from its first frame, as the live slot's
+ * enable ramp stood when the recipe landed. CHAIN_ON is the chain's own
+ * switch. The recipe's switches stand over a 310 or 311 of the same frame that
+ * follows it in the file: that press came first (the control thread logs it,
+ * and none is taken between a recipe's admission and its landing), but its
+ * ring is written after the callback's. */
+enum {
+  LE_PLOG_FX_ENTRY_ENABLED = 1,
+  LE_PLOG_FX_ENTRY_RENEWED = 2,
+  LE_PLOG_FX_ENTRY_FROM_BYPASS = 4,
+  LE_PLOG_FX_ENTRY_CHAIN_ON = 8,
 };
 
 /* Pack/unpack helpers for LE_PLOG_SET_LANE_FX_PARAM / _MONITOR_FX_PARAM's
@@ -290,7 +315,7 @@ typedef struct le_log_command {
     struct { int32_t len, position; } lock_log; /* 302, SEG-226 */
     struct { int32_t channel; uint32_t mask; } trackmask;
     struct { int32_t channel, lane, index, type; } fx;
-    struct { int32_t channel, lane, count; } fxcount;
+    struct { int32_t channel, lane, count, pre_count; } fxcount;
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
     struct { int32_t channel, slot; uint32_t generation; } evt;
@@ -330,6 +355,12 @@ typedef struct le_log_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
+              * from this frame. */
+      uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */
+      uint8_t in_mode, out_mode, type, rack; /* le_fx_type, LE_FX_RACK_* */
+      float placement, level;
+    } fx_entry_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
