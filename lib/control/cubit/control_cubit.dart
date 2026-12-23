@@ -1803,7 +1803,11 @@ class ControlCubit({
   // The looper reducer: the stored-intent invalidation table.
   // ---------------------------------------------------------------------------
 
-  void _reduce(LooperState looper, {bool wasParked = false}) {
+  void _reduce(
+    LooperState looper, {
+    bool wasParked = false,
+    Set<int>? rhythmBefore,
+  }) {
     var next = state;
 
     // Cursor: always a valid channel.
@@ -1844,6 +1848,22 @@ class ControlCubit({
     } else if (state.parkedResume.any((c) => !playable(c))) {
       next = next.copyWith(
         parkedResume: state.parkedResume.where(playable).toSet(),
+      );
+    }
+    // Marks changed since Stop latched the set (SEG-203): a new rhythm track
+    // resumes with the others, and one section stays.
+    final rhythm = looper.transport.rhythmTracks;
+    if (rhythmBefore != null &&
+        (rhythm.length != rhythmBefore.length ||
+            !rhythm.containsAll(rhythmBefore)) &&
+        looper.transport.looperMode == LooperMode.band &&
+        next.parkedResume.isNotEmpty) {
+      next = next.copyWith(
+        parkedResume: _oneSection({
+          ...next.parkedResume,
+          for (final channel in rhythm.difference(rhythmBefore))
+            if (playable(channel) && !next.excluded.contains(channel)) channel,
+        }),
       );
     }
 
@@ -5092,10 +5112,11 @@ class ControlCubit({
     }
     // `_l` falls back to the repository's state before the first event.
     final wasParked = isParked(_l);
+    final rhythmBefore = _l.transport.rhythmTracks;
     _looperState = looperState;
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();
-    _reduce(looperState, wasParked: wasParked);
+    _reduce(looperState, wasParked: wasParked, rhythmBefore: rhythmBefore);
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:

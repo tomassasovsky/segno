@@ -3736,6 +3736,40 @@ void main() {
           verify(() => looper.setMute(muted: false, channel: 3)).called(1);
         });
 
+        test('marks changed while stopped: a new rhythm track resumes with '
+            'the others, and one section stays (SEG-203)', () {
+          void band(TrackState state, Set<int> rhythm) {
+            final rig = LooperState(
+              tracks: [
+                for (var i = 0; i < 4; i++)
+                  Track(
+                    channel: i,
+                    state: i < 2 ? state : TrackState.stopped,
+                    lengthFrames: 48000,
+                  ),
+              ],
+              transport: TransportState(
+                looperMode: LooperMode.band,
+                rhythmTracks: rhythm,
+              ),
+            );
+            when(() => looper.state).thenReturn(rig);
+            looperStates.add(rig);
+          }
+
+          band(TrackState.playing, {0});
+          cubit
+            ..toggleMode()
+            ..stop();
+          expect(cubit.state.parkedResume, {0, 1});
+          band(TrackState.stopped, {0});
+          band(TrackState.stopped, {0, 2});
+          expect(cubit.state.parkedResume, {0, 1, 2});
+          band(TrackState.stopped, {2});
+          expect(cubit.state.parkedResume.where((c) => c != 2), hasLength(1));
+          expect(cubit.state.parkedResume, contains(2));
+        });
+
         test('a mute no poll has shown yet keeps the track out', () {
           setEngine(
             _tracksWith(const [
