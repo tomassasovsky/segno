@@ -2033,7 +2033,7 @@ void main() {
       );
     });
 
-    testWidgets('a locked tempo refuses Clear with a notice', (tester) async {
+    testWidgets('a refused Clear says so in a notice', (tester) async {
       when(repository.clearTempo).thenReturn(EngineResult.notReady);
       await pump(tester, initial: LoopSettingsTab.tempo);
       await settings.saveTempoBpm(120);
@@ -2217,6 +2217,12 @@ void main() {
           expect(
             tester.widget<SetupButton>(signature()).onTap,
             signatureLive ? isNotNull : isNull,
+          );
+          expect(
+            tester
+                .widget<SetupButton>(find.byKey(const Key('loop_tempo_clear')))
+                .onTap,
+            tempoLive ? isNotNull : isNull,
           );
 
           await touchAll(tester);

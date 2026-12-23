@@ -2847,6 +2847,7 @@ void main() {
           'stage_tempo_tap',
           'stage_tempo_half',
           'stage_tempo_double',
+          'stage_tempo_clear',
         ]) {
           expect(button(tester, control).onTap, isNull);
         }
