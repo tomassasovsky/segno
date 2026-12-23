@@ -41669,6 +41669,9 @@ int main(void) {
     SHARD(test_dc_edits_printed);
     SHARD(test_dc_edits_monitor);
     SHARD(test_dc_edits_heard_source);
+    SHARD(test_dc_edits_take_source);
+    SHARD(test_dc_edits_take_source_kinds);
+    SHARD(test_dc_edits_take_source_jobs);
     SHARD(test_dc_edits_rendered);
     SHARD(test_dc_edits_first_effect);
     SHARD(test_dc_edits_third_switch);

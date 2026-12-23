@@ -2544,6 +2544,11 @@ typedef struct le_heard {
   int32_t src_blk;
   int32_t img_blk;
   int32_t src_logged;
+  /* Callback: what the pass being captured records of the input chain, as
+   * its last write left it: 1 the Pre run (the lane has Post entries, #1741),
+   * 0 the whole chain, between while it fades from one to the other
+   * (SEG-198). */
+  float pre_mix;
   /* Control: the ordinal le_engine_import_layer staged last on this lane
    * (-1: none), the only one le_engine_import_layer_heard accepts. */
   int32_t import_ordinal;
@@ -3885,7 +3890,6 @@ struct le_engine {
    * heard_tap_at the run's length for each, and heard_tap_l/r the signal,
    * written by the job, read by the post-pass. */
   _Atomic int32_t heard_mon_pre[LE_MAX_MONITORED_INPUTS];
-  uint64_t heard_post_inputs; /* inputs a capturing lane with Post entries records */
   uint64_t heard_tap_mask;
   int32_t heard_tap_at[LE_MAX_MONITORED_INPUTS];
   float heard_tap_l[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];

@@ -20,7 +20,9 @@
 #include <string.h>
 
 #include "engine_core.h"
-#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset */
+#include "engine_fade.h" /* le_gate_step */
+#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset,
+                        * LE_FX_ENABLE_RAMP_MS */
 #include "engine_instruments.h"
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_prefault.h"
@@ -540,11 +542,13 @@ static void le_heard_add_jobs(
     }
   }
   e->heard_jobs = ran;
-  /* A take records an input chain's Pre run (#1741): where the chain has
-   * Post entries its job notes the signal after the run for the post-pass. */
+  /* A take records an input chain's Pre run or its whole output (#1741), and
+   * fades between the two when its lane gains or loses its Post entries
+   * (SEG-198): where the chain has Post entries its job notes the signal
+   * after the Pre run, so the post-pass has both. */
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     const uint64_t bit = UINT64_C(1) << c;
-    if (!(e->heard_post_inputs & ran & bit)) continue;
+    if (!(e->heard_inputs & ran & bit)) continue;
     int32_t pre = atomic_load_explicit(&e->heard_mon_pre[c],
                                        memory_order_relaxed);
     if (pre < 0) pre = 0;
@@ -566,7 +570,6 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
   for (int k = 0; k < par->jobs; ++k) ran |= UINT64_C(1) << par->job_mon[k];
   e->heard_jobs = ran;
   e->heard_inputs = 0u;
-  e->heard_post_inputs = 0u;
   e->heard_tap_mask = 0u;
   /* A pass's end and a published tail first: an image dropped since must
    * still end its pass and let go of its tail (part 3). */
@@ -678,11 +681,6 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
       const int32_t c = e->heard_input[t][l];
       if (c >= 0 && c < LE_MAX_MONITORED_INPUTS) {
         e->heard_inputs |= UINT64_C(1) << c;
-        /* A lane running Post entries live records the Pre run (#1741). */
-        const le_lane* ln = &tr->lanes[l];
-        if (load_i32(&ln->a_fx_count) > load_i32(&ln->a_fx_pre_count)) {
-          e->heard_post_inputs |= UINT64_C(1) << c;
-        }
       }
     }
   }
@@ -809,11 +807,13 @@ void le_heard_seam_fold(le_engine* e, le_track* t, int32_t len, int32_t F,
                                    .b = F});
 }
 
-/* Lane l's input chain output at block frame [i], times its capture trim. */
+/* What a take records of input [c] at block frame [i], times its capture
+ * trim: the chain's Pre run at [pre_mix] 1, its whole output at 0, and the
+ * two mixed at equal gain between (le_heard.pre_mix). */
 static void le_heard_input(const le_engine* e, const le_fx_par* par,
                            uint32_t b0, uint32_t i, const float* in, int ch_in,
                            const float* in_trim, uint32_t excluded,
-                           int32_t c, int post, float* wl, float* wr) {
+                           int32_t c, float pre_mix, float* wl, float* wr) {
   *wl = 0.0f;
   *wr = 0.0f;
   if (c < 0 || c >= LE_MAX_MONITORED_INPUTS) return;
@@ -824,17 +824,20 @@ static void le_heard_input(const le_engine* e, const le_fx_par* par,
   /* The capture trim scales what records (slice 3): the clean take, and so
    * its image. An instrument has none. */
   const float trim = instrument ? 1.0f : in_trim[c];
-  /* The chain's Pre run where it has Post entries the lane runs live
-   * ([post], #1741), its output where it ran as a job this block, its input
-   * where it has no chain. */
-  if (post && ((e->heard_tap_mask >> c) & 1u)) {
-    *wl = e->heard_tap_l[c][i] * trim;
-    *wr = e->heard_tap_r[c][i] * trim;
-    return;
-  }
+  /* The chain's output where it ran as a job this block, its input where it
+   * has no chain. A chain with no Post entry has no tap: its output is its
+   * Pre run. */
   if ((e->heard_jobs >> c) & 1u) {
-    *wl = par->mon_l[c][i] * trim;
-    *wr = par->mon_r[c][i] * trim;
+    float l = par->mon_l[c][i];
+    float r = par->mon_r[c][i];
+    if (pre_mix > 0.0f && ((e->heard_tap_mask >> c) & 1u)) {
+      const float tl = e->heard_tap_l[c][i];
+      const float tr = e->heard_tap_r[c][i];
+      l = pre_mix >= 1.0f ? tl : l + pre_mix * (tl - l);
+      r = pre_mix >= 1.0f ? tr : r + pre_mix * (tr - r);
+    }
+    *wl = l * trim;
+    *wr = r * trim;
     return;
   }
   const uint32_t f = b0 + i;
@@ -852,6 +855,8 @@ static void le_heard_input(const le_engine* e, const le_fx_par* par,
 void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
                    const float* in, int ch_in, const float* in_trim,
                    uint32_t excluded) {
+  const float step =
+      1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)par->sr);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     if (!(e->heard_trk & (1u << t))) continue;
     le_heard_log* lg = &e->heard_log[t];
@@ -867,26 +872,37 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
       }
       const int32_t s = r->slot;
       if (s < 0 || s >= LE_POOL_SLOTS) continue;
+      const uint32_t clock = par->clock + ((uint32_t)r->i - b0);
+      /* A write that goes on from the pass's last one: a change of the
+       * lane's source fades in. A pass starts on its own source. */
+      const int running = e->heard_pass[t].capturing &&
+                          clock == e->heard_pass[t].last_clock + 1u;
       /* The pass's last written position, for its tail (part 3): the seam
        * continuation, else the overdub's write, else the take's. */
-      le_heard_tail_note_write(e, t, par->clock + ((uint32_t)r->i - b0),
+      le_heard_tail_note_write(e, t, clock,
                                r->c >= 0 ? r->c : r->b >= 0 ? r->b : r->a);
       for (int32_t l = 0; l < lanes; ++l) {
         le_heard* h = &e->heard[t][l];
-        float* hl = le_heard_plane(h, 0, s);
-        if (hl == NULL) continue;
-        float* hr = le_heard_plane(h, 1, s);
-        const int32_t cap = tr->lanes[l].pool_cap[s];
         /* The image holds what the lane does not run live (#1741): the
          * input chain's Pre run where the lane carries its Post entries (a
          * take's copy of the chain), the whole chain where the lane has
-         * none (an overdub over a take recorded dry). */
+         * none (an overdub over a take recorded dry). A lane that gains or
+         * loses its Post entries mid-pass fades from one to the other
+         * (SEG-198). */
         const le_lane* ln = &tr->lanes[l];
-        const int post = load_i32(&ln->a_fx_count) > load_i32(&ln->a_fx_pre_count);
+        const float pre =
+            load_i32(&ln->a_fx_count) > load_i32(&ln->a_fx_pre_count) ? 1.0f
+                                                                      : 0.0f;
+        float* hl = le_heard_plane(h, 0, s);
+        h->pre_mix =
+            running && hl != NULL ? le_gate_step(h->pre_mix, pre, step) : pre;
+        if (hl == NULL) continue;
+        float* hr = le_heard_plane(h, 1, s);
+        const int32_t cap = ln->pool_cap[s];
         float wl;
         float wr;
         le_heard_input(e, par, b0, (uint32_t)r->i - b0, in, ch_in, in_trim,
-                       excluded, input[l], post, &wl, &wr);
+                       excluded, input[l], h->pre_mix, &wl, &wr);
         if (r->a >= 0 && r->a < cap) {
           hl[r->a] = wl;
           hr[r->a] = wr;
