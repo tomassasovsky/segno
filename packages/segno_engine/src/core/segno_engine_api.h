@@ -213,8 +213,10 @@ typedef enum le_clock_state {
   LE_CLOCK_STATE_LOST = 3,
 } le_clock_state;
 
-/* What happens to the loops when an external clock is lost (#1228 D5). The
- * setting is stored now; the engine acts on it from #1228 Part 5. */
+/* What happens to the loops when an external clock is lost (#1228 D5): they
+ * play on at its last tempo, or stop. Either way takes and overdubs end,
+ * stopped, with everything recorded, what was armed or counting in is
+ * cancelled, and a clock that comes back starts nothing. */
 typedef enum le_clock_loss_policy {
   LE_CLOCK_LOSS_KEEP_PLAYING = 0,
   LE_CLOCK_LOSS_STOP_LOOPS = 1,
@@ -287,7 +289,8 @@ typedef enum le_command_code {
                                   * (arg_f = track, arg_i = output bitmask) */
   LE_CMD_ARM = 16,    /* arg_i = track: arm a quantized record (fire at loop
                        * top). arg_f selects the trigger: 0 = grid/loop-top
-                       * (quantize), 1 = input level (auto-record), 3 = a
+                       * (quantize), 1 = input level (auto-record), 2 =
+                       * the external clock (LE_ARM_CLOCK), 3 = a
                        * Song or Band Record waiting for the sounding
                        * section's end (#1323; le_engine_record). */
   LE_CMD_DISARM = 17, /* arg_i = track: cancel a pending quantized record
@@ -1354,7 +1357,10 @@ typedef struct le_track_snapshot {
   int32_t position_frames;
   /* Trailing (accepted design, slice 1): what the arm reported by `pending`
    * waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-   * signal at the recording input (Sound start), 3 = a Song or Band Record
+   * signal at the recording input (Sound start), 2 = the external clock
+   * (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+   * the take begins on the downbeat of its next Start or Continue, or with
+   * Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
    * waiting for the sounding section's end (#1323); -1 while nothing is
    * pending. The stage names
    * the boundary from this rather than guessing from the settings. */
@@ -2129,6 +2135,10 @@ typedef struct le_snapshot {
    * the rig was playing, recording, armed, counting in or about to start,
    * since the source was selected. */
   uint32_t clock_spp_refused;
+  /* Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
+   * that no length could hold, so they were cut; 0 when it kept them all. Read
+   * with clock_losses. */
+  uint32_t clock_cut_frames;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part

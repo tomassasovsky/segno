@@ -1493,6 +1493,10 @@ static inline le_hist_entry le_hist_layer(int32_t slot) {
 /* le_track::park's flag (#1782); its low LE_MAX_LANES bits are lanes. */
 #define LE_PARK_ARMED 0x80000000u
 
+/* le_track::pending_trigger and LE_CMD_ARM's: the take waits for the external
+ * clock (#1228 Part 5). */
+#define LE_ARM_CLOCK 2
+
 typedef struct le_track {
   _Atomic uint32_t a_gain_bits; /* independent whole-track playback gain */
   le_fade fade; /* callback-owned; never changes saved Mixer gain */
@@ -1913,8 +1917,10 @@ typedef struct le_track {
   int32_t pending_record; /* audio-thread-local: a deferred record is armed. */
   int32_t pending_trigger; /* what fires the pending record: 0 = next base-loop
                             * top (quantize), 1 = input level threshold
-                            * (sound-activated auto-record), 3 = the Song/Band
-                            * handoff (#1323). */
+                            * (sound-activated auto-record), 2 = the external
+                            * clock (LE_ARM_CLOCK, #1228 Part 5), 3 = the
+                            * Song/Band handoff (#1323). */
+  uint32_t arm_seq;        /* the order it was armed in (le_engine.arm_seq) */
   int32_t record_pos; /* audio-thread-local shared write head, driving every
                        * active lane. Defining track: linear frame count. New
                        * track over a master: the absolute phase (segment*base +
@@ -3552,12 +3558,14 @@ struct le_engine {
   uint64_t clock_wait_ns;    /* when the byte was drained */
   uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
                               * any is set the stopped rig keeps its place */
+  uint32_t arm_seq;          /* arms made so far, to tell the newest */
   int32_t clock_ending;      /* the clock is ending a take: keep all of it */
   /* What a Continue adds to the place kept: from the Stop to the pulse the
    * master goes on with, or the output's latency after a Song Position.
    * clock_hold_k is that pulse's index until the first is known, else -1. */
   double clock_hold_lead;
   int64_t clock_hold_k;
+  uint32_t clock_cut;        /* frames the takes it ended could not keep */
   uint32_t clock_takes;      /* defining takes a Start began, still recording */
   /* From a frame leaving the callback to the output: the negotiated playback
    * buffer, at the engine's rate. Set as the device opens; 0 without one. */
@@ -3582,6 +3590,7 @@ struct le_engine {
   _Atomic uint32_t a_clock_detaches;
   _Atomic uint32_t a_clock_resume_mask;
   _Atomic uint32_t a_clock_spp_refused;
+  _Atomic uint32_t a_clock_cut_frames;
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */
@@ -4607,6 +4616,7 @@ static inline void le_clock_lock_reset(le_engine* e) {
   le_clock_lock_drop(e);
   atomic_store_explicit(&e->a_clock_detaches, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_clock_spp_refused, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_clock_cut_frames, 0u, memory_order_relaxed);
   e->clock_slips = 0;
   e->clock_slip_total = 0;
 }

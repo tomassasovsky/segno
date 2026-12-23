@@ -11770,7 +11770,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 25
+#define LE_TEST_EVENTS_VERSION 26
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -40667,6 +40667,7 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_CHORDS,
       LE_PLOG_CLOCK_TRANSPORT,
       LE_PLOG_CLOCK_SLIP,
+      LE_PLOG_CLOCK_LOST,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {

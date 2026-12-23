@@ -1335,6 +1335,47 @@ D5 and D10: the detection sequence, the Sync/Band round-up finalize,
 `LE_PLOG_CLOCK_LOST` (350), reconnect that starts nothing, the `CLOCK` arm
 that Sound cannot fire, `clock_losses`.
 
+As built (SEG-66, stacked on #2246):
+
+- A loss does what a received Stop does (`le_clock_halt` is shared), but with
+  Keep playing it leaves the tracks that play alone. The tests are in
+  `test_engine_clock.h`.
+- An overdubbed track stops with Keep playing too: its pass ends as a Stop
+  would end it.
+- A first take runs on to its bar line at the last tempo, as on a Stop press,
+  and stops there. Nothing is cut at the detection.
+- With Keep playing, a take the player had ended before the loss, and that was
+  still running to its bar line, plays as that press asked.
+- With Stop loops the resume set is kept only with Follow Play/Stop on, for the
+  master's Continue. With it off this is an ordinary Stop.
+- A take waiting for a Start's downbeat is cancelled when the clock is lost
+  before it, as arms are.
+- In Sync and Band a take closes by itself at four loops, so it cannot be 4.6
+  times the timing track. Frames are cut only where the loop buffer has no room
+  for the next length. They are counted in fact 350 and in
+  `clock_cut_frames` of the snapshot; the notice is Part 9c's.
+- A `CLOCK` arm (trigger 2) goes ahead of the Song/Band handoff, Quantize, a
+  Sound start and the count-in. It is prepared as a Sound start is. A second
+  press takes it back; a press on another empty track takes its place, since
+  one track records at a time.
+- With Follow Play/Stop on it also begins on a Continue's downbeat: a master
+  that continues sends no Start, and the take would never begin. A press while
+  a Start's pulses are already being counted begins at once.
+- With loops playing (Keep playing, then Record), the Synced edge hands the arm
+  to the loop's top in Sync or with Quantize on, and to the section's end in
+  Song and Band. Else it begins at once.
+- A `CLOCK` arm does not hold back the loops' tempo or their phase lock, as
+  other arms do: with Follow Play/Stop on it may wait for minutes. It does lock
+  the clock source, as every arm does; a second press frees it.
+- Several tracks armed for one Start: the last armed records and the others are
+  cancelled. Before, each ended the take of the one before it, which on an
+  empty rig left a loop of one frame.
+- Arms that the callback drops or fires are forgotten on the control side once
+  its commands are applied (`le_arms_collect`). A Stop or loss that cancelled
+  one used to leave Speed, Reverse and the clock source refused until the next
+  press on that track.
+- `events.log` version 26.
+
 Tests (`test_clock_follow.h`): Multi, master 4 bars at 120 BPM (384000).
 Track 2 records from position 0; pulses stop at frame 48000; loss is
 detected at frame 60000. Track 2 is STOPPED with length 384000, frames

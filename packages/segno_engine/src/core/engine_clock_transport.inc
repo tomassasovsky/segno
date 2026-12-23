@@ -15,7 +15,10 @@
  * second it waits no longer.
  *
  * No capture is cut or dropped: a take ends as a Stop press would end it, but
- * in Sync and Band it keeps the length that holds all of it. */
+ * in Sync and Band it keeps the length that holds all of it.
+ *
+ * Also what losing the clock does, and the takes that wait for it (Part 5,
+ * D5 and D10). */
 
 static double le_clock_pulses_per_frame(le_engine* e);
 static double le_clock_lap_frames(le_engine* e);
@@ -30,8 +33,15 @@ static void le_clock_set_resume(le_engine* e, uint32_t mask) {
 
 /* Commands that start something, or replace the rig's loops. Made while a
  * Stop's place is held, they forget it and act on a rig stopped as usual. */
-static int le_clock_press_releases(const le_engine* e, int32_t code) {
-  switch (code) {
+static int le_clock_press_releases(const le_engine* e, const le_command* cmd) {
+  /* A take that waits for the clock waits beside the resume set. */
+  if (cmd->code == LE_CMD_ARM && cmd->arg_f == LE_ARM_CLOCK) return 0;
+  if (cmd->code == LE_CMD_RECORD_IMAGE &&
+      cmd->record_image.action == LE_CMD_ARM &&
+      cmd->record_image.trigger == LE_ARM_CLOCK) {
+    return 0;
+  }
+  switch (cmd->code) {
     case LE_CMD_RECORD:
     case LE_CMD_RECORD_IMAGE:
     case LE_CMD_ARM:
@@ -130,10 +140,14 @@ static void le_clock_close_captures(le_engine* e, uint64_t frame) {
   e->clock_ending = 0;
 }
 
-static void le_clock_stop(le_engine* e, uint64_t frame) {
+/* Ends every capture stopped, and with `all` stops the tracks that play too;
+ * what was about to start is cancelled. Returns the tracks that were playing
+ * or overdubbing. */
+static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
   e->clock_action = 0;
   e->clock_launch = 0;
   e->clock_wait = 0;
+  e->clock_takes = 0u;
   e->clock_follow.mark = 0u;
   le_clock_lock_drop(e);
   if (e->count_in_total > 0) le_count_in_reset(e);
@@ -156,6 +170,10 @@ static void le_clock_stop(le_engine* e, uint64_t frame) {
         st != LE_TRACK_OVERDUBBING) {
       continue;
     }
+    if (!all && (st == LE_TRACK_PLAYING || t->bar_end_state > 0 ||
+                 t->snap_end > 0 || t->xfade_capture > 0)) {
+      continue; /* it plays, or a press has ended it already */
+    }
     /* A take already closing into playback ends stopped too. */
     t->xfade_end_state = LE_TRACK_STOPPED;
     t->snap_end_state = LE_TRACK_STOPPED;
@@ -168,11 +186,43 @@ static void le_clock_stop(le_engine* e, uint64_t frame) {
     handle_stop(e, c, frame);
   }
   e->clock_ending = 0;
+  return running;
+}
+
+static void le_clock_stop(le_engine* e, uint64_t frame) {
+  const uint32_t running = le_clock_halt(e, 1, frame);
   if (running != 0u) { /* else a repeated Stop */
     le_clock_set_resume(e, running);
     e->clock_hold_k = (int64_t)e->clock_follow.pulses;
   }
   le_clock_transport_log(e, 0xFC, e->clock_resume, frame);
+}
+
+/* The clock was lost while Synced: captures end, stopped and whole, what was
+ * about to start is cancelled, and the loops play on at the last tempo or
+ * stop, as the player chose. A clock that comes back starts nothing. */
+static void le_clock_lost(le_engine* e, uint64_t frame) {
+  const int stop = e->clock_loss_policy == LE_CLOCK_LOSS_STOP_LOOPS;
+  uint32_t takes = 0u;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const int32_t st = load_i32(&e->tracks[c].a_state);
+    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) {
+      takes |= 1u << c;
+    }
+  }
+  e->clock_cut = 0u;
+  const uint32_t running = le_clock_halt(e, stop, frame);
+  if (stop && running != 0u && e->clock_follow_transport) {
+    /* As a Stop from the master: its Continue plays them on. */
+    le_clock_set_resume(e, running);
+    e->clock_hold_k = -1;
+    e->clock_hold_lead = 0.0;
+  }
+  atomic_store_explicit(&e->a_clock_cut_frames, e->clock_cut,
+                        memory_order_relaxed);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_CLOCK_LOST,
+      .clock_lost_log = {e->clock_loss_policy, takes, stop ? running : 0u,
+                         e->clock_cut}});
 }
 
 static void le_clock_transport_byte(le_engine* e, uint8_t status,
@@ -245,7 +295,8 @@ static void le_clock_song_position(le_engine* e, int32_t value) {
   int busy = !le_transport_held(e) || e->count_in_total > 0 ||
              e->clock_action != 0 || e->clock_launch != 0;
   for (int32_t c = 0; !busy && c < e->track_count; ++c) {
-    busy = e->tracks[c].pending_record;
+    busy = e->tracks[c].pending_record &&
+           e->tracks[c].pending_trigger != LE_ARM_CLOCK;
   }
   if (busy) {
     atomic_fetch_add_explicit(&e->a_clock_spp_refused, 1u,
@@ -264,6 +315,75 @@ static void le_clock_song_position(le_engine* e, int32_t value) {
  * punch-out has faded, or before a take's seam is folded, would write into or
  * play the wrong place. All of it ends by itself, in milliseconds but for a
  * first take running to its bar line. */
+static int le_clock_captures_closed(le_engine* e);
+
+/* The track armed last, of those waiting for `trigger` (any with -1); -1 with
+ * none. */
+static int32_t le_clock_newest_arm(const le_engine* e, int32_t trigger) {
+  int32_t newest = -1;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const le_track* t = &e->tracks[c];
+    if (!t->pending_record ||
+        (trigger >= 0 && t->pending_trigger != trigger)) {
+      continue;
+    }
+    if (newest < 0 || (int32_t)(t->arm_seq - e->tracks[newest].arm_seq) > 0) {
+      newest = c;
+    }
+  }
+  return newest;
+}
+
+/* Begins the take armed on `ch`. The clock is its count-in. */
+static void le_clock_arm_begin(le_engine* e, int32_t ch, uint64_t frame) {
+  le_track* t = &e->tracks[ch];
+  t->pending_record = 0;
+  t->pending_trigger = 0;
+  store_i32(&t->a_pending, 0);
+  e->launch_committing = 1;
+  handle_record(e, ch, frame);
+  e->launch_committing = 0;
+}
+
+/* The take on `ch` waits for the clock no more: it begins as one pressed now
+ * would, after the sounding section, on the grid or at once. */
+static void le_clock_arm_fire(le_engine* e, int32_t ch, uint64_t frame) {
+  le_track* t = &e->tracks[ch];
+  if (le_handoff_section(e, ch) && le_handoff_convert_arm(e, ch, frame)) {
+    return;
+  }
+  const int32_t timing = load_i32(&e->a_record_timing_track[ch]);
+  const int quantized =
+      (timing < 0 ? load_i32(&e->a_record_timing_default) : timing) != 0;
+  if (e->clock.length > 0 && !le_transport_held(e) &&
+      (quantized || le_sync_quantize_active(e, ch))) {
+    le_handoff_set_arm(e, t, 0);
+    return;
+  }
+  le_clock_arm_begin(e, ch, frame);
+}
+
+/* Record pressed on an empty track while the external clock is not there
+ * (LE_CMD_ARM with LE_ARM_CLOCK). With Follow Play/Stop on it begins on the
+ * downbeat of the next Start or Continue, else as the clock is Synced. One
+ * waits at a time, the last pressed. */
+static void le_clock_arm(le_engine* e, int32_t ch, uint64_t frame) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (c != ch && e->tracks[c].pending_record &&
+        e->tracks[c].pending_trigger == LE_ARM_CLOCK) {
+      le_handoff_disarm(e, c);
+    }
+  }
+  le_handoff_set_arm(e, &e->tracks[ch], LE_ARM_CLOCK);
+  /* A clock that came since the press, or runs since a Start while the
+   * follower still measures it, is not waited for. */
+  if (e->clock_source < 0 ||
+      (!e->clock_wait && (e->clock_follow.state == LE_CLOCK_FOLLOW_SYNCED ||
+                          e->clock_follow.mark != 0u))) {
+    le_clock_arm_fire(e, ch, frame);
+  }
+}
+
 static int le_clock_captures_closed(le_engine* e) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -295,8 +415,9 @@ static int32_t le_clock_start_section(le_engine* e) {
   for (int i = 0; i < e->launch_count; ++i) {
     if (e->launch_order[i] != primary) section = e->launch_order[i];
   }
-  for (int32_t c = 0; section < 0 && c < e->track_count; ++c) {
-    if (c != primary && e->tracks[c].pending_record) section = c;
+  if (section < 0) {
+    const int32_t arm = le_clock_newest_arm(e, -1);
+    if (arm != primary) section = arm;
   }
   if (section < 0) section = e->song_target;
   if (section < 0) section = le_handoff_source(e, -1);
@@ -364,6 +485,22 @@ static void le_clock_take_from_top(le_engine* e, le_track* t, int32_t p) {
   t->record_start = p;
 }
 
+/* Defining takes begun `p` frames after a downbeat start on it, and so do the
+ * click's beats. */
+static void le_clock_takes_place(le_engine* e, int64_t p) {
+  if (e->clock.length > 0) return;
+  const int32_t at = (int32_t)(p < INT32_MAX ? p : INT32_MAX);
+  e->click_free_running = 0; /* the click's beats are the clock's */
+  e->click_free_lead = at;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (load_i32(&t->a_state) == LE_TRACK_RECORDING) {
+      e->clock_takes |= 1u << c;
+      le_clock_take_from_top(e, t, at);
+    }
+  }
+}
+
 /* Start: every recorded track plays from the top, `p` frames in, and what was
  * waiting to record begins there too. Returns the tracks that play. */
 static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
@@ -411,27 +548,20 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
   le_clock_transport_log(e, 0xFA, play, frame);
   /* The external clock is the count-in: its takes begin here. */
   if (e->count_in_total > 0) le_count_in_commit(e, frame);
-  e->launch_committing = 1; /* nothing below counts in */
+  /* One track records at a time: the last armed, unless the count-in began
+   * one. The others wait no more: each would end the take before it as that
+   * begins. */
+  int recording = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    le_track* t = &e->tracks[c];
-    if (!t->pending_record) continue;
-    t->pending_record = 0;
-    t->pending_trigger = 0;
-    store_i32(&t->a_pending, 0);
-    handle_record(e, c, frame);
+    const int32_t st = load_i32(&e->tracks[c].a_state);
+    recording |= st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING;
   }
-  e->launch_committing = 0;
-  if (e->clock.length <= 0) {
-    e->click_free_running = 0; /* the click's beats are the clock's */
-    e->click_free_lead = (int32_t)(p < INT32_MAX ? p : INT32_MAX);
-    for (int32_t c = 0; c < e->track_count; ++c) {
-      le_track* t = &e->tracks[c];
-      if (load_i32(&t->a_state) == LE_TRACK_RECORDING) {
-        e->clock_takes |= 1u << c;
-        le_clock_take_from_top(e, t, (int32_t)(p < INT32_MAX ? p : INT32_MAX));
-      }
-    }
+  const int32_t arm = recording ? -1 : le_clock_newest_arm(e, -1);
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (c != arm && e->tracks[c].pending_record) le_handoff_disarm(e, c);
   }
+  if (arm >= 0) le_clock_arm_begin(e, arm, frame);
+  le_clock_takes_place(e, p);
   return play;
 }
 
@@ -465,9 +595,10 @@ static uint32_t le_clock_continue_now(le_engine* e, int64_t p,
   return mask;
 }
 
-/* Whether a Start is about to begin a defining take. */
+/* Whether a Start or Continue is about to begin a defining take. */
 static int le_clock_take_waits(le_engine* e) {
-  if (e->clock_launch != 0xFA || e->clock.length > 0) return 0;
+  if (e->clock.length > 0) return 0;
+  if (e->clock_launch == 0xFB) return le_clock_newest_arm(e, LE_ARM_CLOCK) >= 0;
   if (e->count_in_total > 0) return 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (e->tracks[c].pending_record) return 1;
@@ -579,6 +710,10 @@ static void le_clock_transport_step(le_engine* e, double t_ns,
       le_clock_takes_settle(e, (k - (double)e->clock_bar_k) / ppf, frame);
     }
   }
+  if (!e->clock_follow_transport && f->state == LE_CLOCK_FOLLOW_SYNCED) {
+    const int32_t arm = le_clock_newest_arm(e, LE_ARM_CLOCK);
+    if (arm >= 0) le_clock_arm_fire(e, arm, frame);
+  }
   if (e->clock_launch == 0) return;
 
   le_clock_close_captures(e, frame); /* one begun since, too */
@@ -601,12 +736,20 @@ static void le_clock_transport_step(le_engine* e, double t_ns,
   int64_t p = llround(since + lead);
   if (p < 0) p = 0;
   /* What comes in now was played before the loop's top: not yet. */
-  if (le_clock_take_waits(e) && p < load_i32(&e->a_record_offset)) return;
+  const int64_t top = llround(since + (double)e->output_latency_frames);
+  if (le_clock_take_waits(e) && top < load_i32(&e->a_record_offset)) return;
   e->clock_launch = 0;
   e->clock_takes = 0u;
   const uint32_t started = action == 0xFA ? le_clock_start_now(e, p, frame)
                                           : le_clock_continue_now(e, p, frame);
   le_clock_set_resume(e, 0u);
+  const int32_t arm = le_clock_newest_arm(e, LE_ARM_CLOCK);
+  if (arm >= 0) { /* a Continue: a Start leaves none */
+    le_clock_arm_fire(e, arm, frame);
+    if (load_i32(&e->tracks[arm].a_state) == LE_TRACK_RECORDING) {
+      le_clock_takes_place(e, top);
+    }
+  }
   le_clock_wait_end(e, frame);
   if (started != 0u) le_clock_anchor_bar(e, (double)p - lead);
 }

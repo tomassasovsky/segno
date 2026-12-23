@@ -271,6 +271,11 @@ typedef enum le_perf_log_code {
                              * `turned` re-anchored `slip` song frames on
                              * under a `turn_frames` window (a window still
                              * mixing carried), as the callback does. */
+  LE_PLOG_CLOCK_LOST = 350, /* clock_lost_log: the external clock was lost
+                             * while Synced (#1228 Part 5, events.log version
+                             * 26), logged after what it did: the takes'
+                             * RECORD_END, and a Stop (3) for each track it
+                             * stopped. The shared clock goes on. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
@@ -371,6 +376,12 @@ typedef struct le_log_command {
       uint32_t tracks;
       int32_t position, length;
     } clock_transport_log;
+    struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
+              * tracks whose take or overdub it ended, those it stopped (with
+              * Stop loops), and the frames no length could hold. */
+      int32_t policy;
+      uint32_t takes, stopped, cut_frames;
+    } clock_lost_log;
     struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
               * from this frame. */
       uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */
