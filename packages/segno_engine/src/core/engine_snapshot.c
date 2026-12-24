@@ -709,6 +709,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
       atomic_load_explicit(&engine->a_clock_resume_mask, memory_order_relaxed);
   out->clock_spp_refused =
       atomic_load_explicit(&engine->a_clock_spp_refused, memory_order_relaxed);
+  out->clock_cut_frames =
+      atomic_load_explicit(&engine->a_clock_cut_frames, memory_order_relaxed);
   /* Input clip (input clip, S2; trailing block): the audio thread's
    * published verdict. */
   out->input_clip_mask =

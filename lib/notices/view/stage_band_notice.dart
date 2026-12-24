@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -80,6 +82,21 @@ class StageNoticeBand extends StatelessWidget {
   }
 }
 
+/// The must-act messages the edit panel over the stage says itself: that
+/// effects are off, while it is open on the one chain that is.
+///
+/// For the bars the panel opens under: the stage's band and Speed's top bar.
+Set<String> saidByEditPanel(BuildContext context) {
+  final edits = context.select<StageEditCubit, StageEditState>(
+    (cubit) => cubit.state,
+  );
+  final said = context.select<LooperBloc, bool>((bloc) {
+    final held = bloc.state.fxHoldNotice;
+    return held.isNotEmpty && held.every(edits.showsEffects);
+  });
+  return said ? const {AppNoticeId.fxHeld} : const {};
+}
+
 /// The band's message (SEG-230, `Stage notices`), the session name's size
 /// and line. The band's row gives it a box centred on the band, kept clear
 /// of the name and of the readouts beside it, and it centres in that box:
@@ -109,8 +126,11 @@ class StageNoticeMessage extends StatelessWidget {
   /// Whether the band has a message to show.
   static bool shows(BuildContext context) {
     final cards = stageTrackCards(context);
+    final said = saidByEditPanel(context);
     return context.selectNotices<bool>(
-      (state) => state.banner != null || state.passing(onCard: cards) != null,
+      (state) =>
+          state.bannerExcept(said) != null ||
+          state.passing(onCard: cards) != null,
     );
   }
 
@@ -120,7 +140,10 @@ class StageNoticeMessage extends StatelessWidget {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
       (state) => state.passing(onCard: cards),
     );
-    final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
+    final said = saidByEditPanel(context);
+    final banner = context.selectNotices<ShownNotice?>(
+      (state) => state.bannerExcept(said),
+    );
     // A column that says its track's own message shows no value under it,
     // so the band says that track's value instead. One bit per channel.
     final speaking = context.selectNotices<int>(
@@ -461,6 +484,7 @@ class _MessageRow extends StatelessWidget {
                   title: notice.title(l10n),
                   titleStyle: _title(context),
                   body: body,
+                  shortBody: notice.shortBody?.call(l10n),
                   bodyStyle: _rest(context),
                   bodyMinWidth: notice.brief && body != null
                       ? noticeValueSlotWidth(context, _rest(context))

@@ -104,9 +104,15 @@ class NoticeBarMessage extends StatelessWidget {
     this.fallback,
     this.trackCards,
     this.rise = false,
+    this.twoLines = false,
     this.leaves = const {},
     super.key,
   });
+
+  /// Whether a message too long for one line goes to two smaller ones, as on
+  /// the stage band, rather than being cut: for a bar whose own controls
+  /// leave the message little room.
+  final bool twoLines;
 
   /// Must-act messages a page shows in its own way, by id: left unsaid.
   final Set<String> leaves;
@@ -137,7 +143,7 @@ class NoticeBarMessage extends StatelessWidget {
       (state) => state.passing(onCard: trackCards),
     );
     final banner = context.selectNotices<ShownNotice?>(
-      (state) => leaves.contains(state.banner?.notice.id) ? null : state.banner,
+      (state) => state.bannerExcept(leaves),
     );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
@@ -152,7 +158,7 @@ class NoticeBarMessage extends StatelessWidget {
             shown: shown,
             channel: channel,
             onCard: trackCards,
-            band: rise,
+            band: rise || twoLines,
           ),
         ),
       );
@@ -160,7 +166,7 @@ class NoticeBarMessage extends StatelessWidget {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,
-        band: rise,
+        band: rise || twoLines,
       );
     } else {
       current = KeyedSubtree(
@@ -439,6 +445,7 @@ class _MessageRow extends StatelessWidget {
                   title: title,
                   titleStyle: titleStyle,
                   body: body,
+                  shortBody: notice.shortBody?.call(l10n),
                   bodyStyle: bodyStyle,
                   bodyMinWidth: notice.brief && body != null
                       ? noticeValueSlotWidth(context, bodyStyle)

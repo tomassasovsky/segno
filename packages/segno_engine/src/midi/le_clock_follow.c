@@ -35,6 +35,7 @@
 #define LE_CF_STEP_Z 4.0
 #define LE_CF_DROP_Z 2.0
 #define LE_CF_LOSS_PERIODS 6.0
+#define LE_CF_PAUSE_PERIODS 3.0 /* before a Start: the master had paused */
 /* Acquisition and re-fit: Synced once the fitted tempo's standard error is
  * below this, after at least six intervals and at most four beats. */
 #define LE_CF_FIT_SE_BPM 0.15
@@ -764,13 +765,23 @@ uint32_t le_clock_follow_pulse(le_clock_follow* f, uint64_t t_ns) {
   return events | le_cf_step(f, t_ns, iv, prev, 1);
 }
 
-void le_clock_follow_transport(le_clock_follow* f, uint8_t status) {
-  if (f == NULL) return;
+uint32_t le_clock_follow_transport(le_clock_follow* f, uint8_t status,
+                                   uint64_t t_ns) {
+  if (f == NULL) return 0u;
   if (status == 0xFCu) {
     f->stopped = 1;
   } else if (status == 0xFAu || status == 0xFBu) {
     f->stopped = 0;
+    if (f->state == LE_CLOCK_FOLLOW_SYNCED && f->have_last &&
+        t_ns > f->last_t &&
+        (double)(t_ns - f->last_t) > LE_CF_PAUSE_PERIODS * f->period) {
+      le_cf_drop_run(f);
+      f->state = LE_CLOCK_FOLLOW_WAITING;
+      f->have_last = 0; /* the next pulse is the first */
+      return LE_CLOCK_EVENT_WAITING;
+    }
   }
+  return 0u;
 }
 
 void le_clock_follow_gap(le_clock_follow* f) {

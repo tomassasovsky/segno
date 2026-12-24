@@ -25,9 +25,9 @@ part 'power_state.dart';
 /// reports each of those stages as [PowerState.step], so the Saving face can
 /// tick them off. A failed save keeps Segno on (Stay on / Retry), as does a
 /// reset that fails after it ([PowerPhase.resetFailed]); there is no way to
-/// halt without saving. An unnamed session with nothing to lose
-/// ([PowerSnapshot.sessionHasContent] false) skips only the session write:
-/// there is nothing to name and nothing to write.
+/// halt without saving. An unnamed session is saved under the next automatic
+/// name; one with nothing to lose ([PowerSnapshot.sessionHasContent] false)
+/// skips only the session write.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -63,8 +63,6 @@ class PowerCubit({
   /// The name [_save] writes the session under; null when it writes nothing.
   String? _session;
 
-  /// A Retry sent this Save As: its save repairs, as the Retry would have.
-  bool _repairOnSaveAs = false;
   OperationGuard? _guard;
 
   /// When [updateEnded] turned the refusal into Power options.
@@ -111,7 +109,6 @@ class PowerCubit({
     _turnedAt = null;
     _save = null;
     _session = null;
-    _repairOnSaveAs = false;
     _set(PowerPhase.idle);
   }
 
@@ -130,25 +127,10 @@ class PowerCubit({
     required Future<void> Function() save,
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
-  /// The host named an unnamed session [name]; [save] writes it under that
-  /// name.
-  void commitSaveAs(
-    PowerSnapshot snapshot, {
-    required String name,
-    required Future<void> Function() save,
-  }) {
-    if (state.phase != PowerPhase.saveAs) return;
-    if (_refused(snapshot)) return;
-    _save = save;
-    _session = name;
-    unawaited(_run(state.action!, retry: _repairOnSaveAs));
-  }
-
   /// Retry after a failed save: the same steps, with the settings flush in
   /// its repairing mode. A commit that chose to write nothing decides again
   /// from [snapshot], so a session that gained content or a name since then
-  /// is saved: Save As when unnamed, [save] when named. A session write
-  /// already chosen (named, or the Save As name) is kept.
+  /// is saved. A session write already chosen is kept.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
   /// and the restart guard has let nothing change since.
@@ -161,10 +143,7 @@ class PowerCubit({
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (_refused(snapshot)) return;
     final action = state.action!;
-    if (_save == _nothingToSave && !_decide(action, snapshot, save)) {
-      _repairOnSaveAs = true;
-      return;
-    }
+    if (_save == _nothingToSave) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
 
@@ -181,33 +160,22 @@ class PowerCubit({
     }
     _turnedAt = null;
     if (_refused(snapshot)) return;
-    _repairOnSaveAs = false;
-    if (!_decide(action, snapshot, save)) return;
+    _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
 
-  /// Chooses the session write for [snapshot]: [save] for a named session,
-  /// none for an empty unnamed one. An unnamed session with content goes to
-  /// Save As instead, and this returns false.
-  bool _decide(
-    PowerAction action,
-    PowerSnapshot snapshot,
-    Future<void> Function() save,
-  ) {
-    if (snapshot.currentSessionName case final name?) {
-      _save = save;
-      _session = name;
-      return true;
+  /// Chooses the session write for [snapshot]: [save], under the open
+  /// session's name or, for an unnamed session with content, the next
+  /// automatic one; none for an empty unnamed one.
+  void _decide(PowerSnapshot snapshot, Future<void> Function() save) {
+    if (snapshot.currentSessionName == null && !snapshot.sessionHasContent) {
+      _log.info('power: unnamed session is empty, nothing to save');
+      _session = null;
+      _save = _nothingToSave;
+      return;
     }
-    _session = null;
-    if (snapshot.sessionHasContent) {
-      _save = null;
-      emit(PowerState(phase: PowerPhase.saveAs, action: action));
-      return false;
-    }
-    _log.info('power: unnamed session is empty, nothing to save');
-    _save = _nothingToSave;
-    return true;
+    _session = snapshot.currentSessionName ?? snapshot.automaticName;
+    _save = save;
   }
 
   /// The session write of an empty unnamed session: none. Kept as the
@@ -223,8 +191,6 @@ class PowerCubit({
         transferInFlight:
             snapshot.transferInFlight || _storage.transferInFlight,
         updateInFlight: snapshot.updateInFlight,
-        currentSessionName: snapshot.currentSessionName,
-        sessionHasContent: snapshot.sessionHasContent,
       ),
     );
     if (refusal == null) return false;
@@ -235,8 +201,13 @@ class PowerCubit({
     return true;
   }
 
+  /// The commit's save wrote the session as [name], not under the name it
+  /// was committed with (SEG-138). Called by the save, while it runs.
+  void sessionSavedAs(String name) {
+    if (state.phase == PowerPhase.saving) _session = name;
+  }
+
   Future<void> _run(PowerAction action, {required bool retry}) async {
-    final session = _session;
     final watch = clock.stopwatch()..start();
     var slow = false;
     void reach(PowerStep step) {
@@ -246,7 +217,7 @@ class PowerCubit({
           phase: PowerPhase.saving,
           action: action,
           step: step,
-          session: session,
+          session: _session,
           slow: slow,
         ),
       );
@@ -264,7 +235,7 @@ class PowerCubit({
       reach(PowerStep.saveSettings);
       await _flush(retry: retry);
       // An empty unnamed session's save writes nothing, so it has no step.
-      if (session != null) reach(PowerStep.writeSession);
+      if (_session != null) reach(PowerStep.writeSession);
       await _save!();
     } on Object catch (error, stack) {
       _log.error('power: save failed', error: error, stack: stack);
@@ -272,6 +243,7 @@ class PowerCubit({
       return;
     }
     if (isClosed) return;
+    final session = _session;
     final savedAt = session == null ? null : clock.now();
     reach(PowerStep.finishOnDisk);
     // Held from here to the end: no take, session write or transfer may
