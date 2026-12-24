@@ -27,6 +27,10 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footBounce = const FootBounceSelection(),
+    this.footBounceNotices = 0,
+    this.footBounceNotice = FootBounceNotice.failed,
+    this.footBounceNoticeTrack = 0,
     this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
@@ -170,6 +174,19 @@ class ControlState extends Equatable {
   /// Whether the latest [footSpeedFailure] was an assigned change with no
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
+
+  /// The Bounce flow; the mode's entry starts it afresh.
+  final FootBounceSelection footBounce;
+
+  /// Counts what the Bounce mode has to say; the notice reads
+  /// [footBounceNotice].
+  final int footBounceNotices;
+
+  /// The latest of [footBounceNotices].
+  final FootBounceNotice footBounceNotice;
+
+  /// The track [FootBounceNotice.landed] names.
+  final int footBounceNoticeTrack;
 
   /// The layers peeled on this visit to Peel, oldest first: what its Undo
   /// brings back.
@@ -430,6 +447,10 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    FootBounceSelection? footBounce,
+    int? footBounceNotices,
+    FootBounceNotice? footBounceNotice,
+    int? footBounceNoticeTrack,
     List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
@@ -494,6 +515,10 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footBounce: footBounce ?? this.footBounce,
+    footBounceNotices: footBounceNotices ?? this.footBounceNotices,
+    footBounceNotice: footBounceNotice ?? this.footBounceNotice,
+    footBounceNoticeTrack: footBounceNoticeTrack ?? this.footBounceNoticeTrack,
     footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
@@ -560,6 +585,10 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footBounce,
+    footBounceNotices,
+    footBounceNotice,
+    footBounceNoticeTrack,
     footPeeled,
     footPeelFailure,
     footPeelRefusal,
