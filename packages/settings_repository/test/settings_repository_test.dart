@@ -610,10 +610,25 @@ void main() {
   });
 
   group('track names', () {
-    test('round-trips a saved name', () async {
-      await repository.saveTrackName(2, 'VOX');
-      expect(await repository.loadTrackName(2), 'VOX');
-      expect(await repository.loadTrackName(0), isNull);
+    test('are null until written, then come back whole', () async {
+      expect(await repository.loadTrackNames(), isNull);
+      await repository.saveTrackNames({2: 'VOX', 0: 'Bass'});
+      expect(await repository.loadTrackNames(), {2: 'VOX', 0: 'Bass'});
+      await repository.saveTrackNames(const {});
+      expect(await repository.loadTrackNames(), isEmpty);
+    });
+
+    test('that cannot be read as names are as good as none', () async {
+      await store.setString('track_names', '[1]');
+      expect(await repository.loadTrackNames(), isNull);
+    });
+
+    test("the console's names from before sessions carried them are read and "
+        'never written (SEG-252)', () async {
+      await store.setString('track_name.1', 'GUITAR');
+      await store.setString('track_name.3', '');
+      await repository.saveTrackNames({1: 'VOX'});
+      expect(await repository.loadConsoleTrackNames(8), {1: 'GUITAR'});
     });
   });
 
@@ -675,12 +690,12 @@ void main() {
 
     test('a name is kept per SOCKET, independent of the track keys', () async {
       await repository.saveInputName(device: 'Scarlett', input: 0, name: 'mic');
-      await repository.saveTrackName(0, 'DRUMS');
+      await repository.saveTrackNames({0: 'DRUMS'});
       expect(
         await repository.loadInputName(device: 'Scarlett', input: 0),
         'mic',
       );
-      expect(await repository.loadTrackName(0), 'DRUMS');
+      expect(await repository.loadTrackNames(), {0: 'DRUMS'});
     });
   });
 
@@ -831,6 +846,19 @@ void main() {
       await repository.clearTrackFxChain(2);
       expect(await repository.loadTrackFxChain(2), isNull);
     });
+  });
+
+  test("when a track's effects are heard on its inputs is unset at first, "
+      'round-trips per track and clears with null (SEG-125)', () async {
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    await repository.saveTrackMonitorThrough(1, 'armed');
+    await repository.saveTrackMonitorThrough(2, 'recording');
+    expect(await repository.loadTrackMonitorThrough(1), 'armed');
+
+    await repository.saveTrackMonitorThrough(1, null);
+
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    expect(await repository.loadTrackMonitorThrough(2), 'recording');
   });
 
   group('monitor (single chain)', () {

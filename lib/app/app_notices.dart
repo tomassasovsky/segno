@@ -28,8 +28,9 @@ abstract final class AppNoticeId {
   static const fxHeld = 'fxHeld';
   static const fxHeldOpen = 'fxHeld_open';
   static const fxHeldDismiss = 'fxHeld_dismiss';
-  static const outputFxWaiting = 'outputFxWaiting';
-  static const outputFxWaitingDismiss = 'outputFxWaiting_dismiss';
+  static const missingPorts = 'missingPorts';
+  static const missingPortsOpen = 'missingPorts_open';
+  static const missingPortsDismiss = 'missingPorts_dismiss';
   static const deviceRestored = 'deviceRestored';
   static const deviceRestoredPartial = 'deviceRestoredPartial';
   static const midiLost = 'midiLost';
@@ -50,6 +51,12 @@ abstract final class AppNoticeId {
   static const updateReady = 'updateReady';
   static const updateReadyOpen = 'updateReady_open';
   static const updateReadyDismiss = 'updateReady_dismiss';
+
+  /// A USB update failed away from its page.
+  static const usbUpdateFailed = 'usbUpdateFailed';
+
+  /// Opens Install from USB from [usbUpdateFailed].
+  static const usbUpdateFailedOpen = 'usbUpdateFailed_open';
   static const waveformFailed = 'waveformWindowFailed';
   static const bootModeRetired = 'bootModeRetired';
   static const fxStopChanged = 'fxStopChanged';
@@ -57,6 +64,7 @@ abstract final class AppNoticeId {
   static const fxBindOverBudget = 'fxBindOverBudget';
   static const saveToFellBack = 'saveToFellBack';
   static const bluetoothRetired = 'bluetoothRetired';
+  static const outputFault = 'outputFault';
   static const recoveryRefused = 'recoveryRefused';
   static const undoClearAll = 'undoClearAll';
   static const undoClearAllAction = 'undoClearAll_undo';

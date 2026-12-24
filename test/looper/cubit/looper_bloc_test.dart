@@ -45,6 +45,7 @@ void main() {
     registerFallbackValue(ClickMode.off);
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(MixSettingsSnapshot());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(FxPlacement.post);
   });
 
@@ -153,6 +154,7 @@ void main() {
     when(() => repository.allTracksEffects).thenReturn(const []);
     when(repository.allLaneChains).thenReturn(const {});
     when(repository.allTrackChains).thenReturn(const {});
+    when(() => repository.inputPairsFit(any())).thenReturn(true);
     when(() => repository.validateMixSettings(any()))
         .thenReturn(EngineResult.ok);
     when(
@@ -997,14 +999,6 @@ void main() {
       verify: (_) => verify(repository.cutSound).called(1),
     );
   });
-
-  blocTest<LooperBloc, LooperState>(
-    'LooperCrownPrimaryPressed forwards the channel to the repository (D18, '
-    'B5c)',
-    build: buildBloc,
-    act: (bloc) => bloc.add(const LooperCrownPrimaryPressed(2)),
-    verify: (_) => verify(() => repository.crownPrimary(channel: 2)).called(1),
-  );
 
   blocTest<LooperBloc, LooperState>(
     'LooperLaneVolumeChanged applies the live lane level',

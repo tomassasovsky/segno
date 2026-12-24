@@ -646,6 +646,9 @@ typedef struct le_live {
   float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
   float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
                                                     * ordinary path */
+  /* What the capture's log last said (LE_PLOG_LIVE_TRACK): -1 for none. */
+  int32_t logged_track;
+  uint64_t logged_inputs;
 } le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_
@@ -4511,9 +4514,9 @@ static inline int32_t le_effective_multiple(const le_engine* e) {
  *     division track as primary would make every downstream formula treat
  *     its fractional length as if it were a full base loop, corrupting
  *     the math for every dependent track. Checked here — the one gate both
- *     threads consult — rather than at crown time (le_engine_crown_primary
- *     stays unconditional per D18: the crown is a persistent designation,
- *     settable before content even exists), matching this file's existing
+ *     threads consult — rather than at crown time (the crown is a
+ *     persistent designation, settable before content even exists; crowning
+ *     a recorded track makes it one base loop, le_crown_apply), matching this file's existing
  *     "recompute live, don't trust the setter" discipline (see
  *     le_effective_multiple, le_looper_mode_switch_blocked). A track crowned while
  *     holding a divisor simply reads as "not yet established" — the same

@@ -418,6 +418,7 @@ class ControlCubit({
     _midiMessageSub = midiDevices?.messages.listen(_onMidiInput);
     _tunerSub = _tunerSettings.changes.listen(_onTunerPreferences);
     _looper.setFxReach(fxReachOf(state));
+    _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
@@ -450,6 +451,7 @@ class ControlCubit({
   late final _midiEngine = MidiMappingEngine(
     read: _readMidiValue,
     step: _midiStep,
+    asksOn: _midiAsksOn,
   );
   StreamSubscription<MidiInputMessage>? _midiMessageSub;
 
@@ -907,8 +909,28 @@ class ControlCubit({
     if (feedbackEvent == null) event.finish();
   }
 
-  bool _externalIsOn(PedalCtrlInput input) =>
-      _externalOn[input] ?? state.pedalSetup.external.logicalOn[input] ?? false;
+  /// Whether [input]'s switch is on, which its next press flips. One whose
+  /// only control is a chain held off for room reads on or off as that chain
+  /// reads off, whatever it was left at, so a press asks for on.
+  bool _externalIsOn(PedalCtrlInput input) {
+    final controls = state.pedalSetup.external.switchFor(input)?.controls;
+    if (controls
+        case ExternalControls(
+          activations: [
+            ExternalActivation(
+              target: FxChainTarget(:final address),
+              :final condition,
+            ),
+          ],
+          parameters: [],
+        )
+        when !condition.readsContact && _looper.fxChainHeld(address)) {
+      return condition == ExternalCondition.off;
+    }
+    return _externalOn[input] ??
+        state.pedalSetup.external.logicalOn[input] ??
+        false;
+  }
 
   /// Queues [holder]'s writes behind every earlier Controls write. For a
   /// jack switch it also keeps the switch's stored on/off
@@ -1075,10 +1097,21 @@ class ControlCubit({
           parameters.removeWhere(
             (target, _) =>
                 !_controlValueResolves(target, cleanup: held == false) ||
-                !_originCurrent(target, origins),
+                !_originCurrent(target, origins) ||
+                (target is FxParamTarget &&
+                    _looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_parameterHolders[target]?.containsKey(holder) ??
+                            false))),
           );
+          // A chain at rest takes only the end of what was held on it.
           activations.removeWhere(
-            (target, _) => !_live.bindingResolves(target),
+            (target, _) =>
+                !_live.bindingResolves(target) ||
+                (_looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_activationHolders[target]?.containsKey(holder) ??
+                            false))),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -1183,6 +1216,7 @@ class ControlCubit({
             recordAdmission(retry);
             accepted = {...accepted, ...retry};
           }
+          if (toggleLogical) _reportNoRoom(activations, accepted);
           if (accepted.isNotEmpty) {
             final settled = await _looper.settleFxRecipes(
               waitForCallback: true,
@@ -1584,6 +1618,11 @@ class ControlCubit({
   // The current FX door returns to the mode that entered it. Every entry
   // through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
+
+  // Whether Custom or FX was entered from Record, directly or through the
+  // other (SEG-125). Sessions keeps it for the mode it returns to.
+  // [_fxReturn] cannot say: a new pedal setup resets it.
+  bool _reachedFromRecord = false;
 
   // The Sessions face returns to the mode that entered it (#1910).
   InteractionMode _sessionsReturn = InteractionMode.record;
@@ -2244,17 +2283,21 @@ class ControlCubit({
     }
   }
 
-  EngineResult _setTrackMute({required bool muted, required int channel}) =>
-      applyTrackMute(
-        looper: _looper,
-        settings: _settings,
-        persistence: _fxPersistence,
-        channel: channel,
-        muted: muted,
-        onError: (error, stack) {
-          if (!isClosed) addError(error, stack);
-        },
-      );
+  EngineResult _setTrackMute({
+    required bool muted,
+    required int channel,
+    bool byStop = false,
+  }) => applyTrackMute(
+    looper: _looper,
+    settings: _settings,
+    persistence: _fxPersistence,
+    channel: channel,
+    muted: muted,
+    byStop: byStop,
+    onError: (error, stack) {
+      if (!isClosed) addError(error, stack);
+    },
+  );
 
   /// Rec mode: advance the cursor track through record / overdub / play. A
   /// muted loop is only brought back (SEG-141): unmuted while it runs, with
@@ -2502,7 +2545,10 @@ class ControlCubit({
   /// the grid end when Record timing quantizes it. Until then the pass runs
   /// on and the mute waits for the park. A track already stopped (after a
   /// Once end or a second Stop) only gets the spare
-  /// ([LooperRepository.spareTail]) ahead of its mute.
+  /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode, and in
+  /// Custom reached from it, the mute is marked as Stop's, which leaves live
+  /// playing heard through the track's effects (SEG-125); an assigned Stop's
+  /// elsewhere is ordinary.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2529,7 +2575,13 @@ class ControlCubit({
         return false;
       }
     }
-    return _setTrackMute(muted: true, channel: channel).isOk;
+    return _setTrackMute(
+      muted: true,
+      channel: channel,
+      byStop:
+          state.mode == InteractionMode.record ||
+          (state.mode == InteractionMode.custom && _reachedFromRecord),
+    ).isOk;
   }
 
   /// Parks the play transport: freezes EVERY running content track (muted
@@ -2789,7 +2841,13 @@ class ControlCubit({
   /// bindings are a later part.
   void toggleTrackChain(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
-    _setTrackChain(channel, enabled: !_looper.trackChainEnabled(channel));
+    final address = FxAddress(stage: FxStage.track, index: channel);
+    final held = _looper.fxChainHeld(address);
+    // One held off for room reads off, so a press asks for on.
+    final enabled = held || !_looper.trackChainEnabled(channel);
+    if (!_setTrackChain(channel, enabled: enabled) && held) {
+      _reportFxRefusal(_switchRefusal(FxChainTarget(address)));
+    }
   }
 
   /// Flips Track-stage chains across every channel, ASYMMETRICALLY on empties:
@@ -2831,7 +2889,8 @@ class ControlCubit({
     final target = FxChainTarget(
       FxAddress(stage: FxStage.track, index: channel),
     );
-    if (_looper.trackChainEnabled(channel) == enabled) {
+    final held = enabled && _looper.fxChainHeld(target.address);
+    if (!held && _looper.trackChainEnabled(channel) == enabled) {
       final hasHeldIntent =
           (_activationHolders[target]?.keys ?? const <Object>[]).any(
             (key) => key is! (Symbol, Object),
@@ -4858,26 +4917,27 @@ class ControlCubit({
       hold ? binding.holdScope : binding.scope,
     );
     final prior = target == null ? null : _looper.bindingEnabled(target);
-    if (target == null || prior == null) {
+    if (target == null || prior == null || _looper.chainRests(target.address)) {
       _trace('binding on ${binding.key.button.name} is stale — no-op');
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;
     }
+    final on = _looper.bindingOn(target)!;
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
-        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
-        if (!_looper.setBindingEnabled(target, enabled: !prior)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        _trace('binding toggle ${binding.key.button.name} -> ${!on}');
+        if (!_looper.setBindingEnabled(target, enabled: !on)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
-        _fxPersistence.ordinaryTarget(target, enabled: !prior);
+        _fxPersistence.ordinaryTarget(target, enabled: !on);
         // A toggle is the player's new setting, so the chain it changed is
         // saved and a reload keeps it — a rack's switch (#1711) as much as a
         // chain's or an effect's. A momentary returns to what is saved. An
         // empty chain switched off is not saved, as the Effects page's own
         // switch does not save it: every boot would restore a bypass on the
         // effects added there later.
-        if (!prior ||
+        if (!on ||
             (_looper.chainEntriesAt(target.address)?.isNotEmpty ?? false)) {
           _fxPersistence.scheduleSave(
             target.address,
@@ -4893,8 +4953,8 @@ class ControlCubit({
         // a down — would otherwise re-capture the state THIS binding just
         // enabled, and the eventual release would restore `true` and strand
         // the target on: the stuck momentary (B1) with no foot on the switch.
-        if (!prior && !_looper.setBindingEnabled(target, enabled: true)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        if (!on && !_looper.setBindingEnabled(target, enabled: true)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
         final holder = Object();
@@ -4920,10 +4980,34 @@ class ControlCubit({
     return true;
   }
 
-  /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
-  /// binding the rig can no longer resolve, or a write the rig refused.
+  /// Why the rig refused to switch [target].
+  FootFxRefusal _switchRefusal(FxBindingTarget target) =>
+      target is FxChainTarget &&
+          _looper.fxChainHeld(target.address) &&
+          !_looper.fxHeldChainFits(target.address)
+      ? FootFxRefusal.noRoom
+      : FootFxRefusal.failed;
+
+  /// Notifies once when a toggle asked for a chain of [powers] on and it is
+  /// held off with no room for it: its owner is not in [accepted].
+  void _reportNoRoom(
+    Map<FxBindingTarget, bool> powers,
+    Set<FxAddress> accepted,
+  ) {
+    final refused = powers.entries.any(
+      (power) =>
+          power.value &&
+          !accepted.contains(power.key.address) &&
+          _switchRefusal(power.key) == FootFxRefusal.noRoom,
+    );
+    if (refused) _reportFxRefusal(FootFxRefusal.noRoom);
+  }
+
+  /// Notifies a refused FX-mode stomp, or a control's toggle in any mode, once
+  /// (§3 of the foot surfaces plan): a binding the rig can no longer resolve,
+  /// or a write the rig refused.
   void _reportFxRefusal(FootFxRefusal refusal) {
-    if (isClosed || state.mode != InteractionMode.fx) return;
+    if (isClosed) return;
     emit(
       state.copyWith(
         footFxFailure: state.footFxFailure + 1,
@@ -5016,7 +5100,7 @@ class ControlCubit({
   /// What [target]'s own switch reads and whether it is heard, or null when
   /// it does not resolve.
   FxTargetReading? _targetReading(FxBindingTarget? target) {
-    final on = target == null ? null : _looper.bindingEnabled(target);
+    final on = target == null ? null : _looper.bindingOn(target);
     if (on == null) return null;
     return (
       on: on,
@@ -5415,6 +5499,16 @@ class ControlCubit({
     }
   }
 
+  /// Tells the engine which track counts as armed (SEG-125): the selected one
+  /// in Record mode, and in Custom and FX reached from it, also while the
+  /// Sessions face is open over those two. The repository
+  /// passes on only a change, and repeats it after a restart.
+  void _sendArmedTrack() => _looper.setArmedTrack(
+    state.mode == InteractionMode.record || _reachedFromRecord
+        ? state.cursor
+        : null,
+  );
+
   @override
   void emit(ControlState state) {
     final external = state.pedalSetup.external;
@@ -5424,7 +5518,17 @@ class ControlCubit({
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
+    final from = this.state.mode;
     super.emit(state);
+    if (state.mode != from) {
+      _reachedFromRecord = switch (state.mode) {
+        InteractionMode.custom || InteractionMode.fx =>
+          from == InteractionMode.record || _reachedFromRecord,
+        InteractionMode.sessions => _reachedFromRecord,
+        _ => false,
+      };
+    }
+    _sendArmedTrack();
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
     // What the controls can turn on is what the effects budget reserves room

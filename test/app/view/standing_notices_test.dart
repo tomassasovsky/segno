@@ -5,10 +5,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart'
     show
+        ClickMode,
         EngineReopened,
         EngineStatus,
         FxAddress,
         FxStage,
+        InputSetup,
         Lane,
         LiveSource,
         LooperState,
@@ -19,17 +21,27 @@ import 'package:looper_repository/looper_repository.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/top_bar_layout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import '../../helpers/text_fit.dart';
 
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
@@ -41,6 +53,19 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
 class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
+
+class _MockMonitorCubit extends MockCubit<MonitorState> implements MonitorCubit;
+
+class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
+
+/// The names of the routes pushed.
+class _Pushed extends NavigatorObserver {
+  final names = <String?>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      names.add(route.settings.name);
+}
 
 class _MockOutputsCubit extends MockCubit<OutputsState> implements OutputsCubit;
 
@@ -54,12 +79,17 @@ void main() {
   late StreamController<LooperState> looperStates;
   late NoticesCubit notices;
   late StageEditCubit edits;
+  late BackingState backing;
+  late int backingMask;
+  late int clickMask;
+  late StreamController<BackingMixState> mixStates;
+  late _Pushed pushed;
 
   const connected = LooperState(status: EngineStatus(isConnected: true));
 
   setUpAll(() async {
     registerFallbackValue(const LooperFxHoldNoticeDismissed());
-    registerFallbackValue(const LooperOutputFxWaitingDismissed());
+    registerFallbackValue(const LooperMissingPortsDismissed());
     // The console's faces, so a message's body is measured as drawn.
     await loadBundledFonts();
   });
@@ -70,6 +100,13 @@ void main() {
     looper = _MockLooperBloc();
     looperStates = StreamController<LooperState>();
     notices = NoticesCubit();
+    backing = const BackingState();
+    backingMask = 0;
+    clickMask = 0;
+    mixStates = StreamController<BackingMixState>();
+    addTearDown(() => unawaited(mixStates.close()));
+    pushed = _Pushed();
+    addTearDown(resetSegnoNavigatorForTest);
     addTearDown(notices.close);
     edits = StageEditCubit();
     addTearDown(edits.close);
@@ -97,7 +134,7 @@ void main() {
     whenListen(
       inputs,
       const Stream<InputsState>.empty(),
-      initialState: const InputsState(names: {0: 'Guitar'}),
+      initialState: const InputsState(names: {0: 'Guitar', 6: 'Choir'}),
     );
     final outputs = _MockOutputsCubit();
     whenListen(
@@ -105,6 +142,32 @@ void main() {
       const Stream<OutputsState>.empty(),
       initialState: const OutputsState(),
     );
+    final mix = stageBackingMix();
+    whenListen(
+      mix,
+      mixStates.stream,
+      initialState: BackingMixState(mix: BackingMix(outputMask: backingMask)),
+    );
+    final monitors = _MockMonitorCubit();
+    whenListen(
+      monitors,
+      const Stream<MonitorState>.empty(),
+      initialState: const MonitorState(),
+    );
+    final tempo = _MockTempoCubit();
+    whenListen(
+      tempo,
+      const Stream<TempoState>.empty(),
+      initialState: TempoState(
+        clickMode: ClickMode.playRec,
+        clickOutputMask: clickMask,
+      ),
+    );
+    final catalogue = FxCatalogueCubit(
+      repository: TestFxCatalogue(),
+      log: silentLog,
+    );
+    addTearDown(catalogue.close);
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -118,18 +181,32 @@ void main() {
           BlocProvider<TracksCubit>.value(value: tracks),
           BlocProvider<InputsCubit>.value(value: inputs),
           BlocProvider<OutputsCubit>.value(value: outputs),
+          BlocProvider<BackingCubit>.value(
+            value: stageBacking(BackingCubitState(backing: backing)),
+          ),
+          BlocProvider<BackingMixCubit>.value(value: mix),
+          BlocProvider<MonitorCubit>.value(value: monitors),
+          BlocProvider<TempoCubit>.value(value: tempo),
+          BlocProvider<FxCatalogueCubit>.value(value: catalogue),
         ],
-        child: const StandingNotices(
-          child: Scaffold(
-            body: Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                height: 96,
-                child: NoticeBar(
-                  child: TopBarLayout(
-                    leading: SizedBox.shrink(),
-                    centre: NoticeBarMessage(),
-                    trailing: SizedBox.shrink(),
+        child: StandingNotices(
+          child: Navigator(
+            key: segnoNavigatorKey,
+            observers: [pushed],
+            onGenerateRoute: (settings) => MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => const Scaffold(
+                body: Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    height: 96,
+                    child: NoticeBar(
+                      child: TopBarLayout(
+                        leading: SizedBox.shrink(),
+                        centre: NoticeBarMessage(),
+                        trailing: SizedBox.shrink(),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -262,22 +339,250 @@ void main() {
     });
   });
 
-  group('effects kept for a missing output (#1421)', () {
-    testWidgets('names the outputs and offers Dismiss', (tester) async {
+  group('inputs and outputs the interface lacks (#1421)', () {
+    testWidgets('says how many there are and offers a close cross', (
+      tester,
+    ) async {
       await pump(
         tester,
         looperState: const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),
-          outputFxWaiting: [2, 3],
+          missingOutputs: [2, 3],
         ),
       );
-      expect(bannerId(), AppNoticeId.outputFxWaiting);
-      expect(find.text('Effects kept for a missing output'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const Key(AppNoticeId.outputFxWaitingDismiss)),
+      expect(bannerId(), AppNoticeId.missingPorts);
+      expect(find.text('2 connections are missing'), findsOneWidget);
+      expect(find.text('Dismiss'), findsNothing);
+      expect(find.bySemanticsLabel('Dismiss'), findsOneWidget);
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsDismiss)));
+      verify(() => looper.add(const LooperMissingPortsDismissed())).called(1);
+    });
+
+    for (final (inputs, outputs, english, spanish) in [
+      (const [4], const <int>[], 'Input 5 is missing', 'Falta la entrada 5'),
+      (const [6], const <int>[], 'Choir is missing', 'Falta Choir'),
+      (
+        const <int>[],
+        const [1],
+        'Outputs 3–4 are missing',
+        'Faltan las salidas 3–4',
+      ),
+      (
+        const [4, 5],
+        const [1],
+        '3 connections are missing',
+        'Faltan 3 conexiones',
+      ),
+    ]) {
+      testWidgets('says "$english" in one line', (tester) async {
+        await pump(
+          tester,
+          looperState: LooperState(
+            status: const EngineStatus(isConnected: true),
+            missingInputs: inputs,
+            missingOutputs: outputs,
+          ),
+        );
+        expect(find.text(english), findsOneWidget);
+        final notice = notices.state.banner!.notice;
+        expect(
+          notice.title(lookupAppLocalizations(const Locale('es'))),
+          spanish,
+        );
+        expect(notice.body, isNull);
+      });
+    }
+
+    test('the button leads to what uses one: a track, a live input, the '
+        'click or the backing', () {
+      const looper = LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        outputBusCount: 1,
+        tracks: [
+          Track(lanes: [Lane(inputChannel: 0)]),
+          Track(channel: 1, lanes: [Lane(inputChannel: 0, outputMask: 0xF)]),
+          Track(channel: 2, lanes: [Lane(inputChannel: 4)]),
+        ],
       );
-      verify(() => looper.add(const LooperOutputFxWaitingDismissed()))
-          .called(1);
+      SoundSpot? at(List<int> inputs, List<int> outputs) => missingPortsSpot(
+        looper,
+        inputs: inputs,
+        outputs: outputs,
+        liveMasks: {1: 0x30, 5: 0xC00},
+        clickMask: 0xC0,
+        backingMask: 0x300,
+      );
+      expect(at([4], []), const ChainSpot(FxDestination.recordedTrack(2)));
+      expect(at([4], [1]), const ChainSpot(FxDestination.recordedTrack(1)));
+      expect(at([], [2]), const ChainSpot(FxDestination.liveInput(1)));
+      expect(at([], [3]), const PlayerSpot(SoundPlayer.click));
+      expect(at([], [4]), const PlayerSpot(SoundPlayer.backing));
+      // Only an input the device lacks uses it: no board to show.
+      expect(at([], [5]), isNull);
+    });
+
+    test('Sound opens on a track with no recording first: its inputs can '
+        'change', () {
+      const looper = LooperState(
+        tracks: [
+          Track(
+            state: TrackState.playing,
+            lengthFrames: 96000,
+            lanes: [Lane(inputChannel: 4)],
+          ),
+          Track(channel: 1, lanes: [Lane(inputChannel: 4)]),
+        ],
+      );
+      expect(
+        missingPortsSpot(looper, inputs: [4], outputs: const []),
+        const ChainSpot(FxDestination.recordedTrack(1)),
+      );
+    });
+
+    testWidgets('names an output only the backing file plays through, until '
+        'dismissed', (tester) async {
+      const item = BackingItem(digest: 'sha256:a', name: 'Song');
+      backing = const BackingState(loaded: item);
+      backingMask = 0xC;
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          outputBusCount: 1,
+        ),
+      );
+      expect(bannerId(), AppNoticeId.missingPorts);
+      expect(find.text('Outputs 3–4 are missing'), findsOneWidget);
+      expect(find.text('Open backing'), findsOneWidget);
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsDismiss)));
+      await tester.pump();
+      expect(bannerId(), isNull);
+      // Another device that lacks it names it again.
+      looperStates.add(
+        const LooperState(
+          status: EngineStatus(isConnected: true, deviceName: 'Other'),
+          outputBusCount: 1,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Outputs 3–4 are missing'), findsOneWidget);
+    });
+
+    testWidgets('one of the dismissed outputs switched off names no other', (
+      tester,
+    ) async {
+      backing = const BackingState(
+        loaded: BackingItem(digest: 'sha256:a', name: 'Song'),
+      );
+      backingMask = 0x3C;
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          outputBusCount: 1,
+        ),
+      );
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsDismiss)));
+      await tester.pump();
+      mixStates.add(const BackingMixState(mix: BackingMix(outputMask: 0xC)));
+      await tester.pump();
+      await tester.pump();
+      expect(bannerId(), isNull);
+      mixStates.add(const BackingMixState(mix: BackingMix(outputMask: 0xCC)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Outputs 7–8 are missing'), findsOneWidget);
+    });
+
+    testWidgets('a stereo pair of inputs is one', (tester) async {
+      await pump(
+        tester,
+        looperState: LooperState(
+          status: const EngineStatus(isConnected: true),
+          inputSetup: InputSetup(pairs: const {4: 0}),
+          missingInputs: const [4, 5],
+        ),
+      );
+      expect(find.text('Inputs 5–6 are missing'), findsOneWidget);
+      expect(
+        notices.state.banner!.notice.title(
+          lookupAppLocalizations(const Locale('es')),
+        ),
+        'Faltan las entradas 5–6',
+      );
+    });
+
+    testWidgets('names the click and the backing on the button when only they '
+        'use the output', (tester) async {
+      clickMask = 0xC;
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          outputBusCount: 1,
+          missingOutputs: [1],
+        ),
+      );
+      expect(find.text('Open click'), findsOneWidget);
+    });
+
+    testWidgets('its button follows what still uses the output', (
+      tester,
+    ) async {
+      clickMask = 0xC;
+      LooperState playing(int mask) => LooperState(
+        status: const EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        outputBusCount: 1,
+        missingOutputs: const [1],
+        tracks: [
+          Track(lanes: [Lane(inputChannel: 0, outputMask: mask)]),
+        ],
+      );
+      await pump(tester, looperState: playing(0xF));
+      expect(find.text('Open Sound'), findsOneWidget);
+      looperStates.add(playing(0x3));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Open click'), findsOneWidget);
+    });
+
+    testWidgets('its button opens Sound', (tester) async {
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          missingInputs: [4],
+        ),
+      );
+      await tester.tap(find.byKey(const Key(AppNoticeId.missingPortsOpen)));
+      // The route is pushed, not built: the page has its own tests.
+      await tester.idle();
+      expect(pushed.names.last, segnoSoundRouteName);
+    });
+
+    testWidgets('no backing file loaded: its outputs are not in use', (
+      tester,
+    ) async {
+      backingMask = 0xC;
+      await pump(
+        tester,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          outputBusCount: 1,
+        ),
+      );
+      expect(notices.state.banners, isEmpty);
     });
 
     testWidgets('goes when nothing waits', (tester) async {
@@ -285,10 +590,10 @@ void main() {
         tester,
         looperState: const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),
-          outputFxWaiting: [2],
+          missingOutputs: [2],
         ),
       );
-      expect(bannerId(), AppNoticeId.outputFxWaiting);
+      expect(bannerId(), AppNoticeId.missingPorts);
       looperStates.add(
         const LooperState(
           status: EngineStatus(isConnected: true, outputChannels: 2),

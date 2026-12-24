@@ -202,6 +202,11 @@ typedef struct le_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
