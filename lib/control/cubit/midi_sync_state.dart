@@ -70,13 +70,13 @@ class MidiSyncState extends Equatable {
   /// Whether the saved settings were read. Nothing changes before.
   final bool loaded;
 
-  /// Whether a change is being saved. Another one is not taken meanwhile.
+  /// Whether a change is being saved. Later ones wait for it.
   final bool saving;
 
   /// What the clock follower holds.
   final ClockStatus clock;
 
-  /// The offset being edited, and its output.
+  /// The offset being edited or saved, and its output.
   final ({String id, int offsetMs})? offsetDraft;
 
   /// The last notice.
@@ -105,6 +105,16 @@ class MidiSyncState extends Equatable {
           (id: id, name: output.name, connected: false),
     ];
   }
+
+  /// Whether the output [id] is plugged in but would not open, as when
+  /// another program has it. It is tried again while it is used.
+  bool outputBlocked(String id) => outputDevices.any(
+    (device) =>
+        device.id == id &&
+        !device.open &&
+        ((settings.outputs[id]?.clock ?? false) ||
+            (settings.thru && device.isDin)),
+  );
 
   /// What the output [id] is sent; null for one that is not listed.
   MidiSyncOutput? outputOf(String id) {

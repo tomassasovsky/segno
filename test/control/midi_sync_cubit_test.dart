@@ -347,6 +347,24 @@ void main() {
     expect(cubit.state.offsetDraft, isNull);
   });
 
+  test('a change made while another is being saved is made after it', () async {
+    final cubit = await open();
+    await cubit.setOutputClock('drums', on: true);
+    final playStop = cubit.setOutputPlayStop('drums', on: true);
+    cubit.turnOffset('drums', -4);
+    final offset = cubit.commitOffset();
+    // Shown until it is saved; an edit after it does not change it.
+    expect(cubit.state.offsetDraft, (id: 'drums', offsetMs: -4));
+    cubit.turnOffset('drums', -1);
+    final thru = cubit.setThru(on: true);
+    await Future.wait([playStop, offset, thru]);
+    expect(cubit.state.offsetDraft, (id: 'drums', offsetMs: -5));
+    expect(cubit.state.outputOf('drums')!.playStop, isTrue);
+    expect(cubit.state.outputOf('drums')!.offsetMs, -4);
+    expect(cubit.state.settings.thru, isTrue);
+    expect(cubit.state.saving, isFalse);
+  });
+
   test('an ignored Song Position and a skipped Session tempo are told once '
       'each', () async {
     final cubit = await open();
