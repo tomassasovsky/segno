@@ -1689,6 +1689,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
+      store_i32(&t->a_slot_timed[t->dub_slot], t->pass_timed); /* SEG-278 */
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }

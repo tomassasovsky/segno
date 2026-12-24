@@ -3353,6 +3353,13 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
         le_audio_rev_bump(t); /* [R1] reopen: the partial pass is reverted */
       }
     }
+    /* Live is what the pass found, reverted or never written: it used the
+     * tempo only if that did (SEG-278). */
+    if (!drop && load_i32(&t->a_layer_in_flight) && t->dub_slot >= 0 &&
+        t->dub_count < t->dub_len) {
+      store_i32(&t->a_slot_timed[load_i32(&t->lanes[0].a_live)],
+                t->pass_timed);
+    }
     /* #730: a rec/dub continuation whose first pass never completed. Live is
      * the take before the dub again (reverted above, or never covered), and
      * that take is followed by silence, so its tail gets the fade now. */

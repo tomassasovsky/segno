@@ -400,6 +400,53 @@ static void test_first_tempo_after_a_reopen(void) {
   }
 }
 
+/* A device lost inside an overdub's first pass takes the pass back, and the
+ * tempo it would have held with it. One lost with complete passes still
+ * waiting to be filed files each with its own answer. */
+static void test_first_tempo_after_a_loss_mid_overdub(void) {
+  printf("test_first_tempo_after_a_loss_mid_overdub\n");
+  for (int frozen = 0; frozen < 2; ++frozen) {
+    le_engine* e = ft_fixture();
+    if (!frozen) ft_editable(e, 90.0f);
+    if (frozen) {
+      /* The event ring is full: pass 1 parks, and pass 2, with the tempo set
+       * inside it, stays complete in its shadow. */
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      drain(e);
+      le_command junk = {0};
+      junk.code = 9999;
+      while (le_ring_push(&e->evt_ring, junk)) {
+      }
+      tf_process(e, NULL, FT_LEN, 0.05f);
+      CHECK(e->tracks[0].dub_retire_slot >= 0 && e->tracks[0].dub_slot >= 0);
+      /* What a slot held before must not answer for the layer filed in it. */
+      store_i32(&e->tracks[0].a_slot_timed[e->tracks[0].dub_slot], 1);
+      CHECK(le_push(e, LE_CMD_SET_TEMPO, 0, 90.0f) == LE_OK);
+      tf_process(e, NULL, FT_LEN, 0.05f);
+      CHECK(e->tracks[0].dub_count >= e->tracks[0].dub_len);
+    } else {
+      ft_overdub(e, 500);
+    }
+    int32_t outcome = 0, mask = 0;
+    CHECK(le_engine_reopen_configured(e, FT_SR, 1, 1, 8 * FT_LEN, &outcome,
+                                      &mask) == LE_OK);
+    CHECK(outcome == LE_REOPEN_RETAINED && mask == 0);
+    ft_run(e, 64);
+    CHECK(tf_snap(e).tracks[0].undo_depth == 2 * frozen);
+    if (frozen) {
+      ft_locked(e, LE_TEMPO_FOLLOW_NO_GRID);
+      tf_undo(e, 0); /* pass 1, from before the tempo */
+      ft_editable(e, 110.0f);
+      tf_undo(e, 0);
+    }
+    ft_editable(e, 100.0f);
+    static float after[FT_LEN];
+    CHECK(le_engine_export_track(e, 0, after, FT_LEN) == FT_LEN);
+    CHECK(memcmp(after, ft_take, sizeof(after)) == 0);
+    le_engine_destroy(e);
+  }
+}
+
 /* The click over an old loop counts from the loop top at the tempo in force:
  * a change moves it to the next beat of the new tempo and never sounds a beat
  * of its own. */
@@ -659,6 +706,7 @@ static void run_first_tempo_tests(void) {
   test_first_tempo_through_length_and_mode();
   test_first_tempo_after_a_session_load();
   test_first_tempo_after_a_reopen();
+  test_first_tempo_after_a_loss_mid_overdub();
   test_first_tempo_moves_the_click();
   test_first_tempo_small_change_keeps_the_beat();
   test_first_tempo_after_a_forgotten_derived_one();
