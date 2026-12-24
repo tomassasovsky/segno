@@ -2112,6 +2112,7 @@ void main() {
             controls: _controls(
               loaded: onLoaded,
               release: () => events.add('release'),
+              newSession: () => events.add('new session'),
             ),
           );
 
@@ -2440,6 +2441,11 @@ void main() {
         await cubit.newLoop();
 
         expect(loads, 1);
+        expect(events.where((event) => event == 'new session'), hasLength(1));
+        expect(
+          events.indexOf('apply'),
+          lessThan(events.indexOf('new session')),
+        );
         expect(events.indexOf('release'), lessThan(events.indexOf('capture')));
         expect(events.indexOf('capture'), lessThan(events.indexOf('apply')));
       });
@@ -2625,6 +2631,25 @@ void main() {
           expect(cubit.state.status, SessionStatus.success);
           expect(cubit.state.outcome, SessionOutcome.newLoop);
           expect(cubit.state.trackNamesNotSaved, isFalse);
+        });
+
+        test('an empty chain clears the effects its track had', () async {
+          stubNewLoop();
+          stubLiveChains();
+          final cubit = buildWithNames();
+          addTearDown(cubit.close);
+          await cubit.recordBaseline();
+
+          await cubit.newLoop(
+            template: const NewLoopTemplate(
+              trackChains: {0: FxChainEnvelope()},
+              names: {0: 'RC20'},
+            ),
+          );
+
+          final rig = applied.single;
+          expect(rig.trackChains[0]!.entries, isEmpty);
+          expect(rig.trackChains[5]!.entries, outgoing.entries);
         });
 
         test('without a template the chains are left as they were', () async {
@@ -3747,6 +3772,7 @@ void main() {
           controls: _controls(
             loaded: () => order.add('sessionLoaded'),
             release: () => order.add('releaseHeldBindings'),
+            newSession: () => order.add('newSessionStarted'),
           ),
         );
         addTearDown(cubit.close);
@@ -3887,9 +3913,16 @@ Future<OpenedSession> Function(Invocation) _opened(
 
 /// Session controls following a load with [loaded] and a release with
 /// [release], as the control cubit does.
-SessionControls _controls({void Function()? loaded, void Function()? release}) {
-  return SessionControls()
-    ..follow(loaded: loaded ?? () {}, release: release ?? () {});
+SessionControls _controls({
+  void Function()? loaded,
+  void Function()? release,
+  void Function()? newSession,
+}) {
+  return SessionControls()..follow(
+    loaded: loaded ?? () {},
+    release: release ?? () {},
+    newSession: newSession,
+  );
 }
 
 /// The error lines [log] holds.
