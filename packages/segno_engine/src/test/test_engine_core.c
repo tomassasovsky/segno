@@ -11790,7 +11790,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 28
+#define LE_TEST_EVENTS_VERSION 29
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -33792,7 +33792,7 @@ static void test_sync_nonprimary_snaps_down_to_nearest_multiple(void) {
   CHECK(s.tracks[1].length_frames == SB_BASE);
 
   /* The truncated content is exactly the first SB_BASE frames of 2.0 (the
-   * captured tail past that point is discarded, never played). */
+   * captured tail, too short to be an overdub, is discarded, never played). */
   float pcm[SB_BASE];
   CHECK(le_engine_export_track(e, 1, pcm, SB_BASE) == SB_BASE);
   for (int i = 0; i < SB_BASE; ++i) CHECK(fabsf(pcm[i] - 2.0f) < 1e-6f);
@@ -34180,7 +34180,7 @@ static void test_sync_late_take_folds_into_one_loop(void) {
   CHECK(s.tracks[1].sync_divisor == 0);
   CHECK(s.tracks[1].multiple == 1);
   CHECK(s.tracks[1].length_frames == 3000);
-  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(e->tracks[1].fold.left == 0);
   static float dst[3000];
   qa_advance_to(e, 0.0f, 0);
   qa_capture_out(e, dst, 3000);
@@ -34235,13 +34235,13 @@ static void test_sync_long_fold_stays_ahead_of_playback(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].length_frames == len);
-  CHECK(e->tracks[1].fold_left > 0); /* still moving */
+  CHECK(e->tracks[1].fold.left > 0); /* still moving */
   CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 1);
   static float dst[80000];
   qa_capture_out(e, dst, len); /* from 70000: its own part, then the moved */
   CHECK(fold_count(dst, 2, len - at - 2, 2.0f) == len - at - 4);
   CHECK(fold_count(dst, len - at + 2, len - 2, 3.0f) == at - 4);
-  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(e->tracks[1].fold.left == 0);
   CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 0);
   le_engine_destroy(e);
 }
@@ -34414,9 +34414,9 @@ static void test_primary_re_record_from_mid_loop_keeps_the_take(void) {
 }
 
 /* The timing track cannot change under a take: the crown is refused, also one
- * that reaches the callback, and the take ends as any other. */
-static void test_crown_is_refused_during_a_take(void) {
-  printf("test_crown_is_refused_during_a_take\n");
+ * that reaches the callback, and all of the take is kept. */
+static void test_crown_is_refused_during_a_take_and_keeps_it(void) {
+  printf("test_crown_is_refused_during_a_take_and_keeps_it\n");
   le_engine* e = fold_make_engine(3000, 20000);
   fold_arm_at(e, 0);
   feed_const(e, 2.0f, 4500, NULL, NULL);
@@ -34432,7 +34432,15 @@ static void test_crown_is_refused_during_a_take(void) {
   feed_const(e, 0.0f, 6000, NULL, NULL);
   drain(e);
   CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 3000);
+  /* One loop, and the 2000 frames past it as an overdub to undo. */
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].undo_depth == 1);
   CHECK(fold_kept_frames(e, 3000) >= 3000 - 40);
+  static float buf[3000];
+  CHECK(le_engine_export_track(e, 1, buf, 3000) == 3000);
+  int layered = 0;
+  for (int i = 0; i < 3000; ++i) layered += buf[i] > 3.9f;
+  CHECK(layered >= 2000 - 200);
   le_engine_destroy(e);
 }
 
@@ -42072,6 +42080,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
+#include "test_engine_take_extra.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -43148,11 +43157,12 @@ int main(void) {
   SHARD(test_sync_late_take_folds_into_one_loop);
   SHARD(test_sync_late_take_folds_into_a_half);
   SHARD(test_sync_long_fold_stays_ahead_of_playback);
+  SHARD(run_take_extra_tests);
   SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_auto_take_ends_where_it_fits);
   SHARD(test_sync_take_without_its_primary_keeps_its_end);
   SHARD(test_primary_re_record_from_mid_loop_keeps_the_take);
-  SHARD(test_crown_is_refused_during_a_take);
+  SHARD(test_crown_is_refused_during_a_take_and_keeps_it);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_becomes_the_shared_loop);

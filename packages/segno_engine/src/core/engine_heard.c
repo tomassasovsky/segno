@@ -705,7 +705,7 @@ static void le_take_snap_save_heard(le_engine* e, int32_t ch, int32_t l, int p,
 /* One plane's share of each logged content operation: the clean helpers'
  * arithmetic exactly (engine_core.h), against the clean slot's capacity. */
 static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
-                                const le_heard_rec* r) {
+                                const le_heard_rec* r, const le_fold* fold) {
   const le_lane* ln = &e->tracks[ch].lanes[l];
   const le_heard* h = &e->heard[ch][l];
   const int32_t s = r->slot;
@@ -745,11 +745,12 @@ static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
         }
         break;
       }
-      case LE_HEARD_REC_MOVE: {
-        const int32_t hi = r->a > r->b ? r->a : r->b;
-        if (r->c > 0 && r->a >= 0 && r->b >= 0 && cap - hi >= r->c) {
-          memmove(b + r->b, b + r->a, (size_t)r->c * sizeof(float));
-        }
+      case LE_HEARD_REC_FOLD: {
+        const int32_t d = r->slot2;
+        float* sb = d >= 0 && d < LE_POOL_SLOTS ? le_heard_plane(h, p, d) : NULL;
+        if (fold->slot != s || cap < fold->len) break;
+        if (sb != NULL && ln->pool_cap[d] < fold->len) sb = NULL;
+        le_plane_fold(b, cap, sb, fold, r->b, r->c);
         break;
       }
       default:
@@ -758,11 +759,22 @@ static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
   }
 }
 
-static void le_heard_apply(le_engine* e, int32_t ch, const le_heard_rec* r) {
+static void le_heard_apply(le_engine* e, int32_t ch, const le_heard_rec* r,
+                           const le_fold* fold) {
   const int32_t n = le_lanes_active(&e->tracks[ch]);
   for (int32_t l = 0; l < n; ++l) {
-    if (le_heard_any(e, ch, l)) le_heard_apply_lane(e, ch, l, r);
+    if (le_heard_any(e, ch, l)) le_heard_apply_lane(e, ch, l, r, fold);
   }
+}
+
+void le_heard_fold_held(le_engine* e, int32_t ch, const le_fold* fold,
+                        int32_t q, int32_t run) {
+  const le_heard_rec r = {.kind = LE_HEARD_REC_FOLD,
+                          .slot = (int16_t)fold->slot,
+                          .slot2 = (int16_t)fold->shadow,
+                          .b = q,
+                          .c = run};
+  le_heard_apply(e, ch, &r, fold);
 }
 
 void le_heard_op(le_engine* e, le_track* t, le_heard_rec op) {
@@ -779,7 +791,7 @@ void le_heard_op(le_engine* e, le_track* t, le_heard_rec op) {
    * that gained an image after the block started (no writes of its own are
    * logged), the images are current and take the operation at once. */
   if (e->heard_i < 0 || !(e->heard_trk & (1u << ch))) {
-    le_heard_apply(e, ch, &op);
+    le_heard_apply(e, ch, &op, &t->fold);
     return;
   }
   le_heard_log* lg = &e->heard_log[ch];
@@ -862,7 +874,7 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
     for (int32_t k = 0; k < lg->n; ++k) {
       const le_heard_rec* r = &lg->rec[k];
       if (r->kind != LE_HEARD_REC_WRITE) {
-        le_heard_apply(e, t, r);
+        le_heard_apply(e, t, r, &e->tracks[t].fold);
         continue;
       }
       const int32_t s = r->slot;

@@ -741,24 +741,22 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
   }
 }
 
-/* Whether a fresh capture on [channel] is bound to continue straight into
- * overdub, so its shadow slots are worth pre-arming during RECORDING — letting
- * the first wrap's pass back up on write and retire as its own undo layer
- * instead of merging into the base. rec/dub mode continues any second-press
- * finalize into overdub, so any capture qualifies when it is on. With rec/dub
- * off, only a non-defining capture (master already exists) with a fixed loop
- * multiple, of a primary recorded again, or in Sync or Band over a loop too
- * long for four of it to fit, auto-finalizes into overdub; a defining capture, or one with an auto
- * multiple, finalizes to playback and is skipped so it never strands a pre-armed
- * slot (cap-sized, since the length is unknown until finalize).
+/* Whether a fresh capture on [channel] may need an undo layer as it ends, so
+ * its shadow slot is worth pre-arming during RECORDING. Two cases:
  *
- * Known, deliberate exclusion: any other auto-multiple capture that records
- * four loops, or to the buffer cap, rolls into overdub
- * (advance_transport_frame's auto-finalize) with no pre-armed slot, so that
- * first wrap merges into the base — the pre-fix behaviour. Covering it would
- * mean pre-arming every auto-multiple capture, stranding a cap-sized slot on
- * the common record-to-playback flow, to benefit only a capture held that long
- * without a press.
+ *   - It continues straight into overdub, whose first pass then backs up on
+ *     write and retires as its own undo layer instead of merging into the
+ *     base: any capture with rec/dub on, and one over a master with a fixed
+ *     loop multiple, which ends itself.
+ *   - It is a Sync or Band take over a master: what was played past the length
+ *     it keeps becomes an overdub (SEG-276), and one that fills the longest
+ *     length that fits goes on as an overdub too.
+ *
+ * A defining capture without rec/dub finalizes to playback and is skipped. A
+ * pre-arm is cap-sized, since the length is unknown until finalize, but only
+ * the part the take reaches is faulted in (le_prefault_follow): it costs as
+ * much memory as the take itself, until the layer is filed or the next overdub
+ * uses it.
  *
  * `has_master` comes from the CALLER, never re-read from a_master_len here: a
  * caller that just pushed the internal grid-redefine CLEAR (le_engine_record's
@@ -771,11 +769,7 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
   if (!has_master) return 0;
   if (le_effective_multiple(engine) > 0) return 1;
   const int32_t mode = load_i32(&engine->a_looper_mode);
-  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  const int32_t base = load_i32(&engine->a_master_len);
-  return le_is_reestablishing_primary(engine, channel) ||
-         (base > 0 &&
-          le_sync_multiple_at_most(4, engine->max_loop_frames, base) < 4);
+  return mode == LE_LOOPER_MODE_SYNC || mode == LE_LOOPER_MODE_BAND;
 }
 
 /* Pushes onto the redo stack, refusing rather than running off the end.
@@ -1339,6 +1333,18 @@ static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
   return id;
 }
 
+/* Shrinks the layer in pool slot [slot] of [ch] to what [len] frames need. */
+static void le_shrink_layer(le_engine* engine, int32_t ch, int32_t slot,
+                            int32_t len) {
+  le_track* t = &engine->tracks[ch];
+  const int32_t want = le_layer_slot_frames(engine, len);
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane_shrink_slot(engine, &t->lanes[l], slot, want);
+    le_heard_shrink(engine, ch, l, slot, want);
+  }
+}
+
 /* Handles one retired-layer event (control thread): returns the slot from the
  * audio thread's hands (`outstanding`) onto the undo stack, right-sizes it, and
  * replenishes the spare while the dub session keeps running. */
@@ -1378,14 +1384,7 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
    * resize rather than risk truncating the layer — leaving it oversized is
    * always safe. */
   const int32_t len = le_track_settled_len(t);
-  if (len > 0) {
-    const int32_t want = le_layer_slot_frames(engine, len);
-    const int32_t lanes = le_lanes_active(t);
-    for (int32_t l = 0; l < lanes; ++l) {
-      le_lane_shrink_slot(engine, &t->lanes[l], evt->evt.slot, want);
-      le_heard_shrink(engine, ch, l, evt->evt.slot, want);
-    }
-  }
+  if (len > 0) le_shrink_layer(engine, ch, evt->evt.slot, len);
   if (t->undo_count < LE_POOL_SLOTS) {
     t->undo_stack[t->undo_count++] = le_hist_layer(evt->evt.slot);
     le_publish_undo_depth(t);
@@ -1412,6 +1411,8 @@ static void le_handle_take_cancelled(le_engine* engine, const le_command* evt) {
   if (!t->cancel_pending) return;
   t->cancel_pending = 0;
   if (len <= 0) return;
+  /* What the audio thread had still to move into the take (SEG-267). */
+  (void)le_fold_finish_held(engine, ch, load_i32(&t->lanes[0].a_live));
   /* The cancel already cleared the redo branch (a fresh take does, at
    * capture start), so the slot goes on an empty stack. */
   le_hist_entry base = le_hist_layer(load_i32(&t->lanes[0].a_live));
@@ -1439,6 +1440,18 @@ static void le_handle_event(le_engine* engine, const le_command* evt,
     default:
       break;
   }
+}
+
+/* Finishes the fold a Clear stopped (SEG-267) on the erased take in [slot],
+ * [len] frames long, and files its layer (SEG-276) on the undo stack, which has
+ * room left for the Clear's own entry above it. */
+static void le_file_held_layer(le_engine* engine, le_track* t, int32_t slot,
+                               int32_t len) {
+  const int32_t ch = (int32_t)(t - engine->tracks);
+  const int32_t layer = le_fold_finish_held(engine, ch, slot);
+  if (layer < 0 || t->undo_count >= LE_POOL_SLOTS - 1) return;
+  le_shrink_layer(engine, ch, layer, len);
+  t->undo_stack[t->undo_count++] = le_hist_layer(layer);
 }
 
 /* A latched report is not consumed until the matching control-owned point
@@ -1485,11 +1498,19 @@ static void le_collect_clear(le_engine* engine, le_track* t) {
     e.clear_generation = generation;
     e.fade_amount = amount;
     e.fade_ready = 1;
+    le_file_held_layer(engine, t, e.slot, len);
     t->undo_stack[t->undo_count++] = e;
     le_publish_undo_depth(t);
   } else if (le_history_is_cleared(t)) {
     le_hist_entry* e = &t->undo_stack[t->undo_count - 1];
     if (e->clear_generation == generation && !e->fade_ready) {
+      /* A Clear while the fold still ran: its layer goes beneath the point. */
+      const le_hist_entry point = *e;
+      t->undo_count--;
+      le_file_held_layer(engine, t, point.slot, point.len);
+      e = &t->undo_stack[t->undo_count++];
+      *e = point;
+      le_publish_undo_depth(t);
       e->fade_amount = amount;
       e->anchor = anchor; /* audio-owned, like the amount (#854) */
       e->span = span;     /* and the lap it was played on (SEG-211) */
@@ -1691,6 +1712,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       le_reopen_file_slot(engine, ch, t->dub_retire_slot);
       t->dub_retire_slot = -1;
     }
+    le_engine_reopen_fold(engine, ch);
     if (t->dub_slot >= 0 && t->dub_len > 0 && t->dub_count >= t->dub_len) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
@@ -1964,6 +1986,17 @@ static int32_t le_punch_in_shadows(le_engine* e, le_track* t) {
   return le_track_settled_len(t) > le_head_frames(e) ? 1 : LE_DUB_SHADOWS;
 }
 
+/* Faults in, for a punch-in now, a shadow posted for a Sync or Band take that
+ * needed none (le_capture_may_overdub): only the part that take reached is. */
+static void le_prefault_leftover_shadow(le_engine* e, int32_t channel) {
+  le_track* t = &e->tracks[channel];
+  if (t->outstanding_count == 0 || t->clear_restore_pending ||
+      atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire)) {
+    return;
+  }
+  le_prefault_shadow(e, channel, t->outstanding_slots[0], 1, 0, 0, 0);
+}
+
 /* One-time bookkeeping for an overdub punch-in (or arm) over existing content
  * (control thread): invalidates redo, cancels queued undo taps, and supplies
  * the audio thread's shadow slots for per-pass layer capture. No snapshot is
@@ -1988,6 +2021,7 @@ static void le_begin_punch_in(le_engine* engine, int32_t channel, int defer_shad
   le_clear_redo(t);
   t->queued_undo = 0;
   if (!defer_shadows) {
+    le_prefault_leftover_shadow(engine, channel);
     le_post_dub_shadows(engine, channel, le_punch_in_shadows(engine, t));
   }
 }
@@ -2103,6 +2137,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   }
   le_clear_redo(t);
   t->queued_undo = 0;
+  le_prefault_leftover_shadow(e, channel);
   for (int n = 0; n < missing; ++n) {
     const int slot = slots[n];
     for (int i = 0; i < t->undo_count; ++i) {
@@ -2825,7 +2860,14 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     }
     if (prearm) {
       fresh_shadow = le_prepare_image_capture(engine, channel, &zeroed_live);
-      if (fresh_shadow < 0) return LE_ERR_INVALID;
+      /* A Sync or Band take needs its shadow only for what is played past
+       * its length (SEG-276): without the memory for it, record all the
+       * same. */
+      if (fresh_shadow < 0 &&
+          (engine->rec_dub || !capture_has_master ||
+           le_effective_multiple(engine) > 0)) {
+        return LE_ERR_INVALID;
+      }
     }
   }
 

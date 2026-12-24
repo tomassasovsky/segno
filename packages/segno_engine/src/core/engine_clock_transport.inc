@@ -391,7 +391,7 @@ static int le_clock_captures_closed(le_engine* e) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
-        t->od_gain != 0.0f || t->seam_capture > 0 || t->fold_left > 0) {
+        t->od_gain != 0.0f || t->seam_capture > 0 || t->fold.left > 0) {
       return 0;
     }
   }

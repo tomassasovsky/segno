@@ -58,7 +58,11 @@ typedef enum le_perf_log_code {
                                * renderer can anchor the disarm image by take
                                * IDENTITY (#819) rather than the old "first END
                                * while content-free" ordinal proxy. `channel`
-                               * aliases the generic arm's arg_i. A take that
+                               * aliases the generic arm's arg_i. `lead`
+                               * and `start` (events.log version 29, SEG-276)
+                               * say where a take over a master began, which a
+                               * capture armed inside it has no 300 for; 0 for
+                               * a take that defined the loop. A take that
                                * captured nothing logs LE_PLOG_RECORD_ABORT
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
@@ -355,7 +359,7 @@ typedef struct le_log_command {
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
     struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
-    struct { int32_t channel, take_id; } take;
+    struct { int32_t channel, take_id, lead, start; } take; /* 301, SEG-276 */
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;
     struct {
