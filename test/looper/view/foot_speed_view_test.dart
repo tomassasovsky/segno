@@ -261,6 +261,9 @@ void main() {
         ],
       ),
     );
+    // Neither is centred: the names start where they did.
+    final hold = tester.getTopRight(find.text('HOLD')).dx;
+    expect(tester.getTopLeft(find.text('Redo')).dx, closeTo(hold + 12, 1));
     for (final name in ['Echo', 'Redo']) {
       final (fill, ink) = cardOf(tester, name);
       expect(fill, StagePalette.standard.cellDark, reason: name);

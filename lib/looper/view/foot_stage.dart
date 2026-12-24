@@ -48,6 +48,7 @@ class FootPedal {
     this.enabled = true,
     this.switched,
     this.captioned = false,
+    this.centred = false,
   });
 
   /// The pedal.
@@ -77,6 +78,10 @@ class FootPedal {
   /// Whether the strip writes the pedal's name over [press] when the two are
   /// the same word, so its card has two lines as its neighbours do.
   final bool captioned;
+
+  /// Whether [switched]'s name is in the middle of its card, as a plain
+  /// pedal's words are.
+  final bool centred;
 }
 
 /// What a pedal turns on and off (`FootFxStates`): its name, how it reads in
@@ -712,6 +717,7 @@ class FootTrackCard extends StatelessWidget {
             key: Key('foot_card_${pedal.button.name}'),
             colour: colour,
             height: cardHeight,
+            centred: pedal.centred,
           )
         else if (pedal.press.isNotEmpty)
           AnimatedContainer(
@@ -830,8 +836,8 @@ class _CardWords extends StatelessWidget {
 }
 
 /// A pedal's card when it turns something on and off (`FootFxStates`): the
-/// name at the start, On or Off at the end, or the name alone in the middle
-/// when it has no state in words. Filled in the pedal's colour when
+/// name at the start, On or Off at the end, or the name alone when it has no
+/// state in words. Filled in the pedal's colour when
 /// it is on and outlined in it when it is not. On Loop colours the cards stay
 /// dark, an off one outlined in a darker shade, except the choice in force
 /// (the name alone, not held): it still fills, as nothing else says it is on.
@@ -844,6 +850,7 @@ class FootSwitchedCard extends StatelessWidget {
     this.size = 32,
     this.radius = 14,
     this.label,
+    this.centred = false,
     super.key,
   });
 
@@ -865,6 +872,9 @@ class FootSwitchedCard extends StatelessWidget {
   /// The pedal's own name over the rest, as the strip's other pedals say it;
   /// null in a column, whose head names it.
   final String? label;
+
+  /// Whether the name is in the middle instead of at the start.
+  final bool centred;
 
   /// The widest the state is drawn, so a long one leaves the name its room.
   static const double _stateWidth = 150;
@@ -946,9 +956,7 @@ class FootSwitchedCard extends StatelessWidget {
                   Expanded(
                     child: _CardWords(
                       switched.name,
-                      align: switched.state.isEmpty
-                          ? TextAlign.center
-                          : TextAlign.start,
+                      align: centred ? TextAlign.center : TextAlign.start,
                       oneLine: label != null,
                       style: style,
                     ),
@@ -1160,6 +1168,7 @@ class FootStripCell extends StatelessWidget {
             size: 26,
             radius: 12,
             label: name,
+            centred: pedal.centred,
           )
         else
           AnimatedContainer(

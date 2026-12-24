@@ -755,6 +755,7 @@ void main() {
     'sources_empty',
     'sources_other_bank',
     'sources_length',
+    'sources_loop_colours',
     'sources_never_line_up',
     'sources_never_line_up_spanish',
     'sources_too_long',
@@ -768,6 +769,7 @@ void main() {
     'bouncing',
     'done',
     'undone',
+    'undone_loop_colours',
     'done_spanish',
   ]) {
     testWidgets('Foot Bounce $scene', (tester) async {
@@ -780,7 +782,8 @@ void main() {
                 ? (stored: 3, effective: 3)
                 : (stored: 0, effective: 0),
           );
-      final done = scene.startsWith('done') || scene == 'undone';
+      final undone = scene.startsWith('undone');
+      final done = scene.startsWith('done') || undone;
       seed(
         LooperState(
           status: const EngineStatus(
@@ -804,10 +807,7 @@ void main() {
                   ? TrackState.recording
                   : TrackState.playing,
             ),
-            if (done && scene != 'undone')
-              track(3)
-            else
-              const Track(channel: 3),
+            if (done && !undone) track(3) else const Track(channel: 3),
             track(4),
             for (final channel in [5, 6, 7]) Track(channel: channel),
           ],
@@ -819,7 +819,7 @@ void main() {
             const TrackLevels(peak: 0.5),
             const TrackLevels(peak: 0.3),
             const TrackLevels(peak: 0.6),
-            TrackLevels(peak: done && scene != 'undone' ? 0.55 : 0),
+            TrackLevels(peak: done && !undone ? 0.55 : 0),
             const TrackLevels(peak: 0.4),
           ],
         ),
@@ -879,6 +879,13 @@ void main() {
       );
       void press(PedalButton button) => control.activateFootBouncePedal(button);
 
+      if (scene.endsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       control.setMode(InteractionMode.bounce);
       if (scene != 'sources_empty') {
         press(PedalButton.track1);
@@ -912,7 +919,7 @@ void main() {
         await tester.pump();
         await tester.pump();
       }
-      if (scene == 'undone') {
+      if (undone) {
         when(() => repository.undoBounce(channel: 3))
             .thenAnswer((_) async => EngineResult.ok);
         press(PedalButton.undo);
