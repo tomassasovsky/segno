@@ -972,7 +972,10 @@ static int le_transport_edit_blocked(le_engine* e) {
   return 0;
 }
 
-static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
+/* Whether a count-in, a capture, an arm or a layer still in flight keeps the
+ * shared loop from being set again. Playing takes do not: the commands that
+ * re-clock stop them first. */
+static int le_reclock_blocked(le_engine* e) {
   if (e->count_in_total > 0) return 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -980,6 +983,11 @@ static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
     if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING ||
         t->pending_record || load_i32(&t->a_layer_in_flight)) return 1;
   }
+  return 0;
+}
+
+static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
+  if (le_reclock_blocked(e)) return 1;
   if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
     const int32_t primary = le_mode_base_channel(e, mode);
     if (primary >= 0) {
@@ -1026,6 +1034,10 @@ static void le_retimed_loop_set(le_engine* e, le_track* primary) {
   e->retime_frac = 0.0;
 }
 
+static void le_restore_musical_grid(le_engine* e, int32_t beats);
+static void le_rig_reclock(le_engine* e, int32_t m, int32_t beats,
+                           uint64_t frame);
+
 /* Lands a looper-mode switch (LE_CMD_SET_LOOPER_MODE) on a stopped rig,
  * re-clocking recorded takes for the target without touching their audio:
  *   - into SONG/FREE: every take runs its own clock at its unchanged length
@@ -1064,6 +1076,16 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     e->grid_prev_beat = -1;
     e->loop_viz_bucket = -1;
   }
+  le_rig_reclock(e, m, -1, frame);
+}
+
+/* Sets the clocks of a stopped rig again for its takes under mode [m], from
+ * le_mode_base_channel's take: the half of le_apply_mode_switch that a new
+ * timing track shares. `beats` is the grid the new loop holds, or -1 to read
+ * it from the tempo in force (sync_grid_to_loop). */
+static void le_rig_reclock(le_engine* e, int32_t m, int32_t beats,
+                           uint64_t frame) {
+  const int to_free = m == LE_LOOPER_MODE_FREE || m == LE_LOOPER_MODE_SONG;
   const int32_t primary = le_mode_base_channel(e, m);
   if (primary < 0) return; /* nothing recorded: nothing to re-clock */
   if (to_free) {
@@ -1076,6 +1098,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     }
     if (retimed) {
       le_retimed_loop_set(e, &e->tracks[primary]);
+      if (beats >= 0) le_restore_musical_grid(e, beats);
     } else {
       const int32_t base = load_i32(&e->tracks[primary].lanes[0].a_len);
       le_back_laps_move(e, e->clock.length, base); /* new out of Free, Song */
@@ -1084,7 +1107,11 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
       /* The shared grid follows the master, as it does at a defining
        * finalize: an existing tempo rounds the bar count, none derives
        * one. */
-      sync_grid_to_loop(e, base);
+      if (beats >= 0) {
+        le_restore_musical_grid(e, beats);
+      } else {
+        sync_grid_to_loop(e, base);
+      }
       le_tempo_latch(e);
     }
     e->loop_iteration = 0;
@@ -3828,6 +3855,60 @@ static void handle_stop(le_engine* e, int32_t ch, uint64_t frame) {
     /* Stopping an overdub ends its capture: land any deferred mute. */
     le_consume_pending_mutes(e, t, LE_TRACK_STOPPED, 1, frame);
   }
+}
+
+/* Stops every playing take, for a command that sets the clocks again. */
+static void le_stop_playing(le_engine* e, uint64_t frame) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_PLAYING ||
+        load_i32(&e->tracks[c].lanes[0].a_len) <= 0) continue;
+    le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = c});
+    handle_stop(e, c, frame);
+  }
+}
+
+/* LE_CMD_CROWN_PRIMARY. In Sync and Band a recorded track becomes the shared
+ * loop: every other take keeps its length and its place against it and is
+ * counted again as 1/2, 1, 2 or 4 of it, and the grid keeps its beats. Playing takes stop first and stay
+ * stopped. It changes nothing when le_timing_fits or le_reclock_blocked says
+ * no, as le_engine_timing_track_gate told the caller. In the other modes, and
+ * for a track with no take, only the designation moves. */
+static void le_crown_apply(le_engine* e, int32_t ch, uint64_t frame) {
+  if (!valid_channel(e, ch) || load_i32(&e->a_primary_track) == ch) return;
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  const int32_t state = load_i32(&e->tracks[ch].a_state);
+  if ((mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) ||
+      state == LE_TRACK_EMPTY) {
+    store_i32(&e->a_primary_track, ch);
+    return;
+  }
+  le_timing_take takes[LE_MAX_TRACKS];
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    takes[c] = (le_timing_take){load_i32(&t->lanes[0].a_len),
+                                le_track_lap(e, t), le_track_anchor(t)};
+  }
+  int32_t beats = 0;
+  if (le_reclock_blocked(e) ||
+      !le_timing_fits(mode, ch, takes, e->track_count,
+                      load_i32(&e->a_loop_beats), load_i32(&e->a_ts_num),
+                      &beats)) {
+    return;
+  }
+  le_song_cancel(e);
+  le_song_forget(e);
+  le_stop_playing(e, frame);
+  store_i32(&e->a_primary_track, ch);
+  /* The new loop starts where its take does: every other take is counted
+   * from there. */
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track_anchor_set(&e->tracks[c],
+                        le_timing_offset(&takes[ch], &takes[c]));
+  }
+  le_rig_reclock(e, mode, beats, frame);
+  /* A take recorded later in the same capture is phased on the new loop. */
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                      .arg_i = e->clock.length});
 }
 
 static void apply_command(le_engine* e, const le_command* cmd, uint64_t frame);
@@ -7311,13 +7392,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         if (changing) {
           le_song_cancel(e);
           le_song_forget(e);
-          for (int32_t c = 0; c < e->track_count; ++c) {
-            if (load_i32(&e->tracks[c].a_state) != LE_TRACK_PLAYING ||
-                load_i32(&e->tracks[c].lanes[0].a_len) <= 0) continue;
-            le_plog_push(e, frame,
-                         (le_command){.code = LE_CMD_STOP, .arg_i = c});
-            handle_stop(e, c, frame);
-          }
+          le_stop_playing(e, frame);
           le_apply_mode_switch(e, m, frame);
         }
         for (int32_t c = 0; c < count; ++c) {
@@ -7331,13 +7406,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       break;
     }
     /* ---- primary track (B3, D18; see LE_CMD_CROWN_PRIMARY's doc,
-     * segno_engine_api.h). Accepted in ANY mode — the crown is a persistent
-     * per-session designation, not gated by a pending mode switch or by mode
-     * itself; it simply has no effect outside Sync/Band
-     * (le_sync_quantize_active). Not perf-logged, for the same reason as
-     * LE_CMD_SET_LOOPER_MODE above. */
+     * segno_engine_api.h). Accepted in ANY mode; with a take in Sync/Band it
+     * also moves the shared loop (le_crown_apply). Not perf-logged itself,
+     * for the same reason as LE_CMD_SET_LOOPER_MODE above: the stops and the
+     * new loop length are. */
     case LE_CMD_CROWN_PRIMARY: {
-      if (valid_channel(e, cmd->arg_i)) store_i32(&e->a_primary_track, cmd->arg_i);
+      le_crown_apply(e, cmd->arg_i, frame);
       if (cmd->clock.sequence != 0) {
         atomic_store_explicit(&e->a_clock_commands_applied, cmd->clock.sequence,
                               memory_order_release);
@@ -9134,6 +9208,16 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       }
     }
     if (any_active) {
+      /* The clock goes on from where it was held, however long the hold was:
+       * a take recorded from here on is phased from this frame. The position
+       * is the top, or the phase of a first take that closed late after the
+       * rig was cleared during the hold. */
+      if (e->transport_held) {
+        le_plog_push(e, frame,
+                     (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                  .lock_log = {e->clock.length,
+                                               e->clock.position}});
+      }
       e->transport_held = 0; /* #262: transport is running; re-arm the hold edge */
       const int wrapped = le_loop_clock_tick(&e->clock);
       if (wrapped) {

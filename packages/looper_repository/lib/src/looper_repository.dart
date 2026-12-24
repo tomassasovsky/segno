@@ -11355,11 +11355,20 @@ class LooperRepository {
     return block;
   }
 
+  /// What [crownPrimary] would do with [channel] now: open, the reason
+  /// it is refused, or `playing`, the answer a "stop and switch" confirmation
+  /// stands for. A stopped engine holds no takes to measure: open.
+  LooperModeGate timingTrackGate({required int channel}) => _intendRunning
+      ? _engine.timingTrackGate(channel: channel).toRepo
+      : LooperModeGate.open;
+
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
-  /// Held until the next start when the engine is not running (see
-  /// [_pendingCrown]). There is no "un-crown" call: the engine crowns the
-  /// first completed take by itself and clears the crown when the session
-  /// empties, so moving it explicitly means crowning a different channel.
+  /// In Sync and Band its take becomes the shared loop: the playing tracks
+  /// stop, and no recording changes. Held until the next start when the
+  /// engine is not running (see [_pendingCrown]). There is no "un-crown"
+  /// call: the engine crowns the first completed take by itself and clears
+  /// the crown when the session empties, so moving it explicitly means
+  /// crowning a different channel.
   EngineResult crownPrimary({required int channel}) {
     if (!_intendRunning) {
       _pendingCrown = channel;

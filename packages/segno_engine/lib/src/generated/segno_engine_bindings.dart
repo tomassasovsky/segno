@@ -650,9 +650,13 @@ external int le_engine_configure(
 external ffi.Pointer<le_engine> le_engine_create();
 
 /// Crowns [channel] the primary track — the explicit timing handoff (D18).
-/// Rejects only an out-of-range channel; accepted in every looper mode (the
-/// crown persists regardless of mode) though it only gates timing in
-/// Sync/Band. There is no "un-crown" call: the engine crowns the first
+/// Accepted in every looper mode (the crown persists regardless of mode)
+/// though it only gates timing in Sync/Band. There, a track with a take
+/// becomes the shared loop: every playing track is stopped and stays stopped,
+/// the other takes keep their audio and length and are counted as 1/2, 1, 2 or
+/// 4 of it, and the tempo stays. LE_ERR_INVALID, changing nothing, for an
+/// out-of-range channel and while the gate above reads CAPTURING, QUEUED or
+/// SPANS. There is no "un-crown" call: the engine crowns the first
 /// completed take on its own and clears the crown when the session empties
 /// (LE_CMD_CROWN_PRIMARY's doc).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
@@ -3576,6 +3580,19 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// ignored entirely while the tempo is locked.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_tap_tempo(ffi.Pointer<le_engine> engine);
+
+/// What le_engine_crown_primary would do with [channel] right now: one of
+/// le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
+/// LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
+/// 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+/// one holds a fraction of a bar.
+/// PLAYING is what a "stop and switch" confirmation stands for. OPEN for
+/// today's timing track, for a track with no take, and outside Sync/Band.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_timing_track_gate(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
 
 /// Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
 /// the opposite target on the callback, with a 0.5..30 second full traversal.

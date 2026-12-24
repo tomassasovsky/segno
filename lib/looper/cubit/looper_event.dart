@@ -328,14 +328,6 @@ final class LooperCutSoundPressed extends LooperEvent {
   const new();
 }
 
-/// [channel] was crowned the primary track (Sync/Band, D18;
-/// `crownPrimary` — D20). No "un-crown" event exists — the only way to move
-/// the crown is to crown a different channel.
-final class LooperCrownPrimaryPressed extends LooperChannelEvent {
-  /// Creates a [LooperCrownPrimaryPressed].
-  const new(super.channel);
-}
-
 /// Base for events targeting one [lane] of a track [channel].
 sealed class LooperLaneEvent extends LooperChannelEvent {
   const new(super.channel, this.lane);
