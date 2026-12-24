@@ -103,13 +103,26 @@ void main() {
     expect(find.text('Layer 3'), findsOneWidget);
     expect(find.text('Peels next'), findsOneWidget);
     expect(find.text('Original'), findsNWidgets(3));
-    expect(find.text('Undo in Tracks brings it back.'), findsOneWidget);
+    expect(find.text('Undo brings it back.'), findsOneWidget);
     expect(find.text('Original only: nothing to peel.'), findsOneWidget);
     expect(
       find.text('Overdubbing now. Peel works once the overdub ends.'),
       findsOneWidget,
     );
     expect(find.text('Exit'), findsNothing);
+  });
+
+  testWidgets('a track whose last overdub was peeled says Undo brings it '
+      'back', (tester) async {
+    given(
+      const ControlState(
+        mode: InteractionMode.peel,
+        footPeeled: [(channel: 1, seq: 0)],
+      ),
+    );
+    await pump(tester);
+    expect(find.text('Undo brings it back.'), findsNWidgets(2));
+    expect(find.text('Original only: nothing to peel.'), findsNothing);
   });
 
   testWidgets('only a peelable track admits a contact', (tester) async {

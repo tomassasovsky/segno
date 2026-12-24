@@ -17,6 +17,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -90,7 +91,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
-    when(session.save).thenAnswer((_) async {});
+    when(session.saveKeepingAudio).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -168,6 +169,7 @@ void main() {
             BlocProvider<StorageCubit>.value(
               value: storageCubit ?? mockStorageCubit(),
             ),
+            BlocProvider<NoticesCubit>.value(value: notices),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider<FxPresetsCubit>.value(value: presets ??= _presets()),
           ],
@@ -245,6 +247,46 @@ void main() {
       await shot(name);
     }, skip: !rendersScreenshots);
   }
+
+  testWidgets('Backed up, with the changes saved apart', (tester) async {
+    const apart = (session: 'Evening loop', changes: 'New session 5');
+    when(session.saveKeepingAudio).thenAnswer((_) async {
+      sessionStates.add(
+        SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          currentSessionId: 's-new',
+          currentSessionName: 'New session 5',
+          savedApart: apart,
+          sessions: [
+            SessionSummary(
+              id: 's-new',
+              name: 'New session 5',
+              modifiedAt: DateTime(2026, 9, 7, 11),
+            ),
+            _current,
+          ],
+        ),
+      );
+    });
+    await openLibrary(tester);
+    await more(tester, 'backUp');
+    await tester.pump(const Duration(milliseconds: 500));
+    notices.show(
+      sessionKeptApartNotice(
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          savedApart: apart,
+        ),
+      )!,
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shot('kept_apart');
+    await tester.pump(const Duration(seconds: 30));
+  }, skip: !rendersScreenshots);
 
   testWidgets('The Backups page (LibBackups)', (tester) async {
     // Made in the test's own zone, so its writes run on the test's clock.

@@ -385,7 +385,7 @@ static void test_clock_follow_loss_and_stop(void) {
       cf_feed(&f, 120.0, last + 1000000000ull, CF_ACQ_PULSES, &ev);
   CHECK((ev & LE_CLOCK_EVENT_SYNCED) && f.state == LE_CLOCK_FOLLOW_SYNCED);
   /* Silence after a Stop is Waiting, not loss. */
-  le_clock_follow_transport(&f, 0xFC);
+  le_clock_follow_transport(&f, 0xFC, 0u);
   CHECK(le_clock_follow_check(&f, again + 300000000ull) ==
         LE_CLOCK_EVENT_WAITING);
   CHECK(f.state == LE_CLOCK_FOLLOW_WAITING);
@@ -395,7 +395,7 @@ static void test_clock_follow_loss_and_stop(void) {
   /* A Start clears it; the device going away while Synced is Lost at once,
    * and a second close (or a rebind) leaves it Lost with the tempo kept
    * (PR #1259 review M2: a loss is never turned into Waiting). */
-  le_clock_follow_transport(&f, 0xFA);
+  le_clock_follow_transport(&f, 0xFA, 0u);
   cf_feed(&f, 120.0, again + 1000000000ull, CF_ACQ_PULSES, NULL);
   CHECK(f.state == LE_CLOCK_FOLLOW_SYNCED);
   CHECK(le_clock_follow_lost(&f) == LE_CLOCK_EVENT_LOST);
@@ -428,7 +428,7 @@ static void test_clock_follow_deadline_regardless_of_blocks(void) {
   /* After a Stop the same silence is Waiting. */
   le_clock_follow_reset(&f, 4);
   const uint64_t last3 = cf_feed(&f, 120.0, 0u, 48, NULL);
-  le_clock_follow_transport(&f, 0xFC);
+  le_clock_follow_transport(&f, 0xFC, 0u);
   CHECK(le_clock_follow_pulse(&f, last3 + 251000000ull) ==
         LE_CLOCK_EVENT_WAITING);
 }
