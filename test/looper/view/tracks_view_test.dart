@@ -4620,6 +4620,22 @@ void main() {
       });
     }
 
+    testWidgets("a scaled band keeps a message's line on its edge (SEG-274)", (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester, size: const Size(1024, 600));
+      notices.show(Notice(id: 'saved', title: (_) => 'Saved'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+      final line = tester.getRect(
+        find.byKey(const Key('notice_bar_time_left')),
+      );
+      expect(line.bottom, moreOrLessEquals(band.bottom, epsilon: 0.5));
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));
