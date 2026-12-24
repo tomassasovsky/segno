@@ -225,7 +225,7 @@ class _Column extends StatelessWidget {
           title.toUpperCase(),
           size: 18,
           weight: FontWeight.w800,
-          color: context.stagePalette.keyLabel,
+          color: context.stagePalette.faintText,
           spacing: 1.6,
           height: 1.1,
         ),
@@ -432,7 +432,7 @@ class _SoundDetail extends StatelessWidget {
           BoardText(
             l10n.instrumentsPlayToHear,
             size: 20,
-            color: context.stagePalette.keyLabel,
+            color: context.stagePalette.faintText,
             maxLines: 2,
           ),
         ],
