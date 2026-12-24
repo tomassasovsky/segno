@@ -28,11 +28,11 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
+class _MockLooperRepository extends Mock implements LooperRepository;
+
 class _MockSessionRepository extends Mock implements SessionRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
-
-class _MockLooperRepository extends Mock implements LooperRepository;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -75,8 +75,6 @@ void main() {
     Directory('${temp.path}/usb').createSync();
     drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     sessionStates = StreamController<SessionState>.broadcast();
-    looperRepository = _MockLooperRepository();
-    when(() => looperRepository.holdsBounce).thenReturn(false);
     session = _MockSessionCubit();
     whenListen(
       session,
@@ -108,6 +106,8 @@ void main() {
       const SessionSummary(id: 's-other', name: 'Acoustic set'),
     ]);
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
+    looperRepository = _MockLooperRepository();
+    when(() => looperRepository.holdsBounce).thenReturn(false);
     pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
   });

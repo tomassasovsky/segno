@@ -5022,7 +5022,8 @@ class ControlCubit({
       on: on,
       sounds:
           _looper.bindingLit(target!)! &&
-          _looper.chainEnabledAt(target.address)!,
+          _looper.chainEnabledAt(target.address)! &&
+          !_looper.fxChainHeld(target.address),
     );
   }
 

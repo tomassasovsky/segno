@@ -53,7 +53,8 @@ class StagePanelOutputs extends StatelessWidget {
               Row(
                 spacing: 12,
                 children: [
-                  for (final (:bus, :name) in outputs.skip(from).take(_perRow))
+                  for (final (:bus, :name, here: _)
+                      in outputs.skip(from).take(_perRow))
                     Expanded(
                       child: _Output(
                         key: Key('stage_panel_output_$bus'),
