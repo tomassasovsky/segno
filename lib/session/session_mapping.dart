@@ -120,6 +120,7 @@ SessionSettings settingsFromLooper(
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
+  Map<int, String> trackNames = const {},
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -183,6 +184,7 @@ SessionSettings settingsFromLooper(
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }
 

@@ -503,6 +503,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
       ]);
       expect(bundle.heardStems, isEmpty);
@@ -525,6 +526,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
       ]);
       expect(bundle.session.instruments, const SessionInstruments());
@@ -533,11 +535,12 @@ void main() {
         'tombstones': <Object>[],
       });
       // Nothing else changed: the converted manifest is the original with
-      // the new version and the new field, and without the pedal map
+      // the new version and the new fields, and without the pedal map
       // (SEG-197).
       expect(
         {...conversion.manifest}
           ..remove('instruments')
+          ..remove('trackNames')
           ..remove('trackMonitorThrough'),
         {...original, 'version': Session.formatVersion}
           ..remove('pedalBindings'),
@@ -546,7 +549,11 @@ void main() {
       // apart from the version, the new fields, Later
       // tracks, which is no longer read (SEG-200), and the pedal map.
       expect(
-        jsonEncode(bundle.session.toJson()..remove('trackMonitorThrough')),
+        jsonEncode(
+          bundle.session.toJson()
+            ..remove('trackNames')
+            ..remove('trackMonitorThrough'),
+        ),
         jsonEncode(
           {
               ...original,
@@ -593,6 +600,7 @@ void main() {
         'inputSetup.pan: dropped those on an instrument source',
         'laneInputs: dropped routes from an instrument source',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
       ]);
       final session = bundle.session;
@@ -630,9 +638,14 @@ void main() {
       // It writes back byte for byte what schema 20 wrote, but the version,
       // the button notes schema 22 added (#1197), Later tracks, which is no
       // longer read (SEG-200), the pedal map schema 23 dropped (SEG-197) and
-      // the setting schema 25 added (SEG-125).
+      // the track names schema 24 added (SEG-252) and the setting schema 25
+      // added (SEG-125).
       expect(
-        jsonEncode(bundle.session.toJson()..remove('trackMonitorThrough')),
+        jsonEncode(
+          bundle.session.toJson()
+            ..remove('trackNames')
+            ..remove('trackMonitorThrough'),
+        ),
         jsonEncode(withButtonNotes(original)..remove('defaultMultiple')),
       );
     });
@@ -647,7 +660,9 @@ void main() {
       );
       expect(conversion!.fromVersion, 21);
       expect(
-        {...conversion.manifest}..remove('trackMonitorThrough'),
+        {...conversion.manifest}
+          ..remove('trackNames')
+          ..remove('trackMonitorThrough'),
         withButtonNotes(original),
       );
       expect(conversion.changes, isEmpty);
@@ -655,6 +670,7 @@ void main() {
         for (var slot = 0; slot < 3; slot++)
           'instruments[$slot].buttonNotes: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
@@ -675,23 +691,54 @@ void main() {
         conversion.manifest,
         <String, dynamic>{...original}
           ..remove('pedalBindings')
+          ..['trackNames'] = <String, dynamic>{}
           ..['trackMonitorThrough'] = <String, dynamic>{}
           ..['version'] = Session.formatVersion,
       );
       expect(conversion.changes, isEmpty);
       expect(conversion.notes, [
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
     });
 
-    test("schema 23 opens with no track's effects heard on its inputs "
-        '(SEG-125)', () async {
+    test("schema 23 opens with the console's track names, and is otherwise "
+        'what the same rig saved with them reads as (SEG-252)', () async {
       final dir = copyFixture('v23_console_pedals');
       final original = manifestOf(dir);
-      final (:bundle, :conversion) = await repo().open(dir);
+      const names = {0: 'Guitar', 4: 'Coro 2'};
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => const SessionSettings(trackNames: names),
+      );
       expect(conversion!.fromVersion, 23);
+      expect(conversion.manifest, <String, dynamic>{
+        ...original,
+        'trackNames': {'0': 'Guitar', '4': 'Coro 2'},
+        'trackMonitorThrough': <String, dynamic>{},
+        'version': Session.formatVersion,
+      });
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, [
+        'trackNames: taken from the live setting',
+        'trackMonitorThrough: defaulted',
+      ]);
+      expect(bundle.session.trackNames, names);
+      final current = await repo().read(copyFixture('v24_track_names'));
+      expect(bundle.session, current.session);
+    });
+
+    test("schema 24 opens with its own names, and no track's effects heard on "
+        'its inputs (SEG-125)', () async {
+      final dir = copyFixture('v24_track_names');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => const SessionSettings(trackNames: {1: 'Console'}),
+      );
+      expect(conversion!.fromVersion, 24);
       expect(conversion.manifest, <String, dynamic>{
         ...original,
         'trackMonitorThrough': <String, dynamic>{},
@@ -699,6 +746,7 @@ void main() {
       });
       expect(conversion.changes, isEmpty);
       expect(conversion.notes, ['trackMonitorThrough: defaulted']);
+      expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
       // Everything else is what the same rig saved with the setting reads as.
       final current = manifestOf(copyFixture('v25_monitor_through'));
@@ -734,6 +782,7 @@ void main() {
         [for (final pcm in bundle.laneStems[(4, 0)]!) pcm.length],
         [2400, 4800, 2400],
       );
+      expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       // The backing setup and the click pan (#1200).
       expect(bundle.session.backing.endMode, BackingEnd.next);
       expect(bundle.session.backing.prepared, hasLength(2));
@@ -820,6 +869,9 @@ void main() {
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
+        (m) => m.remove('trackNames'),
+        (m) => m['trackNames'] = {'8': 'Out of range'},
+        (m) => m['trackNames'] = {'0': 1},
         (m) => m.remove('trackMonitorThrough'),
       ]) {
         final manifest = manifestOf(copyFixture('v25_monitor_through'));

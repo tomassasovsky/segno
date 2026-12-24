@@ -13,7 +13,6 @@ void main() {
       expect(client.isSupported, isFalse);
       expect((await client.storage()).known, isFalse);
       expect(await client.facts(), unknownFacts);
-      expect(await client.removeCaptures(30), 0);
       expect(await client.retiredBluetoothPairings(), 0);
     });
   });
@@ -54,32 +53,20 @@ void main() {
       });
     });
 
-    test(
-      'deleting captures changes the figures the next read reports',
-      () async {
-        final client = FakeConsoleFactsClient(latency: Duration.zero);
-        final before = await client.storage();
-
-        final removed = await client.removeCaptures(30);
-        expect(removed, greaterThan(0));
-
-        final after = await client.storage();
-        expect(after.captureBytes, lessThan(before.captureBytes));
-        expect(after.freeBytes, greaterThan(before.freeBytes));
-      },
-    );
-
-    test('a second delete has nothing left to take', () async {
-      final client = FakeConsoleFactsClient(latency: Duration.zero);
-      await client.removeCaptures(30);
-      expect(await client.removeCaptures(30), 0);
-    });
-
     test('it answers with the rig the mockups draw', () async {
       final facts = await FakeConsoleFactsClient(latency: Duration.zero)
           .facts();
       expect(facts.serial, 'VMP-16-0042');
       expect(facts.name, 'VAMP 16');
+    });
+
+    test('it answers with the pairings it was given', () async {
+      final client = FakeConsoleFactsClient(
+        latency: Duration.zero,
+        bluetoothPairings: 2,
+      );
+      expect(client.isSupported, isTrue);
+      expect(await client.retiredBluetoothPairings(), 2);
     });
   });
 
@@ -208,12 +195,6 @@ void main() {
 
       expect(usage.known, isFalse);
     });
-
-    test('retention stays unanswered', () async {
-      final client = build();
-      expect(client.isSupported, isTrue);
-      expect(await client.removeCaptures(30), 0);
-    });
   });
 
   group('LocalConsoleFactsClient.facts', () {
@@ -249,6 +230,8 @@ void main() {
         write('$kDrmPath/card1-HDMI-A-1/edid', edidNamed('LG ULTRAFINE'));
         // A connector with nothing plugged in has an empty EDID.
         write('$kDrmPath/card1-DSI-1/edid', <int>[]);
+        // One the kernel gives no EDID file for is passed over.
+        write('$kDrmPath/card1-Writeback-1/status', 'unknown');
         write('$kDrmPath/card1/dev', '226:1');
         write(kConsoleBoardRecordPath, 'firmware=1.4 protocol=3\n');
 

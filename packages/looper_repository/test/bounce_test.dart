@@ -204,10 +204,55 @@ void main() {
     await pumpEventQueue();
     expect(engine.bounceRecoveries, isEmpty);
     expect(refusals.single.result, EngineResult.tracksChanged);
-    expect(
-      repo.bounceStep(channel: 2, redo: false),
-      const BounceStep(destination: 2, sources: {0}, ready: false),
-    );
+  });
+
+  test('the newest Bounce blocks the ones before it', () async {
+    final refusals = <RecoveryRefusal>[];
+    final sub = repo.recoveryRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    BounceGroup group(int to) =>
+        BounceGroup(destination: to, sources: const {}, whole: true);
+    await bounce(keep: true);
+    await bounce(to: 3, keep: true);
+    engine.bounceGroups[(2, redo: false)] = group(2);
+    // An overdub sits on the newest one.
+    expect(repo.latestBounce(redo: false)!.bounce.destination, 3);
+    expect(repo.latestBounce(redo: false)!.ready, isFalse);
+    expect(await repo.undoBounce(channel: 3), EngineResult.tracksChanged);
+    await pumpEventQueue();
+    expect(refusals, hasLength(1));
+
+    final newest = repo.latestBounce(redo: false)!.bounce;
+    expect(repo.bounceInPlace(newest), isTrue);
+    engine.bounceGroups[(3, redo: false)] = group(3);
+    expect(await repo.undoBounce(channel: 3), EngineResult.ok);
+    expect(repo.latestBounce(redo: false)!.bounce.destination, 2);
+    engine.bounceGroups[(3, redo: true)] = group(3);
+    expect(repo.latestBounce(redo: true)!.bounce.destination, 3);
+    expect(repo.bounceInPlace(newest), isFalse);
+    // A newer edit ended the Redo.
+    engine.bounceGroups.remove((3, redo: true));
+    expect(repo.latestBounce(redo: true), isNull);
+  });
+
+  test('a new recording on its track forgets the Bounce', () async {
+    final sub = repo.looperState.listen((_) {});
+    addTearDown(sub.cancel);
+    await bounce(keep: true);
+    ticker.add(null); // The track reads empty, as after a Clear.
+    expect(repo.latestBounce(redo: false), isNotNull);
+    expect(repo.holdsBounce, isTrue);
+    engine.nextSnapshot = _rig({0, 1, 2});
+    ticker.add(null);
+    expect(repo.latestBounce(redo: false), isNull);
+    expect(repo.holdsBounce, isFalse);
+  });
+
+  test('a result longer than a track can be is refused at once', () {
+    repo.measureBounce(render);
+    expect(engine.renderRequests.last.maxFrames, 60 * 48000);
+    repo.bounce(render, destination: 2, keepSources: true).run!.cancel();
+    expect(engine.renderRequests.last.maxFrames, 60 * 48000);
   });
 
   test('a refused Bounce changes nothing', () async {
@@ -244,6 +289,24 @@ void main() {
     ];
     expect((await run.outcome).cancelled, isTrue);
     expect(engine.bounces, isEmpty);
+  });
+
+  test('cancelling while it waits in the engine takes it back', () async {
+    engine.withholdReceipts = true;
+    final run = repo.bounce(render, destination: 2, keepSources: false).run!;
+    while (engine.bounces.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    run.cancel();
+    expect(engine.withdrawals, [2]);
+    engine.answerWithheld();
+    expect((await run.outcome).cancelled, isTrue);
+    expect(repo.laneCount(2), 1);
+    expect(repo.bounceRevision, 0);
+    // One that has ended leaves the next one alone.
+    engine.withholdReceipts = false;
+    run.cancel();
+    expect(engine.withdrawals, [2]);
   });
 
   test('a Record press while it goes in is refused, not retried', () async {
@@ -484,6 +547,30 @@ void main() {
     expect(repo.laneEffects(2, 0), isEmpty);
     expect(repo.record(channel: 2), EngineResult.ok);
   });
+
+  for (final restoresClear in [true, false]) {
+    final undone = restoresClear ? 'that clear' : 'the Bounce';
+    test('after a later clear elsewhere, an Undo with restoresClear '
+        '$restoresClear takes back $undone', () async {
+      await bounce();
+      engine
+        ..bounceGroups[(2, redo: false)] = const BounceGroup(
+          destination: 2,
+          sources: {0, 1},
+          whole: true,
+        )
+        ..undoRestoresClearChannels = {5};
+      expect(repo.clear(channel: 5), EngineResult.ok);
+      await repo.settleFxRecipes();
+      expect(
+        repo.undo(channel: 2, restoresClear: restoresClear),
+        EngineResult.ok,
+      );
+      await pumpEventQueue();
+      expect(engine.undoChannels, restoresClear ? [5] : isEmpty);
+      expect(engine.bounceRecoveries, hasLength(restoresClear ? 0 : 1));
+    });
+  }
 
   test('a session load does not wait for an engine that is gone', () {
     fakeAsync((clock) {

@@ -92,9 +92,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
-  // 24 is the tracks' names (SEG-252, #2235), whose step replaces this one.
-  // Schema 25 must not ship first: a session it wrote would have no names.
-  23: _keep,
+  23: _addTrackNames,
   24: _addMonitorThrough,
 };
 
@@ -578,7 +576,13 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
   }
 }
 
-void _keep(Map<String, dynamic> m, SessionMigrationContext c) {}
+/// 23 → 24: a session carries its tracks' names (SEG-252). Before, the names
+/// were the console's, so a session opens with those.
+void _addTrackNames(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackNames', {
+      for (final MapEntry(:key, :value) in c.live.trackNames.entries)
+        '$key': value,
+    }, live: true);
 
 /// 24 → 25: when each track's effects are heard on the inputs it records
 /// (SEG-125). They never were before, so every track is off.

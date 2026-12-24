@@ -34,6 +34,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -139,6 +140,7 @@ class AppRuntime {
       storage: storage,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
+      pedalResume: pedal.resume,
       powerOff: updates.powerOff,
       reboot: updates.reboot,
       // RAUC's own state, asked again before the goodbye face (#1498).
@@ -188,12 +190,9 @@ class AppRuntime {
       // The session commands a control can be assigned, the Sessions face,
       // each session load and the release of held momentaries.
       sessions: sessions.controls,
-      // A pedal or MIDI arm records the same rig and names as the toolbar's.
-      currentChains: currentChains,
-      currentNames: currentNames,
     );
-    // Loaded on its own, as the widget tree used to: a name that cannot be
-    // read must not hold up the session baseline in [start].
+    // Loaded on its own. The session baseline in [start] waits for the names;
+    // ones that cannot be read leave it without one.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
     // Created with the runtime, so it listens before the engine reports the
@@ -223,9 +222,17 @@ class AppRuntime {
           settings: backingSettings,
         ),
         instruments: this.instruments,
+        trackNames: SessionTrackNamesPort(
+          settle: tracks.settle,
+          holdRenames: tracks.holdRenames,
+          current: () => tracks.state.given,
+          loadConsole: () =>
+              settings.loadConsoleTrackNames(tracks.state.names.length),
+          install: tracks.install,
+          save: tracks.save,
+        ),
       ),
       controls: sessions.controls,
-      renameTracks: tracks.renameAll,
       guards: guards,
     );
     backingView = BackingCubit(player: backingPlayer);
@@ -279,20 +286,19 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
-  /// The track names and stage view. Owned here rather than by the widget
-  /// tree because a New session template writes track names (#1513).
+  /// The track names. Owned here rather than by the widget tree because a
+  /// session saves and brings them (SEG-252).
   late final TracksCubit tracks;
 
   /// What the player calls each hardware input. Owned here, beside [tracks],
   /// because a take's arm records both (#1799).
   late final InputsCubit inputs;
 
-  /// The rig's effect chains, as a take's arm records them: one source for
-  /// the toolbar's arm and the pedal's (#375).
+  /// The rig's effect chains, as a take's arm records them (#375).
   PerformanceChains currentChains() => performanceChainsFromLooper(_looper);
 
   /// What the player calls each track and input, as a take's arm records
-  /// them: one source for the toolbar's arm and the pedal's (#1799).
+  /// them (#1799).
   PerformanceNames currentNames() =>
       performanceNames(tracks: tracks.state.names, inputs: inputs.state.names);
   late final PowerCubit power;
