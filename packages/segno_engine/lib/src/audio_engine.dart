@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
@@ -654,11 +655,16 @@ abstract interface class EngineRouting {
   /// `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   EngineResult setLaneVolume(double volume, {int channel = 0, int lane = 0});
 
-  /// Mutes or unmutes lane [lane] of track [channel].
+  /// Mutes or unmutes lane [lane] of track [channel]. [byStop] marks the mute
+  /// as the one Stop in Record mode sends: it silences the loop, and an input
+  /// heard through the track's effects
+  /// ([EffectsControl.setTrackMonitorThrough]) goes on being heard. A lane
+  /// that is muted already does not take the mark.
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   });
 
   /// Sets lane [lane] of track [channel]'s pan: `-1` is hard left, `1` hard
@@ -1332,6 +1338,18 @@ abstract interface class EffectsControl {
     required int channel,
     required bool enabled,
   });
+
+  /// Sets when the inputs track [channel] records are heard through its own
+  /// effect chain (SEG-125). Recordings do not change. A direct store, reset
+  /// to [MonitorThrough.off] by a (re)start.
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  });
+
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
+  EngineResult setArmedTrack(int? channel);
 }
 
 /// Per-input live monitoring: a single chain per hardware input — enable plus
@@ -1344,6 +1362,15 @@ abstract interface class MonitorControl {
   /// and is independent of any track's record/playback state; a loopback-
   /// excluded input is never monitored.
   EngineResult setMonitorInputEnabled({
+    required int input,
+    required bool enabled,
+  });
+
+  /// Tells the engine that [input] is monitored only while a track records it.
+  /// It matters only for an input that a track with a [MonitorThrough] setting
+  /// records: the engine then opens and closes it itself, instead of following
+  /// [setMonitorInputEnabled]. A direct store, reset by a (re)start.
+  EngineResult setMonitorWhileRecording({
     required int input,
     required bool enabled,
   });
@@ -1473,6 +1500,15 @@ abstract interface class SessionIo {
   /// by the snapshot's `undoDepth`, which reads 0 while a Clear restore is in
   /// flight. [TrackHistory.none] for an out-of-range [channel]. Read-only.
   TrackHistory exportHistory(int channel);
+
+  /// The content key of each of track [channel]'s images, in the ordinal
+  /// order [exportLayer] reads them. A key names one content of the track for
+  /// the engine's lifetime: Undo, Redo, Peel, a length edit and a Clear taken
+  /// back all keep it, and audio recorded later never has a key seen before.
+  /// So a key that is gone names audio the track no longer holds. Read it for
+  /// a settled track only; it copies no audio. Empty for an out-of-range
+  /// [channel].
+  List<int> exportImageKeys(int channel);
 
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either
@@ -1886,6 +1922,30 @@ abstract interface class EngineSelectedRender {
 
   /// Cancels and releases [job]. A file job leaves no partial file.
   EngineResult cancelRender(int job);
+
+  /// Puts a finished memory render on one track. Admission is
+  /// [EngineResult.ok] with the request to read back, or a refusal that
+  /// changed nothing: [EngineResult.notReady] (a track is busy),
+  /// [EngineResult.tracksChanged] (a source changed since the render),
+  /// [EngineResult.modeMismatch], [EngineResult.capacity] or
+  /// [EngineResult.invalid]. A callback refusal changes nothing either.
+  RequestAdmission bounce(BounceRequest request);
+
+  /// Undoes or redoes a whole Bounce, its cleared sources included.
+  /// [EngineResult.invalid] when no Bounce is the next step on its
+  /// destination, [EngineResult.tracksChanged] when a newer edit on one of
+  /// its tracks comes first; the other refusals are [bounce]'s.
+  RequestAdmission recoverBounce(BounceRecovery request);
+
+  /// The Bounce that owns [channel]'s next Undo step (or Redo step, with
+  /// [redo]), or `null` when that step is an ordinary one.
+  BounceGroup? bounceGroup({required int channel, required bool redo});
+
+  /// Asks the Bounce, or the Undo or Redo of one, still on its way to track
+  /// [channel] to end without changing any track. Its receipt then reads
+  /// [EngineResult.tracksChanged], or `ok` when it had already gone in.
+  /// [EngineResult.invalid] when none is on its way.
+  EngineResult withdrawBounce({required int channel});
 }
 
 /// Instrument slots (#1197): up to [kMaxInstruments] synthesized mono

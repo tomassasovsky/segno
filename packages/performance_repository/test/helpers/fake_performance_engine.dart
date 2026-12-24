@@ -17,6 +17,7 @@ class _FakeLane {
 }
 
 class _FakeTrack {
+  bool layerInFlight = false;
   TrackState state = TrackState.empty;
   double volume = 1;
   bool muted = false;
@@ -143,6 +144,10 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
       ..lengthFrames = pcm.length;
   }
 
+  /// Whether an overdub of [channel] is still being finished.
+  void setLayerInFlight(int channel, {required bool inFlight}) =>
+      _tracks[channel].layerInFlight = inFlight;
+
   /// Marks track [channel] as mid-capture (no stable PCM), ensuring it has
   /// [lanes] active lanes, by putting the whole track in [state] — either
   /// [TrackState.overdubbing] (the default) or [TrackState.recording]. The
@@ -222,6 +227,7 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
       for (final t in _tracks)
         TrackSnapshot(
           state: t.state,
+          layerInFlight: t.layerInFlight,
           volume: t.volume,
           muted: t.muted,
           solo: t.solo,
@@ -310,6 +316,9 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
+
+  @override
+  List<int> exportImageKeys(int channel) => const [];
 
   @override
   EngineResult finalizeHistory(
@@ -450,6 +459,20 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
 
   // ---- unused by PerformanceRepository: inert defaults ----
   @override
@@ -639,6 +662,7 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => EngineResult.ok;
   @override
   EngineResult setLanePan({
@@ -938,6 +962,18 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult setTrackFxChainEnabled({
     required int channel,
+    required bool enabled,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setArmedTrack(int? channel) => EngineResult.ok;
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
     required bool enabled,
   }) => EngineResult.ok;
   @override

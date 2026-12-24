@@ -610,10 +610,25 @@ void main() {
   });
 
   group('track names', () {
-    test('round-trips a saved name', () async {
-      await repository.saveTrackName(2, 'VOX');
-      expect(await repository.loadTrackName(2), 'VOX');
-      expect(await repository.loadTrackName(0), isNull);
+    test('are null until written, then come back whole', () async {
+      expect(await repository.loadTrackNames(), isNull);
+      await repository.saveTrackNames({2: 'VOX', 0: 'Bass'});
+      expect(await repository.loadTrackNames(), {2: 'VOX', 0: 'Bass'});
+      await repository.saveTrackNames(const {});
+      expect(await repository.loadTrackNames(), isEmpty);
+    });
+
+    test('that cannot be read as names are as good as none', () async {
+      await store.setString('track_names', '[1]');
+      expect(await repository.loadTrackNames(), isNull);
+    });
+
+    test("the console's names from before sessions carried them are read and "
+        'never written (SEG-252)', () async {
+      await store.setString('track_name.1', 'GUITAR');
+      await store.setString('track_name.3', '');
+      await repository.saveTrackNames({1: 'VOX'});
+      expect(await repository.loadConsoleTrackNames(8), {1: 'GUITAR'});
     });
   });
 
@@ -675,12 +690,12 @@ void main() {
 
     test('a name is kept per SOCKET, independent of the track keys', () async {
       await repository.saveInputName(device: 'Scarlett', input: 0, name: 'mic');
-      await repository.saveTrackName(0, 'DRUMS');
+      await repository.saveTrackNames({0: 'DRUMS'});
       expect(
         await repository.loadInputName(device: 'Scarlett', input: 0),
         'mic',
       );
-      expect(await repository.loadTrackName(0), 'DRUMS');
+      expect(await repository.loadTrackNames(), {0: 'DRUMS'});
     });
   });
 
@@ -831,6 +846,19 @@ void main() {
       await repository.clearTrackFxChain(2);
       expect(await repository.loadTrackFxChain(2), isNull);
     });
+  });
+
+  test("when a track's effects are heard on its inputs is unset at first, "
+      'round-trips per track and clears with null (SEG-125)', () async {
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    await repository.saveTrackMonitorThrough(1, 'armed');
+    await repository.saveTrackMonitorThrough(2, 'recording');
+    expect(await repository.loadTrackMonitorThrough(1), 'armed');
+
+    await repository.saveTrackMonitorThrough(1, null);
+
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    expect(await repository.loadTrackMonitorThrough(2), 'recording');
   });
 
   group('monitor (single chain)', () {
@@ -1488,10 +1516,31 @@ void main() {
   });
 
   group('pedal timing', () {
-    test('long-press defaults to 800 ms and round-trips', () async {
-      expect(await repository.loadPedalLongPressMs(), 800);
-      await repository.savePedalLongPressMs(750);
-      expect(await repository.loadPedalLongPressMs(), 750);
+    test('a Hold takes 0.8 s by default, and a chosen time is kept', () async {
+      expect(await repository.loadPedalHoldTime(), PedalHoldTime.medium);
+      for (final time in PedalHoldTime.values) {
+        await repository.savePedalHoldTime(time);
+        expect(await repository.loadPedalHoldTime(), time);
+      }
+    });
+
+    test('a stored time that is not offered loads as the nearest', () async {
+      for (final (stored, time) in [
+        (0, PedalHoldTime.short),
+        (600, PedalHoldTime.short),
+        (650, PedalHoldTime.medium),
+        (750, PedalHoldTime.medium),
+        (1000, PedalHoldTime.medium),
+        (1001, PedalHoldTime.long),
+        (1500, PedalHoldTime.long),
+      ]) {
+        await store.setInt('pedal.long_press_ms', stored);
+        expect(
+          await repository.loadPedalHoldTime(),
+          time,
+          reason: '$stored ms',
+        );
+      }
     });
 
     test(
@@ -1682,7 +1731,7 @@ void main() {
   });
 
   group('console LEDs', () {
-    test('default to full brightness, manual, uncalibrated', () async {
+    test('default to full brightness, manual', () async {
       expect(await repository.loadConsoleLeds(), const ConsoleLedSettings());
       expect(const ConsoleLedSettings().brightness, 1);
       expect(const ConsoleLedSettings().automatic, isFalse);
@@ -1693,8 +1742,6 @@ void main() {
         brightness: 0.6,
         automatic: true,
         offset: -0.25,
-        darkReading: 30,
-        brightReading: 120,
       );
       await repository.saveConsoleLeds(settings);
       expect(await repository.loadConsoleLeds(), settings);
@@ -1715,17 +1762,6 @@ void main() {
       await store.setInt('console_leds.last_reading', 999);
       expect(await repository.loadConsoleLedReading(), isNull);
     });
-
-    test(
-      'a calibration with its points too close reads as the default',
-      () async {
-        await store.setInt('console_leds.dark_reading', 100);
-        await store.setInt('console_leds.bright_reading', 110);
-        final settings = await repository.loadConsoleLeds();
-        expect(settings.darkReading, ConsoleLedSettings.defaultDarkReading);
-        expect(settings.brightReading, ConsoleLedSettings.defaultBrightReading);
-      },
-    );
   });
 
   group('saved FX presets', () {

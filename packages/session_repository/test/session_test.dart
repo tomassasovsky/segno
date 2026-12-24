@@ -346,6 +346,9 @@ void main() {
         ('trackPitchModeOverrides', null),
         ('trackPitchModeOverrides', {'-1': 'unchanged'}),
         ('trackPitchModeOverrides', {'1': 'sideways'}),
+        ('trackMonitorThrough', null),
+        ('trackMonitorThrough', {'8': 'armed'}),
+        ('trackMonitorThrough', {'1': 'sideways'}),
       ]) {
         expect(
           () => Session.fromJson({...good, key: bad}),

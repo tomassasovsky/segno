@@ -213,8 +213,11 @@ typedef enum le_clock_state {
   LE_CLOCK_STATE_LOST = 3,
 } le_clock_state;
 
-/* What happens to the loops when an external clock is lost (#1228 D5). The
- * setting is stored now; the engine acts on it from #1228 Part 5. */
+/* What happens to the loops when an external clock is lost (#1228 D5): they
+ * play on at its last tempo, or stop. Either way takes and overdubs end,
+ * stopped, with everything recorded (playing on, one a press had ended already
+ * plays), what was armed or counting in is cancelled, and a clock that comes
+ * back starts nothing. */
 typedef enum le_clock_loss_policy {
   LE_CLOCK_LOSS_KEEP_PLAYING = 0,
   LE_CLOCK_LOSS_STOP_LOOPS = 1,
@@ -265,9 +268,8 @@ typedef enum le_command_code {
   LE_CMD_SET_VOLUME = 7,/* arg_f = 0..LE_MAX_GAIN */
   LE_CMD_SET_MUTE = 8,  /* arg_f = 0 (unmute) or 1 (mute) */
   /* ---- tempo grid (D6/D7). SET_TEMPO / SET_TIME_SIGNATURE / TAP_TEMPO are
-   * REJECTED (no-op) while the tempo is locked: any track has content AND a
-   * grid exists (loop_bars > 0 or tempo_source != none). Only clearing every
-   * track releases the lock. */
+   * REJECTED (no-op) while the tempo is locked: any track has content AND
+   * there is a beat grid or a tempo the content used. */
   LE_CMD_SET_TEMPO = 9,  /* arg_f = bpm, clamped to 30..300; sets
                           * tempo_source = manual (last writer wins) */
   LE_CMD_SET_TIME_SIGNATURE = 10, /* arg_i = numerator, arg_f = denominator
@@ -287,7 +289,8 @@ typedef enum le_command_code {
                                   * (arg_f = track, arg_i = output bitmask) */
   LE_CMD_ARM = 16,    /* arg_i = track: arm a quantized record (fire at loop
                        * top). arg_f selects the trigger: 0 = grid/loop-top
-                       * (quantize), 1 = input level (auto-record), 3 = a
+                       * (quantize), 1 = input level (auto-record), 2 =
+                       * the external clock (LE_ARM_CLOCK), 3 = a
                        * Song or Band Record waiting for the sounding
                        * section's end (#1323; le_engine_record). */
   LE_CMD_DISARM = 17, /* arg_i = track: cancel a pending quantized record
@@ -1354,7 +1357,10 @@ typedef struct le_track_snapshot {
   int32_t position_frames;
   /* Trailing (accepted design, slice 1): what the arm reported by `pending`
    * waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-   * signal at the recording input (Sound start), 3 = a Song or Band Record
+   * signal at the recording input (Sound start), 2 = the external clock
+   * (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+   * the take begins on the downbeat of its next Start or Continue, or with
+   * Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
    * waiting for the sounding section's end (#1323); -1 while nothing is
    * pending. The stage names
    * the boundary from this rather than guessing from the settings. */
@@ -2121,15 +2127,28 @@ typedef struct le_snapshot {
    * clock left a track with Follow tempo Off at its recorded speed, off the
    * song's tempo, since the source was selected. */
   uint32_t clock_detaches;
+  /* Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+   * which its Continue plays from where they stopped (bit t: track t). 0 with
+   * none; a local Play or Record forgets them. */
+  uint32_t clock_resume_mask;
+  /* Trailing (#1228 Part 4): how many Song Positions were ignored because
+   * the rig was playing, recording, armed, counting in or about to start,
+   * since the source was selected. */
+  uint32_t clock_spp_refused;
+  /* Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
+   * that no length could hold, so they were cut; 0 when it kept them all. Read
+   * with clock_losses. */
+  uint32_t clock_cut_frames;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
- * 4a). With no content the tempo is free. With content it retimes the shared
- * clock only on a bar grid (Multi, Sync or Band with a tempo) with at least
- * one track following, and never while a track records, overdubs, is armed
- * or launching, or a count-in runs. */
+ * 4a). With no content, or only loops recorded before any tempo was set
+ * (SEG-278), the tempo is free. With content that used the tempo it retimes
+ * the shared clock only on a bar grid (Multi, Sync or Band with a tempo)
+ * with at least one track following, and never while a track records,
+ * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
-  LE_TEMPO_FOLLOW_FREE = 0,        /* no content: the tempo changes freely */
+  LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
   LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
@@ -2892,9 +2911,59 @@ LE_EXPORT int32_t le_engine_set_lane_output(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_lane_volume(le_engine* engine, int32_t channel,
                                             int32_t lane, float volume);
 
-/* Mutes or unmutes lane [lane] of track [channel]. */
+/* A mute sent by Stop in Record mode (le_engine_set_lane_mute). */
+#define LE_LANE_MUTE_STOP 2
+
+/* Mutes or unmutes lane [lane] of track [channel]. [muted] is 0, 1, or
+ * LE_LANE_MUTE_STOP: the same mute, marked as the one Stop in Record mode
+ * sends. It silences the loop, and an input heard through the track's effects
+ * (le_engine_set_track_monitor_through) goes on being heard. The mark ends
+ * with the mute, or when the lane is muted again with 1; a lane that is muted
+ * already does not take it. */
 LE_EXPORT int32_t le_engine_set_lane_mute(le_engine* engine, int32_t channel,
                                           int32_t lane, int32_t muted);
+
+/* When a track's own effects are heard on the inputs it records
+ * (le_engine_set_track_monitor_through). */
+#define LE_MONITOR_THROUGH_OFF 0       /* never: the default */
+#define LE_MONITOR_THROUGH_ARMED 1     /* while it is armed, waits or records */
+#define LE_MONITOR_THROUGH_RECORDING 2 /* while it records or overdubs */
+
+/* Sets when the inputs track [channel] records are heard through its own
+ * effect chain (SEG-125): [mode] is one of LE_MONITOR_THROUGH_*. While they
+ * are, an input's signal runs through the input's effects as always, then
+ * joins the track's loop ahead of the track's effects, at the levels the take
+ * plays back at, and leaves its ordinary path. Recordings do not change.
+ *
+ * One track at a time: a recording track, by its own setting (Off means
+ * none); otherwise the armed track (le_engine_set_armed_track) on ARMED;
+ * otherwise the lowest track waiting to record on ARMED. A track without a
+ * running effect, or one that cannot be heard (muted other than by
+ * LE_LANE_MUTE_STOP, soloed away, faded out, or routed to no enabled output),
+ * leaves the inputs on their ordinary path, and a monitor that is off or muted
+ * stays silent. Every change fades over ~10 ms.
+ *
+ * Takes effect on the next block (a direct store, so it works while stopped);
+ * reset to OFF by (re)configure. */
+LE_EXPORT int32_t le_engine_set_track_monitor_through(le_engine* engine,
+                                                      int32_t channel,
+                                                      int32_t mode);
+
+/* The armed track: the one selected in Record mode, which the caller knows and
+ * the engine does not. -1 for none, the default and what (re)configure resets
+ * it to. A direct store. */
+LE_EXPORT int32_t le_engine_set_armed_track(le_engine* engine, int32_t channel);
+
+/* Tells the engine that monitor input [input] is heard only While recording.
+ * It matters only for an input that a track with
+ * le_engine_set_track_monitor_through on records: the engine then opens and
+ * closes the input itself, over ~10 ms, instead of following
+ * le_engine_set_monitor_input. It is open while a track that records it waits
+ * for its first frame (not during a count-in) or records. A direct store;
+ * reset to 0 by (re)configure. */
+LE_EXPORT int32_t le_engine_set_monitor_while_recording(le_engine* engine,
+                                                        int32_t input,
+                                                        int32_t on);
 
 /* Sets lane [lane] of track [channel]'s pan, -1 (left) .. 1 (right), 0 centre
  * (accepted design, slice 3). A lane's output is a stereo pair (mono content
@@ -3030,11 +3099,18 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * default in place (no tempo ever set, quantize_div off, click mode off,
  * count-in 0) the engine behaves exactly like the tempo-free build.
  *
- * Tempo LOCK (D6): while any track has content AND a grid exists
- * (loop_bars > 0 or tempo_source != none), set_tempo / set_time_signature /
- * tap_tempo are accepted but IGNORED by the audio thread (the published state
- * is unchanged). Clearing every track releases the lock; the tempo VALUE and
- * its source survive the clear (a derived tempo outlives its source loop).
+ * Tempo LOCK (D6): while any track has content AND there is a beat grid
+ * (loop_beats > 0) or a tempo that content used, set_tempo /
+ * set_time_signature / tap_tempo are accepted but IGNORED by the audio thread
+ * (the published state is unchanged). A take or an overdub made while a tempo
+ * is set uses it, and so does an armed Record, except one that waits for the
+ * external clock. Loops recorded before any tempo was set use none (SEG-278):
+ * over them the tempo and the signature change, tap and clear freely, and
+ * their audio, length and position stay. A loaded session does not say which
+ * takes used its tempo, so all of them did. Undoing or clearing what used the
+ * tempo releases the lock, and bringing it
+ * back takes it again; the tempo VALUE and its source survive the clear (a
+ * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
  * set_tempo and tap_tempo when a following track plays on a bar grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
@@ -4677,6 +4753,18 @@ LE_EXPORT int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel
  * lanes in lockstep, so every lane carries the same image count at the same
  * ordinals. */
 
+/* Writes the content key of each of track `channel`'s images into `keys`, in
+ * ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+ * many there are. A key names one content of the track for the engine's
+ * lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+ * Clear puts it, and audio written later never has a key seen before. So a
+ * key that is no longer listed names audio the track no longer holds
+ * (SEG-138). Meaningful for a settled track only: a take being recorded has
+ * no key of its own until it closes. Copies no audio. Control thread. */
+LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
+                                              int32_t channel, uint32_t* keys,
+                                              int32_t max);
+
 /* Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
  * `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
  * undo snapshots, `undo_count` is the live buffer, and the redo snapshots
@@ -5065,6 +5153,11 @@ LE_EXPORT int32_t le_midi_open(le_midi* m, const char* id,
  * detaches; attach again after opening. */
 LE_EXPORT int32_t le_midi_close(le_midi* m);
 
+/* 1 while the open port still receives from its device, else 0. A device
+ * unplugged and plugged back in is a new one: enumerate lists its id again,
+ * and a capture opened before must be opened again. */
+LE_EXPORT int32_t le_midi_connected(le_midi* m);
+
 /* Whether the capture's backend thread runs at real-time priority (#1228):
  * 1 granted, -1 refused by the OS (no RTPRIO), 0 not applicable (no port
  * open, or a backend whose OS owns the thread, as CoreMIDI does). */
@@ -5263,7 +5356,7 @@ LE_EXPORT int32_t le_engine_render_copy(le_engine* engine, uint32_t job,
  * partial file. Returns LE_OK or LE_ERR_INVALID for an unknown job. */
 LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
 
-/* ---- Bounce (#1202, Part 4a: Keep sources) ----
+/* ---- Bounce (#1202) ----
  *
  * Installs a finished memory render (le_engine_render_begin with
  * LE_RENDER_TARGET_MEMORY) on one destination track in ONE callback drain:
@@ -5274,11 +5367,19 @@ LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
  * `topology` (optional) is the destination's lane count, routing and mix,
  * applied first through the ordinary mix path; the reset values then win.
  * The destination's previous state becomes one LE_HIST_BOUNCE history entry;
- * le_engine_bounce_recover undoes or redoes it whole. */
+ * le_engine_bounce_recover undoes or redoes it whole.
+ *
+ * Clear sources (keep_sources 0) clears every source other than the
+ * destination in the same drain, so the result takes over from them on one
+ * frame. It starts PLAYING when a source was playing and not muted, else it
+ * waits STOPPED. The sources and the destination move as one group from then
+ * on: le_engine_bounce_recover brings them all back, or takes them all away
+ * again, in one drain. Nothing is erased: every cleared source keeps its take
+ * and its layers behind a Clear restore point. */
 typedef struct le_bounce_request {
   uint32_t job;          /* a DONE memory render */
   int32_t destination;   /* the track that receives the result */
-  int32_t keep_sources;  /* must be 1 until Clear sources lands (Part 4b) */
+  int32_t keep_sources;  /* 0: clear the sources, the destination aside */
   const le_mix_settings* topology; /* NULL: keep lane count and routing */
   const le_fx_recipe* lane_fx; /* lane_fx_count recipes; NULL: empty chains */
   int32_t lane_fx_count;
@@ -5287,13 +5388,15 @@ typedef struct le_bounce_request {
 
 /* Admits a bounce. Returns LE_OK with *request (read the callback outcome
  * with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
- * finished memory job, or the destination is busy: capturing, armed, a
- * pending command, a layer in flight, a previous bounce not yet filed, or
- * a full undo stack), LE_ERR_TRACKS_CHANGED (a source changed after the
- * render froze it), LE_ERR_MODE_MISMATCH (the length does not fit the loop
- * mode), LE_ERR_CAPACITY (no slot or buffer), LE_ERR_UNSUPPORTED (Clear
- * sources) or LE_ERR_INVALID. The history entry is filed when the outcome is
- * collected (the next le_engine_drain_events after the callback applied). */
+ * finished memory job, or the destination or a source to clear is busy:
+ * capturing, armed, a pending command, a layer in flight, a previous bounce
+ * not yet filed, or a full undo stack), LE_ERR_TRACKS_CHANGED (a source
+ * changed after the render froze it), LE_ERR_MODE_MISMATCH (the length does
+ * not fit the loop mode), LE_ERR_CAPACITY (no slot or buffer) or
+ * LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
+ * so does a device lost before the callback applied it. The history entries
+ * are filed when the outcome is collected (the next le_engine_drain_events
+ * after the callback applied). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
                                    uint64_t* receipt);
@@ -5309,13 +5412,39 @@ typedef struct le_bounce_recover_request {
 } le_bounce_recover_request;
 
 /* Undoes or redoes a whole bounce in one callback drain. Plain le_engine_undo
- * and le_engine_redo refuse a BOUNCE entry on top (LE_ERR_INVALID), so no path
- * restores part of one. Returns LE_OK with *receipt, LE_ERR_INVALID (no
- * bounce on top), LE_ERR_NOT_READY (busy, as le_engine_bounce),
+ * and le_engine_redo refuse a BOUNCE entry on top, and a source's Clear that
+ * belongs to one (LE_ERR_INVALID), so no path restores part of one. Returns
+ * LE_OK with *receipt, LE_ERR_INVALID (no bounce on top),
+ * LE_ERR_TRACKS_CHANGED (a newer edit on the destination or on a cleared
+ * source comes first), LE_ERR_NOT_READY (busy, as le_engine_bounce),
  * LE_ERR_MODE_MISMATCH or a ring refusal. */
 LE_EXPORT int32_t le_engine_bounce_recover(
     le_engine* engine, const le_bounce_recover_request* request,
     uint64_t* receipt);
+
+/* Asks the bounce, or the undo or redo of one, still on its way to `channel`
+ * (its destination or a source) to end without changing any track: one that
+ * waits for the destination's effect tails can take seconds. Its receipt then
+ * reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+ * it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way. */
+LE_EXPORT int32_t le_engine_bounce_withdraw(le_engine* engine,
+                                            int32_t channel);
+
+/* The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
+ * or redo stack (1), whichever of its tracks that is. */
+typedef struct le_bounce_group {
+  int32_t destination; /* what le_engine_bounce_recover takes */
+  int32_t source_mask; /* the sources it cleared; 0 when it kept them */
+  int32_t whole; /* 1: it is the newest step on every one of its tracks; 0: a
+                  * newer edit on one of them comes first */
+} le_bounce_group;
+
+/* LE_OK with *out, or LE_ERR_INVALID when no Bounce owns that entry. A group
+ * that can no longer move whole ends by itself: a new take over a cleared
+ * source, or a destination whose history was dropped, leaves every other
+ * cleared source with an ordinary Clear that le_engine_undo restores. */
+LE_EXPORT int32_t le_engine_bounce_group(le_engine* engine, int32_t channel,
+                                         int32_t redo, le_bounce_group* out);
 /* ---- Instrument slots and notes (#1197) ----------------------------------- *
  *
  * Up to LE_MAX_INSTRUMENTS instruments, each playing one of the

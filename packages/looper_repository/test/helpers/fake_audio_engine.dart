@@ -671,13 +671,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     lastChannel = channel;
     calls.add('setLaneMute');
@@ -1379,6 +1384,39 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setTrackFxChainEnabled({
     required int channel,
@@ -1895,6 +1933,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   TrackHistory exportHistory(int channel) {
     calls.add('exportHistory');
     return TrackHistory.none;
@@ -2076,6 +2117,62 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult cancelRender(int job) {
     cancelledRenders.add(job);
+    return EngineResult.ok;
+  }
+
+  // ---- Bounce (#1202): scripted by the tests ----
+
+  /// Admission of [bounce] and [recoverBounce].
+  EngineResult bounceAdmission = EngineResult.ok;
+
+  /// Receipt of [bounce] and [recoverBounce].
+  EngineResult bounceResult = EngineResult.ok;
+
+  /// Bounces sent, in order.
+  final List<BounceRequest> bounces = [];
+
+  /// Bounce Undos and Redos sent, in order.
+  final List<BounceRecovery> bounceRecoveries = [];
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
+
+  RequestAdmission _admitBounce(String kind) {
+    calls.add(kind);
+    if (!bounceAdmission.isOk) return (result: bounceAdmission, request: 0);
+    final request = ++_fadeRequest;
+    _fadeResults[request] = bounceResult;
+    if (withholdReceipts) withheldRequests.add(request);
+    return (result: EngineResult.ok, request: request);
+  }
+
+  @override
+  RequestAdmission bounce(BounceRequest request) {
+    bounces.add(request);
+    return _admitBounce('bounce');
+  }
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) {
+    bounceRecoveries.add(request);
+    return _admitBounce(request.redo ? 'redoBounce' : 'undoBounce');
+  }
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
+  /// Tracks named by [withdrawBounce], in order.
+  final List<int> withdrawals = [];
+
+  /// Ends every withheld Bounce unapplied; [answerWithheld] delivers it.
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    withdrawals.add(channel);
+    if (withheldRequests.isEmpty) return EngineResult.invalid;
+    for (final request in withheldRequests) {
+      _fadeResults[request] = EngineResult.tracksChanged;
+    }
     return EngineResult.ok;
   }
 

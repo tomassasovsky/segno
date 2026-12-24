@@ -10,6 +10,7 @@ export 'package:audio_values/audio_values.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         SpeedFactor,
@@ -30,6 +31,7 @@ export 'src/models/audio_config.dart'
         LoopbackInfo,
         LoopbackKind,
         kWarmUpBufferFrames;
+export 'src/models/bounce.dart';
 export 'src/models/callback_window.dart';
 export 'src/models/engine_reopened.dart';
 export 'src/models/engine_status.dart';

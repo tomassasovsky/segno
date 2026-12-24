@@ -5,6 +5,7 @@ import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_draining.dart';
@@ -1124,6 +1125,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     final result = _requireRunning();
     if (!result.isOk) return result;
@@ -1710,6 +1712,20 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => channel < 0 || channel >= LE_MAX_TRACKS
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
+  @override
+  EngineResult setArmedTrack(int? channel) =>
+      channel != null && (channel < 0 || channel >= LE_MAX_TRACKS)
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
   // ---- Output bus chains (slice 3b): same split as the track
   // family above. ----
 
@@ -1870,6 +1886,12 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     required int input,
     required bool enabled,
   }) => _requireRunning();
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) => EngineResult.ok;
 
   @override
   EngineResult setMonitorInputOutput({required int input, required int mask}) =>
@@ -2036,6 +2058,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   TrackHistory exportHistory(int channel) => TrackHistory.none;
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   EngineResult finalizeHistory(
     int channel,
     TrackHistory history, {
@@ -2148,6 +2173,20 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
 
   @override
   EngineResult renderCancel() {

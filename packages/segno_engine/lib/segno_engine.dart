@@ -49,6 +49,7 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
+export 'src/bounce.dart' show BounceGroup, BounceRecovery, BounceRequest;
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'
     show
@@ -65,6 +66,7 @@ export 'src/engine_snapshot.dart'
         LatencyState,
         LooperMode,
         LooperModeGate,
+        MonitorThrough,
         PendingLaunchAction,
         PerfStopReason,
         PitchMode,

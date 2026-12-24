@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
@@ -7,6 +8,7 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/audio_apply_result.dart';
 import 'package:looper_repository/src/models/audio_config.dart';
+import 'package:looper_repository/src/models/bounce.dart';
 import 'package:looper_repository/src/models/callback_window.dart';
 import 'package:looper_repository/src/models/engine_reopened.dart';
 import 'package:looper_repository/src/models/engine_status.dart';
@@ -67,6 +69,7 @@ import 'package:segno_engine/segno_engine.dart'
         LoopbackKind,
         LooperMode,
         LooperModeGate,
+        MonitorThrough,
         PendingLaunchAction,
         PitchMode,
         PluginDescriptor,
@@ -100,6 +103,8 @@ import 'package:segno_engine/segno_engine.dart'
     as engine
     show EngineResult, TrackState;
 
+part 'looper_bounce.dart';
+
 /// The history action the player requested.
 enum RecoveryAction {
   /// Recover the previous edit.
@@ -117,7 +122,8 @@ class RecoveryRefusal {
   /// The requested direction through history.
   final RecoveryAction action;
 
-  /// Whether the recording does not fit or an earlier command is pending.
+  /// Whether the recording does not fit, an earlier command is pending, or a
+  /// newer edit on another track of a Bounce has to be undone first.
   final EngineResult result;
 }
 
@@ -191,6 +197,81 @@ class LooperRepository {
 
   /// The shared-recipe render this repository started last (#1202).
   RenderJob? _renderJob;
+
+  /// The tracks of the Bounce, or Bounce Undo or Redo, on its way to the
+  /// engine: the destination first, then the sources it clears. Until the
+  /// engine answers they take no edit, Record press or history step.
+  Set<int> get _bounceTracks => _bounceHeld;
+  set _bounceTracks(Set<int> tracks) {
+    _bounceHeld = tracks;
+    if (tracks.isNotEmpty) {
+      _bounceDone ??= Completer<void>();
+    } else {
+      _bounceDone?.complete();
+      _bounceDone = null;
+    }
+  }
+
+  Set<int> _bounceHeld = const {};
+
+  /// Completes when those tracks are let go.
+  Completer<void>? _bounceDone;
+
+  /// Whether the Bounce holding [_bounceTracks] is with the engine.
+  bool _bounceSent = false;
+
+  /// The render whose result is on its way in, for its owner to cancel.
+  RenderJob? _bounceJob;
+
+  /// What the player did to those tracks meanwhile, for when it has ended.
+  final List<void Function()> _afterBounce = [];
+
+  /// The mutes among them, by track and lane.
+  final Map<(int, int), bool> _mutesAfterBounce = {};
+
+  /// Waits for a Bounce on its way in, but no longer than one may take: a
+  /// device that stopped answering never lets it go.
+  Future<void> settleBounce() =>
+      _bounceDone?.future.timeout(_bounceTimeout, onTimeout: () {}) ??
+      Future.syncValue(null);
+
+  /// What each destination held before its Bounces, newest last, and what it
+  /// held before their Undos: the part the engine does not give back.
+  final Map<int, List<_BounceSide>> _bounceUndo = {};
+  final Map<int, List<_BounceSide>> _bounceRedo = {};
+
+  /// The Bounces in place and the undone ones, each newest last.
+  final List<BounceRecord> _bouncesIn = [];
+  final List<BounceRecord> _bouncesOut = [];
+
+  void _forgetBounces() {
+    _bounceUndo.clear();
+    _bounceRedo.clear();
+    _bouncesIn.clear();
+    _bouncesOut.clear();
+  }
+
+  /// Counts the tracks Bounces, and Bounce Redos, have cleared as sources.
+  int get bounceRevision => _bounceRevision;
+  int _bounceRevision = 0;
+
+  /// [bounceRevision] as a Bounce last cleared each track.
+  final Map<int, int> _bounceCleared = {};
+
+  /// Whether a Record press on track [channel], begun when [bounceRevision]
+  /// was [pressedAt], comes too late: a Bounce has cleared the track since,
+  /// and the take would start over what the Undo gives back. Reported on
+  /// [recordRefusals].
+  bool refuseRecordAfterBounce(int channel, {required int pressedAt}) {
+    if ((_bounceCleared[channel] ?? 0) <= pressedAt) return false;
+    _refusalNotices++;
+    if (!_recordRefusals.isClosed) _recordRefusals.add(channel);
+    return true;
+  }
+
+  /// How long a Bounce may take to go in: it waits up to 8 seconds for the
+  /// effect tails of the track it replaces.
+  static const _bounceTimeout = Duration(seconds: 10);
 
   final StreamSink<EngineSnapshot>? _engineSnapshots;
 
@@ -331,6 +412,15 @@ class LooperRepository {
   /// chains, so double-writing is avoided. One listener (the looper bloc); a
   /// later subscriber replaces it.
   void Function(int channel, int lane)? onLaneChainChanged;
+
+  /// Fired when a Bounce, or its Undo or Redo, changed a track's own chain,
+  /// for the same listener and the same reason as [onLaneChainChanged].
+  void Function(int channel)? onTrackChainChanged;
+
+  /// Fired when a Bounce, or its Undo or Redo, gave its track another level,
+  /// pan, lanes and routes. The owner of the saved mix saves it, and rebuilds
+  /// an edit it made from the mix before.
+  void Function(int channel)? onMixAdopted;
 
   /// The plugin scan catalog over this repository's engine (lazily created so
   /// the scan thread only spins up when something asks for plugins). The
@@ -627,11 +717,17 @@ class LooperRepository {
   int _tunerMuteMask = 0;
 
   /// Musical settings retained across device restarts and restored sessions.
-  /// Explicit edits and session recall update the desired tempo. Stopping the
-  /// engine captures its final tapped/derived tempo and source for reconnect.
+  /// Explicit edits and session recall update the desired tempo. A poll that
+  /// finds the engine's own tempo moved (a tap, a derived tempo that came or
+  /// went) takes it over, so a reopen puts back the tempo the loops know
+  /// (SEG-278); stopping the engine captures its final one.
   /// Live session saves use the engine's settled snapshot as one clock record.
   double _tempoBpm = 0;
   TempoSource _tempoSource = TempoSource.none;
+
+  /// The tempo and source the last poll read from the engine. An edit the
+  /// engine has not applied, as while the device is away, leaves them alone.
+  (double, TempoSource) _polledTempo = (0, TempoSource.none);
   int _tsNum = 4;
   int _tsDen = 4;
   bool _syncTempo = true;
@@ -821,6 +917,10 @@ class LooperRepository {
   EngineResult applyMixSettings(MixSettingsSnapshot value) {
     final valid = validateMixSettings(value);
     if (!valid.isOk) return _mixFailure(valid);
+    return _requestMix(_mixIntentOf(value));
+  }
+
+  _MixIntent _mixIntentOf(MixSettingsSnapshot value) {
     final next = _mixIntent()
       ..input = value.inputSetup
       ..output = value.outputSetup;
@@ -858,7 +958,7 @@ class LooperRepository {
     next.solos
       ..clear()
       ..addAll(value.trackSolos);
-    return _requestMix(next);
+    return next;
   }
 
   final _mixSettingsFailures = StreamController<EngineResult>.broadcast();
@@ -877,6 +977,11 @@ class LooperRepository {
   /// Whether the last accepted edit has a published result.
   bool get mixSettingsSettled => _mix.settled;
 
+  /// Whether applying [value] has to wait for a Bounce ([settleBounce]): it
+  /// changes the mix of a track one is on its way to, which it may replace.
+  bool mixWaitsForBounce(MixSettingsSnapshot value) =>
+      _bounceTracks.isNotEmpty && _changesBounced(_mixIntentOf(value));
+
   /// An uncertain mix receipt owes its vector until Retry or a restart lands
   /// it. Audio keeps running.
   bool get mixRecoveryRequired => _mix.recoveryRequired;
@@ -884,6 +989,8 @@ class LooperRepository {
   /// Retry: running, re-sends the owed vector in full; stopped, stages it.
   /// Never stops audio.
   EngineResult recoverMixSettings() {
+    // Retry sends every track's mix: after a Bounce, the one it replaced.
+    if (_bounceTracks.isNotEmpty) return _mixFailure(EngineResult.notReady);
     _mixReplay = true;
     final result = _mix.recover();
     _mixReplay = false;
@@ -1050,6 +1157,13 @@ class LooperRepository {
     if (!next.input.isValid || !next.output.isValid) {
       return _mixFailure(EngineResult.invalid);
     }
+    // The engine takes only what changed, so an edit of another track, an
+    // input or an output passes a Bounce on its way in. One of the Bounce's
+    // own tracks would land on what it replaced, or on the result.
+    if (!replay && _bounceTracks.isNotEmpty && _changesBounced(next)) {
+      return _mixFailure(EngineResult.notReady);
+    }
+    _imageEmptyLanes(next);
     _mixReplay = replay;
     final result = _mix.request(next);
     _mixReplay = false;
@@ -1077,6 +1191,17 @@ class LooperRepository {
   /// Retires every pending settings receipt before replacing engine ownership.
   /// Published capture images are reconciled before their old lifetime ends.
   void _retireEngineLifetime() {
+    // A Bounce the callback applied before it stopped is in the rig that
+    // comes back: remember it before anything is replayed. One it never
+    // applied changed nothing.
+    for (final request in _receiptEffects.keys.toList()) {
+      if (_drainReceipt(request)) continue;
+      _receiptEffects.remove(request)?.call(EngineResult.notReady);
+    }
+    _bounceTracks = const {};
+    _bounceSent = false;
+    _afterBounce.clear();
+    _mutesAfterBounce.clear();
     // Session replacement also retires callers without reconfiguring native
     // storage. Keep their IDs until a later poll/admission consumes the result
     // (or INVALID after configure), rather than leaking native receipt slots.
@@ -1218,6 +1343,7 @@ class LooperRepository {
     _restoreFxStaged.clear();
     _pendingClearUndo.clear();
     _pendingClearGroupUndo = const {};
+    _forgetBounces();
     return keys;
   }
 
@@ -1242,6 +1368,10 @@ class LooperRepository {
       _historyFx.remove(key);
     }
     for (final channel in channels) {
+      _bounceUndo.remove(channel);
+      _bounceRedo.remove(channel);
+      _bouncesIn.removeWhere((bounce) => bounce.destination == channel);
+      _bouncesOut.removeWhere((bounce) => bounce.destination == channel);
       _restoreFxStaged.remove(channel);
       _pendingClearUndo.remove(channel);
       if (_pendingClearGroupUndo.contains(channel)) {
@@ -1498,7 +1628,8 @@ class LooperRepository {
       // A lane playing its image is never switched off (#1713): the press
       // printed whatever of its Post entries did not fit.
       if (effects.isEmpty || _laneHeard.contains((channel, lane))) continue;
-      if (_fxLoadAt(rate, period) <= budget) return;
+      // The tracks' effects heard on their inputs give way first (SEG-125).
+      if (_fxLoadAt(rate, period, through: const {}) <= budget) return;
       final at = FxAddress(stage: FxStage.loop, index: channel, lane: lane);
       _fxHeld.add(at);
       _pushChainSwitch(at, on: false);
@@ -1563,7 +1694,9 @@ class LooperRepository {
       // held here.
       if (source == LaneSource.clean &&
           (_laneChainEnabled[key] ?? true) &&
-          fxRoomNs < 0) {
+          // The tracks' effects heard on their inputs give way first
+          // (SEG-125).
+          fxRoomAt(_fxRate, _fxPeriod) < 0) {
         final at = FxAddress(stage: FxStage.loop, index: key.$1, lane: key.$2);
         _fxHeld.add(at);
         _pushChainSwitch(at, on: false);
@@ -2029,19 +2162,7 @@ class LooperRepository {
   /// `channel -> lane -> (chain, chain flag, provenance, mute)`. Written by
   /// [clear], consumed by [undo] only when the engine confirms the restore
   /// point survived.
-  final Map<
-    int,
-    Map<
-      int,
-      ({
-        List<TrackEffect> effects,
-        bool chainEnabled,
-        List<int> inheritedFrom,
-        bool muted,
-      })
-    >
-  >
-  _clearRestore = {};
+  final Map<int, _ClearedChains> _clearRestore = {};
 
   /// Per-hardware-input live monitor mode (absent => [MonitorMode.off]). The
   /// input-level gate; per-lane routing / mix / effects live in the maps below.
@@ -2214,7 +2335,8 @@ class LooperRepository {
     required bool redo,
   }) {
     if (result == EngineResult.modeMismatch ||
-        result == EngineResult.notReady) {
+        result == EngineResult.notReady ||
+        result == EngineResult.tracksChanged) {
       _recoveryRefusals.add(
         RecoveryRefusal(
           action: redo ? RecoveryAction.redo : RecoveryAction.undo,
@@ -2495,11 +2617,17 @@ class LooperRepository {
   // Null observations are expired callers with native claims still to drain.
   // Admission drains too because normal polling stops without UI subscribers.
   final Map<int, ReceiptObservation?> _pendingReceipts = {};
+
+  // What a request changes in the remembered rig, run as its answer is read:
+  // also for an answer that comes after its caller stopped waiting.
+  final Map<int, void Function(EngineResult)> _receiptEffects = {};
   bool _drainReceipt(int request) {
     if (!_pendingReceipts.containsKey(request)) return false;
     final result = _engine.readRequestResult(request);
     if (result == null) return false;
-    _pendingReceipts.remove(request)?.complete(result.toRepo);
+    final observation = _pendingReceipts.remove(request);
+    _receiptEffects.remove(request)?.call(result.toRepo);
+    observation?.complete(result.toRepo);
     return true;
   }
 
@@ -2511,14 +2639,19 @@ class LooperRepository {
     return changed;
   }
 
-  Future<EngineResult> _requestReceipt(RequestAdmission Function() admit) {
+  Future<EngineResult> _requestReceipt(
+    RequestAdmission Function() admit, {
+    Duration timeout = ReceiptObservation.defaultTimeout,
+    void Function(EngineResult)? settled,
+  }) {
     _drainReceipts();
     final admission = admit();
     if (!admission.result.isOk) {
       return Future.syncValue(admission.result.toRepo);
     }
-    final observation = ReceiptObservation();
+    final observation = ReceiptObservation(timeout: timeout);
     _pendingReceipts[admission.request] = observation;
+    if (settled != null) _receiptEffects[admission.request] = settled;
     _watchReceipt(
       observation,
       settle: () => _drainReceipt(admission.request),
@@ -2529,7 +2662,7 @@ class LooperRepository {
     );
     return observation.wait(
       pollInterval: const Duration(milliseconds: 10),
-      attempts: 50,
+      attempts: timeout.inMilliseconds ~/ 10,
     );
   }
 
@@ -2567,7 +2700,9 @@ class LooperRepository {
     required int channel,
     required LengthEdit edit,
   }) {
-    if (_transportReserved) return Future.syncValue(EngineResult.notReady);
+    if (_transportReserved || _bounceTracks.contains(channel)) {
+      return Future.syncValue(EngineResult.notReady);
+    }
     return _requestReceipt(
       () => _engine.editLength(channel: channel, edit: edit.toEngine),
     );
@@ -2655,14 +2790,25 @@ class LooperRepository {
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
+    final tempo = (snapshot.tempoBpm, snapshot.tempoSource.toRepo);
+    // An engine that is not open yet reads no tempo until the replay lands.
+    if (snapshot.isRunning && snapshot.devicePresent && tempo != _polledTempo) {
+      _polledTempo = tempo;
+      _tempoBpm = tempo.$1;
+      _tempoSource = tempo.$2;
+    }
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
     _intactClearGroup();
+    _dropLostBounces(snapshot);
+    _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
+    // Before the return: a tail that ends makes room and changes no state.
+    _fitThrough();
     // Settlement also reaches persistence when the visible state is unchanged.
     if (next == _last && !receiptsSettled) {
       _publishPlayhead(snapshot);
@@ -2687,6 +2833,8 @@ class LooperRepository {
   void _reproject({bool forcePublication = false}) {
     final receiptsSettled = _observeSettingsReceipts();
     final snapshot = _snapshotAndSettleImages();
+    _fitThrough();
+    _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Settlement also reaches persistence when the visible state is unchanged.
@@ -2826,6 +2974,13 @@ class LooperRepository {
     mixGeneration: _mixGeneration,
     // As last settled: [undo] and the poll settle the group just before
     // they project.
+    undoableClearTracks: {..._clearGroup, ..._clearGroupPending},
+    redoableClearAll:
+        _clearRedoGroup.every(
+          (channel) => _engine.redoReclears(channel: channel),
+        )
+        ? _clearRedoGroup
+        : const {},
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -2918,6 +3073,7 @@ class LooperRepository {
               clearRestore: s.tracks[i].clearRestore,
               redoDepth: s.tracks[i].redoDepth,
               peelDepth: s.tracks[i].peelDepth,
+              historySeq: s.tracks[i].historySeq,
               layerInFlight: s.tracks[i].layerInFlight,
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
@@ -3409,6 +3565,10 @@ class LooperRepository {
       _intendRunning = true;
       // A source for each image this engine holds is sent again (#1713).
       _laneSourceSent.clear();
+      // So is what a track's effects heard on its inputs need (SEG-125): a
+      // (re)start reset it. [_admitRig] sends the settings themselves.
+      _throughSent.clear();
+      if (_armedTrack != null) _engine.setArmedTrack(_armedTrack);
       // R2 (#1515): what the rig cannot run comes up held off, before any
       // chain is replayed.
       _admitRig();
@@ -3590,6 +3750,9 @@ class LooperRepository {
         final resolved = monitorResolved(input);
         _monitorResolvedPushed[input] = resolved;
         _engine.setMonitorInputEnabled(input: input, enabled: resolved);
+        if (monitorMode(input) == MonitorMode.auto) {
+          _engine.setMonitorWhileRecording(input: input, enabled: true);
+        }
       });
       _monitorOutput.forEach(
         (input, mask) =>
@@ -4010,6 +4173,13 @@ class LooperRepository {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
+    // Lost, not held back: a take that started once the Bounce is in would
+    // record over a source it cleared.
+    if (_bounceTracks.contains(channel)) {
+      _refusalNotices++;
+      if (!_recordRefusals.isClosed) _recordRefusals.add(channel);
+      return EngineResult.notReady;
+    }
     final snapshot = _engine.snapshot();
     final state = channel >= 0 && channel < snapshot.tracks.length
         ? snapshot.tracks[channel].state
@@ -4116,6 +4286,16 @@ class LooperRepository {
     if (state == engine.TrackState.empty) {
       // The Post entries this press's lanes would run live, lane by lane.
       final pressCharges = <FxAddress, List<TrackEffect>>{};
+      // One take waits for a sound at a time (SEG-258): the engine drops the
+      // other's wait when it takes this press, so that take charges nothing.
+      final leaving = {
+        if (_recordStart.live.soundStart)
+          for (final (other, track) in snapshot.tracks.indexed)
+            if (other != channel &&
+                track.state == engine.TrackState.empty &&
+                ArmTrigger.fromCode(track.pendingTrigger) == ArmTrigger.sound)
+              other,
+      };
       try {
         for (var lane = 0; lane < laneCount(channel); lane++) {
           final chain = _inheritableChain(channel, lane);
@@ -4147,7 +4327,8 @@ class LooperRepository {
           final at = FxAddress(stage: FxStage.loop, index: channel, lane: lane);
           final post = captured.sublist(fxPreCount(captured));
           final print =
-              post.isNotEmpty && !_takeChargeFits(pressCharges, at, post);
+              post.isNotEmpty &&
+              !_takeChargeFits(pressCharges, at, post, leaving);
           pressCharges[at] = print ? const [] : post;
           if (print) printed.add(lane);
           // A chain with no Pre run is recorded clean, its Post entries live
@@ -4311,23 +4492,27 @@ class LooperRepository {
   /// lane: each one's Post entries (#1741), its chain switched on. A take
   /// waiting for its start (a count-in, the next bar, a sound) keeps the
   /// lane's old chain until it lands, so every load counts these instead:
-  /// once landed, a take playing its image is never held (#1713).
-  Map<FxAddress, List<TrackEffect>> _takeChargesPending() => {
+  /// once landed, a take playing its image is never held (#1713). The takes
+  /// of the [leaving] tracks will not land.
+  Map<FxAddress, List<TrackEffect>> _takeChargesPending(Set<int> leaving) => {
     for (final MapEntry(key: channel, value: pending) in _pendingImages.entries)
-      for (final MapEntry(key: lane, value: effects)
-          in pending.inherited.entries)
-        FxAddress(stage: FxStage.loop, index: channel, lane: lane): effects
-            .sublist(fxPreCount(effects)),
+      if (!leaving.contains(channel))
+        for (final MapEntry(key: lane, value: effects)
+            in pending.inherited.entries)
+          FxAddress(stage: FxStage.loop, index: channel, lane: lane): effects
+              .sublist(fxPreCount(effects)),
   };
 
   /// Whether a take's [post] entries on lane [at] fit the budget beside
   /// [charges] (the Post entries of the same press's other lanes) and the
-  /// rest of the rig, the takes not landed yet included ([_fxLoadAt]),
-  /// their chains switched on as a take's come in.
+  /// rest of the rig, the takes not landed yet included ([_fxLoadAt]) but
+  /// those of the [leaving] tracks, their chains switched on as a take's come
+  /// in.
   bool _takeChargeFits(
     Map<FxAddress, List<TrackEffect>> charges,
     FxAddress at,
     List<TrackEffect> post,
+    Set<int> leaving,
   ) {
     final rate = _fxRate;
     final period = _fxPeriod;
@@ -4337,6 +4522,9 @@ class LooperRepository {
           period,
           replaced: replaced,
           switches: {for (final lane in replaced.keys) lane: true},
+          leaving: leaving,
+          // Heard on its inputs or not, a track records the same (SEG-125).
+          through: const {},
         ) <=
         fxBudgetNs(rate, period: period);
   }
@@ -4502,6 +4690,9 @@ class LooperRepository {
   /// the selection elsewhere comes back from the Undo pedal.
   EngineResult clear({int channel = 0}) {
     if (_transportReserved) return EngineResult.notReady;
+    if (_goesBeforeBounce({channel}, () => clear(channel: channel))) {
+      return EngineResult.ok;
+    }
     final result = _clearTrack(channel);
     // A refused native clear leaves the prior restore/group ownership, and
     // so does a clear with nothing to give back (an empty track): nothing
@@ -4560,6 +4751,10 @@ class LooperRepository {
   /// tracks a looper mode cannot take ([clearLooperModeBlock]).
   EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
     if (_transportReserved) return EngineResult.notReady;
+    final tracks = channels.toSet();
+    if (_goesBeforeBounce(tracks, () => _clearTracks(tracks, all: all))) {
+      return EngineResult.ok;
+    }
     _pendingClearGroupUndo = const {};
     if (channels.isEmpty) return EngineResult.ok;
     final cleared = <int>[];
@@ -4906,21 +5101,37 @@ class LooperRepository {
   /// restore point of the track's own does not stop it: the later clear
   /// replaced that one as the last clear, so it is older, and the next Undo
   /// reaches it.
-  EngineResult undo({int channel = 0}) {
+  ///
+  /// With [restoresClear] false the undo stays on [channel]'s own history
+  /// whatever was cleared since.
+  EngineResult undo({int channel = 0, bool restoresClear = true}) {
     if (_transportReserved) {
       return EngineResult.notReady;
+    }
+    if (_bounceTracks.contains(channel)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: false);
     }
     _settlePendingClearUndos();
     // A grouped clear comes back as one operation, whichever member is asked.
     final group = _intactClearGroup();
-    if (group.contains(channel) ||
-        (group.isNotEmpty && state.undoRestoresClear(channel))) {
-      return _undoClearGroup(group);
-    }
+    final bounce = _engine.bounceGroup(channel: channel, redo: false);
+    // A Bounce made since the clear is undone before it.
+    final clearNewest =
+        restoresClear &&
+        group.isNotEmpty &&
+        (bounce == null
+            ? state.undoRestoresClear(channel)
+            : !_editedSinceClear(_engine.snapshot())
+                  .contains(bounce.destination));
+    if (group.contains(channel) || clearNewest) return _undoClearGroup(group);
+    if (bounce != null) return _startBounceRecovery(bounce, redo: false);
     return _undoTrack(channel);
   }
 
   EngineResult _undoClearGroup(Set<int> group) {
+    if (group.any(_bounceTracks.contains)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: false);
+    }
     if (group.any((channel) => _engine.clearRestorePending(channel: channel))) {
       _pendingClearGroupUndo = group;
       return EngineResult.ok;
@@ -4957,6 +5168,9 @@ class LooperRepository {
   /// come back with the take; a capture that held nothing is then forgotten
   /// instead of being restored onto an empty track.
   EngineResult _undoTrack(int channel) {
+    if (_bounceTracks.contains(channel)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: false);
+    }
     if (_engine.clearRestorePending(channel: channel)) {
       _pendingClearUndo.add(channel);
       return EngineResult.ok;
@@ -5011,6 +5225,9 @@ class LooperRepository {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
+    if (_bounceTracks.contains(channel)) {
+      return _reportRecoveryResult(EngineResult.notReady, redo: true);
+    }
     // Cancel a grouped undo before settling it: every member is still clear.
     if (_pendingClearGroupUndo.contains(channel)) {
       _pendingClearGroupUndo.forEach(_cancelStagedClearUndoFx);
@@ -5022,6 +5239,8 @@ class LooperRepository {
       return EngineResult.ok;
     }
     _settlePendingClearUndos();
+    final bounce = _engine.bounceGroup(channel: channel, redo: true);
+    if (bounce != null) return _startBounceRecovery(bounce, redo: true);
     if (_clearRedoGroup.contains(channel)) {
       final group = _clearRedoGroup;
       if (group.every((member) => _engine.redoReclears(channel: member))) {
@@ -5084,8 +5303,129 @@ class LooperRepository {
   /// applied, like [undo]. A member of a grouped Clear All that is peeled
   /// afterwards has a newer edit, which the group logic already excludes.
   EngineResult peel({int channel = 0}) {
-    if (_transportReserved) return EngineResult.notReady;
+    if (_transportReserved || _bounceTracks.contains(channel)) {
+      return EngineResult.notReady;
+    }
     return _engine.peel(channel: channel).toRepo;
+  }
+
+  // ---- Bounce (#1202, Part 5) ----
+
+  /// Renders [render] and puts the result on track [destination], stopped or,
+  /// when a source was heard and [keepSources] is false, taking over from the
+  /// sources, which are cleared on the same frame. The destination becomes a
+  /// stereo pair at unity with no effects of its own, and keeps its recording
+  /// inputs and outputs. All tracks effects are never included.
+  ///
+  /// Refused, with no run, by [measureBounce]'s refusals, by
+  /// [EngineResult.alreadyRunning] while a render runs, and by
+  /// [EngineResult.notReady] while another Bounce goes in. Later refusals
+  /// come in the run's outcome: [EngineResult.tracksChanged] (a track was
+  /// edited after the render started), [EngineResult.modeMismatch] (the
+  /// length does not fit the loop mode), [EngineResult.capacity] or
+  /// [EngineResult.notReady] (a track is recording or armed). None of them
+  /// changes a track. [undo] on any of its tracks takes the whole Bounce
+  /// back, and [redo] repeats it.
+  ({EngineResult result, BounceRun? run}) bounce(
+    SelectedRender render, {
+    required int destination,
+    required bool keepSources,
+  }) {
+    if (_transportReserved || _bounceTracks.isNotEmpty) {
+      return (result: EngineResult.notReady, run: null);
+    }
+    if (destination < 0 || destination >= _engine.snapshot().tracks.length) {
+      return (result: EngineResult.invalid, run: null);
+    }
+    final recipe = render.copyWith(mixFx: false);
+    final record = BounceRecord(
+      render: recipe,
+      destination: destination,
+      keepSources: keepSources,
+      plan: measureBounce(recipe).plan,
+    );
+    final begun = _beginRender(
+      _renderRequest(recipe, RenderTarget.memory, maxFrames: _loopLimitFrames),
+    );
+    final job = begun.job;
+    if (job == null) return (result: begun.result, run: null);
+    var cancelled = false;
+    return (
+      result: EngineResult.ok,
+      run: BounceRun(
+        progress: job.progress,
+        outcome: _finishBounce(job, record: record, cancelled: () => cancelled),
+        cancel: () {
+          cancelled = true;
+          job.cancel();
+          // The result may still wait in the engine for a tail to end.
+          if (_bounceSent && identical(_bounceJob, job)) {
+            _engine.withdrawBounce(channel: destination);
+          }
+        },
+      ),
+    );
+  }
+
+  /// The newest Bounce in place, for Undo, or with [redo] the one undone
+  /// last; `null` when there is none. It is `ready` unless a newer edit on one
+  /// of its tracks has to be undone first.
+  ({BounceRecord bounce, bool ready})? latestBounce({required bool redo}) {
+    for (final bounce in (redo ? _bouncesOut : _bouncesIn).reversed) {
+      final group = _engine.bounceGroup(
+        channel: bounce.destination,
+        redo: redo,
+      );
+      if (group?.destination == bounce.destination) {
+        return (bounce: bounce, ready: group!.whole);
+      }
+      // A newer edit on one of its tracks ended this Redo.
+      if (!redo) return (bounce: bounce, ready: false);
+    }
+    return null;
+  }
+
+  /// Whether a Bounce can be undone or redone now: a saved session does not
+  /// keep that.
+  bool get holdsBounce =>
+      latestBounce(redo: false) != null || latestBounce(redo: true) != null;
+
+  /// Whether [bounce], from [latestBounce], is in place (true) or undone
+  /// (false); null once neither Undo nor Redo knows it.
+  bool? bounceInPlace(BounceRecord bounce) {
+    bool same(BounceRecord other) => identical(bounce, other);
+    if (_bouncesIn.any(same)) return true;
+    return _bouncesOut.any(same) ? false : null;
+  }
+
+  /// Undoes the Bounce that is track [channel]'s next Undo step. Completes
+  /// with the engine's answer: [EngineResult.invalid] when there is none,
+  /// [EngineResult.tracksChanged] while a newer edit on one of its tracks has
+  /// to be undone first.
+  Future<EngineResult> undoBounce({required int channel}) =>
+      _recoverBounceOf(channel, redo: false);
+
+  /// Redoes the Bounce that is track [channel]'s next Redo step, as
+  /// [undoBounce] undoes it.
+  Future<EngineResult> redoBounce({required int channel}) =>
+      _recoverBounceOf(channel, redo: true);
+
+  Future<EngineResult> _recoverBounceOf(int channel, {required bool redo}) {
+    final group = _engine.bounceGroup(channel: channel, redo: redo);
+    if (group != null) return _recoverBounce(group, redo: redo);
+    // One in place under a newer edit of its own track.
+    return Future.syncValue(
+      !redo && _bouncesIn.any((bounce) => bounce.destination == channel)
+          ? _reportBounceRecovery(EngineResult.tracksChanged, redo: redo)
+          : EngineResult.invalid,
+    );
+  }
+
+  /// Starts a Bounce's Undo or Redo for a press on one of its tracks. What
+  /// is known at once is returned; a later refusal is on [recoveryRefusals].
+  EngineResult _startBounceRecovery(BounceGroup group, {required bool redo}) {
+    unawaited(_recoverBounce(group, redo: redo));
+    return group.whole ? EngineResult.ok : EngineResult.tracksChanged;
   }
 
   // ---- the shared render recipe (#1202): Bounce and Save selected audio ----
@@ -5119,6 +5459,21 @@ class LooperRepository {
         beatsPerBar: snapshot.tsNum,
       ),
     );
+  }
+
+  /// [measureRender] for a Bounce of [render]: [EngineResult.capacity] when
+  /// the result is longer than a track can be.
+  SelectedRenderMeasurement measureBounce(SelectedRender render) =>
+      measureRender(render.copyWith(mixFx: false), maxFrames: _loopLimitFrames);
+
+  /// The longest a track can be, in frames; null before a device ran. The
+  /// engine's own rule for [EngineConfig.maxLoopFrames]: a minute when it was
+  /// left open, and never more than [kMaxLoopSeconds].
+  int? get _loopLimitFrames {
+    final rate = _engine.snapshot().sampleRate;
+    if (rate <= 0) return null;
+    final asked = _lastEngineConfig?.maxLoopFrames ?? 0;
+    return math.min(asked > 0 ? asked : rate * 60, rate * kMaxLoopSeconds);
   }
 
   /// Renders [render] into a stereo float WAV published at [path]. The
@@ -5348,7 +5703,10 @@ class LooperRepository {
     required Duration clearPollInterval,
     required int clearPollAttempts,
   }) async {
+    // A Bounce already sent lands or is refused first; none starts meanwhile.
+    if (_bounceDone != null) await settleBounce();
     _retireEngineLifetime();
+    _forgetBounces();
     final generation = _mixGeneration;
     void requireCurrent() {
       if (revision != _sessionRevision ||
@@ -5394,6 +5752,11 @@ class LooperRepository {
         throw StateError('engine refused session clear');
       }
     }
+    // No track's effects are heard on its inputs while the session changes
+    // (SEG-125); the loaded settings go in once its rig stands. A load that
+    // failed before this point left the old rig, and its settings.
+    _monitorThrough.clear();
+    _fitThrough();
     // The session's per-lane config replaces the remembered one wholesale:
     // purge it all (not just the mutes [clear] forgot) so the restart replay
     // carries only the loaded values, then re-set from the rig below.
@@ -5862,6 +6225,9 @@ class LooperRepository {
       _requireSessionSetting(await setTransposeBypass(bypassed: true));
       requireCurrent();
     }
+
+    _monitorThrough.addAll(rig.trackMonitorThrough);
+    _reproject();
 
     // Last, after every import/commit that could throw: [rigReplaced]'s
     // contract is "a NEW rig is on the engine", not "a load was attempted".
@@ -6848,7 +7214,7 @@ class LooperRepository {
   /// window and re-apply the first flip instead of undoing it.
   bool trackMuted(int channel) {
     for (var lane = 0; lane < laneCount(channel); lane++) {
-      if (!(_laneMute[(channel, lane)] ?? false)) return false;
+      if (!laneMuted(channel, lane)) return false;
     }
     return true;
   }
@@ -6856,11 +7222,27 @@ class LooperRepository {
   /// Mutes or unmutes track [channel] — **every lane of it**. A track-level
   /// mute is a whole-track control, so a multi-lane track silences (or
   /// restores) all its lanes, not just lane 0. Returns the last failing lane's
-  /// result, or [EngineResult.ok] if all lanes succeed.
-  EngineResult setMute({required bool muted, int channel = 0}) {
+  /// result, or [EngineResult.ok] if all lanes succeed. [byStop] as in
+  /// [setLaneMute].
+  EngineResult setMute({
+    required bool muted,
+    int channel = 0,
+    bool byStop = false,
+  }) {
+    final lanes = [for (var l = 0; l < laneCount(channel); l++) l];
+    if (_muteGoesFirst(channel, lanes, muted: muted, () {
+      setMute(muted: muted, channel: channel, byStop: byStop);
+    })) {
+      return EngineResult.ok;
+    }
     var result = EngineResult.ok;
     for (var lane = 0; lane < laneCount(channel); lane++) {
-      final r = setLaneMute(muted: muted, channel: channel, lane: lane);
+      final r = setLaneMute(
+        muted: muted,
+        channel: channel,
+        lane: lane,
+        byStop: byStop,
+      );
       if (r != EngineResult.ok) result = r;
     }
     return result;
@@ -7090,23 +7472,36 @@ class LooperRepository {
   }
 
   /// Last admitted mute intent, including writes not yet in a polled snapshot.
-  bool laneMuted(int channel, int lane) => _laneMute[(channel, lane)] ?? false;
+  bool laneMuted(int channel, int lane) =>
+      _mutesAfterBounce[(channel, lane)] ?? _laneMute[(channel, lane)] ?? false;
 
   /// Mutes or unmutes lane [lane] of track [channel]. Remembered and re-applied
   /// on every (re)start.
+  ///
+  /// [byStop] is the mute Stop sends in Record mode (SEG-125): it silences the
+  /// loop, and an input heard through the track's effects
+  /// ([setMonitorThrough]) goes on being heard. After a restart it is an
+  /// ordinary mute.
   EngineResult setLaneMute({
     required bool muted,
     required int channel,
     required int lane,
+    bool byStop = false,
   }) {
     if (channel < 0 || channel >= 8 || lane < 0 || lane >= kMaxLanes) {
       return EngineResult.invalid;
+    }
+    if (_muteGoesFirst(channel, [lane], muted: muted, () {
+      setLaneMute(muted: muted, channel: channel, lane: lane, byStop: byStop);
+    })) {
+      return EngineResult.ok;
     }
     if (_intendRunning) {
       final result = _engine.setLaneMute(
         muted: muted,
         channel: channel,
         lane: lane,
+        byStop: byStop,
       );
       if (!result.isOk) return result.toRepo;
     }
@@ -7170,6 +7565,10 @@ class LooperRepository {
     _monitorResolvedPushed[input] = resolved;
     _monitorChanged(input);
     if (!_intendRunning) return EngineResult.ok;
+    _engine.setMonitorWhileRecording(
+      input: input,
+      enabled: mode == MonitorMode.auto,
+    );
     return _engine
         .setMonitorInputEnabled(input: input, enabled: resolved)
         .toRepo;
@@ -8990,6 +9389,109 @@ class LooperRepository {
     );
   }
 
+  /// [effects] as native recipe slots, with the entries as they loaded and
+  /// their plugin handles. A plugin equal to its entry in [reusable] keeps its
+  /// handle in [reused]; every other one is loaded and added to [prepared],
+  /// which the caller discards when the engine refuses the recipe. Throws
+  /// [_FxPreparationRefused] when a plugin does not load, unless
+  /// [allowUnavailable].
+  ({
+    List<FxRecipeSlot> slots,
+    List<TrackEffect> effects,
+    Map<String, PluginSlotHandle> handles,
+  })
+  _buildFxSlots({
+    required FxOwner owner,
+    required List<TrackEffect> effects,
+    required Map<String, PluginEffect> reusable,
+    required Map<String, PluginSlotHandle> reused,
+    required bool allowUnavailable,
+    required List<PluginSlotHandle> prepared,
+  }) {
+    final handles = <String, PluginSlotHandle>{};
+    final loaded = <TrackEffect>[];
+    final slots = <FxRecipeSlot>[];
+    final edges = fxRackEdges(effects);
+    final paths = fxRackPathsToEngine(effects);
+    for (final (index, fx) in effects.indexed) {
+      if (fx is BuiltInEffect) {
+        loaded.add(fx);
+        slots.add(
+          FxRecipeSlot(
+            type: trackEffectTypeToEngine(fx.type),
+            params: fx.params,
+            enabled: fx.effectiveEnabled,
+            channels: fxChannelsToEngine(fx.channels),
+            rack: edges[index],
+            path: paths[index],
+            instance: fxInstanceId(fx.slotId),
+          ),
+        );
+        continue;
+      }
+      final plugin = fx as PluginEffect;
+      if (owner != FxOwner.lane && owner != FxOwner.monitor) {
+        // Native hosts plugins only on parts and live inputs. Keep a bus
+        // entry as an explicit unsupported placeholder and an inert native
+        // slot, so recall never fails the rest of an otherwise valid chain.
+        loaded.add(
+          plugin.copyWith(
+            name: _descriptorFor(plugin.ref.id)?.name ?? plugin.name,
+            params: const [],
+            unavailable: true,
+            unsupported: true,
+            loading: false,
+          ),
+        );
+        // Inert, but still in its rack: a rack ending here keeps its
+        // output side.
+        slots.add(
+          FxRecipeSlot(
+            type: trackEffectTypeToEngine(TrackEffectType.none),
+            enabled: plugin.effectiveEnabled,
+            channels: fxChannelsToEngine(plugin.channels),
+            rack: edges[index],
+            instance: fxInstanceId(plugin.slotId),
+          ),
+        );
+        continue;
+      }
+      final id = plugin.slotId;
+      final previous = id == null ? null : reusable[id];
+      final existing =
+          previous != null &&
+              previous.ref == plugin.ref &&
+              previous.state == plugin.state &&
+              previous.paramValues.length == plugin.paramValues.length &&
+              previous.paramValues.entries.every(
+                (entry) => plugin.paramValues[entry.key] == entry.value,
+              )
+          ? reused[id]
+          : null;
+      final handle = existing ?? _engine.preparePlugin(pluginId: plugin.ref.id);
+      if (handle == null && !allowUnavailable) {
+        throw const _FxPreparationRefused(EngineResult.invalid);
+      }
+      if (handle != null && existing == null) prepared.add(handle);
+      final bound = existing != null
+          ? plugin
+          : _bindPluginSlot(handle, plugin, prepared: handle != null);
+      loaded.add(bound);
+      if (id != null && handle != null) handles[id] = handle;
+      slots.add(
+        FxRecipeSlot(
+          type: trackEffectTypeToEngine(TrackEffectType.none),
+          plugin: handle,
+          enabled: plugin.effectiveEnabled,
+          channels: fxChannelsToEngine(plugin.channels),
+          rack: edges[index],
+          instance: fxInstanceId(plugin.slotId),
+        ),
+      );
+    }
+    return (slots: slots, effects: loaded, handles: handles);
+  }
+
   /// Prepares a complete chain off the audio thread, then submits one native
   /// command. Remembered state is changed by the caller only after admission.
   ({
@@ -9021,6 +9523,12 @@ class LooperRepository {
       }
       _fxPending.remove(key);
     }
+    if (_bounceTracks.contains(channel) &&
+        (owner == FxOwner.track ||
+            owner == FxOwner.lane &&
+                !_historyFx.containsKey((channel, lane)))) {
+      return (result: EngineResult.notReady, effects: effects, handles: {});
+    }
     // R2 (#1515): a restore that would put the rig over budget holds chains
     // off before this recipe goes out.
     final incoming = _fxAddressOf(owner, channel, lane);
@@ -9041,91 +9549,17 @@ class LooperRepository {
       for (final fx in oldEffects)
         if (fx is PluginEffect && fx.slotId != null) fx.slotId!: fx,
     };
-    final handles = <String, PluginSlotHandle>{};
     final prepared = <PluginSlotHandle>[];
-    final loaded = <TrackEffect>[];
-    final slots = <FxRecipeSlot>[];
     var refusal = EngineResult.invalid;
-    final edges = fxRackEdges(effects);
-    final paths = fxRackPathsToEngine(effects);
     try {
-      for (final (index, fx) in effects.indexed) {
-        if (fx is BuiltInEffect) {
-          loaded.add(fx);
-          slots.add(
-            FxRecipeSlot(
-              type: trackEffectTypeToEngine(fx.type),
-              params: fx.params,
-              enabled: fx.effectiveEnabled,
-              channels: fxChannelsToEngine(fx.channels),
-              rack: edges[index],
-              path: paths[index],
-              instance: fxInstanceId(fx.slotId),
-            ),
-          );
-          continue;
-        }
-        final plugin = fx as PluginEffect;
-        if (owner != FxOwner.lane && owner != FxOwner.monitor) {
-          // Native hosts plugins only on parts and live inputs. Keep a bus
-          // entry as an explicit unsupported placeholder and an inert native
-          // slot, so recall never fails the rest of an otherwise valid chain.
-          loaded.add(
-            plugin.copyWith(
-              name: _descriptorFor(plugin.ref.id)?.name ?? plugin.name,
-              params: const [],
-              unavailable: true,
-              unsupported: true,
-              loading: false,
-            ),
-          );
-          // Inert, but still in its rack: a rack ending here keeps its
-          // output side.
-          slots.add(
-            FxRecipeSlot(
-              type: trackEffectTypeToEngine(TrackEffectType.none),
-              enabled: plugin.effectiveEnabled,
-              channels: fxChannelsToEngine(plugin.channels),
-              rack: edges[index],
-              instance: fxInstanceId(plugin.slotId),
-            ),
-          );
-          continue;
-        }
-        final id = plugin.slotId;
-        final previous = id == null ? null : reusable[id];
-        final existing =
-            previous != null &&
-                previous.ref == plugin.ref &&
-                previous.state == plugin.state &&
-                previous.paramValues.length == plugin.paramValues.length &&
-                previous.paramValues.entries.every(
-                  (entry) => plugin.paramValues[entry.key] == entry.value,
-                )
-            ? oldHandles[id]
-            : null;
-        final handle =
-            existing ?? _engine.preparePlugin(pluginId: plugin.ref.id);
-        if (handle == null && !allowUnavailable) {
-          throw const _FxPreparationRefused(EngineResult.invalid);
-        }
-        if (handle != null && existing == null) prepared.add(handle);
-        final bound = existing != null
-            ? plugin
-            : _bindPluginSlot(handle, plugin, prepared: handle != null);
-        loaded.add(bound);
-        if (id != null && handle != null) handles[id] = handle;
-        slots.add(
-          FxRecipeSlot(
-            type: trackEffectTypeToEngine(TrackEffectType.none),
-            plugin: handle,
-            enabled: plugin.effectiveEnabled,
-            channels: fxChannelsToEngine(plugin.channels),
-            rack: edges[index],
-            instance: fxInstanceId(plugin.slotId),
-          ),
-        );
-      }
+      final built = _buildFxSlots(
+        owner: owner,
+        effects: effects,
+        reusable: reusable,
+        reused: oldHandles,
+        allowUnavailable: allowUnavailable,
+        prepared: prepared,
+      );
       _fxRevision = (_fxRevision + 1) & 0xffffffff;
       if (_fxRevision == 0) _fxRevision = 1;
       refusal = _engine
@@ -9134,7 +9568,7 @@ class LooperRepository {
             channel: channel,
             lane: lane,
             recipe: FxRecipe(
-              slots: slots,
+              slots: built.slots,
               // The live monitor processes its whole chain; a take records its
               // Pre run, and its Post entries run live on the take's lane
               // (#1741).
@@ -9148,8 +9582,12 @@ class LooperRepository {
           .toRepo;
       if (refusal.isOk) {
         _fxPending[key] = _fxRevision;
-        _fxSlots[key] = handles;
-        return (result: refusal, effects: loaded, handles: handles);
+        _fxSlots[key] = built.handles;
+        return (
+          result: refusal,
+          effects: built.effects,
+          handles: built.handles,
+        );
       }
     } on _FxPreparationRefused catch (failure) {
       refusal = failure.result;
@@ -9470,10 +9908,16 @@ class LooperRepository {
   bool fxReachFits(Iterable<FxControlReach> controls) {
     final period = _fxPeriod;
     final rate = _fxRate;
-    final grows =
-        _fxLoadAt(rate, period, reach: FxReach(controls)) -
-        _fxLoadAt(rate, period);
-    return grows <= 0 || grows <= fxRoomNs;
+    // Without the tracks' effects heard on their inputs: those give way to a
+    // new assignment (SEG-125).
+    final now = _fxLoadAt(rate, period, through: const {});
+    final next = _fxLoadAt(
+      rate,
+      period,
+      reach: FxReach(controls),
+      through: const {},
+    );
+    return next <= now || next <= fxBudgetNs(rate, period: period);
   }
 
   /// The effects workers the engine runs beside the callback (#1515): 0 on
@@ -9495,11 +9939,18 @@ class LooperRepository {
   /// controls [reach] (by default the rig's, [setFxReach]) can turn on. A
   /// chain in [held] (the chains switched off because they did not fit,
   /// unless the caller asks about another set) charges nothing: it uses no
-  /// audio-thread time.
+  /// audio-thread time. The waiting takes of the [leaving] tracks count for
+  /// nothing.
   ///
   /// An effect is charged when its own switch, its rack's and its chain's
   /// are each on or reachable. The switches one control alternates take each
   /// of [FxReach.states] in turn, and the load is the largest.
+  ///
+  /// [through] is the tracks charged for having their effects heard on the
+  /// inputs they record (SEG-125; by default those with the setting on and
+  /// room for it): the track's job waits for its inputs' jobs, so the two are
+  /// one path ([fxLoadNs]). Only a track whose own chain runs an effect, or
+  /// can be made to, makes its inputs wait.
   int _fxLoadAt(
     int rate,
     int period, {
@@ -9507,10 +9958,13 @@ class LooperRepository {
     Set<FxAddress>? held,
     Map<FxAddress, bool> switches = const {},
     FxReach? reach,
+    Set<int> leaving = const {},
+    Set<int>? through,
   }) {
+    final heardThrough = through ?? _throughOn;
     final off = held ?? _fxHeld;
     final controls = reach ?? _fxReach;
-    final pending = _takeChargesPending();
+    final pending = _takeChargesPending(leaving);
     final chains = <FxAddress, List<TrackEffect>>{
       ..._fxChains(),
       ...pending,
@@ -9564,12 +10018,12 @@ class LooperRepository {
       // is a chain whose effects are all off. All tracks and the outputs run
       // on the callback.
       var serial = 0;
-      final inputJobs = <int>[];
+      final inputJobs = <int, int>{};
       final trackJobs = <int, int>{};
       for (final MapEntry(key: at, :value) in chains.entries) {
         switch (at.stage) {
           case FxStage.input:
-            if (value.isNotEmpty) inputJobs.add(cost(at));
+            if (value.isNotEmpty) inputJobs[at.index] = cost(at);
           case FxStage.loop || FxStage.track:
             if (value.isNotEmpty) {
               trackJobs[at.index] = (trackJobs[at.index] ?? 0) + cost(at);
@@ -9578,12 +10032,36 @@ class LooperRepository {
             serial += cost(at);
         }
       }
+      int? throughPath;
+      for (final channel in heardThrough) {
+        final at = FxAddress(stage: FxStage.track, index: channel);
+        final chain = chains[at];
+        if (chain == null ||
+            off.contains(at) ||
+            _fxChargedEntries(
+              at,
+              chain,
+              chainOn: chainOn(at),
+              state: state,
+              reach: controls,
+            ).isEmpty) {
+          continue;
+        }
+        var input = 0;
+        for (var lane = 0; lane < laneCount(channel); lane++) {
+          final job = inputJobs[_laneInput[(channel, lane)] ?? lane] ?? 0;
+          if (job > input) input = job;
+        }
+        final path = trackJobs[channel]! + input;
+        if (path > (throughPath ?? -1)) throughPath = path;
+      }
       final load = fxLoadNs(
         serial: serial,
-        jobs: [...inputJobs, ...trackJobs.values],
+        jobs: [...inputJobs.values, ...trackJobs.values],
         workers: _fxWorkers,
         period: period,
         trackJobs: trackJobs.length,
+        throughPath: throughPath,
       );
       if (load > worst) worst = load;
     }
@@ -9606,12 +10084,8 @@ class LooperRepository {
     bool held = false,
   }) {
     final controls = reach ?? _fxReach;
-    // A take playing its heard image runs no Pre run (#1713): only its Post
-    // entries play, over the image (#1741).
-    final chain = _playsImage(address, entries, chainOn: chainOn)
-        ? entries.sublist(fxPreCount(entries))
-        : entries;
     if (held) {
+      final chain = _liveEntries(address, entries, chainOn: chainOn);
       // Held, its effects stop: what still runs are the tails already
       // draining, not the effects it was running (#1733).
       final draining = _fxDrainingHeld[address] ?? const <String?>{};
@@ -9624,32 +10098,14 @@ class LooperRepository {
         sampleRate: rate,
       );
     }
-    final draining = _fxDrainingCharged[address] ?? const <String?>{};
-    // A switch an alternation sets is on in the states that have it, but an
-    // effect that drains its tail keeps running after its side goes off
-    // (le_fx_type_drains): it is charged in every state, as a press can
-    // leave it draining beside the side going on.
-    bool runs(FxSwitchKey key, {required bool now, required bool drains}) =>
-        controls.alternates(key)
-        ? drains || state.contains(key)
-        : now || controls.free.contains(key);
-    if (chain.isEmpty) return 0;
-    final chainKey = FxSwitchKey.chain(address);
     return fxChainCostNs(
-      [
-        for (final fx in chain)
-          if (_fxCharged(
-                fx,
-                address,
-                (key, {required now}) =>
-                    runs(key, now: now, drains: fxDrains(fx)),
-                chainKey: chainKey,
-                chainOn: chainOn,
-              ) ||
-              // Switched off, and its tail still running (#1733).
-              (fxDrains(fx) && draining.contains(fx.slotId)))
-            fx,
-      ],
+      _fxChargedEntries(
+        address,
+        entries,
+        chainOn: chainOn,
+        state: state,
+        reach: controls,
+      ),
       period: period,
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
@@ -9665,6 +10121,52 @@ class LooperRepository {
             }
           : const {},
     );
+  }
+
+  /// The entries of the chain [entries] at [address] that play. A take
+  /// playing its heard image runs no Pre run (#1713): only its Post entries
+  /// play, over the image (#1741).
+  List<TrackEffect> _liveEntries(
+    FxAddress address,
+    List<TrackEffect> entries, {
+    required bool chainOn,
+  }) => _playsImage(address, entries, chainOn: chainOn)
+      ? entries.sublist(fxPreCount(entries))
+      : entries;
+
+  /// The effects of the chain [entries] at [address] that [_fxChainChargeNs]
+  /// charges while the chain is not held.
+  List<TrackEffect> _fxChargedEntries(
+    FxAddress address,
+    List<TrackEffect> entries, {
+    required bool chainOn,
+    required Set<FxSwitchKey> state,
+    required FxReach reach,
+  }) {
+    final draining = _fxDrainingCharged[address] ?? const <String?>{};
+    // A switch an alternation sets is on in the states that have it, but an
+    // effect that drains its tail keeps running after its side goes off
+    // (le_fx_type_drains): it is charged in every state, as a press can
+    // leave it draining beside the side going on.
+    bool runs(FxSwitchKey key, {required bool now, required bool drains}) =>
+        reach.alternates(key)
+        ? drains || state.contains(key)
+        : now || reach.free.contains(key);
+    final chainKey = FxSwitchKey.chain(address);
+    return [
+      for (final fx in _liveEntries(address, entries, chainOn: chainOn))
+        if (_fxCharged(
+              fx,
+              address,
+              (key, {required now}) =>
+                  runs(key, now: now, drains: fxDrains(fx)),
+              chainKey: chainKey,
+              chainOn: chainOn,
+            ) ||
+            // Switched off, and its tail still running (#1733).
+            (fxDrains(fx) && draining.contains(fx.slotId)))
+          fx,
+    ];
   }
 
   /// Every chain the rig holds, by address.
@@ -10038,11 +10540,20 @@ class LooperRepository {
       if (!_fxHeld.add(incoming)) return nothing;
       return (held: {incoming}, dropped: false);
     }
+    // The tracks' effects heard on their inputs give way before any chain
+    // does (SEG-125), so the chains are weighed without them.
+    _fitThrough(replaced: replaced, switches: switches);
     final rate = _fxRate;
     final period = _fxPeriod;
     final budget = fxBudgetNs(rate, period: period);
-    if (_fxLoadAt(rate, period, replaced: replaced, switches: switches) <=
-        budget) {
+    int load() => _fxLoadAt(
+      rate,
+      period,
+      replaced: replaced,
+      switches: switches,
+      through: const {},
+    );
+    if (load() <= budget) {
       _pruneFxHoldNotice();
       return (held: <FxAddress>{}, dropped: dropped);
     }
@@ -10081,10 +10592,7 @@ class LooperRepository {
     final named = <FxAddress>[];
     final held = <FxAddress>{};
     for (final at in order) {
-      if (_fxLoadAt(rate, period, replaced: replaced, switches: switches) <=
-          budget) {
-        break;
-      }
+      if (load() <= budget) break;
       if (_fxHeld.contains(at) || chainOf(at).isEmpty) continue;
       // A take playing its image keeps its Post entries on (#1713): holding
       // them would play it without effects the player heard.
@@ -10113,9 +10621,225 @@ class LooperRepository {
       for (final at in named)
         if (!_fxHoldNotice.contains(at)) at,
     ];
+    _fitThrough(replaced: replaced, switches: switches);
     // A held re-amped take plays what was heard instead.
     _syncLaneSources();
     return (held: held, dropped: dropped);
+  }
+
+  // ---- A track's effects heard on the inputs it records (SEG-125) ----
+
+  /// The tracks whose effects are heard on their inputs, and when; absent is
+  /// [MonitorThrough.off]. Remembered, and sent on every (re)start.
+  final Map<int, MonitorThrough> _monitorThrough = {};
+
+  /// The tracks of [_monitorThrough] ignored because the effects budget has
+  /// no room for them. Runtime state only: the setting stays, and applies
+  /// again when there is room.
+  final Set<int> _throughHeld = {};
+
+  /// What the engine was last told for each track, since it started.
+  final Map<int, MonitorThrough> _throughSent = {};
+
+  /// The tracks of [_monitorThrough] in force.
+  Set<int> get _throughOn => _monitorThrough.isEmpty
+      ? const {}
+      : _monitorThrough.keys.toSet().difference(_throughHeld);
+
+  /// When track [channel]'s effects are heard on the inputs it records.
+  MonitorThrough monitorThrough(int channel) =>
+      _monitorThrough[channel] ?? MonitorThrough.off;
+
+  /// Every track whose [monitorThrough] is not [MonitorThrough.off].
+  Map<int, MonitorThrough> allMonitorThrough() =>
+      Map.unmodifiable(_monitorThrough);
+
+  /// Whether track [channel]'s [monitorThrough] is ignored for now, because
+  /// the effects budget has no room for it.
+  bool monitorThroughHeld(int channel) => _throughHeld.contains(channel);
+
+  /// Sets when track [channel]'s effects are heard on the inputs it records.
+  /// The recording does not change.
+  ///
+  /// Turning it on is refused with [EngineResult.capacity] when the effects
+  /// budget has no room for it, or an effect is already off for lack of room.
+  /// With [restoring] (saved settings coming back) it is taken all the same,
+  /// and ignored until there is room.
+  EngineResult setMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+    bool restoring = false,
+  }) {
+    if (channel < 0 || channel >= 8) return EngineResult.invalid;
+    if (!restoring &&
+        mode != MonitorThrough.off &&
+        !_monitorThrough.containsKey(channel) &&
+        !_throughFits(channel)) {
+      return EngineResult.capacity;
+    }
+    if (mode == MonitorThrough.off) {
+      _monitorThrough.remove(channel);
+      _throughHeld.remove(channel);
+    } else {
+      _monitorThrough[channel] = mode;
+    }
+    _reproject();
+    return EngineResult.ok;
+  }
+
+  /// Whether the rig fits the effects budget with track [channel]'s effects
+  /// heard on its inputs. Never while a chain is off for lack of room: the
+  /// loops' effects come first. The charge is the longest path, so tracks that
+  /// each fit also fit together.
+  bool _throughFits(
+    int channel, {
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+  }) {
+    if (_fxHeld.any(fxChainHeld)) return false;
+    final rate = _fxRate;
+    final period = _fxPeriod;
+    return _fxLoadAt(
+          rate,
+          period,
+          replaced: {
+            for (final MapEntry(:key, :value) in _fxPress.entries)
+              key: value.entries,
+            ...replaced,
+          },
+          switches: {
+            for (final MapEntry(:key, :value) in _fxPress.entries)
+              key: value.on,
+            ...switches,
+          },
+          through: {channel},
+        ) <=
+        fxBudgetNs(rate, period: period);
+  }
+
+  /// Works out again which tracks' [monitorThrough] the budget has room for,
+  /// and tells the engine what changed.
+  /// [replaced] and [switches] are the edit on its way in, as [_fxLoadAt]
+  /// takes them.
+  void _fitThrough({
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+  }) {
+    if (!_intendRunning || _fxRestoring) return;
+    if (_monitorThrough.isEmpty && _throughSent.isEmpty) return;
+    final held = {
+      for (final channel in _monitorThrough.keys)
+        if (!_throughFits(channel, replaced: replaced, switches: switches))
+          channel,
+    };
+    _throughHeld
+      ..clear()
+      ..addAll(held);
+    for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
+      final mode = _throughHeld.contains(channel)
+          ? MonitorThrough.off
+          : monitorThrough(channel);
+      if ((_throughSent[channel] ?? MonitorThrough.off) == mode) continue;
+      final result = _engine.setTrackMonitorThrough(
+        channel: channel,
+        mode: mode.toEngine,
+      );
+      if (result.isOk) _throughSent[channel] = mode;
+    }
+  }
+
+  /// The armed track, for [MonitorThrough.armed]; null for none.
+  int? _armedTrack;
+
+  /// Sets the armed track: the one selected in Record mode, null for none.
+  /// The control layer owns the selection and the mode. Remembered and
+  /// re-applied on every (re)start.
+  void setArmedTrack(int? channel) {
+    if (channel == _armedTrack) return;
+    _armedTrack = channel;
+    if (_intendRunning) _engine.setArmedTrack(channel);
+  }
+
+  /// The balance and pan of their input for each lane of [mix] that holds no
+  /// take, on the tracks whose effects are heard on their inputs. A take
+  /// brings its own when it starts, and the live input would move there. A
+  /// track an Undo or a Redo can still fill keeps the balance and pan of the
+  /// take that would come back.
+  /// A track of a Bounce on its way in keeps its own too: they would land on
+  /// the result.
+  Map<(int, int), StereoMix> _emptyLaneImages(
+    EngineSnapshot snapshot,
+    _MixIntent mix,
+  ) {
+    final images = <(int, int), StereoMix>{};
+    for (final channel in _monitorThrough.keys) {
+      if (channel >= snapshot.tracks.length ||
+          _pendingImages.containsKey(channel) ||
+          _bounceTracks.contains(channel)) {
+        continue;
+      }
+      final track = snapshot.tracks[channel];
+      if (track.state != engine.TrackState.empty ||
+          track.undoDepth > 0 ||
+          track.redoDepth > 0 ||
+          track.clearRestore ||
+          _engine.clearRestorePending(channel: channel)) {
+        continue;
+      }
+      for (var lane = 0; lane < (mix.counts[channel] ?? 1); lane++) {
+        final key = (channel, lane);
+        final input = mix.inputs[key] ?? lane;
+        final image = (
+          gain: mix.input.balanceGainOf(input),
+          pan: mix.input.effectivePanOf(input),
+        );
+        if (image != mix.laneImage(key)) images[key] = image;
+      }
+    }
+    return images;
+  }
+
+  /// Puts [_emptyLaneImages] into [next], a mix edit about to be sent.
+  void _imageEmptyLanes(_MixIntent next) {
+    // With a command in flight a track that reads empty may hold a take by
+    // now; [_sendEmptyLaneImages] follows once it has landed.
+    if (_monitorThrough.isEmpty ||
+        !_intendRunning ||
+        !_engine.commandsSettled) {
+      return;
+    }
+    final images = _emptyLaneImages(_engine.snapshot(), next);
+    for (final MapEntry(:key, :value) in images.entries) {
+      next.images[key] = value.pan;
+      next.balances[key] = value.gain;
+    }
+  }
+
+  /// Sends [_emptyLaneImages] for the mix as it stands. It asks for no
+  /// receipt, so a Record press or a mix edit right after it never waits.
+  void _sendEmptyLaneImages(EngineSnapshot snapshot) {
+    if (_monitorThrough.isEmpty ||
+        !_intendRunning ||
+        !_mix.settled ||
+        _mix.recoveryRequired) {
+      return;
+    }
+    final mix = _mixIntent();
+    if (_emptyLaneImages(snapshot, mix).isEmpty) return;
+    if (!_engine.commandsSettled) return;
+    // Read again after the commands settled: [snapshot] may be older.
+    final images = _emptyLaneImages(_engine.snapshot(), mix);
+    if (images.isEmpty) return;
+    _mixRevision = (_mixRevision + 1) & 0xffffffff;
+    if (_mixRevision == 0) _mixRevision = 1;
+    final result = _engine.setMix(
+      EngineMixSettings(revision: _mixRevision, images: images),
+    );
+    if (!result.isOk) return; // the next projection sends them
+    for (final MapEntry(:key, :value) in images.entries) {
+      _laneBasePan[key] = value.pan;
+      _laneBalance[key] = value.gain;
+    }
   }
 
   /// Drops from the standing notice every chain no longer held, or emptied.
@@ -10140,6 +10864,7 @@ class LooperRepository {
       if (at != incoming && _chainSwitchAt(at)) _pushChainSwitch(at, on: true);
     }
     _pruneFxHoldNotice();
+    _fitThrough();
     _syncLaneSources();
   }
 
@@ -10202,8 +10927,10 @@ class LooperRepository {
   /// Negative when the chains would not fit.
   int fxRoomAt(int sampleRate, int bufferFrames) {
     final period = bufferFrames > 0 ? bufferFrames : kFxBenchPeriod;
+    // The tracks' effects heard on their inputs give way to the setting
+    // (SEG-125), so they never refuse it.
     return fxBudgetNs(sampleRate, period: period) -
-        _fxLoadAt(sampleRate, period);
+        _fxLoadAt(sampleRate, period, through: const {});
   }
 
   /// Monitor [input]'s remembered effect chain (empty if none), in processing

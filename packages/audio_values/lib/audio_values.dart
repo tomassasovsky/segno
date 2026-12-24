@@ -8,6 +8,7 @@ export 'src/click_mode.dart';
 export 'src/effect_snapshot.dart';
 export 'src/engine_result.dart';
 export 'src/looper_mode.dart';
+export 'src/monitor_through.dart';
 export 'src/pitch_mode.dart';
 export 'src/record_timing.dart';
 export 'src/speed_factor.dart';

@@ -7,6 +7,87 @@ import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/session_exception.dart';
 
+/// What one recorded image is: the digest of its samples and the format they
+/// are stored in (SEG-58). A file holds the image only when all of it
+/// matches; its name says nothing.
+@immutable
+class SessionAudioIdentity {
+  /// Creates a [SessionAudioIdentity].
+  const new({
+    required this.audioId,
+    required this.frames,
+    required this.sampleRate,
+    required this.channels,
+    this.encoding = float32,
+  });
+
+  /// The identity in [json], or `null` when it holds none that is whole. A
+  /// malformed one never stops a session from opening: its image is then
+  /// unverified, as one saved before identities is.
+  static SessionAudioIdentity? tryParse(Object? json) => switch (json) {
+    {
+      'audioId': final String audioId,
+      'frames': final int frames,
+      'sampleRate': final int sampleRate,
+      'channels': final int channels,
+      'encoding': final String encoding,
+    }
+        when _audioIdPattern.hasMatch(audioId) && frames > 0 && channels > 0 =>
+      SessionAudioIdentity(
+        audioId: audioId,
+        frames: frames,
+        sampleRate: sampleRate,
+        channels: channels,
+        encoding: encoding,
+      ),
+    _ => null,
+  };
+
+  static final RegExp _audioIdPattern = RegExp(r'^sha256:[0-9a-f]{64}$');
+
+  /// The one [encoding] a save writes: little-endian IEEE float32.
+  static const String float32 = 'f32';
+
+  /// `sha256:` and the SHA-256 of the WAV's `data` bytes, in lower-case hex.
+  final String audioId;
+
+  /// Frames in the image.
+  final int frames;
+
+  /// The rate the image was recorded at, in Hz.
+  final int sampleRate;
+
+  /// Interleaved channels: 1 for a take, 2 for its heard image.
+  final int channels;
+
+  /// How a sample is stored.
+  final String encoding;
+
+  /// Serializes this identity to a JSON map.
+  Map<String, dynamic> toJson() => {
+    'audioId': audioId,
+    'frames': frames,
+    'sampleRate': sampleRate,
+    'channels': channels,
+    'encoding': encoding,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SessionAudioIdentity &&
+          runtimeType == other.runtimeType &&
+          audioId == other.audioId &&
+          frames == other.frames &&
+          sampleRate == other.sampleRate &&
+          channels == other.channels &&
+          encoding == other.encoding;
+
+  @override
+  int get hashCode =>
+      Object.hash(audioId, frames, sampleRate, channels, encoding);
+}
+
 /// One captured audio buffer within a [SessionLane]: a single overdub layer,
 /// stored as the WAV [file] in the session bundle. The audio itself lives in
 /// the referenced file, not in this manifest.
@@ -17,16 +98,27 @@ import 'package:session_repository/src/session_exception.dart';
 @immutable
 class SessionLayer {
   /// Creates a [SessionLayer].
-  const new({required this.file, this.heard});
+  const new({
+    required this.file,
+    this.identity,
+    this.heard,
+    this.heardIdentity,
+  });
 
   /// Projects a [SessionLayer] from a decoded JSON map.
   factory fromJson(Map<String, dynamic> json) => SessionLayer(
     file: json['file'] as String,
+    identity: SessionAudioIdentity.tryParse(json),
     heard: json['heard'] as String?,
+    heardIdentity: SessionAudioIdentity.tryParse(json['heardAudio']),
   );
 
   /// Filename of this layer's WAV within the session bundle.
   final String file;
+
+  /// What [file] must hold, or `null` when the layer is unverified: saved
+  /// before identities were (SEG-58), so no copy of it can be checked.
+  final SessionAudioIdentity? identity;
 
   /// Filename of this layer's heard image (schema v19, #1713): the input
   /// chain's output recorded with the take, a stereo 32-bit float WAV frame
@@ -35,8 +127,16 @@ class SessionLayer {
   /// its lane's chain.
   final String? heard;
 
+  /// What [heard] must hold; `null` without one, or when it is unverified.
+  final SessionAudioIdentity? heardIdentity;
+
   /// Serializes this layer to a JSON map.
-  Map<String, dynamic> toJson() => {'file': file, 'heard': ?heard};
+  Map<String, dynamic> toJson() => {
+    'file': file,
+    ...?identity?.toJson(),
+    'heard': ?heard,
+    'heardAudio': ?heardIdentity?.toJson(),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -44,10 +144,12 @@ class SessionLayer {
       other is SessionLayer &&
           runtimeType == other.runtimeType &&
           file == other.file &&
-          heard == other.heard;
+          identity == other.identity &&
+          heard == other.heard &&
+          heardIdentity == other.heardIdentity;
 
   @override
-  int get hashCode => Object.hash(file, heard);
+  int get hashCode => Object.hash(file, identity, heard, heardIdentity);
 }
 
 /// One lane of a [SessionTrack] (schema v3): its mix/routing plus the ordered
@@ -164,6 +266,20 @@ class SessionLane {
 
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
+
+  /// This lane with [layers] in place of its own.
+  SessionLane withLayers(List<SessionLayer> layers) => SessionLane(
+    lane: lane,
+    volume: volume,
+    muted: muted,
+    outputMask: outputMask,
+    inputChannel: inputChannel,
+    layers: layers,
+    history: history,
+    pan: pan,
+    balance: balance,
+    recordedInput: recordedInput,
+  );
 
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -332,6 +448,19 @@ class SessionTrack {
   /// 26), kept while [Session.transposeBypass] is on. Recalled before the
   /// stopped commit, like [reversed].
   final int transposeSemitones;
+
+  /// This track with [lanes] in place of its own.
+  SessionTrack withLanes(List<SessionLane> lanes) => SessionTrack(
+    channel: channel,
+    multiple: multiple,
+    lengthFrames: lengthFrames,
+    fadeAmount: fadeAmount,
+    reversed: reversed,
+    transposeSemitones: transposeSemitones,
+    lanes: lanes,
+    spanFrames: spanFrames,
+    anchorLap: anchorLap,
+  );
 
   /// Serializes this track to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -1009,9 +1138,11 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1133,9 +1264,17 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      trackMonitorThrough: _readTrackOverrides(
+        json['trackMonitorThrough'] as Map<String, dynamic>,
+        (value) => _readEnum(value, MonitorThrough.values),
+      ),
       speed: _readEnum(json['speed'], SpeedFactor.values),
       transposeBypass: json['transposeBypass'] as bool,
       instruments: SessionInstruments.fromJson(json['instruments']),
+      trackNames: _readTrackOverrides(
+        json['trackNames'] as Map<String, dynamic>,
+        (value) => value! as String,
+      ),
     );
   }
 
@@ -1151,8 +1290,10 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one. Since 26
-  /// (#1179) a session carries its Speed, each track's Transpose and the
+  /// carries no pedal map: the console's map is the only one. Since 24
+  /// (SEG-252) a session carries the names of its tracks. Since 25 (SEG-125)
+  /// it carries when each track's effects are heard on the inputs it records.
+  /// Since 26 (#1179) it carries its Speed, each track's Transpose and the
   /// Transpose bypass.
   static const int formatVersion = 26;
 
@@ -1321,6 +1462,10 @@ class Session {
   /// The click's balance, `-1..1` (schema 15, #1200 D6); 0 is centre.
   final double clickPan;
 
+  /// The names the player gave the tracks, by channel (schema 24, SEG-252). A
+  /// track that is not here has its default name.
+  final Map<int, String> trackNames;
+
   /// The tempo the takes were laid down at and the master length it measured
   /// (#1179, schema 16); both 0 when the takes are at [tempoBpm] on
   /// [baseLengthFrames] or there is no grid. A recall commits the takes at
@@ -1343,6 +1488,10 @@ class Session {
 
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (schema 25,
+  /// SEG-125). A track that is not here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// The speed every recorded track plays at (#1179, schema 26). Recalled
   /// once the takes are in; [SpeedFactor.normal] in a session without any.
@@ -1457,8 +1606,11 @@ class Session {
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    // It belongs to the effects, and goes with them.
+    trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
+    trackNames: trackNames,
   );
 
   /// Serializes this session manifest to a JSON map. Always writes the
@@ -1530,6 +1682,7 @@ class Session {
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
+    'trackNames': _channelMapToJson(trackNames),
     'recordedTempoBpm': recordedTempoBpm,
     'recordedLengthFrames': recordedLengthFrames,
     'defaultFollowTempo': defaultFollowTempo,
@@ -1540,6 +1693,10 @@ class Session {
     'defaultPitchMode': defaultPitchMode.name,
     'trackPitchModeOverrides': {
       for (final entry in trackPitchModeOverrides.entries)
+        '${entry.key}': entry.value.name,
+    },
+    'trackMonitorThrough': {
+      for (final entry in trackMonitorThrough.entries)
         '${entry.key}': entry.value.name,
     },
     'instruments': instruments.toJson(),
@@ -1620,7 +1777,9 @@ class Session {
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
           speed == other.speed &&
           transposeBypass == other.transposeBypass &&
-          instruments == other.instruments;
+          _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
+          instruments == other.instruments &&
+          _mapEquals(trackNames, other.trackNames);
 
   // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
@@ -1676,6 +1835,8 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    _mapHash(trackMonitorThrough),
+    _mapHash(trackNames),
     speed,
     transposeBypass,
     instruments,

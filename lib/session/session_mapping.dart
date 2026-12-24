@@ -120,6 +120,7 @@ SessionSettings settingsFromLooper(
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
+  Map<int, String> trackNames = const {},
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -141,6 +142,7 @@ SessionSettings settingsFromLooper(
     trackFollowTempoOverrides: followTempo.trackOverrides,
     defaultPitchMode: pitchMode.defaultValue,
     trackPitchModeOverrides: pitchMode.trackOverrides,
+    trackMonitorThrough: looper.allMonitorThrough(),
     defaultFadeDurationMs: fade.defaultMs,
     trackFadeDurationOverrides: fade.overrides,
     defaultLengthPresetBars: recordLength.defaultBars,
@@ -182,6 +184,7 @@ SessionSettings settingsFromLooper(
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }
 
@@ -441,6 +444,7 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   trackFollowTempoOverrides: bundle.session.trackFollowTempoOverrides,
   defaultPitchMode: bundle.session.defaultPitchMode,
   trackPitchModeOverrides: bundle.session.trackPitchModeOverrides,
+  trackMonitorThrough: bundle.session.trackMonitorThrough,
   speed: bundle.session.speed,
   transposeBypass: bundle.session.transposeBypass,
   defaultLengthPresetBars: bundle.session.defaultLengthPresetBars,

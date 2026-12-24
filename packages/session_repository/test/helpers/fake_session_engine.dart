@@ -494,6 +494,13 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// Each seeded image is its own content: the key is the PCM's identity.
+  @override
+  List<int> exportImageKeys(int channel) => [
+    for (final pcm in _tracks[channel].lanes.first.layers)
+      identityHashCode(pcm),
+  ];
+
   @override
   TrackHistory exportHistory(int channel) => TrackHistory(
     _tracks[channel].history,
@@ -576,6 +583,7 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     _tracks[channel].muted = muted;
     return EngineResult.ok;
@@ -1015,6 +1023,18 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
     required bool enabled,
   }) => EngineResult.ok;
   @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setArmedTrack(int? channel) => EngineResult.ok;
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) => EngineResult.ok;
+  @override
   EngineResult setOutputFx({
     required int bus,
     required int index,
@@ -1212,6 +1232,20 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
   @override
   EngineResult scanBegin({bool rescan = false}) => EngineResult.ok;
   @override

@@ -34,6 +34,24 @@ class _Engine extends FakeAudioEngine {
   /// Peelable overdub layers per recorded channel; absent = empty track.
   final Map<int, int> layers;
   final peels = <int>[];
+  final undos = <int>[];
+
+  /// The history number of each track's peels, oldest first.
+  final _peelSeqs = <int, List<int>>{};
+  int _seq = 0;
+
+  /// The history steps per recorded channel. A Peel takes a layer and leaves
+  /// a step in its place, so only another edit adds one.
+  late final Map<int, int> _steps = {...layers};
+
+  /// Files another edit on [channel], as an overdub does.
+  void edit(int channel) {
+    _steps[channel] = _steps[channel]! + 1;
+    layers[channel] = layers[channel]! + 1;
+    _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
+    publish();
+  }
+
   final records = <int>[];
 
   /// Tracks published as overdubbing.
@@ -59,8 +77,9 @@ class _Engine extends FakeAudioEngine {
             volume: 1,
             muted: false,
             lengthFrames: 48000,
-            undoDepth: layers[channel]!,
+            undoDepth: _steps[channel]!,
             peelDepth: layers[channel]!,
+            historySeq: _peelSeqs[channel]?.lastOrNull ?? 0,
             layerInFlight: draining.contains(channel),
             pendingLaunch: launching.contains(channel)
                 ? le.PendingLaunchAction.play
@@ -79,8 +98,33 @@ class _Engine extends FakeAudioEngine {
     if (refused != null) return refused;
     peels.add(channel);
     layers[channel] = layers[channel]! - 1;
+    _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
     publish();
     return le.EngineResult.ok;
+  }
+
+  @override
+  le.EngineResult undo({int channel = 0}) {
+    undos.add(channel);
+    layers[channel] = layers[channel]! + 1;
+    _peelSeqs[channel]!.removeLast();
+    publish();
+    return super.undo(channel: channel);
+  }
+
+  /// Whether the next [redo] brings back an overdub, not a Peel.
+  bool redoesOverdub = false;
+
+  @override
+  le.EngineResult redo({int channel = 0}) {
+    if (redoesOverdub) {
+      edit(channel);
+    } else {
+      layers[channel] = layers[channel]! - 1;
+      _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
+      publish();
+    }
+    return super.redo(channel: channel);
   }
 
   @override
@@ -409,7 +453,129 @@ void main() {
     }
   });
 
-  test('Undo and Clear are inert and leave the transport alone', () async {
+  group('Undo (SEG-157)', () {
+    test('brings back the peeled layers, the last one first, whatever is '
+        'selected', () async {
+      final rig = await enter();
+      try {
+        rig.control.selectTrack(3);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track2);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1]);
+        await tap(rig, PedalButton.undo);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1, 0, 0]);
+        expect(rig.looper.state.tracks[0].layers, 3);
+        // Every peeled layer is back: nothing else is undone.
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1, 0, 0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('leaves a newer edit and a busy track alone', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        rig.engine.edit(0);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+        await tap(rig, PedalButton.track2);
+        rig.engine
+          ..overdubbing.add(1)
+          ..publish();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('reaches the older peel once the last one is back and its track '
+        'was overdubbed again', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track2);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        rig.engine.edit(0);
+        await rig.poll();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0, 1]);
+        expect(rig.control.state.footPeeled, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('brings the layer back after another track is cleared', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        expect(rig.looper.clear(channel: 4).isOk, isTrue);
+        await rig.poll();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('brings back a layer a Redo peeled again, each time', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        for (var i = 0; i < 2; i++) {
+          rig.control.redo(0);
+          await rig.poll();
+          expect(rig.looper.state.tracks[0].layers, 1);
+          await tap(rig, PedalButton.undo);
+          expect(rig.looper.state.tracks[0].layers, 2);
+        }
+        // Then the layer peeled before it.
+        await tap(rig, PedalButton.undo);
+        expect(rig.looper.state.tracks[0].layers, 3);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, hasLength(4));
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('does not take a redone overdub off', () async {
+      final rig = await enter();
+      try {
+        rig.engine.redoesOverdub = true;
+        rig.control.redo(0);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('forgets the last visit', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        rig.control
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+  });
+
+  test('Undo before a Peel, and Clear, are inert and leave the transport '
+      'alone', () async {
     final rig = await enter();
     try {
       final stops = rig.engine.stopTrackCalls;
@@ -681,6 +847,107 @@ void main() {
           await _pump(const Duration(milliseconds: 30));
         }
         expect(rig.engine.peels, [4]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('a CTRL switch in Peel mode, which its Undo brings back', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(press: fixed),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control.setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.track1);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.peels, [0, 4]);
+        await tap(rig, PedalButton.undo);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [4, 0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('a CTRL switch assigned Undo brings the peeled layer back in Peel, '
+        'whatever is selected', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(
+              press: CommandAction(ControlCommand.undo),
+            ),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control
+          ..setMode(InteractionMode.peel)
+          ..selectTrack(3);
+        await tap(rig, PedalButton.track1);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.undos, [0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('a CTRL switch assigned Redo peels the layer again, which Undo in '
+        'Peel brings back', () async {
+      final rig = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(
+              press: CommandAction(ControlCommand.redo),
+            ),
+          ),
+        ),
+      );
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control.setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.undo);
+        for (final value in [0, 255]) {
+          rig.link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await _pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.engine.redoCalls, 1);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [0, 0]);
       } finally {
         await rig.close();
       }

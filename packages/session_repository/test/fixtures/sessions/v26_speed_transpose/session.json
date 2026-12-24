@@ -354,6 +354,10 @@
     "outputMask": 3
   },
   "clickPan": 0.4,
+  "trackNames": {
+    "0": "Guitar",
+    "4": "Coro 2"
+  },
   "recordedTempoBpm": 120.0,
   "recordedLengthFrames": 1200,
   "defaultFollowTempo": false,
@@ -364,6 +368,10 @@
   "defaultPitchMode": "followsSpeed",
   "trackPitchModeOverrides": {
     "2": "unchanged"
+  },
+  "trackMonitorThrough": {
+    "1": "armed",
+    "3": "recording"
   },
   "instruments": {
     "definitions": [

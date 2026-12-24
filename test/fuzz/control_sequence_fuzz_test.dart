@@ -1251,7 +1251,7 @@ class _Bloc extends _FuzzAction {
         h.bloc.add(LooperMuteToggled(channel));
       case 'clearAll':
         // The on-screen clear-all path IS the unified intent now.
-        unawaited(h.control.clearAll());
+        h.control.clearAll();
     }
   }
 

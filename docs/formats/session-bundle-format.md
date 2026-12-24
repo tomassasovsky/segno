@@ -70,6 +70,27 @@ journaling filesystem that commits renames in order (ext4, the appliance's
 directory entries of a rename can leave `<id>` and `<id>.old` sharing their
 files.
 
+**Identity of recorded audio (SEG-58).** Each entry of a lane's `layers`
+says what its file must hold:
+
+| Key | Value |
+|---|---|
+| `file` | the layer's WAV |
+| `audioId` | `sha256:` and the SHA-256 of the WAV's `data` bytes, lower-case hex |
+| `frames` | frames in the image |
+| `sampleRate` | the rate it was recorded at |
+| `channels` | `1` |
+| `encoding` | `f32`, little-endian IEEE float32 |
+| `heard` | v19: the heard image's WAV, when it has one |
+| `heardAudio` | the same five identity keys for `heard`, with `channels` `2` |
+
+A file holds the recording only when all of them match; its name says
+nothing. A layer without a whole, well-formed identity is **unverified**: it
+was saved before identities were. It opens as it always did, and the next
+save writes its identity. Nothing guesses one. The schema version did not
+change for these keys, as it did not for `name`: a bundle without them reads
+as before, and an older build ignores them.
+
 **Mixdown.** `mixdown.wav` is written when the saved mix has any audible
 content and deleted when it has none (every track empty or muted), so a
 re-save of an emptied rig never leaves audio the session no longer holds. A
@@ -302,6 +323,9 @@ string per chain.
   "defaultPitchMode": "unchanged",  // or "followsSpeed"
   "trackPitchModeOverrides": {},    // channel -> mode name
 
+  // --- v25: a track's effects heard on the inputs it records (SEG-125) ---
+  "trackMonitorThrough": {},        // channel -> "armed" or "recording"
+
   // --- v26: how the takes play (#1179) ---
   "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
   "transposeBypass": false
@@ -519,6 +543,11 @@ envelope):
 - **v19** — each layer's heard image (`heard`, #1713). Earlier schemas
   recorded none, and a layer without one plays clean through its lane's chain
   as it always did, so a v18 bundle converts with nothing filled in.
+- **v25** — when each track's effects are heard on the inputs it records
+  (`trackMonitorThrough`, SEG-125). They never were before, so an older bundle
+  loads with every track off. v20 to v23 (the instruments, a Live device's
+  sound, the notes of the instruments' buttons, and no pedal map) and v24 (the
+  tracks' names, SEG-252) are described at `Session.formatVersion`.
 - **v26** — how the takes play (#1179): the `speed`, each track's
   `transposeSemitones` and the `transposeBypass`. No earlier schema saved
   them, so an older bundle opens at its recorded speed and pitch, as it did.

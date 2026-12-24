@@ -15,7 +15,7 @@ enum RecordStartEditKind {
 
 /// What a song-tempo change does to recorded tracks.
 enum TempoFollowState {
-  /// No recorded material: the tempo changes freely.
+  /// Nothing recorded uses the tempo: it changes freely.
   free,
 
   /// A change retimes the recorded tracks that follow the tempo.

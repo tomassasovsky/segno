@@ -1042,7 +1042,7 @@ static int le_pd_flush(FILE* f) { return fflush(f) == 0; }
  * this codebase can reject. */
 static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
   static const char magic[4] = {'P', 'L', 'E', 'V'};
-  const uint32_t version = 23; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
+  const uint32_t version = 27; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
                                  * 10: LE_PLOG_LENGTH (#1168);
                                  * 11: LE_PLOG_HEAD_SPAN, LE_PLOG_RETIME;
                                  * 12: LE_PLOG_SOURCE_LEN (#1179);
@@ -1071,7 +1071,16 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  * 22: LE_PLOG_LANE_FX_ENTRY, a lane chain
                                  *     published by recipe (SEG-199);
                                  * 23: LE_PLOG_TRACK_GATE, a track's fades at
-                                 *     the arm (SEG-70) */
+                                 *     the arm (SEG-70);
+                                 * 24: never written;
+                                 * 25: LE_PLOG_CLOCK_TRANSPORT, an external
+                                 *     clock's Start, Stop or Continue
+                                 *     (#1228);
+                                 * 26: LE_PLOG_CLOCK_LOST, an external clock
+                                 *     lost (#1228);
+                                 * 27: LE_PLOG_TRACK_TAILS_CUT, a source's
+                                 *     effect tails ended by a Bounce
+                                 *     (SEG-64) */
   if (!le_pd_write(f, magic, sizeof(magic))) return 0;
   if (!le_pd_write(f, &version, sizeof(version))) return 0;
   if (!le_pd_write(f, &sample_rate, sizeof(sample_rate))) return 0;
@@ -1157,6 +1166,8 @@ static int le_pd_player_event(int32_t code) {
     case LE_PLOG_HEARD_SOURCE:
     case LE_PLOG_CLOCK_SLIP:
     case LE_PLOG_TRACK_GATE:
+    case LE_PLOG_CLOCK_TRANSPORT:
+    case LE_PLOG_CLOCK_LOST:
       return 0;
     default:
       return 1;
@@ -1220,6 +1231,9 @@ static int le_pd_write_staged_layer(le_perf_drain* d,
   char filename[64];
   if (entry->kind == 1)
     snprintf(filename, sizeof(filename), "restore-%d-%u.pcm", entry->channel, entry->restore_id);
+  else if (entry->kind == 2)
+    snprintf(filename, sizeof(filename), "played-%d-%llu-%d.pcm",
+             entry->channel, (unsigned long long)entry->frame, entry->slot);
   else
     snprintf(filename, sizeof(filename), "layer-%d-%llu-%d.pcm", entry->channel,
              (unsigned long long)entry->frame, entry->slot);
@@ -1938,6 +1952,16 @@ static int le_pd_write_sidecar(le_perf_drain* d, int report_disk_full,
   if (layer_overruns)
     off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
                    "  \"layer_overruns\": %u,\n", layer_overruns);
+  /* Facts a full log ring lost (SEG-50): any stem may be missing one, so the
+   * renderer fails them all. */
+  const uint32_t log_overruns =
+      atomic_load_explicit(&d->engine->a_perf_log_overruns,
+                           memory_order_relaxed) +
+      atomic_load_explicit(&d->engine->a_perf_log_ctrl_overruns,
+                           memory_order_relaxed);
+  if (log_overruns)
+    off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
+                   "  \"log_overruns\": %u,\n", log_overruns);
   /* The backing player (#1200) was playing and routed to the captured bus:
    * master.pcm may hold audio the stems never reproduce (the backing is not
    * perf-logged). A muted bus or a zero level still counts. */

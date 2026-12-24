@@ -7,6 +7,7 @@ import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/pedal_hold_time.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
 import 'package:settings_repository/src/visible_area.dart';
 
@@ -572,14 +573,14 @@ class SettingsRepository {
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
-  /// Loads the pedal long-press threshold in milliseconds (Undo long-press =
-  /// redo). Defaults to the accepted `800` ms baseline when unset.
-  Future<int> loadPedalLongPressMs() async =>
-      await _store.getInt(_pedalLongPressMsKey) ?? 800;
+  /// Loads how long a pedal is held for its Hold. A stored time that is not
+  /// offered loads as the nearest one that is.
+  Future<PedalHoldTime> loadPedalHoldTime() async =>
+      PedalHoldTime.nearest(await _store.getInt(_pedalLongPressMsKey));
 
-  /// Saves the pedal long-press threshold in milliseconds.
-  Future<void> savePedalLongPressMs(int ms) =>
-      _store.setInt(_pedalLongPressMsKey, ms);
+  /// Saves how long a pedal is held for its Hold.
+  Future<void> savePedalHoldTime(PedalHoldTime time) =>
+      _store.setInt(_pedalLongPressMsKey, time.milliseconds);
 
   static const String _tunerReferenceHzKey = 'tuner.reference_hz';
   static const String _tunerInputKey = 'tuner.input';
@@ -879,25 +880,12 @@ class SettingsRepository {
   static const String _ledBrightnessKey = 'console_leds.brightness';
   static const String _ledAutomaticKey = 'console_leds.automatic';
   static const String _ledOffsetKey = 'console_leds.offset';
-  static const String _ledDarkKey = 'console_leds.dark_reading';
-  static const String _ledBrightKey = 'console_leds.bright_reading';
 
   /// The console's LED brightness and its automatic setting (#1564). Unset
   /// fields read as [ConsoleLedSettings]' defaults: full brightness, manual,
-  /// as the console has always been. Stored values are clamped into range,
-  /// and a calibration whose points are too close reads as the default one.
+  /// as the console has always been. Stored values are clamped into range.
   Future<ConsoleLedSettings> loadConsoleLeds() async {
     const defaults = ConsoleLedSettings();
-    final dark =
-        await _store.getInt(_ledDarkKey) ??
-        ConsoleLedSettings.defaultDarkReading;
-    final bright =
-        await _store.getInt(_ledBrightKey) ??
-        ConsoleLedSettings.defaultBrightReading;
-    final calibrated =
-        dark >= 0 &&
-        bright <= 255 &&
-        bright - dark >= ConsoleLedSettings.minCalibrationSpan;
     return ConsoleLedSettings(
       brightness:
           (await _store.getDouble(_ledBrightnessKey) ?? defaults.brightness)
@@ -910,8 +898,6 @@ class SettingsRepository {
         -1.0,
         1.0,
       ),
-      darkReading: calibrated ? dark : defaults.darkReading,
-      brightReading: calibrated ? bright : defaults.brightReading,
     );
   }
 
@@ -920,8 +906,6 @@ class SettingsRepository {
     await _store.setDouble(_ledBrightnessKey, settings.brightness);
     await _store.setBool(_ledAutomaticKey, value: settings.automatic);
     await _store.setDouble(_ledOffsetKey, settings.offset);
-    await _store.setInt(_ledDarkKey, settings.darkReading);
-    await _store.setInt(_ledBrightKey, settings.brightReading);
   }
 
   static const String _ledReadingKey = 'console_leds.last_reading';
@@ -1972,15 +1956,43 @@ class SettingsRepository {
     }
   }
 
-  String _trackNameKey(int channel) => 'track_name.$channel';
+  static const _trackNamesKey = 'track_names';
 
-  /// Loads the custom display name for track [channel], or `null` if unset.
-  Future<String?> loadTrackName(int channel) =>
-      _store.getString(_trackNameKey(channel));
+  /// Loads the names of the tracks on the stage, by channel, or `null` when
+  /// none were written yet: the names are then [loadConsoleTrackNames].
+  Future<Map<int, String>?> loadTrackNames() async {
+    final raw = await _store.getString(_trackNamesKey);
+    if (raw == null) return null;
+    try {
+      return {
+        for (final MapEntry(:key, :value)
+            in (jsonDecode(raw) as Map<String, dynamic>).entries)
+          int.parse(key): value as String,
+      };
+    } on Object {
+      return null;
+    }
+  }
 
-  /// Saves the custom display [name] for track [channel].
-  Future<void> saveTrackName(int channel, String name) =>
-      _store.setString(_trackNameKey(channel), name);
+  /// Saves the names of the tracks on the stage, by channel, in one write.
+  Future<void> saveTrackNames(Map<int, String> names) => _store.setString(
+    _trackNamesKey,
+    jsonEncode({
+      for (final MapEntry(:key, :value) in names.entries) '$key': value,
+    }),
+  );
+
+  /// Loads the names the console gave its first [trackCount] tracks before a
+  /// session carried its own (SEG-252). They are never written again, so a
+  /// session saved before then always opens with them.
+  Future<Map<int, String>> loadConsoleTrackNames(int trackCount) async {
+    final names = <int, String>{};
+    for (var channel = 0; channel < trackCount; channel++) {
+      final name = await _store.getString('track_name.$channel');
+      if (name != null && name.isNotEmpty) names[channel] = name;
+    }
+    return names;
+  }
 
   /// Keyed per DEVICE and socket, the same shape [saveLatencyOffsetFrames]
   /// uses. Input 1 on a Scarlett and input 1 on the built-in pair are different
@@ -2385,6 +2397,22 @@ class SettingsRepository {
   ///
   Future<void> clearTrackFxChain(int channel) =>
       _store.remove(_trackFxChainKey(channel));
+
+  String _trackMonitorThroughKey(int channel) =>
+      'track_monitor_through.$channel';
+
+  /// Loads when track [channel]'s effects are heard on the inputs it records,
+  /// by name (`armed` or `recording`), or `null` for never. Stored apart from
+  /// the chain, which can be saved and placed on another track.
+  Future<String?> loadTrackMonitorThrough(int channel) =>
+      _store.getString(_trackMonitorThroughKey(channel));
+
+  /// Saves when track [channel]'s effects are heard on the inputs it records:
+  /// a [mode] by name, or `null` for never.
+  Future<void> saveTrackMonitorThrough(int channel, String? mode) =>
+      mode == null
+      ? _store.remove(_trackMonitorThroughKey(channel))
+      : _store.setString(_trackMonitorThroughKey(channel), mode);
 
   /// Loads output destination [bus]'s persisted post-sum chain as an opaque
   /// encoded envelope string (see `encodeFxChain`), or `null` if none is

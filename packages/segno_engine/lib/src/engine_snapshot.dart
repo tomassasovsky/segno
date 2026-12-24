@@ -417,7 +417,7 @@ enum SpeedFactor {
 /// What a song-tempo change does now (#1179 Audio & tempo follow). Mirrors
 /// the native `le_tempo_follow_state`.
 enum TempoFollowState {
-  /// No recorded material: the tempo changes freely.
+  /// Nothing recorded uses the tempo: it changes freely.
   free,
 
   /// A change retimes the recorded tracks that follow the tempo.
@@ -442,6 +442,22 @@ enum TempoFollowState {
     3 => TempoFollowState.noFollower,
     _ => TempoFollowState.busy,
   };
+}
+
+/// When a track's own effects are heard on the inputs it records (SEG-125).
+/// Mirrors the native `LE_MONITOR_THROUGH_*` codes.
+enum MonitorThrough {
+  /// Never: the default.
+  off,
+
+  /// While the track is armed, waits to record or records.
+  armed,
+
+  /// While the track records or overdubs.
+  recording;
+
+  /// The native code.
+  int get code => index;
 }
 
 /// What happens to a following track's pitch when a tempo change retimes it

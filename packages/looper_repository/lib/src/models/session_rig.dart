@@ -235,6 +235,7 @@ class SessionRig {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
   });
@@ -259,6 +260,10 @@ class SessionRig {
 
   /// Explicit Pitch choices; missing tracks inherit.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (SEG-125);
+  /// a track absent here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// The speed the takes play at, set once they are in (#1179).
   final SpeedFactor speed;
