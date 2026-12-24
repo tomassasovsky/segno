@@ -4747,8 +4747,6 @@ static int le_clear_tempo_blocked(le_engine* engine) {
       engine->clock_commands_posted !=
           atomic_load_explicit(&engine->a_clock_commands_applied,
                                memory_order_acquire)) return 1;
-  const int grid = load_i32(&engine->a_loop_beats) > 0 ||
-                   load_i32(&engine->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (load_i32(&t->a_pending) ||
@@ -4758,9 +4756,8 @@ static int le_clear_tempo_blocked(le_engine* engine) {
             atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
       return 1;
     }
-    if (grid && le_effective_state(t) != LE_TRACK_EMPTY) return 1;
   }
-  return 0;
+  return le_tempo_held(engine);
 }
 
 int32_t le_engine_clear_tempo(le_engine* engine) {
