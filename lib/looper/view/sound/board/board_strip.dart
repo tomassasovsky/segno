@@ -822,7 +822,7 @@ class _TrackHead extends StatelessWidget {
 
 /// The pedals of the board a pedal seen close up is on, to go straight to
 /// another.
-class BoardThumbs extends StatelessWidget {
+class BoardThumbs extends StatefulWidget {
   /// Creates [BoardThumbs].
   const new({
     required this.pedals,
@@ -841,6 +841,44 @@ class BoardThumbs extends StatelessWidget {
   final ValueChanged<String> onTap;
 
   @override
+  State<BoardThumbs> createState() => _BoardThumbsState();
+}
+
+class _BoardThumbsState extends State<BoardThumbs> {
+  static const double _wide = 150;
+  static const double _gap = 26;
+
+  late final _scroll = ScrollController(initialScrollOffset: _middle);
+
+  /// How far the row is along with the pedal that is close up in its middle.
+  double get _middle {
+    final at = widget.pedals.indexWhere((each) => each.id == widget.selected);
+    return math.max(0, at * (_wide + _gap) + _wide / 2 - _page / 2);
+  }
+
+  /// The width of the page between the row's margins.
+  static const double _page = 1920 - 2 * 48;
+
+  @override
+  void didUpdateWidget(BoardThumbs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected == widget.selected) return;
+    // The row can have changed with it, and has its new width once laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final to = math.min(_middle, _scroll.position.maxScrollExtent);
+      if (MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
+      _scroll.animateTo(to, duration: boardBack, curve: boardEase);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => SizedBox(
     height: BoardStrip.height,
     child: Padding(
@@ -848,32 +886,33 @@ class BoardThumbs extends StatelessWidget {
       child: Center(
         child: ScrollEdgeFade(
           child: SingleChildScrollView(
+            controller: _scroll,
             scrollDirection: Axis.horizontal,
             child: Row(
-              spacing: 26,
+              spacing: _gap,
               children: [
-                if (pedals.length > 1)
-                  for (final pedal in pedals)
+                if (widget.pedals.length > 1)
+                  for (final pedal in widget.pedals)
                     StageTap(
                       key: ValueKey(('board_thumb', pedal.id)),
-                      selected: pedal.id == selected,
+                      selected: pedal.id == widget.selected,
                       semanticLabel: fxBlockName(context.l10n, pedal.fx),
                       borderRadius: 20,
-                      onTap: () => onTap(pedal.id),
+                      onTap: () => widget.onTap(pedal.id),
                       child: AnimatedContainer(
                         duration: boardBack,
                         curve: boardEase,
-                        width: 150,
+                        width: _wide,
                         height: 180,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: pedal.id == selected
+                          color: pedal.id == widget.selected
                               ? context.soundBoardPalette.rim
                               : context.soundBoardPalette.rimClear,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: AnimatedOpacity(
-                          opacity: pedal.id == selected ? 1 : 0.55,
+                          opacity: pedal.id == widget.selected ? 1 : 0.55,
                           duration: boardBack,
                           curve: boardEase,
                           child: BoardThumb(

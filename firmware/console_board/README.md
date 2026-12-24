@@ -27,8 +27,9 @@ runs the encoder and the ring. segno runs the behavior machine.
 The encoder and its 35-pixel LED ring are on the ring carrier, run by its own
 XIAO. Over the ring link the Pico sends a five-byte ring state derived from each
 app frame — the activity colour, the master level, and whether the app is live,
-the transport active, a loop loaded and the LEDs dimmed — at once on every frame and every
-100 ms otherwise. The XIAO sends cumulative encoder and button counters every
+the transport active, a loop loaded and the LEDs dimmed — on every frame and every
+100 ms otherwise, always right after one of the XIAO's snapshots, while the XIAO is
+quiet (firmware 2.12, SEG-273). The XIAO sends cumulative encoder and button counters every
 20 ms; the Pico turns them into one `ENCODER` frame per click and one
 `ENCODER_BUTTON` frame per edge, exactly what the v2 board sent from its own
 pins. A rebooted or silent XIAO replays no turns and releases a held button.
@@ -88,7 +89,7 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-- **Then, at 20 V, it takes the rest of the offer** (firmware 2.12, SEG-136).
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.13, SEG-136).
   The chip reads its NVM only at power-up, so a contract from before the
   profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
   loses power. `pd_trigger_renegotiate` does not wait for that: when the
@@ -104,7 +105,7 @@ console's and reports what was negotiated:
   PDOs from NVM at every power-up, so a soft reset on every boot could
   restart the console in a loop behind a source that answers with a hard
   reset. A mismatch contract is left alone. A board provisioned by firmware
-  2.3 to 2.11 with a short contract still needs one power cycle.
+  2.3 to 2.12 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the
@@ -389,7 +390,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0c 02 (HELLO, protocol 12, fw 2.12), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0d 03 (HELLO, protocol 12, fw 2.13), once a second
 ```
 
 ## Bring-up record

@@ -239,6 +239,25 @@ void leavesAnUnwantedTrialToRevert() {
   assert(fake_bootrom::buys == 0 && fake_flash::erases == 0);
 }
 
+std::vector<uint8_t> ask(uint8_t type, const std::vector<uint8_t> &payload);
+std::vector<uint8_t> beginPayload(uint32_t size);
+
+// A chunk is on the wire for 90 ms; a snapshot beside it can damage it
+// (SEG-273). An abandoned transfer gives the encoder back.
+void sendsNoSnapshotsDuringATransfer() {
+  reset();
+  assert(ask(RING_UPDATE_BEGIN, beginPayload(3000))[1] == RING_UPDATE_OK);
+  ringLink.sent.clear();
+  for (int k = 0; k < 10; ++k) {
+    fake_arduino::now += ring_link::SNAPSHOT_MS;
+    loop();
+  }
+  assert(ringLink.sent.empty());
+  fake_arduino::now += RingUpdater<SerialPIO>::IDLE_MS;
+  loop();
+  assert(!g_updater.receiving() && !ringLink.sent.empty());
+}
+
 void resendsAChunkWhoseAckWasLost() {
   reset();
   const Image img = image(20000, 6);
@@ -374,6 +393,7 @@ int main() {
   updatesAndThenUpdatesTheOtherPartition();
   confirmsAWantedImageFoundOnTrial();
   leavesAnUnwantedTrialToRevert();
+  sendsNoSnapshotsDuringATransfer();
   resendsAChunkWhoseAckWasLost();
   aCutLineLeavesTheOldImageAndTheNextBootUpdates();
   aWrongDigestIsRefusedBeforeTheFirstSector();
