@@ -18,12 +18,12 @@ class ShownNoticeOf<L> extends Equatable {
   /// reaches a time server.
   final Stopwatch age;
 
-  /// The share of its countdown still to go, from 1 to 0. A brief
-  /// confirmation stays at 1 until [NoticeOf.settle] has passed.
+  /// The share of its time line still to go, from 1 to 0: 1 until
+  /// [NoticeOf.lineHold] has passed.
   double get left {
-    final elapsed = age.elapsedMicroseconds - notice.settle.inMicroseconds;
+    final elapsed = age.elapsedMicroseconds - notice.lineHold.inMicroseconds;
     if (elapsed <= 0) return 1;
-    final total = notice.duration.inMicroseconds;
+    final total = notice.lineRun.inMicroseconds;
     return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
@@ -60,9 +60,18 @@ class NoticesStateOf<L> extends Equatable {
 
   /// The must-act message the top bar shows: critical before warning before
   /// the rest, then the newest. Null while [held].
-  ShownNoticeOf<L>? get banner {
-    if (held || banners.isEmpty) return null;
-    return banners.reduce((best, next) => _outranks(next, best) ? next : best);
+  ShownNoticeOf<L>? get banner => bannerExcept(const {});
+
+  /// [banner] with the messages [ids] left out, for a bar whose screen
+  /// already says them.
+  ShownNoticeOf<L>? bannerExcept(Set<String> ids) {
+    if (held) return null;
+    ShownNoticeOf<L>? best;
+    for (final next in banners) {
+      if (ids.contains(next.notice.id)) continue;
+      if (best == null || _outranks(next, best)) best = next;
+    }
+    return best;
   }
 
   /// [channel]'s passing message, null while [held].

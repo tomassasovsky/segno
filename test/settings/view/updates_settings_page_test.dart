@@ -207,6 +207,7 @@ void main() {
         findsOneWidget,
       );
       expect(focused(tester, 'updates_download'), isTrue);
+      expect(find.text('Download and install'), findsOneWidget);
       verifyNever(update.startDownload);
 
       await tester.tap(find.byKey(const Key('updates_download')));
@@ -263,7 +264,7 @@ void main() {
       );
       final l10n = l10nOf(tester);
 
-      expect(title(l10n.updatesPanelInstalling), findsOneWidget);
+      expect(title(l10n.updatesPanelPreparing), findsOneWidget);
       expect(title(l10n.updatesPanelPaused), findsNothing);
       expect(find.text(l10n.updatesPageVersion('1.1.0')), findsOneWidget);
       expect(find.text(l10n.updatesPageRaucInstalling), findsOneWidget);
@@ -379,16 +380,25 @@ void main() {
       verify(update.cancelDownload).called(1);
     });
 
-    testWidgets('Installing: no Cancel once RAUC is writing the slot', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        _running.copyWith(
-          phase: UpdatePhase.downloading,
-          available: _offer,
-          progress: 0.6,
+    testWidgets('Preparing: from 40% the panel says so, that it cannot be '
+        'cancelled, and to keep the console on (SEG-180)', (tester) async {
+      final downloading = _running.copyWith(
+        phase: UpdatePhase.downloading,
+        available: _offer,
+        progress: 0.39,
+      );
+      await pump(tester, downloading);
+      expect(title('Downloading'), findsOneWidget);
+      expect(find.byKey(const Key('updates_status_sentence')), findsNothing);
+      expect(find.byKey(const Key('updates_cancel')), findsOneWidget);
+
+      await emit(tester, downloading.copyWith(progress: 0.41));
+      expect(title('Preparing the update'), findsOneWidget);
+      expect(
+        find.text(
+          'This part cannot be cancelled. Keep the console switched on.',
         ),
+        findsOneWidget,
       );
       expect(find.byKey(const Key('updates_progress')), findsOneWidget);
       expect(find.byKey(const Key('updates_cancel')), findsNothing);
@@ -786,9 +796,61 @@ void main() {
       final l10n = l10nOf(tester);
 
       expect(find.text(l10n.setupStable), findsOneWidget);
+      expect(find.text(l10n.setupUpdateChannelHelp), findsOneWidget);
       await tester.tap(find.byKey(const Key('updates_channel_experimental')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_experimental_ask')), findsOneWidget);
+      expect(find.text('Switch to Experimental?'), findsOneWidget);
+      expect(
+        find.text(
+          'Experimental builds may be unstable. Updates come from this '
+          'channel until you switch back.',
+        ),
+        findsOneWidget,
+      );
+      verifyNever(
+        () => update.setExperimentalChannel(value: any(named: 'value')),
+      );
+
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
       verify(() => update.setExperimentalChannel(value: true)).called(1);
+    });
+
+    testWidgets('Cancel stays on Stable', (tester) async {
+      await pump(tester, _running);
+      await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('console_confirm_cancel')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('updates_experimental_ask')), findsNothing);
+      verifyNever(
+        () => update.setExperimentalChannel(value: any(named: 'value')),
+      );
+    });
+
+    testWidgets('a check that ends under the question leaves the encoder '
+        'on it', (tester) async {
+      await pump(tester, _running.copyWith(phase: UpdatePhase.checking));
+      await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+      await tester.pumpAndSettle();
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+
+      await emit(
+        tester,
+        _running.copyWith(phase: UpdatePhase.available, available: _offer),
+      );
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+    });
+
+    testWidgets('going back to Stable does not ask', (tester) async {
+      await pump(tester, _running.copyWith(channel: 'experimental'));
+      await tester.tap(find.byKey(const Key('updates_channel_production')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('updates_experimental_ask')), findsNothing);
+      verify(() => update.setExperimentalChannel(value: false)).called(1);
     });
 
     testWidgets('About and Controller firmware are rows on the page', (
