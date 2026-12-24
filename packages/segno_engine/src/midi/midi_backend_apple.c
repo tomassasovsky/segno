@@ -185,10 +185,21 @@ static int32_t le_core_midi_open(le_midi* m, const char* id) {
   return LE_OK;
 }
 
+static int32_t le_core_midi_connected(le_midi* m) {
+  const le_core_midi_state* st =
+      (const le_core_midi_state*)le_midi_get_backend_state(m);
+  const ItemCount n = MIDIGetNumberOfSources();
+  for (ItemCount i = 0; i < n; ++i) {
+    if (MIDIGetSource(i) == st->source) return 1;
+  }
+  return 0;
+}
+
 static const le_midi_backend kLeCoreMidiBackend = {
     le_core_midi_enumerate,
     le_core_midi_open,
     le_core_midi_close,
+    le_core_midi_connected,
 };
 
 const le_midi_backend* le_midi_apple_backend(void) {

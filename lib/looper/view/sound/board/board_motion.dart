@@ -1,12 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/rendering.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 
 /// Where a pedal is and how it shows.
 typedef BoardPose = ({double x, double y, double scale, double opacity});
+
+/// Puts a picture's corner at ([x], [y]), [scale] times its size.
+Matrix4 boardTransform(double x, double y, double scale) => Matrix4.identity()
+  ..translateByDouble(x, y, 0, 1)
+  ..scaleByDouble(scale, scale, 1, 1);
 
 /// One pedal on the board, on its way from where it is to where it belongs.
 class BoardMote {
@@ -50,6 +55,9 @@ class BoardMote {
   /// How much of it shows now.
   double get opacity => _opacity;
 
+  /// How far it is from where it belongs.
+  double get astray => Offset(_x - target.x, _y - target.y).distance;
+
   /// Its picture's place now.
   Rect get rect => Rect.fromLTWH(
     _x,
@@ -58,17 +66,16 @@ class BoardMote {
     kind.size.height * _scale,
   );
 
-  /// The outside of its left socket.
-  Offset get jackIn => Offset(
-    _x + kind.size.width * _scale * boardEdge(kind),
-    _y + boardJackY(kind) * _scale,
-  );
-
-  /// The outside of its right socket.
-  Offset get jackOut => Offset(
-    _x + kind.size.width * _scale * (1 - boardEdge(kind)),
-    _y + boardJackY(kind) * _scale,
-  );
+  /// Where a plug goes into its left side, or its [right]. On a deck it has no
+  /// socket standing out: [thin] is how far it is on the way there.
+  Offset jack({required bool right, required double thin}) {
+    final edge =
+        boardEdge(kind) + (boardBodyInset(kind) - boardEdge(kind)) * thin;
+    return Offset(
+      _x + kind.size.width * _scale * (right ? 1 - edge : edge),
+      _y + boardJackY(kind) * _scale,
+    );
+  }
 
   /// Puts it at [x], [y] at once.
   void place(double x, double y) {
@@ -121,36 +128,82 @@ class BoardMotion extends ChangeNotifier {
 
   final Map<String, _Slack> _slack = {};
 
-  /// How far the row is slid.
-  double slide = 0;
-
   final Map<String, ({double now, double to})> _eased = {};
 
-  /// Sends the value [key] to [to], or puts it there when it is new or
-  /// [jump]s.
-  void send(String key, double to, {bool jump = false}) {
-    final at = _eased[key]?.now;
+  /// Sends the value [key] to [to], or puts it there when it [jump]s. A new
+  /// one starts at [from], or is there at once.
+  void send(String key, double to, {bool jump = false, double? from}) {
+    final at = _eased[key]?.now ?? from;
     _eased[key] = (now: jump || at == null ? to : at, to: to);
   }
 
   /// Forgets the value [key].
   void drop(String key) => _eased.remove(key);
 
+  /// Whether the value [key] was ever sent anywhere.
+  bool has(String key) => _eased.containsKey(key);
+
+  /// How much of [deck] shows now, from 0 to 1.
+  double deckShown(BoardDeck deck) => value('$deck') / 100;
+
+  /// Where [deck] is now: it comes up from below as it fades in.
+  Rect deckAt(BoardDeck deck) =>
+      deck.rect.translate(0, 140 * (1 - deckShown(deck)));
+
+  /// Where the hole at the left of [row] is now, or the one where a cable goes
+  /// [down].
+  Offset holeAt(BoardRow row, {required bool down}) => Offset(
+    down ? row.band.right - 20 : row.band.left + 20,
+    value('${row.deck} hole${row.index}', or: row.hole),
+  );
+
   /// The value [key] now, or [or] before it is sent anywhere.
   double value(String key, {double or = 0}) => _eased[key]?.now ?? or;
+
+  /// Sends the button that adds to section [index] to where [section] has it.
+  /// With no section, it stands still wherever it is.
+  void sendAdd(int index, BoardSection? section, {bool jump = false}) {
+    if (section == null) {
+      drop('add x$index');
+      drop('add size$index');
+      drop('add y$index');
+    } else {
+      send('add x$index', section.addX, jump: jump);
+      send('add size$index', section.addSize, jump: jump);
+      send('add y$index', section.addY, jump: jump);
+    }
+  }
+
+  /// The side of the button that adds to section [index] now.
+  double addSizeAt(int index, BoardSection section) =>
+      value('add size$index', or: section.addSize);
+
+  /// Where the left end of the button that adds to section [index] is now.
+  Offset addAt(int index, BoardSection section) => Offset(
+    value('add x$index', or: section.addX),
+    value('add y$index', or: section.addY),
+  );
 
   /// Whether motion is reduced: everything is at once where it belongs.
   bool reduced = false;
 
   double _dt = 0;
   bool _swinging = false;
+  bool _settling = false;
+
+  /// Puts everything where it is going at once, the cables hanging still.
+  void settle(void Function() lay) {
+    _settling = true;
+    step(0, lay);
+    _settling = false;
+  }
 
   /// Moves everything [seconds] on, and answers whether anything still moves.
   ///
   /// The cables are laid by [lay], which reads their slack from [swing].
   bool step(double seconds, void Function() lay) {
     _dt = math.min(0.05, seconds);
-    final share = reduced ? 1.0 : 1 - math.exp(-_dt * 13);
+    final share = reduced || _settling ? 1.0 : 1 - math.exp(-_dt * 13);
     var moving = false;
     for (final mote in motes.values.toList()) {
       moving = mote._step(share) || moving;
@@ -183,7 +236,7 @@ class BoardMotion extends ChangeNotifier {
     if (reduced) return Offset.zero;
     final slack = _slack.putIfAbsent(
       key,
-      () => _Slack(middle.dx, middle.dy - 46),
+      () => _Slack(middle.dx, middle.dy - (_settling ? 0 : 46)),
     )..used = true;
     final steps = math.max(1, (_dt / 0.008).ceil());
     final h = _dt / steps;
