@@ -3405,13 +3405,22 @@ void main() {
     for (final (name, outputs, locale) in [
       ('one_output', [0], null),
       ('two_outputs', [0, 1], null),
+      ('two_outputs_unnamed', [1, 2], null),
+      ('one_output_es', [0], const Locale('es')),
       ('two_outputs_es', [0, 1], const Locale('es')),
+      ('two_outputs_unnamed_es', [1, 2], const Locale('es')),
+      ('three_outputs_es', [0, 1, 2], const Locale('es')),
     ]) {
       testWidgets('a damaged signal: $name', (tester) async {
         await stage(tester, locale: locale);
         notices.show(
-          outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 4),
+          outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 8),
         );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        // One line, with its button.
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        expect(find.text(locale == null ? 'Sound' : 'Sonido'), findsOneWidget);
         await shoot(tester, 'output_fault_$name');
       }, skip: !rendersScreenshots);
     }

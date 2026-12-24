@@ -365,9 +365,7 @@ final noticeCopies = <NoticeCopy>[
   ),
   _copy(
     'damaged signal on two outputs',
-    (l) => l.outputFaultTitle(
-      l.fxHeldListAnd(l.outputPairLabel(1, 2), l.outputPairLabel(3, 4)),
-    ),
-    body: (l) => l.outputFaultBody,
+    (l) => l.outputFaultTitle(l.outputTwoPairsLabel(1, 2, 3, 4)),
+    action: (l) => l.stageMenuSound,
   ),
 ];

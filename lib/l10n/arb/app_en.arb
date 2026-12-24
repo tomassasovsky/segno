@@ -3438,9 +3438,32 @@
             }
         }
     },
-    "outputFaultBody": "The bad part was silenced. Check the plugins and inputs that play there.",
-    "@outputFaultBody": {
-        "description": "What happened to the damaged signal and where to look for its source."
+    "outputTwoPairsLabel": "Outputs {a}–{b} and {c}–{d}",
+    "@outputTwoPairsLabel": {
+        "description": "Two unnamed output pairs by their jack numbers, as outputPairLabel names one.",
+        "placeholders": {
+            "a": {
+                "type": "int"
+            },
+            "b": {
+                "type": "int"
+            },
+            "c": {
+                "type": "int"
+            },
+            "d": {
+                "type": "int"
+            }
+        }
+    },
+    "outputFaultTitleMany": "Damaged signal on {count} outputs",
+    "@outputFaultTitleMany": {
+        "description": "outputFaultTitle for three outputs or more, whose names do not fit on one line.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     },
     "outputFxWaitingTitle": "Effects kept for a missing output",
     "@outputFxWaitingTitle": {
