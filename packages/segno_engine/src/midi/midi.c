@@ -341,6 +341,13 @@ int32_t le_midi_close(le_midi* m) {
   return LE_OK;
 }
 
+int32_t le_midi_connected(le_midi* m) {
+  if (m == NULL || !atomic_load_explicit(&m->is_open, memory_order_acquire)) {
+    return 0;
+  }
+  return m->backend->connected == NULL ? 1 : m->backend->connected(m);
+}
+
 void le_midi_destroy(le_midi* m) {
   if (m == NULL) return;
   le_midi_close(m);

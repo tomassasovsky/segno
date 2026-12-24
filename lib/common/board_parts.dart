@@ -1077,7 +1077,7 @@ class BoardToggle extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: on
                     ? context.stagePalette.band
-                    : context.stagePalette.keyLabel,
+                    : context.stagePalette.knobOff,
               ),
             ),
           ),
