@@ -17,6 +17,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 class _MockUsb extends MockCubit<UsbUpdateState> implements UsbUpdateCubit;
@@ -113,7 +114,8 @@ void main() {
       const Stream<SessionState>.empty(),
       initialState: const SessionState(
         currentSessionName: 'set',
-        currentSessionSaved: true,
+        currentSessionId: 'set',
+        sessions: [SessionSummary(id: 'set', name: 'set')],
       ),
     );
     await tester.pumpWidget(
