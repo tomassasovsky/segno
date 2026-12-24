@@ -3277,6 +3277,61 @@ void main() {
           });
         }
       }
+
+      testWidgets('once a message has faded in, the time line runs from its '
+          'left edge to its right, and its parts share one centre '
+          '(SEG-281)', (tester) async {
+        await stage(tester);
+        for (final (shape, title, button) in [
+          ('one line', 'Saved Evening loop', null),
+          ('with a button', 'Cleared all tracks', 'Undo'),
+          ('two lines', 'Could not save your current session. ' * 2, null),
+          (
+            'two lines and a button',
+            'Could not save the session. ' * 3,
+            'Undo',
+          ),
+        ]) {
+          notices.show(
+            Notice(
+              id: 'said',
+              tone: NoticeTone.warning,
+              title: (_) => title.trim(),
+              action: button == null
+                  ? null
+                  : NoticeAction(
+                      id: 'said_action',
+                      label: (_) => button,
+                      onPressed: () {},
+                    ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            shape.startsWith('two') ? findsOneWidget : findsNothing,
+            reason: shape,
+          );
+          final mark = rect('notice_glyph');
+          final words = rect('notice_bar_text');
+          final last = button == null ? words : rect('said_action');
+          final line = rect('notice_bar_time_left');
+          expect(line.left, moreOrLessEquals(mark.left), reason: shape);
+          expect(line.right, moreOrLessEquals(last.right), reason: shape);
+          for (final part in [mark, last]) {
+            expect(
+              part.center.dy,
+              moreOrLessEquals(words.center.dy, epsilon: 0.5),
+              reason: shape,
+            );
+          }
+          notices.clear('said');
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(seconds: 10));
+      });
     });
 
     // The app's own words, as `StandingNotices` raises them.
