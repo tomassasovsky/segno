@@ -2304,6 +2304,10 @@
             }
         }
     },
+    "sessionSaveFailedLowSpace": "Could not save. Storage is nearly full.",
+    "@sessionSaveFailedLowSpace": {
+        "description": "Main screen message for a failed save while Internal is nearly full. One short line: the top band has no room for more."
+    },
     "librarySaveFailed": "Could not save your current session. Nothing was changed.",
     "@librarySaveFailed": {
         "description": "Library banner (pen 19/05) and toast when a save fails."

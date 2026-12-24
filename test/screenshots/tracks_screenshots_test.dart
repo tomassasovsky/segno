@@ -3769,6 +3769,35 @@ void main() {
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
 
+    for (final locale in const ['en', 'es']) {
+      for (final low in const [false, true]) {
+        testWidgets('a failed save, Internal nearly full: $low ($locale)', (
+          tester,
+        ) async {
+          await stage(tester, locale: Locale(locale));
+          notices.show(
+            sessionOutcomeNotice(
+              const SessionState(
+                status: SessionStatus.failure,
+                error: SessionError.saveFailed,
+              ),
+              lowInternalSpace: low,
+            )!,
+          );
+          if (low) {
+            // No time passes before the shot, so its line is still full.
+            await tester.pump();
+            await tester.pump();
+            expect(
+              find.byKey(const Key('notice_sentence_wrapped')),
+              findsNothing,
+            );
+          }
+          await shoot(tester, 'save_failed${low ? '_low_space' : ''}_$locale');
+        }, skip: !rendersScreenshots);
+      }
+    }
+
     testWidgets('the outgoing changes saved apart', (tester) async {
       await stage(tester);
       notices.show(
