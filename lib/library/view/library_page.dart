@@ -23,6 +23,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -137,7 +138,7 @@ class _LibraryViewState extends State<LibraryView> {
       id: id,
       name: name ?? id,
       recordings: session.audioToRepair,
-      liveSettings: () => cubit.liveSettings,
+      liveSettings: context.read<SessionSettingsCoordinator>().current,
     );
     if (toOpen == null) return;
     final copy = toOpen.id == id ? null : toOpen;

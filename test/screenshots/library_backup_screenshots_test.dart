@@ -17,6 +17,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -26,6 +27,8 @@ import 'package:storage_repository/testing.dart';
 import '../helpers/helpers.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockSessionSettings extends Mock implements SessionSettingsCoordinator;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
@@ -150,6 +153,9 @@ void main() {
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<SessionSettingsCoordinator>.value(
+            value: _MockSessionSettings(),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [

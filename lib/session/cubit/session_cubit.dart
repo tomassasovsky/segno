@@ -629,9 +629,6 @@ class SessionCubit({
     await refreshSessions();
   }
 
-  /// The player's settings as a save would write them.
-  SessionSettings get liveSettings => _captureSettings.current();
-
   // A [copy] that is refused is deleted, so its failure is shown on no
   // session. One made from an older schema was converted as it was made.
   Future<void> _open(SessionId id, {SessionCopy? copy}) =>

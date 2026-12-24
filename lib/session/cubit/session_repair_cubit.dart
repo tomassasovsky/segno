@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/library/application/audio_export.dart';
@@ -154,7 +153,8 @@ class SessionRepairCubit({
     // again.
     final drives = _drivesIn(_storage.current);
     final again =
-        failure == SessionRepairFailure.copyGone || !setEquals(drives, _drives);
+        failure == SessionRepairFailure.copyGone ||
+        !_sameDrives(drives, _drives);
     _drives = drives;
     emit(
       state.copyWith(
@@ -284,13 +284,16 @@ class SessionRepairCubit({
       (volume.generation, volume.mountPoint, volume.status),
   };
 
+  static bool _sameDrives<T>(Set<T> a, Set<T> b) =>
+      a.length == b.length && a.containsAll(b);
+
   /// A copy on a drive that left is no longer chosen, and one looked for may
   /// have come.
   void _onVolumes(List<RemovableVolume> volumes) {
     // A write under way looks at the drives itself when it ends.
     if (state.repairing || state.toOpen != null) return;
     final drives = _drivesIn(volumes);
-    if (setEquals(drives, _drives)) return;
+    if (_sameDrives(drives, _drives)) return;
     _drives = drives;
     final chosen = _stillThere(state.chosen, volumes);
     emit(

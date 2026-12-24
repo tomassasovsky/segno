@@ -199,6 +199,22 @@ class AppRuntime {
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
+    sessionSettings = SessionSettingsCoordinator(
+      looper: repository,
+      mix: mix,
+      fx: fxPersistence,
+      owners: owners,
+      tempo: tempo,
+      playback: playback,
+      record: record,
+      timing: timing,
+      fade: fade,
+      backing: SessionBackingPort(
+        player: backingPlayer,
+        settings: backingSettings,
+      ),
+      instruments: this.instruments,
+    );
     session = SessionCubit(
       log: AppLog.sink,
       repository: sessions,
@@ -208,22 +224,7 @@ class AppRuntime {
       mixSettings: mix,
       mixPersistence: mixPersistence,
       fxPersistence: fxPersistence,
-      captureSettings: SessionSettingsCoordinator(
-        looper: repository,
-        mix: mix,
-        fx: fxPersistence,
-        owners: owners,
-        tempo: tempo,
-        playback: playback,
-        record: record,
-        timing: timing,
-        fade: fade,
-        backing: SessionBackingPort(
-          player: backingPlayer,
-          settings: backingSettings,
-        ),
-        instruments: this.instruments,
-      ),
+      captureSettings: sessionSettings,
       controls: sessions.controls,
       renameTracks: tracks.renameAll,
       guards: guards,
@@ -278,6 +279,9 @@ class AppRuntime {
 
   late final ControlCubit control;
   late final SessionCubit session;
+
+  /// The player's settings as a session keeps them.
+  late final SessionSettingsCoordinator sessionSettings;
 
   /// The track names and stage view. Owned here rather than by the widget
   /// tree because a New session template writes track names (#1513).
