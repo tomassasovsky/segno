@@ -1886,6 +1886,17 @@ static int32_t le_punch_in_shadows(le_engine* e, le_track* t) {
   return le_track_settled_len(t) > le_head_frames(e) ? 1 : LE_DUB_SHADOWS;
 }
 
+/* Faults in, for a punch-in now, a shadow posted for a Sync or Band take that
+ * needed none (le_capture_may_overdub): only the part that take reached is. */
+static void le_prefault_leftover_shadow(le_engine* e, int32_t channel) {
+  le_track* t = &e->tracks[channel];
+  if (t->outstanding_count == 0 || t->clear_restore_pending ||
+      atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire)) {
+    return;
+  }
+  le_prefault_shadow(e, channel, t->outstanding_slots[0], 1, 0, 0, 0);
+}
+
 /* One-time bookkeeping for an overdub punch-in (or arm) over existing content
  * (control thread): invalidates redo, cancels queued undo taps, and supplies
  * the audio thread's shadow slots for per-pass layer capture. No snapshot is
@@ -1910,6 +1921,7 @@ static void le_begin_punch_in(le_engine* engine, int32_t channel, int defer_shad
   le_clear_redo(t);
   t->queued_undo = 0;
   if (!defer_shadows) {
+    le_prefault_leftover_shadow(engine, channel);
     le_post_dub_shadows(engine, channel, le_punch_in_shadows(engine, t));
   }
 }
@@ -2025,6 +2037,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   }
   le_clear_redo(t);
   t->queued_undo = 0;
+  le_prefault_leftover_shadow(e, channel);
   for (int n = 0; n < missing; ++n) {
     const int slot = slots[n];
     for (int i = 0; i < t->undo_count; ++i) {

@@ -2111,6 +2111,9 @@ typedef struct le_track {
    * the part of the take past its length (SEG-276). The fold fills that
    * pass's whole shadow, so the pass never drains. 0 for a session without. */
   int32_t dub_fold;
+  /* Frames a quantized finish that rounds back cut from the running capture:
+   * the heads are that far past record_pos when it finalizes. */
+  int32_t capture_cut;
   /* The fold a Clear or an Undo stopped with the take it moves (SEG-267),
    * and the shadow it fills. Written by the audio thread before the command's
    * acknowledgement; the control thread finishes it before it files the way

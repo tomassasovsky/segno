@@ -28,13 +28,16 @@ static void tx_feed(le_engine* e, int64_t* at, int frames) {
 typedef struct tx_take {
   int32_t base, cap, start, offset, played;
   int band, rec_dub;
+  int32_t lanes; /* 0: one */
+  int bars;      /* quantized to bars of six beats at 30 BPM: 12000 frames */
 } tx_take;
 
 /* A primary of c->base silent frames on track 0 and a take on track 1 that
  * began at c->start and has captured c->played frames of the signal. */
 static le_engine* tx_record(const tx_take* c) {
   le_engine* e = tg_make_engine_cap(1000, c->cap);
-  le_engine_set_tempo(e, 120.0f);
+  CHECK(le_engine_set_tempo(e, c->bars ? 30.0f : 120.0f) == LE_OK);
+  if (c->bars) CHECK(le_engine_set_time_signature(e, 6, 4) == LE_OK);
   CHECK(le_engine_set_looper_mode(e, c->band ? LE_LOOPER_MODE_BAND
                                              : LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
@@ -42,8 +45,14 @@ static le_engine* tx_record(const tx_take* c) {
   drain(e);
   tg_advance(e, 1);
   tg_record_defining_loop(e, c->base);
+  if (c->lanes > 0) CHECK(le_engine_set_lane_count(e, 1, c->lanes) == LE_OK);
   CHECK(le_engine_set_record_offset(e, c->offset) == LE_OK);
   CHECK(le_engine_set_rec_dub(e, c->rec_dub) == LE_OK);
+  if (c->bars) {
+    CHECK(timing_remember(e, LE_GRID_DIV_BAR) == LE_OK);
+    timing_gate(e, 1);
+    drain(e);
+  }
   if (c->start > 0) CHECK(record_start_sound(e, 1) == LE_OK);
   qa_advance_to(e, 0.0f, c->start > 0 ? c->start : c->base - 100);
   CHECK(le_engine_record(e, 1) == LE_OK);
@@ -347,6 +356,70 @@ static void test_take_clear_undo_keeps_all(void) {
   }
 }
 
+/* A quantized finish that rounds back to the grid with record/dub on: the dub
+ * goes on from the press, not from the take's end, and the overdub's layer
+ * still holds the take alone. With eight lanes the first chunk of the fold is
+ * shorter than the frames rounded back. */
+static void test_take_extra_quantized_round_back(void) {
+  printf("test_take_extra_quantized_round_back\n");
+  enum { L = 96000, BACK = 5000 };
+  for (int v = 0; v < 4; ++v) {
+    const int laps = v & 1;
+    const tx_take c = {L, 400000, 0, 0, L * 3 / 2, 0, 1,
+                       (v & 2) ? 8 : 0, 1};
+    le_engine* e = tx_record(&c);
+    int64_t at = c.played;
+    tx_feed(e, &at, BACK);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    tx_feed(e, &at, laps ? L + 1000 : 1000);
+    CHECK(tx_track(e).state == LE_TRACK_OVERDUBBING);
+    CHECK(le_engine_stop_track(e, 1) == LE_OK); /* at once, off the grid */
+    tx_feed(e, &at, 64);
+    tg_advance(e, L); /* the fold, then the last pass's drain */
+    settle_layers(e);
+    le_engine_drain_events(e);
+    CHECK(tx_track(e).length_frames == L);
+    CHECK(tx_track(e).undo_depth == 1 + laps);
+    CHECK(tx_wrong(e, &c, L, 0, 0, 0) == 0);
+    /* The first pass: the overdub, faded out at its end, a gap, the dub. */
+    float* got = malloc(L * sizeof(float));
+    CHECK(le_engine_export_layer(e, 1, 0, 1, got, L) == L);
+    int bad = 0;
+    for (int32_t q = 0; q < L; ++q) {
+      const int32_t punch = L / 2 + BACK;
+      if (q >= punch && (q < punch + 2 * TX_FADE || q >= punch + 900)) continue;
+      const float want = tx_want(&c, L, q, 1, 1) +
+                         (q >= punch ? tx_in((int64_t)L + q) : 0.0f);
+      if (fabsf(got[q] - want) > 1e-5f && bad++ == 0) {
+        printf("  FAIL: case %d at %d: %g, want %g\n", v, q, got[q], want);
+      }
+    }
+    CHECK(bad == 0);
+    free(got);
+    le_engine_destroy(e);
+  }
+}
+
+/* The control thread zeroes a cleared track's length before its CLEAR can
+ * reach the callback: a block in between leaves the fold as it is. */
+static void test_take_fold_waits_for_a_clear(void) {
+  printf("test_take_fold_waits_for_a_clear\n");
+  const tx_take c = {100000, 500000, 0, 0, 150000, 0, 0};
+  le_engine* e = tx_record(&c);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  CHECK(e->tracks[1].fold.left > 0);
+  store_i32(&e->tracks[1].lanes[0].a_len, 0);
+  drain(e);
+  store_i32(&e->tracks[1].lanes[0].a_len, 100000);
+  CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  drain(e);
+  tx_check_history(e, &c, 100000);
+  le_engine_destroy(e);
+}
+
 /* Undo while the take records, then Redo: all of it plays again. */
 static void test_take_cancel_redo_keeps_all(void) {
   printf("test_take_cancel_redo_keeps_all\n");
@@ -613,6 +686,8 @@ static void run_take_extra_tests(void) {
   test_take_full_overdub_is_its_own_layer();
   test_half_loop_overdub_layer();
   test_take_clear_undo_keeps_all();
+  test_take_extra_quantized_round_back();
+  test_take_fold_waits_for_a_clear();
   test_take_cancel_redo_keeps_all();
   test_primary_again_clear_undo_keeps_all();
   test_take_extra_reversed_and_transposed();

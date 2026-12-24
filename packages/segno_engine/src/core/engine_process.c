@@ -2040,9 +2040,13 @@ static int32_t le_fold_run(le_track* t, le_fold* f, int32_t budget) {
 static void le_fold_step(le_engine* e, le_track* t, int32_t budget) {
   le_fold* f = &t->fold;
   if (f->left <= 0) return;
+  const int32_t len = load_i32(&t->lanes[0].a_len);
+  const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
+  /* The control thread zeroes the length ahead of its CLEAR: the fold waits
+   * for that command, which keeps what is left of it (le_fold_hold). */
+  if (len == 0 && !empty) return;
   if (f->len <= 0 || load_i32(&t->lanes[0].a_live) != f->slot ||
-      load_i32(&t->lanes[0].a_len) != f->len ||
-      load_i32(&t->a_state) == LE_TRACK_EMPTY) {
+      len != f->len || empty) {
     f->left = 0;
     t->dub_fold = 0;
     return;
@@ -2103,10 +2107,11 @@ static int32_t le_fold_shadow(le_track* t, int32_t len) {
 
 /* Plans [t]'s fold into [len] for a take the write head wrote with record
  * offset [off]; nothing to plan when all that was played already sits inside
- * [len]. [on]: a dub goes on from the take's end. Runs before the taper, which
- * fades the frames where they lie. */
+ * [len]. [on]: a dub goes on from the take's end. [cut]: how far the heads are
+ * past that end (capture_cut). Runs before the taper, which fades the frames
+ * where they lie. */
 static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
-                         int on) {
+                         int on, int32_t cut) {
   t->fold = (le_fold){.shadow = -1};
   const int32_t k = le_effective_multiple(e);
   const int32_t wrap = k >= 1 && e->clock.length > 0 ? k * e->clock.length : 0;
@@ -2140,7 +2145,9 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
   const int32_t held = (int32_t)extra - from;
   const int32_t seam = extra > 0 && from == 0 && held >= 2 * fade ? fade : 0;
   if (fade > held / 2) fade = held / 2;
-  int64_t q = ((int64_t)t->record_pos - off) % len;
+  /* From where the write head is now, so it stays behind the fold. A wrapped
+   * take moves in order from its own end. */
+  int64_t q = ((int64_t)t->record_pos + (wrap > 0 ? 0 : cut) - off) % len;
   if (q < 0) q += len;
   t->fold = (le_fold){.left = len,
                       .q = (int32_t)q,
@@ -2875,8 +2882,9 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
   const int32_t rec_off = load_i32(&e->a_record_offset);
   /* rec/dub: the dub continues the take from its end (#730). */
   const int dub_continues = end_state == LE_TRACK_OVERDUBBING;
+  const int32_t cut = t->capture_cut;
   if (sync_fold) {
-    le_fold_plan(e, t, new_len, rec_off, dub_continues);
+    le_fold_plan(e, t, new_len, rec_off, dub_continues && cut == 0, cut);
   } else {
     t->fold.left = 0;
     t->fold.extra = 0;
@@ -2940,11 +2948,16 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     /* What was played past the length is the start of the session's first pass
      * (SEG-276): the dub, if one goes on, writes from its end, as part of the
      * same performance and so at full gain. Without one the pass ends here and
-     * retires as soon as the fold is done. */
+     * retires as soon as the fold is done. After a quantized finish that
+     * rounded back the dub writes from the press, [cut] frames on, and fades
+     * in there; the pass counts those frames as covered, which the fold's
+     * whole image makes true. */
     if (extra > 0) {
-      t->dub_fold = extra;
-      t->dub_phase = extra;
-      if (dub_continues) t->od_gain = 1.0f;
+      const int64_t at = (int64_t)extra + cut;
+      t->dub_fold = at < new_len ? (int32_t)at : new_len;
+      t->dub_phase = (int32_t)(at % new_len);
+      if (at >= new_len) t->dub_count = new_len;
+      if (dub_continues && cut == 0) t->od_gain = 1.0f;
     }
   }
   le_fold_start(e, t);
@@ -3364,11 +3377,11 @@ void le_engine_reopen_fold(le_engine* e, int32_t ch) {
   if (t->dub_fold <= 0 || t->dub_slot < 0) return;
   le_fold_step(e, t, INT32_MAX);
   if (t->dub_fold <= 0) return; /* the take went under it */
-  if (t->fold.on && t->dub_count < t->dub_len) {
+  if (t->dub_count < t->dub_len) {
     if (t->dub_count > t->dub_fold) {
       le_dub_revert(e, t, t->dub_count - t->dub_fold);
     }
-    le_fold_fade_end(e, t);
+    if (t->fold.on) le_fold_fade_end(e, t);
     le_audio_rev_bump(t);
   }
   t->dub_count = t->dub_len;
@@ -5174,6 +5187,7 @@ static void le_truncate_capture_tail(le_engine* e, le_track* t, int32_t drop) {
     }
   }
   t->record_pos -= drop;
+  t->capture_cut = drop;
 }
 
 static void le_apply_one_shot(le_track* t, int enabled) {
@@ -6634,6 +6648,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
             const uint64_t end_frame =
                 frame > (uint64_t)behind ? frame - (uint64_t)behind : 0;
             handle_record(e, cmd->arg_i, end_frame); /* finalize at the boundary */
+            t->capture_cut = 0;
             break;
           }
         }
