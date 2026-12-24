@@ -14,6 +14,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/foot_transpose_actions.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -47,6 +48,23 @@ class _Engine extends FakeAudioEngine {
   /// Tracks whose requests run but whose receipts come too late.
   final late = <int>{};
 
+  /// Recorded tracks that are stopped.
+  final stopped = <int>{};
+  final plays = <int>[];
+
+  /// While set, the callback has not run: requests wait for [answer].
+  bool slow = false;
+  final _waiting = <void Function()>[];
+
+  /// Runs what [slow] held back, in order.
+  void answer() {
+    slow = false;
+    for (final run in _waiting) {
+      run();
+    }
+    _waiting.clear();
+  }
+
   /// Tracks the callback refuses, published as free (a punch-out fading).
   final fading = <int>{};
 
@@ -61,6 +79,8 @@ class _Engine extends FakeAudioEngine {
           TrackSnapshot(
             state: overdubbing.contains(channel)
                 ? le.TrackState.overdubbing
+                : stopped.contains(channel)
+                ? le.TrackState.stopped
                 : le.TrackState.playing,
             volume: 1,
             muted: false,
@@ -78,12 +98,24 @@ class _Engine extends FakeAudioEngine {
     ],
   );
 
-  RequestAdmission _answer(void Function() apply, [int? channel]) {
+  RequestAdmission _answer(
+    void Function() apply, {
+    int? channel,
+    bool Function()? over,
+  }) {
     final request = ++_request;
-    final result = fading.contains(channel) ? le.EngineResult.invalid : receipt;
-    if (!late.contains(channel)) _results[request] = result;
-    if (result.isOk) apply();
-    publish();
+    void run() {
+      final result = fading.contains(channel)
+          ? le.EngineResult.invalid
+          : (over?.call() ?? false)
+          ? le.EngineResult.capacity
+          : receipt;
+      if (!late.contains(channel)) _results[request] = result;
+      if (result.isOk) apply();
+      publish();
+    }
+
+    slow ? _waiting.add(run) : run();
     return (result: le.EngineResult.ok, request: request);
   }
 
@@ -92,7 +124,8 @@ class _Engine extends FakeAudioEngine {
     steps.add((channel, delta));
     return _answer(
       () => pitches.update(channel, (st) => st + delta, ifAbsent: () => delta),
-      channel,
+      channel: channel,
+      over: () => ((pitches[channel] ?? 0) + delta).abs() > 12,
     );
   }
 
@@ -102,7 +135,7 @@ class _Engine extends FakeAudioEngine {
     required int semitones,
   }) {
     installs.add((channel, semitones));
-    return _answer(() => pitches[channel] = semitones, channel);
+    return _answer(() => pitches[channel] = semitones, channel: channel);
   }
 
   @override
@@ -114,6 +147,12 @@ class _Engine extends FakeAudioEngine {
   @override
   le.EngineResult? readRequestResult(int request) =>
       _results.remove(request) ?? super.readRequestResult(request);
+
+  @override
+  le.EngineResult play({int channel = 0}) {
+    plays.add(channel);
+    return super.play(channel: channel);
+  }
 
   /// A punch-in on a transposed track is refused, as the engine refuses it.
   @override
@@ -427,6 +466,90 @@ void main() {
       expect(rig.engine.bypasses, [true, false]);
     } finally {
       await subscription.cancel();
+      await rig.close();
+    }
+  });
+
+  test('Record / Play resumes a stopped transposed track, which takes no '
+      'overdub', () async {
+    final rig = await enter(pitches: {0: 2});
+    try {
+      rig.engine
+        ..stopped.add(0)
+        ..publish();
+      await rig.poll();
+      await tap(rig, PedalButton.recPlay);
+      expect(rig.engine.plays, [0]);
+      expect(rig.engine.records, isEmpty);
+      // Bypassed, it takes one again.
+      await hold(rig, PedalButton.recPlay);
+      await tap(rig, PedalButton.recPlay);
+      expect(rig.engine.plays, [0]);
+      expect(rig.engine.records, [0]);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('Transpose does not come back while a transposed track is '
+      'overdubbed', () async {
+    final rig = await enter(pitches: {1: 2});
+    try {
+      await hold(rig, PedalButton.recPlay);
+      rig.engine
+        ..overdubbing.add(1)
+        ..publish();
+      await rig.poll();
+      await hold(rig, PedalButton.recPlay);
+      expect(rig.engine.bypasses, [true]);
+      expect(rig.control.state.footTransposeFailure, 1);
+      expect(rig.control.state.footTransposeRefusal, FootTransposeRefusal.busy);
+      rig.engine
+        ..overdubbing.clear()
+        ..publish();
+      await rig.poll();
+      await hold(rig, PedalButton.recPlay);
+      expect(rig.engine.bypasses, [true, false]);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test(
+    'a step at the limit does not undo the one still being answered',
+    () async {
+      final rig = await enter(pitches: {0: 11});
+      final actions = FootTransposeActions(repository: rig.looper);
+      try {
+        rig.engine.slow = true;
+        final first = actions.step({0}, 1);
+        final second = actions.step({0}, 1);
+        await _pump(const Duration(milliseconds: 30));
+        rig.engine.answer();
+        expect(await first, isNull);
+        expect(await second, FootTransposeRefusal.limit);
+        await rig.poll();
+        expect(stored(rig, 0), 12);
+      } finally {
+        await rig.close();
+      }
+    },
+  );
+
+  test('a step waiting for its turn leaves a new Session alone', () async {
+    final rig = await enter(pitches: {0: 2});
+    final actions = FootTransposeActions(repository: rig.looper);
+    try {
+      rig.engine.slow = true;
+      final first = actions.step({0}, 1);
+      final second = actions.step({0}, 1);
+      await _pump(const Duration(milliseconds: 30));
+      rig.looper.revision = 9;
+      rig.engine.answer();
+      await first;
+      expect(await second, isNull);
+      expect(rig.engine.steps, [(0, 1)]);
+    } finally {
       await rig.close();
     }
   });

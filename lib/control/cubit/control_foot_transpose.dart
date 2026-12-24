@@ -48,8 +48,8 @@ extension _FootTransposeControl on ControlCubit {
       case FootTransposeAction.exit:
         exitMode();
       case FootTransposeAction.recordPlay:
-        // An overdub on a transposed track is refused by the engine; the
-        // repository reports it with its notice, as in every mode.
+        // An overdub on a playing transposed track is refused by the engine;
+        // the repository reports it with its notice, as in every mode.
         return _recAdvance(state.cursor);
       case FootTransposeAction.toggleBypass:
         unawaited(_transposeFromFace(_footTransposeActions.toggleBypass));
