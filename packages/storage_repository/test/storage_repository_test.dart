@@ -216,6 +216,15 @@ void main() {
       refused(5, const StorageFailure.volumeLost(5));
       refused(6, const StorageFailure.unsupported());
       expect(repo.leases, isEmpty);
+
+      // A restore only reads: a read-only volume serves it.
+      final reading = repo.acquire(
+        const StorageDestination.removable(1),
+        WritePurpose.restore,
+      );
+      expect(repo.transferInFlight, isTrue);
+      reading.release();
+      expect(repo.transferInFlight, isFalse);
     });
 
     test('a pulled drive completes every lease on it with volumeLost; a later '

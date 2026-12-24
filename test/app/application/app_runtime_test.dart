@@ -40,6 +40,7 @@ import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 
 class _Sessions extends Mock implements SessionRepository;
 
@@ -924,7 +925,7 @@ void main() {
         WritePurpose.copy,
       );
       addTearDown(lease.release);
-      runtime.power.press(_named);
+      runtime.power.open(_named);
       expect(runtime.power.state.phase, PowerPhase.refuse);
       expect(runtime.power.state.refusal, PowerRefusal.transfer);
     });
@@ -934,7 +935,7 @@ void main() {
       await runtime.start();
       installer.installing = true;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.refuse);
@@ -947,7 +948,7 @@ void main() {
       await runtime.start();
       HeldLease? lease;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         // The copy starts while the session is being written.
         ..shutDown(
           _named,
@@ -970,7 +971,7 @@ void main() {
     () async {
       await runtime.start();
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.goodbye);
@@ -1229,7 +1230,7 @@ void main() {
       expect(repository.mixRecoveryRequired, isTrue);
       expect(runtime.tempo.clickVolumeOwner.ready, isFalse);
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       for (var i = 0; i < 200 && halts == 0; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));

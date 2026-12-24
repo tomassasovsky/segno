@@ -13,8 +13,8 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:update_repository/update_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
-import 'open_power.dart';
 
 /// The steps of a save with a session and no recording.
 const List<PowerStep> sessionSteps = [
@@ -199,6 +199,19 @@ void main() {
       expect: () => const [PowerState(phase: PowerPhase.options), PowerState()],
       verify: (_) => expect(log, isEmpty),
     );
+
+    test('a save that wrote the session under another name: the goodbye says '
+        'that one (SEG-138)', () async {
+      final cubit = build()..open(named);
+      cubit.shutDown(
+        named,
+        save: () async => cubit.sessionSavedAs('New session 5'),
+      );
+      await pumpEventQueue();
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.session, 'New session 5');
+      await cubit.close();
+    });
 
     test(
       'Restart: stop, flush, save, storage, then reboot exactly once',
