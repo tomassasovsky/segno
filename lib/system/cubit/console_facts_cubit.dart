@@ -5,8 +5,8 @@ import 'package:settings_repository/settings_repository.dart';
 
 part 'console_facts_state.dart';
 
-/// Reads what the appliance knows about itself, and runs the one housekeeping
-/// action that changes it.
+/// Reads what the appliance knows about itself, and keeps the name its owner
+/// gave it.
 ///
 /// Read-mostly, and provided app-wide rather than by the face: the facts are
 /// about the box, not about a screen, and the About tab must not be the only
@@ -27,9 +27,7 @@ class ConsoleFactsCubit({
   /// Reports [ConsoleFactsStatus.failed] rather than throwing: a face that
   /// cannot read the disk says so, and there is nothing above it to catch.
   Future<void> load() async {
-    emit(
-      state.copyWith(status: ConsoleFactsStatus.loading, actionFailed: false),
-    );
+    emit(state.copyWith(status: ConsoleFactsStatus.loading));
     try {
       final storage = await _facts.storage();
       final facts = await _facts.facts();
@@ -49,29 +47,6 @@ class ConsoleFactsCubit({
       );
     } on Object {
       if (!isClosed) emit(state.copyWith(status: ConsoleFactsStatus.failed));
-    }
-  }
-
-  /// Deletes captures older than [days] and then **re-reads** the disk.
-  ///
-  /// The only write this cubit makes, and it does not model its own effect:
-  /// what the face shows afterwards is measured, not the figures it held minus
-  /// what the delete claimed to remove.
-  ///
-  /// Returns nothing, and the delete's count is dropped on the floor here
-  /// deliberately: a cubit's output is its state, and no face draws "14
-  /// captures removed". The figures after the re-read are the answer.
-  Future<void> deleteCapturesOlderThan(int days) async {
-    emit(state.copyWith(busy: true, actionFailed: false));
-    try {
-      await _facts.deleteCapturesOlderThan(days);
-      if (isClosed) return;
-      emit(state.copyWith(busy: false));
-      await load();
-    } on Object {
-      // The ACTION failed, not the read: the figures already on screen were
-      // measured and are still true.
-      if (!isClosed) emit(state.copyWith(busy: false, actionFailed: true));
     }
   }
 

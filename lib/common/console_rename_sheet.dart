@@ -10,11 +10,9 @@ import 'package:segno/theme/theme.dart';
 /// Asks for a new name, starting from [current]; resolves to the trimmed name,
 /// or null if it was cancelled.
 ///
-/// The console has **one keyboard**, and it is built into this sheet — the
-/// same reason `showNetworkPasswordSheet` holds its own. The app-wide
-/// keyboard host is driven by *field focus*, so a dialog holding a real
-/// `TextField` would summon a second keyboard panel underneath a dialog that
-/// is itself trying to centre in what is left of the screen.
+/// The keyboard is built into this sheet, as it is into
+/// `showNetworkPasswordSheet`: the console has no input method, so a
+/// [TextField] on it cannot be typed into.
 ///
 /// Every console rename comes through here — the stage's
 /// `showRenameTrackDialog` included, which the pen draws with this keyboard

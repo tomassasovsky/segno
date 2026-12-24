@@ -9,28 +9,20 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/performance/performance.dart';
 
-/// The notice for a refused assigned [action]: the recorder's low-disk words
-/// when that was the cause ([lowDisk]), a plain sentence for an action this
-/// build cannot run (its saved key is never shown), else the catalogue name.
+/// The notice for a refused assigned [action]: a plain sentence for an action
+/// this build cannot run (its saved key is never shown), else the catalogue
+/// name.
 String assignedActionRefusedText(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
   Map<String, String> instruments = const {},
-  bool lowDisk = false,
-}) => lowDisk
-    ? l10n.perfLowDiskBlocked
-    : switch (action) {
-        UnavailableAction() => l10n.assignedActionUnknownRefused,
-        _ => l10n.assignedActionRefused(
-          controlActionLabel(
-            l10n,
-            trackNames,
-            action,
-            instruments: instruments,
-          ),
-        ),
-      };
+}) => switch (action) {
+  UnavailableAction() => l10n.assignedActionUnknownRefused,
+  _ => l10n.assignedActionRefused(
+    controlActionLabel(l10n, trackNames, action, instruments: instruments),
+  ),
+};
 
 /// A caption for a pedal: an action this build cannot run reads as such,
 /// never as its saved key, and a wrapped catalogue label keeps its separator

@@ -52,7 +52,8 @@ void main() {
       recorderStates.stream,
       initialState: const PerformanceRecorderIdle(),
     );
-    when(() => recorder.toggleArm()).thenAnswer((_) async {});
+    when(() => recorder.toggleArm())
+        .thenAnswer((_) async => (accepted: true, announced: false));
     when(() => mix.state).thenReturn(
       const BackingMixState(
         mix: BackingMix(level: 1, end: BackingEnd.repeat),
