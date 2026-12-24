@@ -2636,6 +2636,8 @@
     "setupDisplaysTouch": "Táctil",
     "setupDisplaysCalibrateReadout": "Calibrar el visor",
     "setupDisplaysCalibrateStage": "Calibrar el escenario",
+    "setupDisplaysCalibrationKept": "Calibración guardada",
+    "setupDisplaysCalibrationTimedOut": "Se acabó el tiempo. Queda tu calibración anterior.",
     "setupDisplaysCalibrateHelp": "Si los toques no caen donde apuntas",
     "setupMidiControllers": "Controladores",
     "setupMidiPlugAnother": "Conecta otro para agregarlo",
