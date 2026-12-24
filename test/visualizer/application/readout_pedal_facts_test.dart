@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
@@ -13,8 +14,13 @@ void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
   const names = ['GUITAR', 'BOOM', 'RC20', 'VOX', 'LEAD', '', '', ''];
 
-  ReadoutPedals? of(InteractionMode mode, {int bank = 0}) =>
-      readoutPedalsOf(l10n, mode: mode, bank: bank, trackNames: names);
+  ReadoutPedals? of(InteractionMode mode, {int bank = 0}) => readoutPedalsOf(
+    l10n,
+    mode: mode,
+    bank: bank,
+    trackNames: names,
+    selected: (channel: 0, undoAlone: true, redoAlone: true),
+  );
 
   ReadoutPedal pedal(ReadoutPedals pedals, String button) =>
       pedals.pedals.singleWhere((pedal) => pedal.button == button);
@@ -53,6 +59,7 @@ void main() {
         mode: InteractionMode.mixer,
         bank: 0,
         trackNames: names,
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
         mixer: selection,
         mixerInput: (slot) => slot == 0 ? 'MIC' : null,
       )!;
@@ -115,6 +122,7 @@ void main() {
         mode: InteractionMode.fx,
         bank: 0,
         trackNames: names,
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
         fx: projectFootFx(
           const ControlState(mode: InteractionMode.fx),
           looper,
@@ -143,6 +151,38 @@ void main() {
       expect(pedal(transpose, 'track1').job, startsWith('Select '));
     });
 
+    test("Custom's Stop, Undo and Rec/Play name the selected track "
+        '(SEG-167)', () {
+      ReadoutPedals custom(int selected) => readoutPedalsOf(
+        l10n,
+        mode: InteractionMode.custom,
+        bank: 0,
+        trackNames: names,
+        selected: (channel: selected, undoAlone: true, redoAlone: true),
+        pedalSetup: PedalSetup.fresh
+            .withCustom(
+              PedalButton.track1,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.stop),
+              ),
+            )
+            .withCustom(
+              PedalButton.track2,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.recordPlay),
+              ),
+            ),
+      )!;
+      expect(pedal(custom(0), 'track1').job, 'Stop GUITAR');
+      expect(pedal(custom(1), 'track1').job, 'Stop BOOM');
+      expect(pedal(custom(1), 'track2').job, 'Rec/Play BOOM');
+      final undo = pedal(custom(1), 'undo');
+      expect(undo.job, 'Undo BOOM');
+      expect(undo.differs, isFalse, reason: 'as in Tracks');
+    });
+
     test('there are none in Tuner mode', () {
       expect(of(InteractionMode.tuner), isNull);
     });
@@ -169,6 +209,7 @@ void main() {
       InteractionMode.reverse,
       InteractionMode.speed,
       InteractionMode.transpose,
+      InteractionMode.bounce,
       InteractionMode.peel,
       InteractionMode.tuner,
       InteractionMode.multiply,

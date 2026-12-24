@@ -332,6 +332,7 @@ String footModeName(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,

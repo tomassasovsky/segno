@@ -572,6 +572,7 @@ class const StagePalette({
     InteractionMode.reverse ||
     InteractionMode.speed ||
     InteractionMode.transpose ||
+    InteractionMode.bounce ||
     InteractionMode.peel ||
     InteractionMode.multiply ||
     InteractionMode.divide ||

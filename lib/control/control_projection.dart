@@ -16,6 +16,7 @@ import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
@@ -194,6 +195,9 @@ PedalTrackLed projectTrackLed(
       // Lit while a press would remove a layer, so "none remain" and a busy
       // track are visible by foot.
       return (track?.canPeel ?? false) ? PedalTrackLed.blue : PedalTrackLed.off;
+    case InteractionMode.bounce:
+      // The switch light alone, as in Speed: a source, or the destination.
+      return PedalTrackLed.off;
     case InteractionMode.speed:
       // The track switches pick a factor here, not a track: their light is
       // the switch light alone (`projectPedalLights`).
@@ -352,6 +356,7 @@ PedalStateFrame projectFrame(
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.bounce ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||
@@ -458,6 +463,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.bounce ||
       InteractionMode.multiply ||
       InteractionMode.divide ||
       InteractionMode.mixer ||
@@ -508,6 +514,18 @@ List<PedalLedState?> projectPedalLights(
     // Transpose bypass). Undo, Clear and Stop light only while held.
     PedalButton.recPlay when mode == InteractionMode.transpose =>
       looper.transposeBypass ? null : PedalLedState.engaged,
+    // The Bounce face's own lights: the sources, then the destination, Clear
+    // while its option is on, and Bank on the second bank.
+    _ when mode == InteractionMode.bounce =>
+      projectFootBounce(
+            overlay.footBounce,
+            looper,
+            bank: overlay.activeBank,
+          ).lit(button)
+          ? (button == PedalButton.bank
+                ? PedalLedState.laterBank
+                : PedalLedState.selected)
+          : null,
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&
               overlay.footMixer.channel != null &&

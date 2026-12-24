@@ -55,6 +55,8 @@ class FootTransposeActions {
   /// back. Every one, since a request whose receipt expired may still be
   /// queued: the engine runs them in order, so the earlier pitch comes last.
   /// Another Session opened meanwhile has its own tracks: they are left alone.
+  /// One that fails to load restarts the engine empty, so nothing is left to
+  /// put back.
   Future<FootTransposeRefusal?> _together(
     List<FootTransposeTrack> targets,
     Future<EngineResult> Function(FootTransposeTrack) change,

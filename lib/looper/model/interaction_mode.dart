@@ -79,6 +79,12 @@ enum InteractionMode {
   /// Clear its last half; Rec/Play keeps recording.
   divide,
 
+  /// Foot-controlled Bounce (#1202): the track pedals pick the sources and
+  /// then the destination, Rec/Play goes on and starts it, Stop goes back,
+  /// Clear sets the tails and whether the sources stay, and Undo takes a
+  /// whole Bounce back (hold for Redo). Never a boot mode.
+  bounce,
+
   /// The Sessions face (#1910): it lists the saved sessions four to a
   /// page. A press on a track switch shows its session and a Hold opens it,
   /// Clear and Bank turn the page, Undo saves and a held Undo starts a new

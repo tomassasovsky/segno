@@ -92,6 +92,7 @@ FootPedal _factorPedal(
     kind: projection.recorded ? FootPedalKind.lit : FootPedalKind.inert,
     enabled: projection.recorded,
     switched: (name: speedFactorLabel(factor), state: '', on: on, held: false),
+    centred: true,
   );
 }
 

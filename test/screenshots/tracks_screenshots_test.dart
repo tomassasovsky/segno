@@ -209,6 +209,7 @@ void main() {
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
     registerFallbackValue(const FxAddress(stage: FxStage.track));
+    registerFallbackValue(const SelectedRender(sources: {}));
     when(() => repository.fxReachFits(any())).thenReturn(true);
     // Live levels reach the meters apart from the state (#1301); a test sets
     // them with [levels].
@@ -684,6 +685,7 @@ void main() {
     ('eightfold', SpeedFactor.eightfold, 'en'),
     ('empty', SpeedFactor.normal, 'en'),
     ('loop_colours', SpeedFactor.twice, 'en'),
+    ('loop_colours_normal', SpeedFactor.normal, 'en'),
     ('half', SpeedFactor.half, 'es'),
     ('normal', SpeedFactor.normal, 'es'),
     ('empty', SpeedFactor.normal, 'es'),
@@ -722,7 +724,7 @@ void main() {
                 ],
         ),
       );
-      if (scene == 'loop_colours') {
+      if (scene.startsWith('loop_colours')) {
         await appearance.choose(
           appearance.state.copyWith(
             footModeColours: FootModeColours.loopColours,
@@ -743,6 +745,200 @@ void main() {
         find.byType(TracksView),
         matchesGoldenFile('goldens/foot_speed_${scene}_$locale.png'),
       );
+    }, skip: !rendersScreenshots);
+  }
+
+  // The foot Bounce (SEG-64): each step, what holds it back, what the result
+  // leaves out, and the Spanish strings.
+  for (final scene in [
+    'sources',
+    'sources_empty',
+    'sources_other_bank',
+    'sources_length',
+    'sources_loop_colours',
+    'sources_never_line_up',
+    'sources_never_line_up_spanish',
+    'sources_too_long',
+    'sources_left_out',
+    'sources_spanish',
+    'destination',
+    'destination_chosen',
+    'destination_replace',
+    'destination_recording',
+    'destination_spanish',
+    'bouncing',
+    'done',
+    'undone',
+    'undone_loop_colours',
+    'done_spanish',
+  ]) {
+    testWidgets('Foot Bounce $scene', (tester) async {
+      Track track(int channel, {TrackState state = TrackState.playing}) =>
+          Track(
+            channel: channel,
+            state: state,
+            lengthFrames: 48000,
+            transpose: scene == 'sources_left_out' && channel == 1
+                ? (stored: 3, effective: 3)
+                : (stored: 0, effective: 0),
+          );
+      final undone = scene.startsWith('undone');
+      final done = scene.startsWith('done') || undone;
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            track(0),
+            track(1),
+            track(
+              2,
+              state: scene == 'destination_recording'
+                  ? TrackState.recording
+                  : TrackState.playing,
+            ),
+            if (done && !undone) track(3) else const Track(channel: 3),
+            track(4),
+            for (final channel in [5, 6, 7]) Track(channel: channel),
+          ],
+        ),
+      );
+      levels(
+        MeterLevels(
+          tracks: [
+            const TrackLevels(peak: 0.5),
+            const TrackLevels(peak: 0.3),
+            const TrackLevels(peak: 0.6),
+            TrackLevels(peak: done && !undone ? 0.55 : 0),
+            const TrackLevels(peak: 0.4),
+          ],
+        ),
+      );
+      final refusal = switch (scene) {
+        'sources_never_line_up' ||
+        'sources_never_line_up_spanish' => EngineResult.noCommonCycle,
+        'sources_too_long' => EngineResult.capacity,
+        _ => EngineResult.ok,
+      };
+      when(() => repository.measureBounce(any())).thenAnswer((call) {
+        final render = call.positionalArguments.single as SelectedRender;
+        // Each source alone has a cycle.
+        final result = render.sources.length == 1 ? EngineResult.ok : refusal;
+        final bars = render.lengthBars ?? 12;
+        return (
+          result: result,
+          plan: result.isOk
+              ? SelectedRenderPlan(
+                  frames: bars * 96000,
+                  seconds: bars * 2,
+                  commonCycle: render.lengthBars == null,
+                  beats: bars * 4,
+                  bars: bars.toDouble(),
+                  pluginTracks: scene == 'sources_left_out' ? {0} : const {},
+                  fadedTracks: scene == 'sources_left_out' ? {4} : const {},
+                )
+              : null,
+        );
+      });
+      final progress = StreamController<RenderProgress>(sync: true);
+      final outcome = Completer<BounceOutcome>();
+      when(
+        () => repository.bounce(
+          any(),
+          destination: any(named: 'destination'),
+          keepSources: any(named: 'keepSources'),
+        ),
+      ).thenReturn((
+        result: EngineResult.ok,
+        run: BounceRun(
+          progress: progress.stream,
+          outcome: outcome.future,
+          cancel: () {},
+        ),
+      ));
+      final step = (
+        bounce: BounceRecord(
+          render: const SelectedRender(sources: {0, 1, 4}),
+          destination: 3,
+          keepSources: true,
+          plan: repository
+              .measureBounce(const SelectedRender(sources: {0, 1, 4}))
+              .plan,
+        ),
+        ready: true,
+      );
+      void press(PedalButton button) => control.activateFootBouncePedal(button);
+
+      if (scene.endsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      control.setMode(InteractionMode.bounce);
+      if (scene != 'sources_empty') {
+        press(PedalButton.track1);
+        press(PedalButton.track2);
+        press(PedalButton.bank);
+        press(PedalButton.track1);
+        if (scene != 'sources_other_bank') press(PedalButton.bank);
+      }
+      if (scene == 'sources_length') control.setFootBounceLength(8);
+      if (!scene.startsWith('sources')) {
+        press(PedalButton.recPlay);
+        switch (scene) {
+          case 'destination' || 'destination_recording':
+            break;
+          case 'destination_replace' || 'destination_spanish':
+            press(PedalButton.track3);
+          default:
+            press(PedalButton.track4);
+        }
+        if (scene == 'destination_replace') press(PedalButton.clear);
+      }
+      if (scene == 'bouncing' || done) {
+        press(PedalButton.recPlay);
+        progress.add(
+          const RenderProgress(phase: RenderPhase.rendering, permille: 420),
+        );
+      }
+      if (done) {
+        when(() => repository.latestBounce(redo: false)).thenReturn(step);
+        outcome.complete(const BounceOutcome(result: EngineResult.ok));
+        await tester.pump();
+        await tester.pump();
+      }
+      if (undone) {
+        when(() => repository.undoBounce(channel: 3))
+            .thenAnswer((_) async => EngineResult.ok);
+        press(PedalButton.undo);
+        when(() => repository.latestBounce(redo: false)).thenReturn(null);
+        when(() => repository.latestBounce(redo: true)).thenReturn(step);
+        await tester.pump();
+        await tester.pump();
+      }
+      await pump(
+        tester,
+        locale: scene.endsWith('spanish') ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_bounce_$scene.png'),
+      );
+      if (scene == 'bouncing') control.setMode(InteractionMode.record);
+      unawaited(progress.close());
     }, skip: !rendersScreenshots);
   }
 
@@ -959,17 +1155,19 @@ void main() {
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
   // strings.
-  for (final scene in ['default', 'bank', 'empty', 'spanish']) {
+  for (final scene in ['default', 'bank', 'empty', 'spanish', 'peeled']) {
     testWidgets('Foot Peel $scene scene', (tester) async {
       Track track(
         int channel, {
         int layers = 0,
         TrackState state = TrackState.playing,
+        int historySeq = 0,
       }) => Track(
         channel: channel,
         state: state,
         lengthFrames: 48000,
         peelDepth: layers,
+        historySeq: historySeq,
       );
       seed(
         LooperState(
@@ -987,7 +1185,7 @@ void main() {
                 ]
               : [
                   track(0, layers: 3),
-                  track(1),
+                  track(1, historySeq: 7),
                   track(2, layers: 1, state: TrackState.overdubbing),
                   const Track(channel: 3),
                   track(4, layers: 2),
@@ -999,6 +1197,12 @@ void main() {
       );
       control.setMode(InteractionMode.peel);
       if (scene == 'bank') control.browseBank(1);
+      if (scene == 'peeled') {
+        // Track 2's only overdub was just peeled: Undo brings it back.
+        control.emit(
+          control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -3713,6 +3917,26 @@ void main() {
       await shoot(tester, 'undo');
     }, skip: !rendersScreenshots);
 
+    testWidgets('an update ready to install (SEG-180)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'updateReady',
+          icon: NoticeIcon.download,
+          title: (l10n) => l10n.updateReadyTitle('0.1.1'),
+          action: NoticeAction(
+            label: (l10n) => l10n.updateReadyOpen,
+            onPressed: () {},
+          ),
+          secondary: NoticeAction(
+            label: (l10n) => l10n.updatesPageDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'update_ready');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(
@@ -3726,6 +3950,20 @@ void main() {
         )!,
       );
       await shoot(tester, 'saved_without_audio');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
     }, skip: !rendersScreenshots);
 
     testWidgets('warning in the top bar', (tester) async {
