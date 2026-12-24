@@ -144,6 +144,16 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.recoveryWaitBody,
   ),
   _copy(
+    'recovery bounce failed',
+    (l) => l.recoveryBounceFailedRedoTitle,
+    body: (l) => l.recoveryBounceFailedBody,
+  ),
+  _copy(
+    'recovery bounce',
+    (l) => l.recoveryBounceTitle,
+    body: (l) => l.recoveryBounceRedoBody,
+  ),
+  _copy(
     'recovery mode',
     (l) => l.recoveryModeTitle,
     body: (l) => l.recoveryModeRedoBody,
@@ -178,6 +188,13 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.updateBannerTitle('1.62.0'),
     tone: NoticeTone.neutral,
     action: (l) => l.updateBannerUpdateAction,
+  ),
+  _copy(
+    'update ready',
+    (l) => l.updateReadyTitle('1.62.0'),
+    tone: NoticeTone.neutral,
+    action: (l) => l.updateReadyOpen,
+    secondary: (l) => l.updatesPageDismiss,
   ),
   _copy('waveform window', (l) => l.waveformWindowFailedBanner),
   _copy(

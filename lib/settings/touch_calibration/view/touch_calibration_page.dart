@@ -10,10 +10,21 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
 import 'package:segno/settings/touch_calibration/view/main_calibration_view.dart';
+import 'package:segno/settings/touch_calibration/view/touch_calibration_failure_label.dart';
 import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+
+/// What the page that opened a calibration has to tell once it closes. A
+/// calibration the player left tells nothing.
+enum TouchCalibrationResult {
+  /// The new calibration was kept.
+  kept,
+
+  /// The countdown ran out, so the previous calibration is back.
+  timedOut,
+}
 
 /// Screen calibration: the part of the panel the metal leaves visible, then
 /// its touch. The main display is calibrated full screen (the SysVisibleArea,
@@ -32,8 +43,8 @@ class TouchCalibrationPage extends StatelessWidget {
   /// The panel being calibrated.
   final TouchScreen screen;
 
-  /// The route that opens the page for [screen].
-  static Route<void> route(TouchScreen screen) =>
+  /// The route that opens the page for [screen], and pops how it ended.
+  static Route<TouchCalibrationResult> route(TouchScreen screen) =>
       MaterialPageRoute(builder: (_) => TouchCalibrationPage(screen: screen));
 
   /// Where the main display's targets sit, normalized to its layout inside
@@ -134,6 +145,17 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
     );
   }
 
+  /// Closes this page, not what may have opened over it (Power options).
+  void _leave(TouchCalibrationResult? result) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.pop(context, result);
+    } else {
+      Navigator.of(context).removeRoute(route, result);
+    }
+  }
+
   void _cancel() => context.read<TouchCalibrationCubit>().cancel();
 
   @override
@@ -142,8 +164,10 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
     return BlocListener<TouchCalibrationCubit, TouchCalibrationState>(
       listener: (context, state) {
         switch (state.phase) {
-          case .kept || .reverted:
-            Navigator.maybePop(context);
+          case .kept:
+            _leave(TouchCalibrationResult.kept);
+          case .reverted:
+            _leave(state.timedOut ? TouchCalibrationResult.timedOut : null);
           case .area:
             context.read<TouchCalibrationCubit>().mirrorArea();
           case .capture || .test:
@@ -196,12 +220,15 @@ class _Instruction extends StatelessWidget {
     final l10n = context.l10n;
     final state = context.watch<TouchCalibrationCubit>().state;
     final testing = state.phase == .test;
+    final failure = state.failure;
     final heading = switch (state.phase) {
-      .failed => l10n.touchCalibrationFailed,
+      _ when failure != null => touchCalibrationFailureLabel(l10n, failure),
       .refused => l10n.operationBusy(state.busyKind?.name ?? 'other'),
       .test when state.target == null => l10n.touchCalibrationTestDone,
+      .test when state.missed => l10n.touchCalibrationMissed,
       .test => l10n.touchCalibrationTestInstruction,
       .loading || .area => l10n.visibleAreaTrackQuestion,
+      .capture when state.fitFailed => l10n.touchCalibrationFitFailed,
       _ => l10n.touchCalibrationTrackInstruction,
     };
     final showStep =
@@ -213,7 +240,11 @@ class _Instruction extends StatelessWidget {
             heading,
             key: const Key('touch_calibration_heading'),
             style: SetupText.blockTitle(context).copyWith(
-              color: state.phase == .failed || state.phase == .refused
+              color:
+                  failure != null ||
+                      state.phase == .refused ||
+                      state.missed ||
+                      state.fitFailed
                   ? context.setupPalette.amber
                   : null,
             ),
@@ -332,7 +363,16 @@ class _Footer extends StatelessWidget {
       height: 64,
       child: Row(
         children: [
-          Expanded(child: AppText(l10n.touchCalibrationPrevious, style: note)),
+          Expanded(
+            child: AppText(
+              // Beside a Keep that is off, what turns it on.
+              testing && !state.canKeep
+                  ? l10n.touchCalibrationKeepNeeds(state.steps)
+                  : l10n.touchCalibrationPrevious,
+              key: const Key('touch_calibration_note'),
+              style: note,
+            ),
+          ),
           // Also here, for a panel whose touch is too far off to press it
           // there.
           if (state.phase == .area)
@@ -341,6 +381,13 @@ class _Footer extends StatelessWidget {
               primary: true,
               label: l10n.visibleAreaNext,
               onTap: cubit.areaSeen,
+            ),
+          if (state.phase == .failed)
+            SetupButton(
+              key: const Key('touch_calibration_restart'),
+              primary: true,
+              label: l10n.touchCalibrationRestart,
+              onTap: cubit.restart,
             ),
           if (testing) ...[
             AppText(
@@ -359,7 +406,7 @@ class _Footer extends StatelessWidget {
               key: const Key('touch_calibration_keep'),
               primary: true,
               label: l10n.touchCalibrationKeep,
-              onTap: cubit.keep,
+              onTap: state.canKeep ? cubit.keep : null,
             ),
           ],
         ],

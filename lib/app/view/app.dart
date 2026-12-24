@@ -47,7 +47,7 @@ import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
-import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
+import 'package:segno/common/motion_first.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -493,19 +493,43 @@ class _AppState extends State<App> {
   /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
+    final (title, body) = switch ((refusal.result, refusal.action)) {
+      (EngineResult.notReady, _) => (
+        (AppLocalizations l10n) => l10n.recoveryWaitTitle,
+        (AppLocalizations l10n) => l10n.recoveryWaitBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceUndoBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+      // Only a Bounce's reports another refusal.
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedUndoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedRedoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+    };
     _notices.show(
       Notice(
         id: AppNoticeId.recoveryRefused,
         tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
+        title: title,
+        body: body,
       ),
     );
   }
@@ -990,8 +1014,11 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
-  /// The weak-charger message is said once per boot.
-  bool _weakChargerShown = false;
+  /// A build landed staged and the player has not been told yet.
+  bool _updateReadyWaiting = false;
+
+  /// What the charger offered in the last contract reported, in watts.
+  double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
   /// hotplug paths report it seconds apart. Within this window of each
@@ -1056,6 +1083,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
+    segnoRouteStack.removeListener(_sayUpdateReady);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1063,6 +1091,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    segnoRouteStack.addListener(_sayUpdateReady);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1478,11 +1507,17 @@ class _AppViewState extends State<_AppView> {
   }
 
   /// The charger itself offers too little for the console at full load.
-  /// Said once per boot and never in the way: the console runs, and may
-  /// only brown out at full brightness.
+  /// Said at boot, and again each time the offer drops while the console
+  /// runs: a charger shared with other devices lowers it when they take more
+  /// (SEG-38). A weak supply that holds steady is said once, also when the
+  /// board's link or the contract goes and comes back. Never in the way: the
+  /// console runs, and may only brown out at full brightness.
   void _showWeakCharger(PedalPowerSupply? supply) {
-    if (supply == null || _weakChargerShown || !chargerIsWeak(supply)) return;
-    _weakChargerShown = true;
+    if (supply == null || !supply.contracted) return;
+    final before = _chargerWatts;
+    _chargerWatts = supply.offeredWatts;
+    if (!chargerIsWeak(supply)) return;
+    if (before != null && supply.offeredWatts >= before) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
@@ -1497,10 +1532,14 @@ class _AppViewState extends State<_AppView> {
   /// A newer build is available: said for a while at startup with Update…,
   /// which opens the Updates page, and Not now, which puts this version off
   /// until a newer one. The page keeps the offer; nothing here needs a
-  /// touch. Not said while Updates is already open.
+  /// touch. Not said while Updates is already open, nor once the build is
+  /// staged: [_sayUpdateReady] says that.
   void _showUpdate(BuildContext context, UpdateState state) {
     final manifest = state.available;
-    if (!state.shouldNotify || manifest == null || isSegnoUpdatesSettingsOpen) {
+    if (!state.shouldNotify ||
+        manifest == null ||
+        state.phase == UpdatePhase.staged ||
+        isSegnoUpdatesSettingsOpen) {
       _notices.clear(AppNoticeId.update);
       return;
     }
@@ -1525,6 +1564,55 @@ class _AppViewState extends State<_AppView> {
           id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
+        ),
+      ),
+    );
+  }
+
+  /// A build is staged and waits for Install and restart: said to a player
+  /// who left Updates, with Open Updates, which lands on that button. It is
+  /// said once, so it waits while something covers the message bar, and
+  /// opening Updates settles it. Dismiss puts this version off, as Not now
+  /// does.
+  void _sayUpdateReady() {
+    if (isSegnoUpdatesSettingsOpen) {
+      _updateReadyWaiting = false;
+      _notices.clear(AppNoticeId.updateReady);
+    }
+    if (!_updateReadyWaiting) return;
+    final updates = context.read<UpdateCubit>();
+    final manifest = updates.state.available;
+    if (manifest == null || stagedUpdateVersion(updates.state) == null) {
+      _updateReadyWaiting = false;
+      return;
+    }
+    if (segnoRouteStack.coversMessageBar) return;
+    // Behind another explanation it would come up later, whatever covers the
+    // bar by then.
+    if (_notices.state.message?.notice.explains ?? false) return;
+    _updateReadyWaiting = false;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.updateReady,
+        // Said once, so another message or the Power screen only delays it.
+        explains: true,
+        icon: NoticeIcon.download,
+        title: (l10n) => l10n.updateReadyTitle('${manifest.version}'),
+        action: NoticeAction(
+          id: AppNoticeId.updateReadyOpen,
+          label: (l10n) => l10n.updateReadyOpen,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(openUpdateSettings());
+          },
+        ),
+        secondary: NoticeAction(
+          id: AppNoticeId.updateReadyDismiss,
+          label: (l10n) => l10n.updatesPageDismiss,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(updates.dismiss(manifest.version));
+          },
         ),
       ),
     );
@@ -1620,6 +1708,7 @@ class _AppViewState extends State<_AppView> {
         : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
+      navigatorObservers: [segnoRouteStack],
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
       theme: painted(
@@ -1631,40 +1720,33 @@ class _AppViewState extends State<_AppView> {
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: context.read<ApplianceHost>().isConsole
-          ? const SoundWarmUp(child: LooperPage())
+          ? const MotionFirst(child: SoundWarmUp(child: LooperPage()))
           : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
-        // Console only: the appliance has no input method (ivi-homescreen
-        // brings no text-input panel and the image ships no IME), so without
-        // this every TextField on it is dead — including the Wi-Fi password
-        // field. Inside the brightness wrapper so the keys dim with
-        // everything else.
         // Desktop builds play instruments from the computer keyboard, on
         // every route (#1197 D9).
         final typed = EncoderNavigation(
           child: ComputerKeysHost(
-            child: OnScreenKeyboardHost(
-              child: AppTextDefaults(
-                // Setup › Appearance › Motion › Reduced: every animation
-                // that honours the platform's reduce-motion flag stills.
-                // Text size › Large grows the small text only.
-                // Always one MediaQuery, so a change of Motion or Text size
-                // keeps the Navigator's focus scope below it.
-                child: MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    disableAnimations:
-                        MediaQuery.disableAnimationsOf(context) ||
-                        appearance.motion == StageMotion.reduced,
-                    textScaler: switch (appearance.textSize) {
-                      StageTextSize.normal => MediaQuery.textScalerOf(context),
-                      StageTextSize.large => SmallTextScaler(
-                        base: MediaQuery.textScalerOf(context),
-                      ),
-                    },
-                  ),
-                  child: child ?? const SizedBox.shrink(),
+            child: AppTextDefaults(
+              // Setup › Appearance › Motion › Reduced: every animation
+              // that honours the platform's reduce-motion flag stills.
+              // Text size › Large grows the small text only.
+              // Always one MediaQuery, so a change of Motion or Text size
+              // keeps the Navigator's focus scope below it.
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations:
+                      MediaQuery.disableAnimationsOf(context) ||
+                      appearance.motion == StageMotion.reduced,
+                  textScaler: switch (appearance.textSize) {
+                    StageTextSize.normal => MediaQuery.textScalerOf(context),
+                    StageTextSize.large => SmallTextScaler(
+                      base: MediaQuery.textScalerOf(context),
+                    ),
+                  },
                 ),
+                child: child ?? const SizedBox.shrink(),
               ),
             ),
           ),
@@ -1770,6 +1852,19 @@ class _AppViewState extends State<_AppView> {
         ),
         BlocListener<NoticesCubit, NoticesState>(
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        // A Bank hold or an assigned Record performance starts and stops a
+        // take as the recorder's own button does; a cubit never calls a
+        // cubit, so the app hands each request over (SEG-147).
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (previous, current) =>
+              previous.performanceToggleRequest !=
+              current.performanceToggleRequest,
+          listener: (context, state) =>
+              context.read<ControlCubit>().answerPerformanceToggle(
+                state.performanceToggleRequest,
+                context.read<PerformanceRecorderCubit>().toggleArm(),
+              ),
         ),
         BlocListener<ControlCubit, ControlState>(
           listenWhen: (previous, current) =>
@@ -1926,6 +2021,25 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) =>
+              previous.message != null && current.message == null,
+          listener: (_, _) => _sayUpdateReady(),
+        ),
+        // A build that lands staged is said. One an earlier run staged, which
+        // the check finds, is said unless its version was put off.
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              stagedUpdateVersion(previous) != stagedUpdateVersion(current) &&
+              (previous.phase != UpdatePhase.checking ||
+                  current.shouldNotify ||
+                  stagedUpdateVersion(current) == null),
+          listener: (_, _) {
+            _notices.clear(AppNoticeId.updateReady);
+            _updateReadyWaiting = true;
+            _sayUpdateReady();
+          },
         ),
       ],
       child: StandingNotices(child: rooted),

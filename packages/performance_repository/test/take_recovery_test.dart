@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -860,6 +861,38 @@ void main() {
 
       expect(manifestOf(dir)['finalized'], isTrue);
       expect(Directory(mirror).existsSync(), isFalse);
+    });
+
+    test('that ended at a Stop on a full drive is whole there, and leaves '
+        'nothing on Internal', () async {
+      engine.seedLane(0, 0, stereo(4));
+      await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+      final dir = repo.armedDirectory!;
+      final takeId = engine.lastPerfTarget!.mirrorDir!.split('/').last;
+      writeSealedPart('$dir/master-001.wav', stereo(3), takeId: takeId);
+      writeNativeSidecar(dir, captureFrames: 3, takeId: takeId);
+      final end = File('$dir/loops/track0-lane0-end.wav');
+      final testZone = Zone.current;
+
+      await IOOverrides.runZoned(
+        () async => expect((await repo.disarm()).isOk, isTrue),
+        // No room for the manifest while the last loop is there.
+        createFile: (path) =>
+            path.endsWith('/performance.json.publishing') && end.existsSync()
+            ? File('$dir/missing/manifest')
+            : testZone.run(() => File(path)),
+      );
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(payload('$dir/master-001.wav'), stereo(3));
+      expect(File('$dir/loops/track0-lane0.wav').existsSync(), isTrue);
+      expect(end.existsSync(), isFalse);
+      expect(await repo.hasDriveTakes(fingerprint), isFalse);
     });
 
     test('is finished on the drive when it comes back, wherever it is '

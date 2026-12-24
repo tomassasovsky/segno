@@ -50,6 +50,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
@@ -204,6 +205,17 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
 
   @override
   Future<UpdateManifest?> fetchManifest() => _manifest.future;
+}
+
+/// Nothing newer to download, and v0.2.0 already staged by an earlier run.
+class _StagedUpdateBackend extends _FakeUpdateBackend {
+  Version staged = Version.parse('0.2.0');
+
+  @override
+  Future<Version> stagedVersion() async => staged;
+
+  @override
+  Future<UpdateManifest?> fetchManifest() async => null;
 }
 
 class _RecordingWindowService with LinkStreams implements MainScreenLink {
@@ -3840,6 +3852,31 @@ void main() {
       expect(title(), isNull);
     });
 
+    for (final redo in [false, true]) {
+      testWidgets('a Bounce ${redo ? 'Redo' : 'Undo'} behind a newer edit '
+          'says what to undo first', (tester) async {
+        await pumpApp(tester, NoopMainScreenLink());
+        engine.bounceGroups[(0, redo: redo)] = const le.BounceGroup(
+          destination: 1,
+          sources: {0},
+          whole: false,
+        );
+        final result = redo ? repository.redo() : repository.undo();
+        expect(result, EngineResult.tracksChanged);
+        await tester.pump();
+        await tester.pump();
+        final message = noticesOf(tester).state.message?.notice;
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        expect(message?.title(l10n), 'Tracks changed since the Bounce');
+        expect(
+          message?.body?.call(l10n),
+          redo
+              ? 'Undo the newer change on its tracks, then Redo'
+              : 'First undo the newer change on its tracks',
+        );
+      });
+    }
+
     group('USB-C power (#1352)', () {
       const stale = PedalPowerSupply(
         profile: PedalPowerProfile.matches,
@@ -4118,6 +4155,70 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
+
+      PedalPowerSupply offering(int milliamps) => PedalPowerSupply(
+        profile: PedalPowerProfile.matches,
+        millivolts: 20000,
+        milliamps: milliamps,
+        maxMilliamps: milliamps,
+      );
+      List<String> chargerMessages() => [
+        for (final title in saidTitles)
+          if (title.startsWith('This charger offers')) title,
+      ];
+
+      testWidgets('a charger that drops during the session is said each time '
+          'it drops (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        await report(tester, link, offering(5000));
+        // A drop that leaves enough is not said.
+        await report(tester, link, offering(4700));
+        expect(chargerMessages(), isEmpty);
+
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), ['This charger offers 65 W']);
+        await report(tester, link, offering(2250));
+        expect(chargerMessages(), [
+          'This charger offers 65 W',
+          'This charger offers 45 W',
+        ]);
+
+        // Offering more is not a drop, though it is still too little.
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(2));
+        await report(tester, link, offering(5000));
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      testWidgets('a weak charger that holds steady is said once, also after '
+          'the link or the contract comes back (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        for (var second = 0; second < 5; second++) {
+          await report(tester, link, offering(3250));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(chargerMessages(), hasLength(1));
+
+        // The board reads no contract for a moment.
+        await report(
+          tester,
+          link,
+          const PedalPowerSupply(profile: PedalPowerProfile.matches),
+        );
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(1));
+
+        await tester.pump(pedal.helloTimeout * 2);
+        expect(pedal.powerSupply, isNull);
+        await report(tester, link, offering(3250));
+        expect(pedal.powerSupply, isNotNull);
+        expect(chargerMessages(), hasLength(1));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
     });
 
     testWidgets('shows the startup update toast when a build is available', (
@@ -4178,6 +4279,226 @@ void main() {
       expect(noticeSaid(AppNoticeId.update), isFalse);
       await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged says it is ready, and Open Updates '
+        'lands on Install and restart (SEG-180)', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(saidTitles.last, 'Segno 0.2.0 is ready to install');
+
+      await pressNoticeAction(tester, AppNoticeId.updateReady);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_install_restart')), findsOneWidget);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Dismiss puts the ready message away', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await pressNoticeAction(tester, AppNoticeId.updateReady, secondary: true);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      expect(find.byType(UpdatesSettingsPage), findsNothing);
+      expect(
+        context.read<UpdateCubit>().state.dismissed,
+        contains(Version.parse('0.2.0')),
+      );
+    });
+
+    testWidgets('a build that lands staged behind Setup is said once Setup '
+        'closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(openSegnoSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a build that lands staged under the Power screen is said '
+        'once it goes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final power = context.read<PowerCubit>()..press(_named);
+      await tester.pumpAndSettle();
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      power.dismiss();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a ready message another one replaces is said again after '
+        'it', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      noticesOf(tester).show(Notice(id: 'other', title: (_) => 'Other'));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged under another explanation waits '
+        'for it, and opening Updates settles it', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      noticesOf(tester)
+          .show(Notice(id: 'other', explains: true, title: (_) => 'Other'));
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      unawaited(openUpdateSettings());
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged behind a sheet is said once the '
+        'sheet closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      final navigator = segnoNavigatorKey.currentState!
+        ..push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            pageBuilder: (_, _, _) => const SizedBox(),
+          ),
+        );
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a put-off version installed from USB still says it is ready', (
+      tester,
+    ) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      final backend = _StagedUpdateBackend()..staged = Version.none;
+      final updates = UpdateRepository(backend: backend);
+      await pumpAppWithUpdates(tester, updates);
+      updates.reportUsbInstall(UsbInstallReport.started);
+      await tester.pump();
+      backend.staged = Version.parse('0.2.0');
+      updates
+        ..reportUsbInstall(UsbInstallReport.staged)
+        ..reportUsbInstall(UsbInstallReport.ended);
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a version put off is not said at the next start, but is when '
+        'the player downloads it anyway', (tester) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a build an earlier run staged says it is ready, not that '
+        'it is available', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(noticeSaid(AppNoticeId.update), isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('no ready message while Updates is open, which counts down '
+        'to the restart', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final updates = context.read<UpdateCubit>();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Restarting in 10 s'), findsOneWidget);
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
     });
 
     testWidgets('no update toast on an unsupported platform', (tester) async {
@@ -4425,6 +4746,67 @@ void main() {
 
       // The layout never swaps — Tracks is the only mode.
       expect(find.byType(TracksView), findsOneWidget);
+    });
+
+    testWidgets('a performance request from a pedal reaches the recorder, '
+        'which records on the drive chosen in Save to (SEG-147)', (
+      tester,
+    ) async {
+      final mount = Directory.systemTemp.createTempSync('segno-app-usb-');
+      addTearDown(() => mount.deleteSync(recursive: true));
+      final usb = FakeUsbStorageClient(
+        initial: [
+          RemovableVolumeRecord(
+            generation: 1,
+            kname: 'sda1',
+            fingerprint: 'SanDisk_Ultra_4C530001-1A2B-3C4D',
+            label: 'SEGNO USB',
+            fsType: 'exfat',
+            mountPoint: mount.path,
+            sizeBytes: 32000000000,
+            status: RemovableVolumeRecordStatus.mounted,
+            readOnly: false,
+            writeBytesPerSecond: 16777216,
+          ),
+        ],
+      );
+      final storage = StorageRepository(
+        guards: GuardRegistry(),
+        client: usb,
+        exportsRoot: () async => '/segno-app-test/exports',
+        volumeSpace: (_) => null,
+        storageIo: const le.NativeStorageIo(),
+      );
+      addTearDown(() => unawaited(storage.dispose()));
+      await pumpApp(tester, NoopMainScreenLink(), storage: storage);
+      final context = tester.element(find.byType(TracksView));
+      final destination = context.read<RecordingDestinationCubit>();
+      final control = context.read<ControlCubit>();
+      await tester.runAsync(
+        () => destination.choose(const StorageDestination.removable(1)),
+      );
+      await tester.pump();
+
+      control.togglePerformanceRecord();
+      // The arm does real file work between turns of the test's own clock.
+      for (
+        var i = 0;
+        i < 100 && performanceRepository.armedDirectory == null;
+        i++
+      ) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(
+        performanceRepository.armedDirectory,
+        startsWith(
+          '${mount.path}/'
+          '${PerformanceRecorderCubit.usbPerformancesDirectory}/',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('the drive chosen in Save to going says Save to is Internal '

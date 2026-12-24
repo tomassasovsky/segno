@@ -20,8 +20,5 @@ class UnsupportedConsoleFactsClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() async => unknownFacts;
 
   @override
-  Future<int> removeCaptures(int days) async => 0;
-
-  @override
   Future<int> retiredBluetoothPairings() async => 0;
 }

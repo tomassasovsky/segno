@@ -94,6 +94,79 @@ void main() {
     }
   });
 
+  testWidgets('the Displays page says under the row whether the calibration '
+      'was kept or timed out, until another starts or the page closes', (
+    tester,
+  ) async {
+    await openCalibration(tester, 'main');
+    final strings = l10n(tester);
+    String sub(String card) => tester
+        .widget<SetupLinkRow>(find.byKey(Key('displays_calibrate_$card')))
+        .sub!;
+    Future<void> capture() async {
+      await seeArea(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tapAt(tester.getCenter(target));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> calibrate() async {
+      await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+      await tester.pumpAndSettle();
+    }
+
+    await capture();
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    expect(sub('main'), 'Calibration kept');
+    expect(sub('track'), strings.setupDisplaysCalibrateHelp);
+
+    await calibrate();
+    await capture();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(
+      sub('main'),
+      'Calibration timed out. Your previous calibration is kept.',
+    );
+
+    // One the player left says nothing, and took the old line with it.
+    await calibrate();
+    await tester.tap(find.byKey(const Key('visible_area_cancel')));
+    await tester.pumpAndSettle();
+    expect(sub('main'), strings.setupDisplaysCalibrateHelp);
+  });
+
+  testWidgets('a countdown that ends under a sheet closes the calibration, '
+      'not the sheet', (tester) async {
+    await openCalibration(tester, 'main');
+    await seeArea(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.tapAt(tester.getCenter(target));
+      await tester.pumpAndSettle();
+    }
+    final page = tester.element(find.byType(TouchCalibrationView));
+    showDialog<bool>(
+      context: page,
+      useRootNavigator: false,
+      builder: (_) => const Text('power options'),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+
+    expect(find.text('power options'), findsOneWidget);
+    expect(
+      find.byType(TouchCalibrationView, skipOffstage: false),
+      findsNothing,
+    );
+    expect(
+      find.text(l10n(tester).setupDisplaysCalibrationTimedOut),
+      findsOneWidget,
+    );
+  });
+
   group('main display', () {
     testWidgets('four taps on the corner targets, a line drawn, then Keep, '
         'store the calibration', (tester) async {
@@ -173,7 +246,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('Start again in the test goes back to the targets; Cancel '
+    testWidgets('Start over in the test goes back to the targets; Cancel '
         'there reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
       await seeArea(tester);
@@ -188,6 +261,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.calls.last, 'restore main');
       expect(find.byType(TouchCalibrationPage), findsNothing);
+    });
+
+    testWidgets('taps that do not line up say so and start over', (
+      tester,
+    ) async {
+      await openCalibration(tester, 'main');
+      await seeArea(tester);
+      for (var i = 1; i <= 4; i++) {
+        await tester.tapAt(Offset(96.0 * i, 54.0 * i));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        'Touches did not line up. Tap each target again.',
+      );
+      expect(text(tester, 'touch_calibration_step'), '1 of 4');
+    });
+
+    testWidgets('a failed Keep says so, and Start over goes back to the '
+        'targets', (tester) async {
+      client.failWrite = true;
+      await openCalibration(tester, 'main');
+      await seeArea(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tapAt(tester.getCenter(target));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+      await tester.pumpAndSettle();
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        'The calibration could not be saved.',
+      );
+      await tester.tap(find.byKey(const Key('touch_calibration_restart')));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'touch_calibration_step'), '1 of 4');
+      // Undone, then read again: the taps are measured through what is there.
+      expect(client.calls.reversed.take(2), ['read main', 'restore main']);
     });
 
     testWidgets('the test running out reverts and leaves', (tester) async {
@@ -363,12 +474,71 @@ void main() {
         target: TouchCalibrationPage.testTargets.first,
         label: 'Test 1 of 3',
       ));
+      expect(text(tester, 'touch_calibration_countdown'), 'Reverts in 30 s');
+
+      // Keep is off until the third target is hit, and says what it needs.
+      SetupButton keep() => tester.widget<SetupButton>(
+        find.byKey(const Key('touch_calibration_keep')),
+      );
+      expect(keep().onTap, isNull);
+      expect(
+        text(tester, 'touch_calibration_note'),
+        'Tap all 3 test targets to keep.',
+      );
+      link.taps.add((x: 0.95, y: 0.05));
+      await tester.pumpAndSettle();
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        'Touch missed the target. Try again or start over.',
+      );
+      for (final point in TouchCalibrationPage.testTargets) {
+        expect(keep().onTap, isNull);
+        link.taps.add(point);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        strings.touchCalibrationTestDone,
+      );
+      expect(
+        text(tester, 'touch_calibration_note'),
+        strings.touchCalibrationPrevious,
+      );
 
       await tester.tap(find.byKey(const Key('touch_calibration_keep')));
       await tester.pumpAndSettle();
       expect(find.byType(TouchCalibrationPage), findsNothing);
       expect(link.shown.last.target, isNull);
       expect(link.taps.hasListener, isFalse);
+    });
+
+    testWidgets('taps that do not line up say so and start over; a failure '
+        'names its step, with Start over', (tester) async {
+      await openCalibration(tester, 'track');
+      link.answers.add(true);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < TouchCalibrationPage.captureTargets.length; i++) {
+        link.taps.add((x: 0.1 * i, y: 0.1 * i));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        'Touches did not line up. Tap each target again.',
+      );
+      expect(text(tester, 'touch_calibration_step'), '1 of 5');
+
+      client.failApply = true;
+      for (final point in TouchCalibrationPage.captureTargets) {
+        link.taps.add(point);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        'The calibration could not be applied.',
+      );
+      await tester.tap(find.byKey(const Key('touch_calibration_restart')));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'touch_calibration_step'), '1 of 5');
     });
 
     testWidgets('an unreachable Track display ends the calibration', (
