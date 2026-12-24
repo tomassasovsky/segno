@@ -377,17 +377,28 @@ class LibraryCubit({
     await select(id);
   }
 
-  /// `Back up to USB` for the selected session [name]d so: asks before a
+  /// `Back up to USB` for the session [id], [name]d so: asks before a
   /// backup already on the drive is touched, and reports a missing drive,
   /// an interruption or a refusal with nothing changed.
-  Future<void> backUp({required String name, required String purpose}) async {
-    final id = state.selectedId;
-    if (id == null || state.backup is LibraryBackupRunning) return;
+  ///
+  /// [saveFirst] saves the open session, once a drive is there to take the
+  /// copy; when it says false nothing is backed up.
+  Future<void> backUp({
+    required SessionId id,
+    required String name,
+    required String purpose,
+    Future<bool> Function()? saveFirst,
+  }) async {
+    if (state.backup is LibraryBackupRunning) return;
     _backupPurpose = purpose;
+    _backupSaveFirst = saveFirst;
     await _runBackup(id, name, ConflictPolicy.ask);
   }
 
   String _backupPurpose = '';
+
+  /// The save this backup still waits for; null once it is made.
+  Future<bool> Function()? _backupSaveFirst;
 
   /// Answers `A backup has this name` with `Keep both` or `Replace`.
   Future<void> resolveBackupConflict(ConflictPolicy policy) async {
@@ -448,6 +459,10 @@ class LibraryCubit({
         ),
       );
       return;
+    }
+    if (_backupSaveFirst case final saveFirst?) {
+      if (!await saveFirst() || isClosed) return;
+      _backupSaveFirst = null;
     }
     _backupCancelRequested = false;
     emit(

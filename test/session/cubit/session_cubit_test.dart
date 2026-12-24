@@ -1508,6 +1508,8 @@ void main() {
         verify: (_) {
           verifyInOrder([
             () => looper.applySession(any()),
+            // Before any wait, so nothing recorded since passes for it.
+            () => repository.noteOpened('A'),
             () => repository.commitConversion('/root/A', _conversion),
           ]);
           // The settings the old session never carried come from the

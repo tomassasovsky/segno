@@ -386,10 +386,15 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
         atomic_load_explicit(&t->a_src_key, memory_order_acquire),
         memory_order_relaxed);
   }
-  const uint32_t key =
-      reuse_key && slot >= 0 && slot < LE_POOL_SLOTS && old != slot
-          ? atomic_load_explicit(&t->a_slot_key[slot], memory_order_relaxed)
-          : 0u;
+  uint32_t key = 0u;
+  if (reuse_key && slot >= 0 && slot < LE_POOL_SLOTS) {
+    /* The same slot again (a cleared or undone take coming back) still holds
+     * what a_src_key names. */
+    key = old == slot
+              ? atomic_load_explicit(&t->a_src_key, memory_order_acquire)
+              : atomic_load_explicit(&t->a_slot_key[slot],
+                                     memory_order_relaxed);
+  }
   /* Lane 0 is published LAST, with release: a callback that observes the new
    * slot there (the acquire load of lane 0's a_live in mix_tracks_frame, the
    * capture's application boundary, #1143) also observes the perf.slot_image
@@ -401,8 +406,7 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
   for (int32_t l = lanes - 1; l >= 0; --l) {
     atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
   }
-  le_audio_rev_bump(t); /* [R1] a_live now names other audio */
-  if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+  le_audio_rev_bump_keyed(t, key); /* [R1] a_live now names other audio */
 }
 
 /* Publishes [slot] live with its staged image identity (#1143): `id` is the

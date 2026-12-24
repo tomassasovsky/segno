@@ -74,7 +74,7 @@ Future<void> Function() saveOpenSession(BuildContext context) {
   final session = context.read<SessionCubit>();
   final power = context.read<PowerCubit>();
   return () async {
-    await session.saveForPowerOff();
+    await session.saveKeepingAudio();
     if (session.state.status == SessionStatus.failure) {
       throw Exception(session.state.errorMessage ?? 'save failed');
     }

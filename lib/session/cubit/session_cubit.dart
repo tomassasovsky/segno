@@ -213,12 +213,13 @@ class SessionCubit({
     );
   }
 
-  /// Saves before a restart or a shutdown, which asks nothing (SEG-138): as
-  /// [save], except that a rig holding less audio than the open session's
-  /// bundle is saved under the next automatic name instead, and the bundle
-  /// stays as it was. The outcome is then [SessionOutcome.savedAs], with
+  /// Saves for something that asks the player nothing about it, a restart, a
+  /// shutdown or a backup (SEG-138): as [save], except that a rig that no
+  /// longer holds all the audio of the open session's bundle is saved under
+  /// the next automatic name instead, and the bundle stays as it was. The
+  /// outcome is then [SessionOutcome.savedAs], with
   /// [SessionState.savedApart].
-  Future<void> saveForPowerOff() {
+  Future<void> saveKeepingAudio() {
     if (_closing || isClosed) return Future<void>.value();
     final id = state.currentSessionId;
     final name = state.currentSessionName;
@@ -470,7 +471,7 @@ class SessionCubit({
   /// notice stays possible, and an untouched rig is not saved.
   ///
   /// The save never takes audio away from the open session (SEG-138): a rig
-  /// holding less than its bundle does is saved under the next automatic
+  /// that no longer holds all its bundle does is saved under the next automatic
   /// name instead, which then becomes current, and the bundle stays as it
   /// was; [outgoing] then names both.
   ///
@@ -604,9 +605,9 @@ class SessionCubit({
     }
   }
 
-  /// Records the just-opened rig's fingerprint; when it cannot be taken it
-  /// is unknown, and the next Open preserves (the safe side).
-  Future<void> _recordOpenedFingerprint() async {
+  /// Records the just-opened rig's fingerprint; when it cannot be taken it is
+  /// unknown, and the next Open preserves (the safe side).
+  Future<void> _recordOpened() async {
     try {
       _savedFingerprint = await _liveFingerprint();
     } on Object {
@@ -754,7 +755,7 @@ class SessionCubit({
             path: path,
             conversion: conversion,
           );
-          await _recordOpenedFingerprint();
+          await _recordOpened();
           return _ActionResult(
             SessionOutcome.loaded,
             currentId: id,
@@ -1090,6 +1091,8 @@ class SessionCubit({
           rethrow;
         }
         applied = true;
+        // At once, before anything can be recorded over the opened audio.
+        _repository.noteOpened(id);
         final notice = conversion == null || path == null
             ? null
             : await _commitConversion(path, conversion);
@@ -1235,7 +1238,7 @@ class SessionCubit({
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
-        await _recordOpenedFingerprint();
+        await _recordOpened();
         return _ActionResult(
           SessionOutcome.loaded,
           currentId: id,
