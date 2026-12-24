@@ -59,12 +59,21 @@ class _ControlledStore extends FakeKeyValueStore {
   bool failRestore = false;
   int failedWrites = 0;
   int setupWrites = 0;
+  bool refuseHoldTime = false;
   Completer<void>? loading;
 
   @override
   Future<String?> getString(String key) async {
     if (key == 'pedal.setup') await loading?.future;
     return await super.getString(key);
+  }
+
+  @override
+  Future<void> setInt(String key, int value) async {
+    if (refuseHoldTime && key == 'pedal.long_press_ms') {
+      throw Exception('storage unavailable');
+    }
+    await super.setInt(key, value);
   }
 
   @override
@@ -372,6 +381,7 @@ void main() {
       );
       expect(find.text(l10n.setupPedalsBoardTitle), findsOne);
       expect(find.text(l10n.setupPedalsLightsTitle), findsOne);
+      expect(find.text(l10n.setupPedalsHoldTimeTitle), findsOne);
       expect(find.text(l10n.setupPedalsExternalTitle), findsOne);
       expect(find.byKey(const Key('pedal_setup_lights')), findsOne);
       expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
@@ -719,6 +729,110 @@ void main() {
         await settings.loadPedalSetup(),
         control.state.pedalSetup.encode(),
       );
+    });
+
+    Finder holdTime(PedalHoldTime time) =>
+        find.byKey(Key('pedal_setup_hold_time_${time.name}'));
+    bool holdTimeSelected(WidgetTester tester, PedalHoldTime time) =>
+        tester.widget<SetupOption>(holdTime(time)).selected ?? false;
+
+    testWidgets('Hold time offers 0.5, 0.8 and 1.2 s, and Save keeps the one '
+        'chosen (SEG-173)', (tester) async {
+      await pump(tester);
+      for (final label in ['0.5 s', '0.8 s', '1.2 s']) {
+        expect(find.text(label), findsOne);
+      }
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.long);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.long);
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+    });
+
+    testWidgets('Cancel puts the saved Hold time back (SEG-173)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(holdTime(PedalHoldTime.short));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(cancel));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.medium);
+    });
+
+    testWidgets('a refused Hold time stays in the draft, and choosing the '
+        'saved one again clears the message (SEG-173)', (tester) async {
+      await pump(tester);
+      store.refuseHoldTime = true;
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      const failed = Key('pedal_setup_save_failed');
+      expect(find.byKey(failed), findsOne);
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+
+      await tester.tap(holdTime(PedalHoldTime.medium));
+      await tester.pumpAndSettle();
+      expect(find.byKey(failed), findsNothing);
+    });
+
+    testWidgets('when only the Hold time is refused, the message says so and '
+        'the rest is saved (SEG-173)', (tester) async {
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      store.refuseHoldTime = true;
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupPedalsHoldTimeSaveFailed), findsOne);
+      expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+    });
+
+    testWidgets('a refused setup leaves the Hold time as it was (SEG-173)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      await tester.tap(holdTime(PedalHoldTime.short));
+      await tester.pumpAndSettle();
+      store.refuse = true;
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.medium);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.medium);
+
+      await tester.tap(find.byKey(cancel));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+    });
+
+    testWidgets('a Hold time alone does not replace a setup that cannot be '
+        'read (SEG-173)', (tester) async {
+      store.values['pedal.setup'] = '{"trackHold":"unknown-hold"}';
+      await pump(tester);
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.long);
+      expect(store.values['pedal.setup'], '{"trackHold":"unknown-hold"}');
     });
 
     testWidgets("MODE's hold changes the draft, and Cancel discards it", (

@@ -451,6 +451,9 @@ enum LibraryFailure {
   /// A New session with Ed's setup no longer fit the effects budget.
   templateDoesNotFit,
 
+  /// An input a New session with Ed's setup records has gone.
+  templateInputsChanged,
+
   /// A session was to be given a name another one has.
   nameTaken,
 
@@ -493,6 +496,7 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.captureInProgress => LibraryFailure.captureInProgress,
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
+    SessionError.templateInputsChanged => LibraryFailure.templateInputsChanged,
     SessionError.nameCollision => LibraryFailure.nameTaken,
     SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
@@ -532,6 +536,7 @@ class LibraryFailureLine extends StatelessWidget {
         context.read<SessionCubit>().state.currentSessionName ?? '',
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
+      LibraryFailure.templateInputsChanged => l10n.sessionTemplateInputsChanged,
       LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
         context.read<SessionCubit>().state.takenName ?? '',
       ),
