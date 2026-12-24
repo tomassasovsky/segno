@@ -724,7 +724,6 @@ class _LightsBlock extends StatelessWidget {
       null when state.holding => l10n.consoleLedsNoteHolding,
       null => l10n.consoleLedsNoteNotReported,
       PedalLightSensor.none => l10n.consoleLedsNoteNoSensor,
-      PedalLightSensor.aboveRange => l10n.consoleLedsNoteAboveRange,
       PedalLightSensor.reading =>
         automatic
             ? l10n.consoleLedsNoteAutomatic
@@ -734,9 +733,6 @@ class _LightsBlock extends StatelessWidget {
       key: const Key('displays_block_lights'),
       title: l10n.consoleLedsTitle,
       help: help,
-      helpColor: state.light?.sensor == PedalLightSensor.aboveRange
-          ? context.setupPalette.amber
-          : context.setupPalette.muted,
       headRight: _SensorLink(
         label: l10n.consoleLedsSensorPanel,
         onTap: () => Navigator.push(context, ConsoleLedsPage.route()),
