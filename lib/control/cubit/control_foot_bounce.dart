@@ -29,7 +29,7 @@ extension _FootBounceControl on ControlCubit {
 
   bool _dispatchBounce(PedalButton button, {bool hold = false}) {
     if (button == PedalButton.mode) {
-      setMode(InteractionMode.record);
+      exitMode();
       return true;
     }
     if (!_bounceEditable) return false;
