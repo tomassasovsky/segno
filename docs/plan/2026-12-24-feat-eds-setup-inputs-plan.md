@@ -7,9 +7,8 @@ issue: SEG-280
 
 # Ed's setup sets which input each track records
 
-This is a plan only. Merging it approves the direction. Each question at the
-end has a recommendation, which the build takes if the plan is merged without
-an answer.
+The owner approved this plan on 2026-12-24, with the recommended answer to
+both questions at the end.
 
 Line numbers are from `9702be70d`. `LR` is
 `packages/looper_repository/lib/src/looper_repository.dart`.
@@ -151,18 +150,18 @@ One pull request, after `tomassasovsky/segno#2298` (SEG-279) and
 - On the console: record each track with a guitar in input 1 and a mic in
   input 2.
 
-## Questions for the owner
+## Questions, answered by the owner on 2026-12-24
 
 **Q1. Where do the first choices come from?**
 
-- (a) **Recommended.** The input names, then input 1 for the guitar and input 2
+- (a) **Chosen.** The input names, then input 1 for the guitar and input 2
   for the mic (D2).
 - (b) Always input 1 and input 2. Simpler, but wrong for a player who has
   already named a mic on input 1.
 
 **Q2. What happens with a single input?**
 
-- (a) **Recommended.** All four tracks record it, RC20 once, and the sheet shows
+- (a) **Chosen.** All four tracks record it, RC20 once, and the sheet shows
   the one input without a choice. The setup still works for someone with only a
   guitar.
 - (b) Ed's setup cannot be chosen with fewer than two inputs.
