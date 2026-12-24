@@ -459,21 +459,26 @@ uint64_t le_engine_monitor_fx_fingerprint(le_engine* engine, int32_t input) {
  * tail or a seam deferral this view cannot see. */
 static int32_t le_tempo_follow_now(le_engine* e) {
   const int counting_in = load_i32(&e->a_counting_in) != 0;
-  int content = 0, follower = 0, busy = counting_in;
+  int capturing = 0, follower = 0, busy = counting_in;
   const int32_t fallback = load_i32(&e->a_follow_tempo);
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if (load_i32(&t->a_pending) || load_i32(&t->a_pending_launch)) busy = 1;
     if (st == LE_TRACK_EMPTY) continue;
-    content = 1;
-    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) busy = 1;
+    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) {
+      capturing = 1;
+      busy = 1;
+    }
     const int32_t override = load_i32(&t->a_follow_override);
     if (override >= 0 ? override : fallback) follower = 1;
   }
-  if (!content) return counting_in ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_FREE;
+  if (!le_tempo_held(e)) {
+    return counting_in || capturing ? LE_TEMPO_FOLLOW_BUSY
+                                    : LE_TEMPO_FOLLOW_FREE;
+  }
   if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_bars) <= 0) {
-    return LE_TEMPO_FOLLOW_NO_GRID;
+    return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_NO_GRID;
   }
   if (!follower) return LE_TEMPO_FOLLOW_NO_FOLLOWER;
   return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_RETIMES;
@@ -501,6 +506,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   /* Collect retired per-pass undo layers (and replenish shadow spares) on the
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
+  le_arms_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;
@@ -701,6 +707,12 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->clock_tempo_held = load_i32(&engine->a_clock_tempo_held);
   out->clock_detaches =
       atomic_load_explicit(&engine->a_clock_detaches, memory_order_relaxed);
+  out->clock_resume_mask =
+      atomic_load_explicit(&engine->a_clock_resume_mask, memory_order_relaxed);
+  out->clock_spp_refused =
+      atomic_load_explicit(&engine->a_clock_spp_refused, memory_order_relaxed);
+  out->clock_cut_frames =
+      atomic_load_explicit(&engine->a_clock_cut_frames, memory_order_relaxed);
   /* Input clip (input clip, S2; trailing block): the audio thread's
    * published verdict. */
   out->input_clip_mask =

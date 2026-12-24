@@ -8,7 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../helpers/helpers.dart';
@@ -80,12 +80,12 @@ void main() {
     void page(
       String name, {
       FxDestination on = const FxDestination.recordedTrack(0),
-      SoundPlayer? player,
+      LooperState Function() rig = soundPedalRig,
       Future<void> Function(WidgetTester tester)? then,
     }) => scene(
       '$name$suffix',
-      page: SoundPage(initial: on, player: player),
-      rig: soundPedalRig,
+      page: SoundPage(initial: on),
+      rig: rig,
       locale: locale,
       largeText: large,
       then: then,
@@ -95,11 +95,46 @@ void main() {
     page('sound_track_many', on: const FxDestination.recordedTrack(1));
     page('sound_track_pair', on: const FxDestination.recordedTrack(2));
     page('sound_track_box', on: const FxDestination.recordedTrack(3));
+    page(
+      'sound_track_box_shared',
+      on: const FxDestination.recordedTrack(3),
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_case', true)))),
+    );
+    void crowded(
+      String name, {
+      int track = 0,
+      int first = 9,
+      Future<void> Function(WidgetTester tester)? then,
+    }) => scene(
+      '$name$suffix',
+      page: SoundPage(initial: FxDestination.recordedTrack(track)),
+      rig: () => soundCrowdedRig(first: first),
+      locale: locale,
+      largeText: large,
+      then: then,
+    );
+
+    crowded('sound_deck');
+    crowded('sound_deck_20', first: 20);
+    crowded('sound_deck_64', first: 64);
+    crowded('sound_deck_two_inputs', track: 1);
+    crowded('sound_deck_long_input', track: 2);
+    crowded(
+      'sound_deck_short_input',
+      track: 2,
+      then: (tester) => tapOn(tester, 'board_input_1'),
+    );
+    crowded(
+      'sound_deck_shared',
+      track: 3,
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_case', true)))),
+    );
     page('sound_track_empty', on: const FxDestination.recordedTrack(4));
     page('sound_input', on: const FxDestination.liveInput(0));
     page('sound_output', on: const FxDestination.output(0));
     page('sound_all', on: const FxDestination.allTracks());
-    page('sound_backing', player: SoundPlayer.backing);
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
     page(
       'sound_closeup',
@@ -117,6 +152,23 @@ void main() {
     page(
       'sound_outputs',
       on: const FxDestination.liveInput(0),
+      then: (tester) => tapOn(tester, 'board_outputs'),
+    );
+    page(
+      'sound_missing_input',
+      on: const FxDestination.recordedTrack(4),
+      rig: () => soundPedalRig(inputChannels: 1),
+      then: (tester) => tester.tap(find.byType(BoardSource)),
+    );
+    page(
+      'sound_missing_recorded',
+      on: const FxDestination.recordedTrack(2),
+      rig: () => soundPedalRig(inputChannels: 1),
+    );
+    page(
+      'sound_missing_output',
+      on: const FxDestination.recordedTrack(1),
+      rig: () => soundBoardRig(outputChannels: 2),
       then: (tester) => tapOn(tester, 'board_outputs'),
     );
   }

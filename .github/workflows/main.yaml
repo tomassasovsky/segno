@@ -53,6 +53,8 @@ jobs:
               - 'packages/segno_engine/tool/**'
               - 'packages/segno_engine/hook/**'
               - 'packages/segno_engine/vst3/**'
+              # The null test compares this table with the plugins.
+              - 'packages/daw_export/lib/src/segno_vst3_plugins.dart'
             # The console link contract test in native-tests
             # (firmware/test/run_tests.sh): the firmware, the Dart codec's
             # golden frames, and the ring updater it builds.
@@ -637,11 +639,12 @@ jobs:
   # instantly distinguishable from a logic failure. The firmware protocol test
   # is not repeated here — it is pure fixed-size parsing already covered above.
   #
-  # It runs as three jobs (#1771). Four sanitized processes on one runner's
+  # It runs as four jobs (#1771). Four sanitized processes on one runner's
   # four vCPUs (two cores, two threads each) run at about half speed each,
   # so on one runner the suite took 14 minutes however it was spread. Each
-  # part builds only what it runs; two take half the core suite's 16 shards
-  # each, the third the rest, and the second also runs the race binaries.
+  # part builds only what it runs; three take a third of the core suite's 32
+  # shards each, the last of them also the race binaries, and the fourth the
+  # rest.
   native-tests-asan:
     name: native-tests-asan (${{ matrix.part }})
     needs: changes
@@ -652,12 +655,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: core 1 of 2
+          - part: core 1 of 3
             only: core
-            core_part: 0/2
-          - part: core 2 of 2, races
+            core_part: 0/3
+          - part: core 2 of 3
+            only: core
+            core_part: 1/3
+          - part: core 3 of 3, races
             only: core,races
-            core_part: 1/2
+            core_part: 2/3
           - part: the rest
             only: rest
             core_part: 0/1

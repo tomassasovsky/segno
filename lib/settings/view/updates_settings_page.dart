@@ -4,7 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -18,6 +21,13 @@ import 'package:segno/update/cubit/update_cubit.dart';
 /// offer is one button to accept it, and Install and restart is the power
 /// flow's restart, which refuses during a take and saves the session first.
 ///
+/// **A finished download restarts by itself.** It was asked for to be
+/// installed, so once it is ready the restart follows after [restartDelay],
+/// counted down on the page with a Cancel (SEG-271). Only a download that
+/// ends while this page is on show counts down, and only when the restart
+/// would interrupt and ask nothing: no loop or backing playing, no take, and
+/// no unnamed session with something in it.
+///
 /// **Failures are said, not hidden.** An install cut off by a crash or a
 /// power loss comes back as Update paused, and a staged build that did not
 /// start leaves a notice naming both versions until it is dismissed.
@@ -29,11 +39,27 @@ class UpdatesSettingsPage extends StatefulWidget {
   /// Creates an [UpdatesSettingsPage].
   const new({super.key});
 
+  /// How long a finished download waits before it restarts by itself.
+  static const Duration restartDelay = Duration(seconds: 10);
+
   @override
   State<UpdatesSettingsPage> createState() => _UpdatesSettingsPageState();
 }
 
-class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
+class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
+    with SingleTickerProviderStateMixin {
+  /// The part of [UpdatesSettingsPage.restartDelay] still to run: 1 at the
+  /// start, 0 when it restarts. Its length holds with animations off, since
+  /// it is a wait and not a movement.
+  late final AnimationController _restart = AnimationController(
+    vsync: this,
+    duration: UpdatesSettingsPage.restartDelay,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  /// Whether the restart is being counted down.
+  bool _counting = false;
+
   /// The node of the current state's one action, which takes the encoder
   /// focus whenever the state changes.
   final FocusNode _next = FocusNode(debugLabel: 'UpdatesNext');
@@ -41,11 +67,54 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
   @override
   void initState() {
     super.initState();
+    _restart
+      ..addListener(_checkRestart)
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.dismissed || !_counting) return;
+        _stopRestart();
+        requestRestart(context);
+      });
     _focusNext();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Another page or a panel over this one: the player is doing something
+    // else, and could not see the seconds.
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) _stopRestart();
+  }
+
+  /// Whether a restart now would stop nothing and ask nothing.
+  bool get _restartIsQuiet {
+    final rig = currentPowerSnapshot(context);
+    return !rig.takeInFlight &&
+        (rig.currentSessionName != null || !rig.sessionHasContent) &&
+        !context.read<LooperBloc>().state.isPlaying &&
+        !context.read<BackingCubit>().state.backing.player.playing;
+  }
+
+  void _startRestart() {
+    if (!(ModalRoute.isCurrentOf(context) ?? true) || !_restartIsQuiet) return;
+    setState(() => _counting = true);
+    _restart.reverse(from: 1);
+  }
+
+  /// Leaves Install and restart waiting for a press.
+  void _stopRestart() {
+    if (!_counting) return;
+    _restart.stop();
+    setState(() => _counting = false);
+  }
+
+  /// Playing or recording during the countdown ends it.
+  void _checkRestart() {
+    if (_counting && !_restartIsQuiet) _stopRestart();
+  }
+
+  @override
   void dispose() {
+    _restart.dispose();
     _next.dispose();
     super.dispose();
   }
@@ -54,8 +123,29 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
   void _focusNext() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _next.context == null || !_next.canRequestFocus) return;
+      // Not from under a sheet: the encoder would press the page behind it.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
       _next.requestFocus();
     });
+  }
+
+  /// Switches the channel. Experimental asks first, since its builds may be
+  /// unstable; going back to Stable does not.
+  Future<void> _setChannel({required bool experimental}) async {
+    final cubit = context.read<UpdateCubit>();
+    if (experimental) {
+      if (cubit.state.channel == 'experimental') return;
+      final l10n = context.l10n;
+      final confirmed = await showConfirmSheet(
+        context,
+        sheetKey: const Key('updates_experimental_ask'),
+        title: l10n.setupExperimentalAskTitle,
+        body: l10n.setupExperimentalAskBody,
+        confirmLabel: l10n.setupExperimentalAskConfirm,
+      );
+      if (!confirmed) return;
+    }
+    await cubit.setExperimentalChannel(value: experimental);
   }
 
   @override
@@ -64,19 +154,41 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
     final state = context.watch<UpdateCubit>().state;
     final cubit = context.read<UpdateCubit>();
 
-    return BlocListener<UpdateCubit, UpdateState>(
-      listenWhen: (previous, current) =>
-          previous.phase != current.phase ||
-          previous.failure != current.failure ||
-          previous.raucInstalling != current.raucInstalling,
-      listener: (_, _) => _focusNext(),
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              previous.phase != current.phase ||
+              previous.failure != current.failure ||
+              previous.raucInstalling != current.raucInstalling,
+          listener: (_, _) => _focusNext(),
+        ),
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              previous.phase == UpdatePhase.downloading &&
+              current.phase == UpdatePhase.staged,
+          listener: (_, _) => _startRestart(),
+        ),
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              previous.phase == UpdatePhase.staged &&
+              current.phase != UpdatePhase.staged,
+          listener: (_, _) => _stopRestart(),
+        ),
+      ],
       child: SetupFrame(
         title: l10n.settingsUpdatesTitle,
         body: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: _ThisVersion(state: state, cubit: cubit, next: _next),
+              child: _ThisVersion(
+                state: state,
+                cubit: cubit,
+                next: _next,
+                restart: _counting ? _restart : null,
+                onCancelRestart: _stopRestart,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -136,8 +248,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
                                   onChanged: state.installInFlight
                                       ? null
                                       : (experimental) => unawaited(
-                                          cubit.setExperimentalChannel(
-                                            value: experimental,
+                                          _setChannel(
+                                            experimental: experimental,
                                           ),
                                         ),
                                 ),
@@ -185,11 +297,21 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
 /// the state's mark, the version, one sentence, the download's progress,
 /// and the buttons: Check now and Install from USB, then the state's own.
 class _ThisVersion extends StatelessWidget {
-  const new({required this.state, required this.cubit, required this.next});
+  const new({
+    required this.state,
+    required this.cubit,
+    required this.next,
+    required this.restart,
+    required this.onCancelRestart,
+  });
 
   final UpdateState state;
   final UpdateCubit cubit;
   final FocusNode next;
+
+  /// The countdown to the restart, from 1 to 0; null when none runs.
+  final Animation<double>? restart;
+  final VoidCallback onCancelRestart;
 
   @override
   Widget build(BuildContext context) {
@@ -206,6 +328,8 @@ class _ThisVersion extends StatelessWidget {
         state.phase == UpdatePhase.checking ||
         state.phase == UpdatePhase.downloading ||
         installing;
+    // Past the download RAUC is writing the slot, which cannot be stopped.
+    final preparing = state.progress >= kUpdateInstallStartsAt;
     // The check is the state's action whenever the state has none of its own.
     final checkIsNext = switch (state.phase) {
       UpdatePhase.idle || UpdatePhase.upToDate || UpdatePhase.checking => true,
@@ -230,7 +354,7 @@ class _ThisVersion extends StatelessWidget {
         : state.raucInstalling
         ? (
             _Mark.download,
-            l10n.updatesPanelInstalling,
+            l10n.updatesPanelPreparing,
             _meta(l10n, state.interrupted?.toString(), null),
             l10n.updatesPageRaucInstalling,
             <Widget>[],
@@ -274,12 +398,13 @@ class _ThisVersion extends StatelessWidget {
             ),
             UpdatePhase.downloading => (
               _Mark.download,
-              l10n.updatesPanelDownloading,
+              preparing
+                  ? l10n.updatesPanelPreparing
+                  : l10n.updatesPanelDownloading,
               _meta(l10n, offeredVersion, megabytes),
-              null,
+              preparing ? l10n.updatesPagePreparing : null,
               [
-                // Only while downloading: RAUC's slot write cannot be stopped.
-                if (state.progress < kUpdateInstallStartsAt)
+                if (!preparing)
                   SetupButton(
                     key: const Key('updates_cancel'),
                     focusNode: next,
@@ -294,15 +419,36 @@ class _ThisVersion extends StatelessWidget {
               _meta(l10n, offeredVersion, null),
               l10n.updatesRestartBusySubtitle,
               [
-                SetupButton(
-                  key: const Key('updates_install_restart'),
-                  focusNode: next,
-                  primary: true,
-                  label: l10n.updatesPageInstallRestart,
-                  // The power flow's restart: refused during a take, an
-                  // update install or a transfer, and the session is saved
-                  // before the helper boots the new slot.
-                  onTap: () => requestRestart(context),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SetupButton(
+                      key: const Key('updates_install_restart'),
+                      focusNode: next,
+                      primary: true,
+                      label: l10n.updatesPageInstallRestart,
+                      // The power flow's restart: refused during a take, an
+                      // update install or a transfer, and the session is
+                      // saved before the helper boots the new slot.
+                      onTap: () {
+                        onCancelRestart();
+                        requestRestart(context);
+                      },
+                    ),
+                    _Collapse(
+                      axis: Axis.horizontal,
+                      child: restart == null
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: SetupButton(
+                                key: const Key('updates_cancel_restart'),
+                                label: l10n.updatesPageCancel,
+                                onTap: onCancelRestart,
+                              ),
+                            ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -417,12 +563,15 @@ class _ThisVersion extends StatelessWidget {
                     const SizedBox(height: 16),
                   ],
                   if (title != null) ...[
-                    Text(
-                      title,
-                      key: const Key('updates_status_title'),
-                      textAlign: TextAlign.center,
-                      style: SetupText.blockTitle(context),
-                    ),
+                    if (restart case final restart?)
+                      _RestartTitle(restart: restart)
+                    else
+                      Text(
+                        title,
+                        key: const Key('updates_status_title'),
+                        textAlign: TextAlign.center,
+                        style: SetupText.blockTitle(context),
+                      ),
                     const SizedBox(height: 8),
                   ],
                   if (meta != null) ...[
@@ -453,8 +602,17 @@ class _ThisVersion extends StatelessWidget {
                   if (state.supported &&
                       state.phase == UpdatePhase.downloading) ...[
                     const SizedBox(height: 24),
-                    _ProgressBar(progress: state.progress),
+                    _ProgressBar(label: title ?? '', progress: state.progress),
                   ],
+                  _Collapse(
+                    axis: Axis.vertical,
+                    child: restart == null
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: _RestartBar(restart: restart!),
+                          ),
+                  ),
                   if (state.supported) ...[
                     // The board's 16 px gap plus its 10 px top margin.
                     const SizedBox(height: 26),
@@ -543,40 +701,123 @@ class _StatusMark extends StatelessWidget {
   }
 }
 
-/// The download's real progress: a track, its fill, and the percentage.
-class _ProgressBar extends StatelessWidget {
-  const new({required this.progress});
+/// Shows [child], and closes over it when it goes, along [axis], so what
+/// stands beside it moves over instead of jumping. At once with animations
+/// off.
+class _Collapse extends StatelessWidget {
+  const new({required this.axis, required this.child});
 
+  final Axis axis;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: Duration.zero,
+    reverseDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    switchOutCurve: Curves.easeInOutCubic,
+    transitionBuilder: (child, animation) => SizeTransition(
+      axis: axis,
+      sizeFactor: animation,
+      child: FadeTransition(opacity: animation, child: child),
+    ),
+    child: child ?? const SizedBox.shrink(),
+  );
+}
+
+/// The whole seconds left of [restart], counting the one that is running.
+int _secondsLeft(Animation<double> restart) =>
+    (restart.value * UpdatesSettingsPage.restartDelay.inSeconds).ceil();
+
+/// Restarting in 10 s, in the place of the state's title.
+class _RestartTitle extends StatelessWidget {
+  const new({required this.restart});
+
+  final Animation<double> restart;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: restart,
+    builder: (context, _) => AppText(
+      context.l10n.updatesRestartCountdown(_secondsLeft(restart)),
+      key: const Key('updates_status_title'),
+      textAlign: TextAlign.center,
+      style: SetupText.blockTitle(context),
+    ),
+  );
+}
+
+/// The time left before the restart: the download's bar, running out. It
+/// steps by the second with animations off.
+class _RestartBar extends StatelessWidget {
+  const new({required this.restart});
+
+  final Animation<double> restart;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = MediaQuery.disableAnimationsOf(context);
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: restart,
+        builder: (context, _) => _Track(
+          key: const Key('updates_restart_bar'),
+          fill: steps
+              ? _secondsLeft(restart) /
+                    UpdatesSettingsPage.restartDelay.inSeconds
+              : restart.value,
+        ),
+      ),
+    );
+  }
+}
+
+/// A bar and how much of it is filled.
+class _Track extends StatelessWidget {
+  const new({required this.fill, super.key});
+
+  final double fill;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: SizedBox(
+      height: 12,
+      child: ColoredBox(
+        color: context.setupPalette.track,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: fill.clamp(0.0, 1.0),
+            heightFactor: 1,
+            child: ColoredBox(color: context.setupPalette.ink),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The update's real progress: a track, its fill, and the percentage.
+/// [label] says which stage it measures.
+class _ProgressBar extends StatelessWidget {
+  const new({required this.label, required this.progress});
+
+  final String label;
   final double progress;
 
   @override
   Widget build(BuildContext context) {
     final percent = context.l10n.updatesPagePercent((progress * 100).round());
     return Semantics(
-      label: context.l10n.updatesPanelDownloading,
+      label: label,
       value: percent,
       excludeSemantics: true,
       child: Row(
         children: [
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                height: 12,
-                child: ColoredBox(
-                  color: context.setupPalette.track,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      key: const Key('updates_progress'),
-                      widthFactor: progress.clamp(0.0, 1.0),
-                      heightFactor: 1,
-                      child: ColoredBox(color: context.setupPalette.ink),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            child: _Track(key: const Key('updates_progress'), fill: progress),
           ),
           const SizedBox(width: 24),
           SizedBox(

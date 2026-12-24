@@ -1433,6 +1433,14 @@ void main() {
           expect(engine.lastChannel, 2);
         });
 
+        test("an Undo of the track's own history leaves the clear", () {
+          final repo = clearedTrackTwo();
+          expect(repo.undo(channel: 2, restoresClear: false), EngineResult.ok);
+          expect(calls('undo'), 1);
+          expect(engine.lastChannel, 2);
+          expect(repo.state.undoableClear, UndoableClear.track);
+        });
+
         test('the state says so, for every surface that shows Undo', () {
           final repo = clearedTrackTwo();
           expect(repo.state.undoableClear, UndoableClear.track);
@@ -1508,6 +1516,32 @@ void main() {
           // The rig comes back from a cleared track.
           repo.undo(channel: 1);
           expect(engine.undoChannels, [2, 0, 1]);
+        });
+
+        test('the state says which Undo and Redo change more than their own '
+            'track (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()..clearAll([0, 1]);
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.redoableClearAll, isEmpty);
+          repo.undo(channel: 1);
+          engine.redoReclearsChannels = {0, 1};
+          expect(repo.state.undoIsTrackOnly(0), isTrue);
+          expect(repo.state.redoableClearAll, {0, 1});
+          repo.redo(channel: 1);
+          expect(repo.state.redoableClearAll, isEmpty);
+        });
+
+        test("an older restore point of a track's own does not make the last "
+            'clear its own (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()
+            ..clear()
+            ..clear(channel: 1);
+          engine.nextSnapshot = rig([cleared, cleared, take()]);
+          expect(repo.state.undoableClearTracks, {1});
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.undoIsTrackOnly(1), isTrue);
         });
 
         test('a track clear leaves an undone Clear all its grouped Redo', () {

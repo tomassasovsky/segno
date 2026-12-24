@@ -481,7 +481,7 @@ void main() {
       expect(frame.colorFor(PedalButton.track2), ledWhite);
     });
 
-    test('under a fill it reads its state: playing green, recording red', () {
+    test('under a fill it reads its state: armed and recording red', () {
       final frame = projectFrame(
         looper,
         record,
@@ -489,7 +489,7 @@ void main() {
         clearFilling: const {PedalButton.track1, PedalButton.track2},
       );
       expect(frame.isLit(PedalButton.track1), isTrue);
-      expect(frame.colorFor(PedalButton.track1), ledGreen);
+      expect(frame.colorFor(PedalButton.track1), ledRed);
       expect(frame.colorFor(PedalButton.track2), ledRed);
     });
 

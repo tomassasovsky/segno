@@ -430,10 +430,15 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
         atomic_load_explicit(&t->a_src_key, memory_order_acquire),
         memory_order_relaxed);
   }
-  const uint32_t key =
-      reuse_key && slot >= 0 && slot < LE_POOL_SLOTS && old != slot
-          ? atomic_load_explicit(&t->a_slot_key[slot], memory_order_relaxed)
-          : 0u;
+  uint32_t key = 0u;
+  if (reuse_key && slot >= 0 && slot < LE_POOL_SLOTS) {
+    /* The same slot again (a cleared or undone take coming back) still holds
+     * what a_src_key names. */
+    key = old == slot
+              ? atomic_load_explicit(&t->a_src_key, memory_order_acquire)
+              : atomic_load_explicit(&t->a_slot_key[slot],
+                                     memory_order_relaxed);
+  }
   /* Lane 0 is published LAST, with release: a callback that observes the new
    * slot there (the acquire load of lane 0's a_live in mix_tracks_frame, the
    * capture's application boundary, #1143) also observes the perf.slot_image
@@ -452,8 +457,7 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
     }
     atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
   }
-  le_audio_rev_bump(t); /* [R1] a_live now names other audio */
-  if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+  le_audio_rev_bump_keyed(t, key); /* [R1] a_live now names other audio */
 }
 
 /* Publishes [slot] live with its staged image identity (#1143): `id` is the
@@ -561,6 +565,8 @@ extern int64_t le_test_decode_budget;
  * destroy). */
 void le_audition_release(le_engine* engine);
 
+void le_arms_collect(le_engine* engine);
+
 /* One bounded timing read. refresh_cache is only true for full snapshots. */
 le_record_timing_readback le_record_timing_read(le_engine* engine,
                                                int refresh_cache);
@@ -609,6 +615,17 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel);
  * about to be dropped whole and are skipped. Runs BEFORE
  * le_engine_reopen_settle. */
 void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
+
+/* Handles every event the audio thread has queued (SEG-50), for a capture
+ * about to stop its drain: a pass that retired since the last poll is copied
+ * while the drain can still write it. `replenish` as le_handle_event takes
+ * it: 0 when the command ring is about to be re-initialised. */
+void le_perf_stage_queued(le_engine* engine, int replenish);
+
+/* The same for a capture that a reconfigure ends, before the pools are freed:
+ * the queued retires, then what each track plays, since the disarm snapshot
+ * is taken only after the material is gone. Workers joined, device closed. */
+void le_perf_stage_ending(le_engine* engine);
 
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still

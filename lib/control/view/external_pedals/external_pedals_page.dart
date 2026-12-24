@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/common/board_parts.dart';
 import 'package:segno/common/leave_guard.dart';
+import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -18,6 +19,7 @@ import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The two CTRL jacks side by side (`EXTERNAL / Jacks`): what is plugged in
@@ -307,6 +309,14 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                               mapping: mapping,
                               onChanged: (next) => _edit(jack, next),
                             ),
+                            onChooseAnother: (index, control) =>
+                                chooseAnotherControl(
+                                  context,
+                                  current: () => _jack(jack),
+                                  button: index,
+                                  control: control,
+                                  onChanged: (next) => _edit(jack, next),
+                                ),
                             onAdd: () => addExpressionValue(
                               context,
                               current: () => _jack(jack),
@@ -354,6 +364,7 @@ class _JackBlock extends StatelessWidget {
     required this.onTeach,
     required this.onPick,
     required this.onControl,
+    required this.onChooseAnother,
     required this.onEdit,
     required this.onAdd,
     super.key,
@@ -369,6 +380,7 @@ class _JackBlock extends StatelessWidget {
   final VoidCallback onTeach;
   final void Function(int index, String side, SwitchGesture gesture) onPick;
   final void Function(int index, PedalControl control) onControl;
+  final void Function(int index, PedalControl control) onChooseAnother;
   final ValueChanged<ExpressionMapping> onEdit;
   final VoidCallback onAdd;
 
@@ -411,6 +423,7 @@ class _JackBlock extends StatelessWidget {
                       jack: jack,
                       setup: setup,
                       onEdit: onEdit,
+                      onChooseAnother: (control) => onChooseAnother(0, control),
                       onAdd: onAdd,
                       onTeach: onTeach,
                     )
@@ -423,6 +436,7 @@ class _JackBlock extends StatelessWidget {
                       onLearn: onLearn,
                       onPick: onPick,
                       onControl: onControl,
+                      onChooseAnother: onChooseAnother,
                     ),
             ),
           ),
@@ -490,6 +504,7 @@ class _ExpressionBody extends StatelessWidget {
     required this.jack,
     required this.setup,
     required this.onEdit,
+    required this.onChooseAnother,
     required this.onAdd,
     required this.onTeach,
     super.key,
@@ -498,6 +513,7 @@ class _ExpressionBody extends StatelessWidget {
   final PedalCtrlJack jack;
   final ExternalJackSetup setup;
   final ValueChanged<ExpressionMapping> onEdit;
+  final ValueChanged<PedalControl> onChooseAnother;
   final VoidCallback onAdd;
   final VoidCallback onTeach;
 
@@ -514,6 +530,7 @@ class _ExpressionBody extends StatelessWidget {
             calibration: setup.expression.calibration,
             ruled: mapping != setup.expression.mappings.last,
             onTap: () => onEdit(mapping),
+            onChooseAnother: () => onChooseAnother(PedalSweep(mapping)),
           ),
         const SizedBox(height: 16),
         Row(
@@ -545,6 +562,7 @@ class _SwitchBody extends StatelessWidget {
     required this.onLearn,
     required this.onPick,
     required this.onControl,
+    required this.onChooseAnother,
     super.key,
   });
 
@@ -555,6 +573,7 @@ class _SwitchBody extends StatelessWidget {
   final VoidCallback onLearn;
   final void Function(int index, String side, SwitchGesture gesture) onPick;
   final void Function(int index, PedalControl control) onControl;
+  final void Function(int index, PedalControl control) onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -615,6 +634,7 @@ class _SwitchBody extends StatelessWidget {
                   _KeptControlRow(
                     control: control,
                     onTap: () => onControl(index, control),
+                    onChooseAnother: () => onChooseAnother(index, control),
                   ),
               ],
             ],
@@ -627,16 +647,40 @@ class _SwitchBody extends StatelessWidget {
 
 /// An effect a switch turns on, or a value it sets, under the switch's row.
 class _KeptControlRow extends StatelessWidget {
-  const new({required this.control, required this.onTap});
+  const new({
+    required this.control,
+    required this.onTap,
+    required this.onChooseAnother,
+  });
 
   final PedalControl control;
   final VoidCallback onTap;
+  final VoidCallback onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
     final labels = PedalControlLabels.watch(context, control);
+    if (labels.effectRemoved) {
+      return RemovedEffectRow(
+        id: 'ext_control_${control.target}',
+        place: labels.destination,
+        onTap: onTap,
+        onChooseAnother: onChooseAnother,
+      );
+    }
     return BoardLinkRow(
       key: Key('ext_control_${control.target}'),
+      leading: ControlDot(
+        color: !labels.available
+            ? context.pedalBoardPalette.faint
+            : switch (control.target) {
+                final ControlValueTarget target => expressionValueColor(
+                  context.pedalBoardPalette,
+                  target,
+                ),
+                _ => context.pedalBoardPalette.fxValue,
+              },
+      ),
       label: labels.name,
       value: labels.available
           ? labels.destination

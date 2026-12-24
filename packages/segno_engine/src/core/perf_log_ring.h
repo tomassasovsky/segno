@@ -71,7 +71,7 @@ typedef enum le_perf_log_code {
                                      * (events.log version 21, SEG-226; 0 in
                                      * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
-                                     * channel, slot, generation (mirrors
+                                     * channel, slot, generation, frames (mirrors
                                      * LE_EVT_LAYER_RETIRED's payload verbatim). */
   LE_PLOG_UNDO = 304, /* an undo succeeded (the common in-track swap; the
                        * to-EMPTY edge case logs via LE_CMD_UNDO_TO_EMPTY
@@ -264,6 +264,14 @@ typedef enum le_perf_log_code {
                              * tail's (#1400), each with the index it read
                              * last. The renderer's fades start from them; a
                              * track with none is at its gate. */
+  LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
+                             * Start, Stop or Continue applied (#1228 Part 4,
+                             * events.log version 25). After a Start or
+                             * Continue the shared clock goes on from
+                             * `position`. Each track that starts or stops
+                             * logs its own Play or Stop beside it; one that
+                             * already played and starts again logs
+                             * LE_PLOG_HEAD_SPAN. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -271,6 +279,11 @@ typedef enum le_perf_log_code {
                              * `turned` re-anchored `slip` song frames on
                              * under a `turn_frames` window (a window still
                              * mixing carried), as the callback does. */
+  LE_PLOG_CLOCK_LOST = 350, /* clock_lost_log: the external clock was lost
+                             * while Synced (#1228 Part 5, events.log version
+                             * 26), logged after what it did: the takes'
+                             * RECORD_END, and a Stop (3) for each track it
+                             * stopped. The shared clock goes on. */
   LE_PLOG_TRACK_TAILS_CUT = 360, /* generic arm: arg_i = channel. Every effect
                                   * tail of the track ended at this frame, its
                                   * settings kept (SEG-64, events.log version
@@ -333,7 +346,7 @@ typedef struct le_log_command {
     struct { int32_t channel, lane, count, pre_count; } fxcount;
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
-    struct { int32_t channel, slot; uint32_t generation; } evt;
+    struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
     struct { int32_t channel, take_id; } take;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;
@@ -370,6 +383,20 @@ typedef struct le_log_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_CLOCK_TRANSPORT: the MIDI byte (0xFA, 0xFB, 0xFC),
+              * the tracks it started, or for a Stop the ones a Continue
+              * plays, and the shared clock's position and length (0 with
+              * none). */
+      int32_t status;
+      uint32_t tracks;
+      int32_t position, length;
+    } clock_transport_log;
+    struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
+              * tracks whose take or overdub it ended, those it stopped (with
+              * Stop loops), and the frames no length could hold. */
+      int32_t policy;
+      uint32_t takes, stopped, cut_frames;
+    } clock_lost_log;
     struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
               * from this frame. */
       uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */

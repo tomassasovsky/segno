@@ -10937,6 +10937,7 @@ static void test_quantize_overdub_arm_disarm_no_phantom_layer(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+  CHECK(!s.tracks[0].pending); /* taken back, not armed again */
   CHECK(s.tracks[0].undo_depth == 0); /* no phantom layer */
 
   le_engine_destroy(e);
@@ -11450,11 +11451,30 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
+/* The exports performance_repository makes of every settled track for the arm
+ * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
+static void export_settled_tracks_for_test(le_engine* e) {
+  if (e == NULL) return;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    const int32_t state = load_i32(&t->a_state);
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    if ((state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
+        load_i32(&t->a_layer_in_flight) || len <= 0) {
+      continue;
+    }
+    float* pcm = malloc((size_t)len * sizeof(float));
+    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
+    free(pcm);
+  }
+}
+
 /* Arms a take into `dir` with every other target field at its default (an
  * Internal take: the live sidecar in `dir`, 2 GB parts, the default ring, a
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
+  export_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;
@@ -15794,6 +15814,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15884,6 +15905,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -15974,9 +15996,11 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
   /* The undone layer and the fresh punch-in's completed pass both persisted,
    * in retire order — both retiring layers hold 1.0 (the pre-pass base):
    * the undo restored the track to exactly the same content the fresh
-   * punch-in then dubbed over again. The undo itself staged its target as a
-   * kind-1 source image between them (#1143), so the manifest lists three. */
-  CHECK(count_layer_entries_for_test(json) == 3);
+   * punch-in then dubbed over again. The undo itself staged what the track
+   * played until then (kind 2, SEG-50) and its target as a kind-1 source
+   * image (#1143) between them, so the manifest lists four. */
+  CHECK(count_layer_entries_for_test(json) == 4);
+  CHECK(strstr(json, "\"filename\": \"played-0-") != NULL);
   CHECK(strstr(json, "restore-0-1.pcm") != NULL);
 
   char filename[64];
@@ -15992,7 +16016,7 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
     for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.0f) < 1e-6f);
   }
 
-  CHECK(nth_layer_filename_for_test(json, 2, filename, sizeof(filename)));
+  CHECK(nth_layer_filename_for_test(json, 3, filename, sizeof(filename)));
   snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), filename);
   f = fopen(path, "rb");
   CHECK(f != NULL);
@@ -16082,7 +16106,7 @@ static void test_perf_layer_no_staging_when_unarmed(void) {
 /* Direct ring-level test (no engine, no threads): proves the ring's own
  * full/pop bookkeeping holds at exactly the capacity this engine configures
  * it with (LE_MAX_TRACKS * LE_POOL_SLOTS — the multi-track worst case, see
- * engine_private.h). le_stage_retired_layer's own overrun handling (freeing
+ * engine_private.h). le_stage_layer's own overrun handling (freeing
  * the copied PCM and incrementing a_perf_layer_overruns on a failed push) is
  * covered by test_perf_layer_no_staging_when_unarmed's sibling arm-time
  * paths; this test isolates the ring primitive itself. */
@@ -16117,7 +16141,7 @@ static void test_layer_staging_ring_overflow_returns_zero(void) {
 
 /* Acceptance edge case: two retires landing in the SAME le_engine_drain_events
  * sweep (a burst — no poll between the two passes) exercises
- * le_stage_retired_layer's unconditional-staging-before-generation-check
+ * le_stage_layer's unconditional-staging-before-generation-check
  * ordering differently than the one-retire-per-poll pattern every other test
  * in this cluster uses. Both must still be staged and persisted, in FIFO
  * order, with nothing skipped or reordered. */
@@ -16145,6 +16169,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
+  export_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -18666,7 +18691,7 @@ static void test_sound_trigger_ignores_hum(void) {
 }
 
 /* One remaining slot must suffice for the whole edit, including cancelling
- * multiple waiting tracks. A full queue already has a refusal test above. */
+ * the waiting track (one at a time, the last pressed: SEG-258). A full queue already has a refusal test above. */
 static void test_record_start_edit_cancels_arms_with_one_queue_slot(void) {
   printf("test_record_start_edit_cancels_arms_with_one_queue_slot\n");
   for (int enable_count_in = 0; enable_count_in < 2; ++enable_count_in) {
@@ -18677,7 +18702,7 @@ static void test_record_start_edit_cancels_arms_with_one_queue_slot(void) {
     tg_advance(e, 1);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[0].pending == 1 && s.tracks[1].pending == 1);
+    CHECK(s.tracks[0].pending == 0 && s.tracks[1].pending == 1);
     for (int n = 0; n < LE_RING_CAPACITY - 2; ++n) {
       CHECK(le_push(e, 0, 0, 0) == LE_OK);
     }
@@ -26063,9 +26088,9 @@ static void test_perf_render_stitching_mid_loop_arm(void) {
   run_perf_render_stitching_case("stitch_armphase", 4800, 4, 16, 8, 6, 2000);
 }
 
-/* A logged retire whose layer a full manifest dropped must fail the stem,
- * never keep playing the pre-retire image. Without drops, an unlisted retire
- * keeps the existing edge tolerance and the stem renders. */
+/* A logged retire the manifest does not list must fail the stem, never keep
+ * playing the pre-retire image, whether or not the bundle counts a drop
+ * (SEG-50). */
 static void test_perf_render_unlisted_retire_fails_stem(void) {
   printf("test_perf_render_unlisted_retire_fails_stem\n");
   const char* dir = render_test_dir("unlisted_retire");
@@ -26104,7 +26129,7 @@ static void test_perf_render_unlisted_retire_fails_stem(void) {
     test_wait_for_render(e, 2000);
     int32_t channel = -1, succeeded = -1;
     CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
-    CHECK(channel == 1 && succeeded == !dropped);
+    CHECK(channel == 1 && succeeded == 0);
     le_engine_destroy(e);
   }
 }
@@ -26218,6 +26243,9 @@ static void test_perf_render_disarm_anchors_by_take_identity(void) {
         lf, first_end,
         (le_command){.code = LE_PLOG_RECORD_END,
                      .take = {.channel = 1, .take_id = 1}});
+    /* It was cleared as it ended: it never played. */
+    test_write_log_entry(lf, first_end,
+                         (le_command){.code = LE_CMD_CLEAR, .arg_i = 1});
     test_write_log_entry(
         lf, settled_end,
         (le_command){.code = LE_PLOG_RECORD_END,
@@ -40999,6 +41027,9 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
       LE_PLOG_FX_CHORDS,
+      LE_PLOG_CLOCK_TRANSPORT,
+      LE_PLOG_CLOCK_SLIP,
+      LE_PLOG_CLOCK_LOST,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -41930,6 +41961,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_reopen.h"
 #include "test_engine_history_replay.h"
 #include "test_engine_overdub_replay.h"
+#include "test_engine_stem_staging.h"
 #include "test_engine_read_head.h"
 #include "test_engine_stretch.h"
 #include "test_engine_reverse.h"
@@ -42048,6 +42080,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
@@ -42059,6 +42092,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_lane_stems.h"
 #include "test_engine_recipe_stems.h"
 #include "test_engine_stop_tail_stems.h"
+#include "test_engine_first_take_stems.h"
 #include "test_engine_perf_autostop.h"
 #include "test_engine_perf_raw.h"
 #include "test_engine_perf_render_memory.h"
@@ -42082,8 +42116,10 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_sound_wait.h"
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
+#include "test_engine_first_tempo.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42199,6 +42235,7 @@ int main(void) {
   SHARD(run_lane_chain_sleep_tests);
   SHARD(run_overdub_stop_park_tests);
   SHARD(run_live_track_tests);
+  SHARD(run_first_tempo_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -42281,9 +42318,11 @@ int main(void) {
   SHARD(test_fade_restore_overdub_source_end);
   SHARD(run_history_replay_tests);
   SHARD(run_overdub_replay_tests);
+  SHARD(run_stem_staging_tests);
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
   SHARD(run_stop_tail_stems_tests);
+  SHARD(run_first_take_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_peel_tests);
   SHARD(run_history_seq_tests);
@@ -42996,6 +43035,13 @@ int main(void) {
   SHARD(test_song_record_handoff_keeps_its_image);
   SHARD(test_song_record_request_survives_refused_transforms);
   SHARD(test_song_sound_start_waits_for_the_sounding_section);
+  SHARD(test_sound_wait_moves_on_an_empty_session);
+  SHARD(test_sound_wait_moves_over_a_loop);
+  SHARD(test_sound_wait_moves_between_inputs);
+  SHARD(test_sound_wait_leaves_no_stale_arm);
+  SHARD(test_sound_wait_replaces_a_grid_start);
+  SHARD(test_sound_wait_gives_way_to_a_section_wait);
+  SHARD(test_take_wait_moves_from_sound_and_clock);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);
@@ -43235,6 +43281,15 @@ int main(void) {
   SHARD(test_cache_job_queue_full_degrades_then_retries);
   SHARD(test_cache_destroy_during_active_render);
   SHARD(test_cache_audio_rev_bump_sites);
+  SHARD(test_image_keys_follow_their_images);
+  SHARD(test_image_keys_never_name_a_written_over_take);
+  SHARD(test_image_keys_survive_length_and_bounce);
+  SHARD(test_image_keys_survive_a_bounce_with_clear_sources);
+  SHARD(test_image_keys_survive_a_reopen);
+  SHARD(test_image_keys_survive_a_refused_record);
+  SHARD(test_image_keys_survive_an_unwritten_punch_in);
+  SHARD(test_image_keys_of_a_frozen_pass);
+  SHARD(test_image_keys_of_an_import_are_new);
   SHARD(test_cache_batch_matches_per_lane);
 
   SHARD(test_recoverable_latches_on_writing_lanes_only);

@@ -188,17 +188,11 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) {
-      /* Handed out for new PCM: no key names it any more (a_src_key). */
-      atomic_store_explicit(&t->a_slot_key[i], 0u, memory_order_relaxed);
-      return i;
-    }
+    if (!used) return i;
   }
   for (int e = 0; e < undo_count; ++e) {
     if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
     *evict = e;
-    atomic_store_explicit(&t->a_slot_key[t->undo_stack[e].slot], 0u,
-                          memory_order_relaxed);
     return t->undo_stack[e].slot;
   }
   return -1;
@@ -219,6 +213,10 @@ static int track_acquire_slot(le_track* t) {
     }
     t->undo_count--;
     le_publish_undo_depth(t);
+  }
+  /* Handed out for new PCM: no key names it any more (a_src_key). */
+  if (slot >= 0) {
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
   }
   return slot;
 }
@@ -802,6 +800,7 @@ static int le_redo_push(le_track* t, le_hist_entry e) {
  * BEFORE it is published, so the callback can name exactly the PCM that became
  * audible at the frame it first mixes it. Staging refusal never refuses the
  * swap (D5); the stem then fails truthfully (323/0). */
+static void le_stage_played_image(le_engine* engine, int32_t channel);
 static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
                                       int32_t slot, int32_t len);
 
@@ -1128,6 +1127,7 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
      * slot did not make it onto the redo stack would empty the track with no
      * way back — worse than declining the tap. */
     if (t->redo_count >= LE_POOL_SLOTS) break;
+    le_stage_played_image(engine, channel);
     if (le_push(engine, LE_CMD_UNDO_TO_EMPTY, channel, 0.0f) != LE_OK) break;
     le_cancel_arm(engine, channel);
     (void)le_redo_push(t, base);
@@ -1145,13 +1145,13 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
   t->queued_undo = 0;
 }
 
+static int le_live_image_settled(le_track* t);
+
 /* Retired-layer persistence (part 5, D-LAYER): copies a retiring layer's PCM
  * into a fresh heap buffer per active lane and hands it to the drain thread
  * via layer_staging_ring — BEFORE any pool-reclaim path (eviction, clear,
  * redo-invalidation) can let the slot's memory be overwritten by a later
- * write. No-op when not armed (checked via the published atomic — this is
- * control-thread code, so e->perf.armed, the audio-thread-local mirror, must
- * not be read here).
+ * write. No-op when no capture owns a drain. `kind` is le_staged_layer's.
  *
  * Called from le_handle_retired UNCONDITIONALLY, before its generation check:
  * a generation mismatch there means "this event predates a clear," but the
@@ -1174,31 +1174,31 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
  * thread boundary. Neither is in scope here.
  *
  * Returns 1 once the copy is in the staging ring, 0 when nothing was staged
- * (not armed, nothing recorded, or a refusal — which is also counted). */
-static int le_stage_retired_layer(le_engine* engine, int32_t channel,
-                                  int32_t slot, uint32_t generation,
-                                  int32_t restored_len, uint32_t restore_id) {
-  /* A queued ARM already owns its worker/ring before callback acknowledgement. */
-  if (restore_id ? engine->perf.drain == NULL :
-      !atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire)) {
-    return 0;
-  }
+ * (no capture, nothing recorded, or a refusal — which is also counted). */
+static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
+                          int32_t slot, uint32_t generation,
+                          int32_t frame_count, uint32_t restore_id,
+                          uint64_t frame) {
+  /* A capture owns its worker and ring from before the callback acknowledges
+   * the ARM until the DISARM has joined the worker, so a pass that retires in
+   * the last armed block is still staged. */
+  if (engine->perf.drain == NULL) return 0;
   if (channel < 0 || channel >= engine->track_count) return 0;
   le_track* t = &engine->tracks[channel];
-  const int32_t frame_count = restore_id ? restored_len : load_i32(&t->lanes[0].a_len);
   if (frame_count <= 0) return 0; /* nothing recorded into this slot */
   const int32_t lane_count = le_lanes_active(t);
 
+  const uint32_t rev =
+      atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   le_staged_layer entry = {0};
   entry.channel = channel;
-  entry.kind = restore_id != 0;
+  entry.kind = kind;
   entry.restore_id = restore_id;
   entry.lane_count = lane_count;
   entry.frame_count = frame_count;
   entry.slot = slot;
   entry.generation = generation;
-  entry.frame = atomic_load_explicit(&engine->a_perf_frames,
-                                     memory_order_relaxed);
+  entry.frame = frame;
 
   for (int32_t l = 0; l < lane_count; ++l) {
     const float* src = t->lanes[l].pool[slot];
@@ -1239,6 +1239,17 @@ static int le_stage_retired_layer(le_engine* engine, int32_t channel,
     entry.heard_mask |= 1u << l;
   }
 
+  /* A played image is copied from the slot the callback may write to: a pass
+   * that began meanwhile (a waiting Record that fired) tears the copy. */
+  if (kind == 2) {
+    atomic_thread_fence(memory_order_acquire);
+    if (!le_live_image_settled(t) ||
+        atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev) {
+      le_staged_layer_free(&entry);
+      return 0;
+    }
+  }
+
   if (!le_layer_staging_ring_push(&engine->perf.layer_staging_ring, entry)) {
     le_staged_layer_free(&entry);
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1248,24 +1259,72 @@ static int le_stage_retired_layer(le_engine* engine, int32_t channel,
   return 1;
 }
 
+/* The capture frame the control thread is at, within one buffer. */
+static uint64_t le_perf_now(const le_engine* engine) {
+  return atomic_load_explicit(&engine->a_perf_frames, memory_order_relaxed);
+}
+
+/* Whether [t]'s live slot holds a finished image that nothing is writing: no
+ * capture, no pass or punch-out tail in flight, no seam fold to come. */
+static int le_live_image_settled(le_track* t) {
+  const int32_t st = le_effective_state(t);
+  return (st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
+         !atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire) &&
+         !atomic_load_explicit(&t->a_image_writing, memory_order_acquire);
+}
+
+/* Stages what [channel] plays before an operation replaces it (SEG-50): the
+ * last pass's result, or a take never overdubbed, is otherwise only in the
+ * disarm snapshot, which no longer holds it by then. Nothing to do while the
+ * bundle has the image already: the live slot is a staged one, or its content
+ * is the arm snapshot's or the last one staged here. A track still being
+ * written has no finished image to copy; the renderer fails the stem if it
+ * needs one. */
+static void le_stage_played_image(le_engine* engine, int32_t channel) {
+  if (engine->perf.drain == NULL) return;
+  le_track* t = &engine->tracks[channel];
+  const uint32_t rev =
+      atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  if (atomic_load_explicit(&engine->perf.slot_image[channel][live],
+                           memory_order_relaxed) != 0 ||
+      (engine->perf.played_slot[channel] == live &&
+       engine->perf.played_rev[channel] == rev) ||
+      !le_live_image_settled(t)) {
+    return;
+  }
+  if (le_stage_layer(engine, channel, 2, live,
+                     atomic_load_explicit(&engine->perf.a_results[channel],
+                                          memory_order_acquire),
+                     load_i32(&t->lanes[0].a_len), 0,
+                     le_perf_now(engine))) {
+    engine->perf.played_slot[channel] = live;
+    engine->perf.played_rev[channel] = rev;
+  }
+}
+
 /* Stages pool slot [slot] of [channel] as a callback-applied source image
  * (#1143, plan section 2.4) and records its id in perf.slot_image. Returns the
  * id, or 0 when nothing was staged: no capture owns a drain (the same gate
  * le_restore_clear used, which includes an ARM still awaiting its callback),
- * the id space is exhausted, or le_stage_retired_layer refused. A 0 entry is
+ * the id space is exhausted, or le_stage_layer refused. A 0 entry is
  * what the callback logs as 323/0 when it mixes the slot, so a stem never
  * replays PCM that has no immutable copy. The musical operation itself is
  * never refused here (D5). */
 static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
                                       int32_t slot, int32_t len) {
   if (engine->perf.drain == NULL) return 0;
+  le_stage_played_image(engine, channel);
   uint32_t id = 0;
   if (engine->perf.next_image_id == UINT32_MAX) {
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
                               memory_order_relaxed);
   } else {
     id = ++engine->perf.next_image_id;
-    if (!le_stage_retired_layer(engine, channel, slot, 0, len, id)) id = 0;
+    if (!le_stage_layer(engine, channel, 1, slot, 0, len, id,
+                        le_perf_now(engine))) {
+      id = 0;
+    }
   }
   atomic_store_explicit(&engine->perf.slot_image[channel][slot], id,
                         memory_order_relaxed);
@@ -1280,7 +1339,12 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
   const int32_t ch = evt->evt.channel;
   if (ch < 0 || ch >= engine->track_count) return;
   le_track* t = &engine->tracks[ch];
-  le_stage_retired_layer(engine, ch, evt->evt.slot, evt->evt.generation, 0, 0);
+  /* A pass that retired outside the capture is no part of it: its slot and
+   * generation could match a later retire's. */
+  if (evt->evt.frame != LE_RETIRE_UNLOGGED) {
+    le_stage_layer(engine, ch, 0, evt->evt.slot, evt->evt.generation,
+                   evt->evt.frames, 0, evt->evt.frame);
+  }
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -1435,6 +1499,19 @@ static void le_take_snap_collect(le_engine* e);
 static void le_take_snap_prune(le_engine* e);
 static void le_bounce_groups_settle(le_engine* e); /* #1202 */
 
+/* Forgets the arms the callback has fired or dropped: with every command
+ * applied, `armed` without a published pending is one of those. A newer wait
+ * (le_take_wait_move, SEG-258), an external Stop or a loss (#1228 Part 5) drops
+ * one with no press on its track, and until then Speed, Reverse and the clock's
+ * source would wait for it. From the snapshot poll, never inside a press, which
+ * marks its arm before it posts it. */
+void le_arms_collect(le_engine* e) {
+  if (!le_engine_commands_settled(e)) return;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (load_i32(&e->tracks[c].a_pending) == 0) e->armed[c] = 0;
+  }
+}
+
 void le_engine_drain_events(le_engine* engine) {
   le_fx_recipe_collect(engine, 0);
   if (engine == NULL) return;
@@ -1558,8 +1635,25 @@ void le_engine_drain_events(le_engine* engine) {
  * committed layer, exactly as its retire event would have been. */
 static void le_reopen_file_slot(le_engine* engine, int32_t ch, int32_t slot) {
   const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
-                            .evt = {ch, slot, engine->tracks[ch].dub_gen_audio}};
+                            .evt = {ch, slot, engine->tracks[ch].dub_gen_audio,
+                                    engine->tracks[ch].dub_len,
+                                    LE_RETIRE_UNLOGGED}};
   le_handle_retired(engine, &synth, 0);
+}
+
+void le_perf_stage_ending(le_engine* engine) {
+  if (engine->perf.drain == NULL) return;
+  le_perf_stage_queued(engine, 0);
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_stage_played_image(engine, c);
+  }
+}
+
+void le_perf_stage_queued(le_engine* engine, int replenish) {
+  le_command evt;
+  while (le_ring_pop(&engine->evt_ring, &evt)) {
+    le_handle_event(engine, &evt, replenish);
+  }
 }
 
 void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
@@ -1593,6 +1687,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
+      le_file_pass_key(t, t->dub_slot);
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -1879,7 +1974,7 @@ static void le_begin_punch_in(le_engine* engine, int32_t channel, int defer_shad
    * shrinks that window from "however long since the last poll" to the
    * handful of instructions in between (it can't be fully closed without
    * blocking on the audio thread, which this control-thread-only fix
-   * deliberately does not do — see le_stage_retired_layer, which persists
+   * deliberately does not do — see le_stage_layer, which persists
    * the event's PCM regardless of by the time it IS drained). */
   if (!defer_shadows) le_engine_drain_events(engine);
   le_clear_redo(t);
@@ -2031,6 +2126,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
     t->outstanding_slots[t->outstanding_count++] = slot;
+    /* Handed out for new PCM: no key names it any more (a_src_key). */
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
                                     .lanei = {channel, 0, slot}});
   }
@@ -2302,8 +2399,11 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) (void)le_heard_match_shadow(e, channel, fresh_shadow, 0u);
     /* A Band section's Sound start becomes a handoff from its loop top if a
      * section sounds by the time the signal arrives: fault in that start
-     * too, before the window at the playhead the signal may start it at. */
-    if (action == LE_CMD_ARM && trigger == 1.0f && le_band_section(e, channel)) {
+     * too, before the window at the playhead the signal may start it at. The
+     * external clock may start a take at either. */
+    if (action == LE_CMD_ARM &&
+        (trigger == LE_ARM_CLOCK ||
+         (trigger == 1.0f && le_band_section(e, channel)))) {
       le_track_prefault_take(e, channel, 1);
     }
     /* A grid arm and a Song or Band handoff (#1323) both start the take at
@@ -2345,6 +2445,8 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
       t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
+                            memory_order_relaxed);
     }
     e->commands_posted += (uint32_t)count;
     /* The batched CLEAR was marked before it was counted: ticket the batch. */
@@ -2362,12 +2464,38 @@ typedef enum le_record_admission {
   LE_RECORD_ACQUIRE, LE_RECORD_FINISH, LE_RECORD_CANCEL, LE_RECORD_REFUSE
 } le_record_admission;
 
+static int32_t le_clock_source_effective(le_engine* engine);
+
+/* Whether a Record on an empty track waits for the external clock (#1228 Part
+ * 5): one is selected and not Synced. The callback decides again as the arm
+ * lands. */
+static int le_clock_record_waits(le_engine* e, int32_t channel) {
+  const int32_t state = load_i32(&e->a_clock_state);
+  if (e->armed[channel] && load_i32(&e->tracks[channel].a_pending)) {
+    return 0; /* it waits already: a press on that arm is the arm's */
+  }
+  return le_clock_source_effective(e) >= 0 &&
+         (state == LE_CLOCK_STATE_WAITING || state == LE_CLOCK_STATE_LOST);
+}
+
+/* A take armed on this channel for the external clock. The callback may have
+ * handed it to the loop's top or a section's end since: it is still this
+ * press's arm, and the next press takes it back. */
+static int le_clock_armed(le_engine* e, int32_t channel) {
+  return e->armed[channel] && e->armed_trigger[channel] == LE_ARM_CLOCK &&
+         load_i32(&e->tracks[channel].a_pending);
+}
+
 /* Pure classification before either entrypoint may prepare capture resources. */
 static le_record_admission le_classify_record(le_engine* e, int channel) {
   le_track* t = &e->tracks[channel];
   const int state = le_effective_state(t);
   if (le_launch_cancellable(t)) return LE_RECORD_CANCEL;
   if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING) return LE_RECORD_FINISH;
+  if (le_clock_armed(e, channel)) return LE_RECORD_CANCEL;
+  if (state == LE_TRACK_EMPTY && le_clock_record_waits(e, channel)) {
+    return LE_RECORD_ACQUIRE;
+  }
   /* A second Record on a section waiting for the handoff cancels it. */
   if (e->armed[channel] && load_i32(&t->a_pending) &&
       le_handoff_arm(e, channel)) {
@@ -2492,6 +2620,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       le_classify_record(engine, channel) == LE_RECORD_CANCEL) {
     return le_cancel_arm(engine, channel);
   }
+  if (le_clock_armed(engine, channel)) return le_cancel_arm(engine, channel);
   /* Sole producer: the callback can only free space. Refuse before capture
    * preparation if the action cannot fit. Internal grid-clear may need a
    * second slot; its exact need is checked below before any history edits. */
@@ -2550,11 +2679,15 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   /* Song and Band (#1323): an empty or stopped section waits for the
    * sounding section's end, ahead of Sound start and quantize — the
    * handoff is its boundary. A second press cancels its own arm. */
-  const int handoff_arm = le_handoff_record(engine, channel);
+  /* No clock yet (#1228 Part 5): the take waits for it, ahead of all these.
+   * It is prepared and cancelled as a Sound start is. */
+  const int clock_arm = st == LE_TRACK_EMPTY && le_clock_record_waits(engine, channel);
+  const int handoff_arm = clock_arm ? 0 : le_handoff_record(engine, channel);
   if (handoff_arm < 0) return LE_ERR_INVALID;
-  const int sound_arm = !handoff_arm &&
+  const int sound_arm = clock_arm || (!handoff_arm &&
       (load_i32(&engine->a_record_start) < 0) && st == LE_TRACK_EMPTY &&
-      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master);
+      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master));
+  const int signal_trigger = clock_arm ? LE_ARM_CLOCK : 1;
   const int sync_force_arm =
       st == LE_TRACK_EMPTY && le_take_starts_at_top(engine, channel);
   const int quantized_arm = !handoff_arm &&
@@ -2575,7 +2708,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     const int cancelling_arm = engine->armed[channel] &&
         load_i32(&t->a_pending) &&
-        ((sound_arm && engine->armed_trigger[channel] == 1) ||
+        ((sound_arm && engine->armed_trigger[channel] == signal_trigger) ||
          (quantized_arm && engine->armed_trigger[channel] == 0) ||
          (handoff_arm && le_handoff_arm(engine, channel)));
     if (cancelling_arm) return le_cancel_arm(engine, channel);
@@ -2795,15 +2928,16 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
        * not silently cancelled — treating "someone else's live arm" as
        * "my own second press" would swallow their pending action with no
        * error to either caller. */
-      if (engine->armed_trigger[channel] != 1) return LE_ERR_INVALID;
+      if (engine->armed_trigger[channel] != signal_trigger) return LE_ERR_INVALID;
       engine->armed[channel] = 0;
       return le_push(engine, LE_CMD_DISARM, channel, 0.0f);
     }
     engine->armed[channel] = 1;
-    engine->armed_trigger[channel] = 1; /* input-level trigger */
+    engine->armed_trigger[channel] = signal_trigger; /* input level, or clock */
     le_begin_empty_capture(engine, channel, image != NULL, 1);
     le_prepare_new_capture(engine, t, zeroed_live);
-    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM, 1.0f,
+    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM,
+                                           (float)signal_trigger,
                                            0, image, fresh_shadow, clear_first);
     if (rc == LE_OK) le_ticket_emptying(engine, channel); /* see the RECORD post */
     return rc;
@@ -3042,6 +3176,7 @@ static int32_t le_clear_track(le_engine* engine, int32_t channel,
    * reset the control-side bookkeeping (and bump the generation the audio
    * thread mirrors in handle_clear — one bump per applied CLEAR keeps the two
    * counters equal without sharing a variable). */
+  le_stage_played_image(engine, channel);
   const int32_t rc = le_push(engine, LE_CMD_CLEAR, channel, freeze ? 1.0f : 0.0f);
   if (rc != LE_OK) return rc;
   le_prepare_clear(t, freeze);
@@ -3057,7 +3192,7 @@ static int32_t le_clear_track(le_engine* engine, int32_t channel,
    * push a fresh retire event for this track in the interim (a dub session's
    * tail can still be draining/retiring after punch-out, independent of
    * whatever triggered this clear). Every layer that reaches le_handle_retired
-   * gets staged (le_stage_retired_layer) regardless of the generation check
+   * gets staged (le_stage_layer) regardless of the generation check
    * that follows it, so this call's only job is to make sure any such event
    * is popped and staged BEFORE the generation bump below would otherwise
    * leave it sitting undrained while its slot becomes reclaimable — the same
@@ -3306,7 +3441,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   t->undo_count--;
   /* Cannot fail: one entry off the undo stack for the one added here. */
   (void)le_redo_push(t, e);
-  le_publish_live_image(engine, t, e.slot, image_id, 0); /* [R1] clear-restore */
+  le_publish_live_image(engine, t, e.slot, image_id, 1); /* [R1] clear-restore */
   /* Leftover armed shadows may be sized for a different loop; the audio thread
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
@@ -3453,6 +3588,7 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
       t->pending_anchor_cmd;
   base.anchor = restoring ? t->pending_anchor : load_i32(&t->a_anchor);
   base.span = le_effective_lap(engine, t); /* SEG-211 */
+  le_stage_played_image(engine, channel);
   if (le_push(engine, LE_CMD_UNDO_TO_EMPTY, channel, 0.0f) != LE_OK) {
     return LE_ERR_INVALID;
   }
@@ -3576,7 +3712,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
       return LE_ERR_INVALID;
     }
     t->redo_count--;
-    le_publish_live_image(engine, t, next, image_id, 0); /* [R1] redo-from-empty */
+    le_publish_live_image(engine, t, next, image_id, 1); /* [R1] redo-from-empty */
     t->empty_len = 0;
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument
@@ -4667,8 +4803,6 @@ static int le_clear_tempo_blocked(le_engine* engine) {
       engine->clock_commands_posted !=
           atomic_load_explicit(&engine->a_clock_commands_applied,
                                memory_order_acquire)) return 1;
-  const int grid = load_i32(&engine->a_loop_beats) > 0 ||
-                   load_i32(&engine->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (load_i32(&t->a_pending) ||
@@ -4678,9 +4812,8 @@ static int le_clear_tempo_blocked(le_engine* engine) {
             atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
       return 1;
     }
-    if (grid && le_effective_state(t) != LE_TRACK_EMPTY) return 1;
   }
-  return 0;
+  return le_tempo_held(engine);
 }
 
 int32_t le_engine_clear_tempo(le_engine* engine) {
@@ -6623,7 +6756,16 @@ int32_t le_perf_arm(le_engine* engine, const le_perf_target* target) {
   /* A fresh image namespace (#1143): no entry from a previous capture may be
    * logged under this one's ids. Safe before LE_CMD_PERF_ARM is pushed for the
    * same reason the ring resets above are. */
-  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) le_forget_slot_images(engine, c);
+  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
+    le_forget_slot_images(engine, c);
+    /* The arm snapshot holds what was exported for it. A track it deferred,
+     * still being written then, has its image staged when it is replaced
+     * (le_stage_played_image). */
+    engine->perf.played_slot[c] = engine->perf.exported_slot[c];
+    engine->perf.played_rev[c] = engine->perf.exported_rev[c];
+    atomic_store_explicit(&engine->perf.a_results[c], 0u,
+                          memory_order_relaxed);
+  }
   /* Spawn the drain thread before publishing to the audio thread: it only
    * ever reads through le_audio_ring_pop (never allocates/frees the ring
    * buffers themselves), so starting it slightly early is harmless — it just
@@ -6714,6 +6856,20 @@ int32_t le_perf_disarm(le_engine* engine) {
       engine->perf.drain == NULL) {
     return LE_OK; /* already disarmed: idempotent */
   }
+  /* A track whose last pass settled after the disarm snapshot deferred it was
+   * not exported: its image is staged instead (SEG-50). */
+  if (atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
+      engine->perf.drain != NULL) {
+    le_engine_drain_events(engine);
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      le_track* t = &engine->tracks[c];
+      if (engine->perf.exported_slot[c] != load_i32(&t->lanes[0].a_live) ||
+          engine->perf.exported_rev[c] !=
+              atomic_load_explicit(&t->a_audio_rev, memory_order_acquire)) {
+        le_stage_played_image(engine, c);
+      }
+    }
+  }
   const int32_t rc = le_push(engine, LE_CMD_PERF_DISARM, 0, 0.0f);
   if (rc != LE_OK) return rc; /* ring full: caller retries; still armed */
 
@@ -6769,7 +6925,9 @@ int32_t le_perf_disarm(le_engine* engine) {
    * writer at all — the device-free test pump). Stop and join the drain
    * thread BEFORE freeing the rings below: it is the rings' last reader
    * (le_audio_ring_pop), and its own final drain-and-flush pass needs them
-   * intact. */
+   * intact. The passes that retired since the last poll are staged first, so
+   * that final pass writes them too. */
+  le_perf_stage_queued(engine, 1);
   le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DISARM);
   engine->perf.drain = NULL;
 
