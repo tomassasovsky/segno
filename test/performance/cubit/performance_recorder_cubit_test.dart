@@ -2447,6 +2447,35 @@ void main() {
       }
     });
 
+    test('finishTake (SEG-275): a drive pulled once the take is finalized, '
+        'while it is confirmed, still says that the drive is gone', () async {
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final dir = performance.armedDirectory!;
+      seedLog(dir);
+      // Pulled as the finalize ends: the take's own lease goes there.
+      final sub = performance.captureStatus.listen((status) {
+        if (status != PerformanceCaptureStatus.done) return;
+        Directory(dir).deleteSync(recursive: true);
+        client.detach(1);
+      });
+      addTearDown(sub.cancel);
+
+      await expectLater(
+        cubit.finishTake(),
+        throwsA(
+          isA<PerformanceTakeNotSaved>().having(
+            (e) => e.driveLost,
+            'driveLost',
+            isTrue,
+          ),
+        ),
+      );
+      expect(storage.leases, isEmpty);
+    });
+
     test('a chosen drive that is gone at the press refuses the arm and says '
         'why', () async {
       final cubit = buildUsb();

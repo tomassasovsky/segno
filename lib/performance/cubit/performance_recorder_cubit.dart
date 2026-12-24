@@ -35,8 +35,10 @@ class PerformanceRecorderCubit({
   /// disarm.
   final Duration _renderPollInterval = const Duration(milliseconds: 200),
 
-  /// How long [takeDelivered] waits for a render that makes no progress.
-  final Duration _renderStallLimit = const Duration(minutes: 2),
+  /// How long [takeDelivered] waits for a render whose percent stands still.
+  /// One percent of the longest take is several hundred MB, minutes of work
+  /// on a slow stick.
+  final Duration _renderStallLimit = const Duration(minutes: 10),
   final DateTime Function() _now = DateTime.now,
   // The editor's bloc parser reads this nullable parameter as a method.
   // ignore: prefer_void_public_cubit_methods
@@ -446,10 +448,17 @@ class PerformanceRecorderCubit({
   }
 
   Future<void> _finish(String dir) async {
-    final lease = _takeLease;
+    final taken = _takeLease;
     _keepTake = true;
-    bool driveLost() => lease?.isLost ?? false;
+    // The take's own lease ends with its finalize, before the take is
+    // confirmed: this one keeps the drive from being ejected until then, and
+    // tells when it goes.
+    HeldLease? held;
+    bool driveLost() => (taken?.isLost ?? false) || (held?.isLost ?? false);
     try {
+      if (taken != null && !driveLost()) {
+        held = _storage!.acquire(taken.target, WritePurpose.recording);
+      }
       if (_performance.armedDirectory != null) {
         final result = await _performance.disarmAndFinalize();
         if (!result.isOk) throw PerformanceTakeNotSaved(dir);
@@ -460,12 +469,21 @@ class PerformanceRecorderCubit({
       await _performance.confirmTake(dir);
       // Whatever still reads there, it is not on the drive that went.
       if (driveLost()) throw PerformanceTakeNotSaved(dir);
-    } on Object catch (_, stackTrace) {
-      if (!driveLost()) rethrow;
+    } on Object catch (error, stackTrace) {
+      // Writes fail a moment before the drive is reported gone.
+      if (held != null && !driveLost()) {
+        await Future.any([
+          held.lost,
+          Future<void>.delayed(const Duration(seconds: 2)),
+        ]);
+      }
+      if (error is! StorageVolumeLost && !driveLost()) rethrow;
       Error.throwWithStackTrace(
         PerformanceTakeNotSaved(dir, driveLost: true),
         stackTrace,
       );
+    } finally {
+      held?.release();
     }
   }
 

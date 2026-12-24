@@ -266,16 +266,16 @@ void main() {
       ),
     ]) {
       testWidgets('$name$suffix', (tester) async {
-        final power = cubit()
-          ..press(recording)
-          ..saveRecording(
-            recording,
-            save: () async {},
-            recording: PowerRecording(
-              finish: () async => throw error,
-              deliver: (_) async {},
-            ),
-          );
+        final power = cubit()..press(recording);
+        await tester.pump(PowerCubit.turnedHold);
+        power.saveRecording(
+          recording,
+          save: () async {},
+          recording: PowerRecording(
+            finish: () async => throw error,
+            deliver: (_) async {},
+          ),
+        );
         addTearDown(power.close);
         await openSheet(tester, power, snapshot: recording, locale: locale);
         await tester.pump();

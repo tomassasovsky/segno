@@ -160,8 +160,9 @@ class PowerCubit({
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
   void _askRecording(PowerAction action) {
-    // Its answer stands where Shut down does on Power options.
-    if (state.isUiUp) _turnedAt = clock.now();
+    // An update that ends opens this by itself, and its answer stands where
+    // other buttons did.
+    _turnedAt = clock.now();
     emit(PowerState(phase: PowerPhase.confirmRecording, action: action));
   }
 

@@ -893,6 +893,13 @@ void main() {
         currentSessionName: 'set',
       );
 
+      /// Opens the question and lets the hold on its answer pass.
+      PowerCubit asked() {
+        final cubit = build();
+        withClock(Clock(() => DateTime(2025)), () => cubit.press(recording));
+        return cubit;
+      }
+
       PowerRecording performance({
         Future<void> Function()? finish,
         Future<void> Function(void Function(int) onProgress)? deliver,
@@ -929,11 +936,13 @@ void main() {
         test('yes, ${action.name}: the recording first, then the session, the '
             'stems and the goodbye, once', () async {
           final cubit = build();
-          if (action == PowerAction.shutDown) {
-            cubit.press(recording);
-          } else {
-            cubit.restart(recording, save: save);
-          }
+          withClock(Clock(() => DateTime(2025)), () {
+            if (action == PowerAction.shutDown) {
+              cubit.press(recording);
+            } else {
+              cubit.restart(recording, save: save);
+            }
+          });
           expect(cubit.state.phase, PowerPhase.confirmRecording);
           expect(cubit.state.action, action);
           final states = <PowerState>[];
@@ -999,8 +1008,7 @@ void main() {
         test('a recording that $name keeps Segno on, nothing else touched; '
             'Retry tries again only what can end better', () async {
           var broken = true;
-          final cubit = build()
-            ..press(recording)
+          final cubit = asked()
             ..saveRecording(
               recording,
               save: save,
@@ -1031,8 +1039,7 @@ void main() {
 
       test('a recording that never finishes gives up after its limit', () {
         fakeAsync((async) {
-          final cubit = build()
-            ..press(recording)
+          final cubit = asked()
             ..saveRecording(
               recording,
               save: save,
@@ -1049,8 +1056,7 @@ void main() {
 
       test('a session that is not saved keeps Segno on; Retry goes on while '
           'the stems still render', () async {
-        final cubit = build()
-          ..press(recording)
+        final cubit = asked()
           ..saveRecording(
             recording,
             save: failingSave,
@@ -1075,8 +1081,7 @@ void main() {
 
       test('a recording that ended by itself under the question is waited '
           'for, not refused', () async {
-        final cubit = build()
-          ..press(recording)
+        final cubit = asked()
           ..saveRecording(ending, save: save, recording: performance());
         await pumpEventQueue();
         expect(log.first, 'finish');
@@ -1085,8 +1090,7 @@ void main() {
       });
 
       test('stems that fail do not keep Segno on', () async {
-        final cubit = build()
-          ..press(recording)
+        final cubit = asked()
           ..saveRecording(
             recording,
             save: save,
@@ -1119,13 +1123,27 @@ void main() {
           PowerSnapshot(recording: true, takeInFlight: true),
           PowerSnapshot(recordingEnding: true, takeInFlight: true),
         ]) {
-          final cubit = build()
-            ..press(recording)
+          final cubit = asked()
             ..saveRecording(snapshot, save: save, recording: performance());
           expect(cubit.state.refusal, PowerRefusal.take);
           expect(log, isEmpty);
           await cubit.close();
         }
+      });
+
+      test('a tap already on its way does not answer the question', () async {
+        final cubit = build();
+        await clocked(() async {
+          cubit
+            ..restart(recording, save: save)
+            ..saveRecording(recording, save: save, recording: performance());
+          expect(cubit.state.phase, PowerPhase.confirmRecording);
+          now = now.add(PowerCubit.turnedHold);
+          cubit.saveRecording(recording, save: save, recording: performance());
+          expect(cubit.state.phase, PowerPhase.saving);
+          await pumpEventQueue();
+        });
+        await cubit.close();
       });
 
       test('a loop take, an update and a transfer still refuse', () async {

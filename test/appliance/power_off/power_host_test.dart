@@ -611,6 +611,7 @@ void main() {
 
       testWidgets('Save and shut down finishes it, then halts', (tester) async {
         await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
         await tester.tap(find.byKey(const Key('power_save_recording')));
         await settle(tester);
         expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
@@ -625,6 +626,7 @@ void main() {
         await settle(tester);
         await settle(tester);
         expect(find.text('Finish and save it, then restart?'), findsOneWidget);
+        await tester.pump(PowerCubit.turnedHold);
         await tester.tap(find.text('Save and restart'));
         await settle(tester);
         expect(log.last, 'reboot');
@@ -635,6 +637,7 @@ void main() {
       ) async {
         when(recorder.finishTake).thenAnswer((_) async => throw StateError(''));
         await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
         await tester.tap(find.byKey(const Key('power_save_recording')));
         await settle(tester);
         expect(find.text('Segno is staying on'), findsOneWidget);
