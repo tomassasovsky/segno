@@ -239,15 +239,15 @@ void main() {
       final row = tester.getRect(find.byKey(const Key('notice_bar_saved')));
       final bar = tester.getRect(find.byKey(const Key('bar')));
       var line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
-      // 200 ms of 4 s gone: 95% left.
-      expect(line.width, moreOrLessEquals(row.width * 0.95, epsilon: 0.5));
+      // Full until the message has faded in, then 3.8 s of its 4 (SEG-281).
+      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
       expect(line.center.dx, moreOrLessEquals(row.center.dx));
       expect(line.bottom, bar.bottom);
       expect(line.height, NoticeTheme.standard.timeLineThickness);
 
       await tester.pump(const Duration(seconds: 1, milliseconds: 800));
       line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
-      expect(line.width, moreOrLessEquals(row.width / 2, epsilon: 0.5));
+      expect(line.width, moreOrLessEquals(row.width * 2 / 3.8, epsilon: 0.5));
       expect(line.center.dx, moreOrLessEquals(row.center.dx));
       await tester.pumpAndSettle(const Duration(seconds: 3));
     });
@@ -307,13 +307,18 @@ void main() {
       // The first frame: edge to edge with the icon, words and button.
       expect(line.left, moreOrLessEquals(row.left, epsilon: 0.5));
       expect(line.right, moreOrLessEquals(row.right, epsilon: 0.5));
-      // 0.7 s into its 8 s, as the console capture was taken: 8.75% gone,
-      // half of it off each end, the line still centred on the group.
-      await tester.pump(const Duration(milliseconds: 700));
+      // Still full once the message has faded in (SEG-281).
+      await tester.pump(const Duration(milliseconds: 199));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+      // Then it shrinks over the rest of its 8 s, the same off each end, the
+      // line still centred on the group.
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
       line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
       expect(
         line.width,
-        moreOrLessEquals(row.width * (1 - 0.7 / 8), epsilon: 0.5),
+        moreOrLessEquals(row.width * (1 - 0.5 / 7.8), epsilon: 0.5),
       );
       expect(line.center.dx, moreOrLessEquals(row.center.dx, epsilon: 0.5));
       await tester.pumpAndSettle(const Duration(seconds: 8));
@@ -325,7 +330,7 @@ void main() {
       notices.show(_saved());
       await tester.pump();
       await tester.pump(const Duration(seconds: 2));
-      // Another screen's bar: a fresh one, half the time gone.
+      // Another screen's bar: a fresh one, 1.8 of the line's 3.8 s gone.
       await tester.pumpWidget(const SizedBox());
       await pumpBar(tester);
       await tester.pump();
@@ -333,7 +338,7 @@ void main() {
       final line = tester.getRect(
         find.byKey(const Key('notice_bar_time_left')),
       );
-      expect(line.width, moreOrLessEquals(row.width / 2, epsilon: 0.5));
+      expect(line.width, moreOrLessEquals(row.width * 2 / 3.8, epsilon: 0.5));
       await tester.pumpAndSettle(const Duration(seconds: 3));
     });
 
