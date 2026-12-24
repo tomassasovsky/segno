@@ -38,8 +38,11 @@ class const SystemPalette({
   /// The test step's dots, a focused block's edge.
   final Color sky = const Color(0xFF38BDF8),
 
-  /// The button that deletes something, and a row that does.
+  /// The button that deletes something.
   final Color destructive = const Color(0xFFE5484D),
+
+  /// The words of a row that deletes something.
+  final Color destructiveInk = const Color(0xFFE5484D),
 
   /// A label on [destructive].
   final Color onDestructive = const Color(0xFFFFFFFF),
@@ -85,7 +88,8 @@ class const SystemPalette({
     green: Color(0xFF6EE77F),
     amber: Color(0xFFFFC24D),
     sky: Color(0xFF7DD8FF),
-    destructive: Color(0xFFFF7A7E),
+    destructive: Color(0xFFD92D33),
+    destructiveInk: Color(0xFFFF7A7E),
     block: Color(0xFF000000),
     blockEdge: Color(0xFF6E6E74),
     choiceEdge: Color(0xFF8A8A90),

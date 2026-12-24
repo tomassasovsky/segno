@@ -221,6 +221,7 @@ void main() {
     when(() => repository.cancelArm(channel: any(named: 'channel')))
         .thenReturn(EngineResult.ok);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;
@@ -1335,6 +1336,10 @@ void main() {
       seed(
         LooperState(
           outputBusCount: 1,
+          outputChains: {
+            if (scene == 'states_long')
+              0: FxChainEnvelope(entries: [boom.first]),
+          },
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
@@ -1447,7 +1452,13 @@ void main() {
       ];
       when(repository.allMonitors).thenReturn({
         for (var input = 0; input < 4; input++)
-          input: InputMonitor(input: input, effects: effects[input]),
+          input: InputMonitor(
+            input: input,
+            effects: effects[input],
+            // Input 1 and 4 are on; a momentary one only while held.
+            chainEnabled:
+                input == 0 || input == 3 || (input == 1 && scene == 'held'),
+          ),
       });
       // A slot target's light also asks whether a hold has the chain.
       when(() => repository.fxChainHeld(const FxAddress(stage: FxStage.input)))
@@ -1514,6 +1525,11 @@ void main() {
             ? const Locale('es')
             : null,
       );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
       final contact = Object();
       if (scene == 'held') {
         when(
@@ -1803,8 +1819,9 @@ void main() {
             deviceName: 'Segno',
             sampleRate: 48000,
             inputChannels: 2,
-            outputChannels: 2,
+            outputChannels: 4,
           ),
+          outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
               : const TransportState(
@@ -1930,8 +1947,9 @@ void main() {
       deviceName: 'Segno',
       sampleRate: 48000,
       inputChannels: 2,
-      outputChannels: 2,
+      outputChannels: 4,
     ),
+    outputBusCount: 2,
     transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
     tracks: [
       Track(state: TrackState.playing, lengthFrames: 96000),

@@ -10,6 +10,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/page_picture_transition.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_instrument_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -49,6 +50,10 @@ class StageMenuLayer extends StatefulWidget {
 
   /// The sheet's gap under the band.
   static const double drop = 12;
+
+  /// The room its shadow takes around it: 60 of blur reaches 105, and it
+  /// falls 24 lower.
+  static const EdgeInsets shadowRoom = EdgeInsets.fromLTRB(105, 81, 105, 129);
 
   @override
   State<StageMenuLayer> createState() => _StageMenuLayerState();
@@ -134,7 +139,7 @@ class _StageMenuLayerState extends State<StageMenuLayer>
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    const room = StageMenuLayer.shadowRoom;
     return BlocListener<StageLockCubit, StageLockState>(
       listenWhen: (before, now) => now.locked && !before.locked,
       listener: (_, _) => unawaited(_close()),
@@ -175,27 +180,17 @@ class _StageMenuLayerState extends State<StageMenuLayer>
                   ),
                 ),
                 Positioned(
-                  top: StageTopBar.height + StageMenuLayer.drop,
-                  right: StageTopBar.bandInset,
-                  width: StageMenuLayer.width,
-                  child: AnimatedBuilder(
-                    animation: _eased,
-                    builder: (context, child) {
-                      final t = _eased.value;
-                      return Opacity(
-                        opacity: t,
-                        child: reduced
-                            ? child
-                            : Transform.translate(
-                                offset: Offset(0, -24 * (1 - t)),
-                                child: Transform.scale(
-                                  scale: 0.88 + 0.12 * t,
-                                  alignment: Alignment.topRight,
-                                  child: child,
-                                ),
-                              ),
-                      );
-                    },
+                  top: StageTopBar.height + StageMenuLayer.drop - room.top,
+                  right: StageTopBar.bandInset - room.right,
+                  width: StageMenuLayer.width + room.horizontal,
+                  child: PagePictureTransition(
+                    animation: _motion,
+                    curve: Curves.easeOut,
+                    reverseCurve: Curves.easeOut.flipped,
+                    scale: 0.88,
+                    towards: Alignment.topRight,
+                    drop: 24,
+                    room: room,
                     child: BlocProvider(
                       create: (context) => StageInstrumentCubit(
                         instruments: context.read<InstrumentRepository?>(),

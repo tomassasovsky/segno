@@ -21,7 +21,6 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -175,14 +174,12 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-248), open on the board of [item] or [player]; of the
-/// selected track when neither is given. Guarded against stacking duplicates
+/// Pushes Sound (SEG-248), open on the board of [item], or of the selected
+/// track. Guarded against stacking duplicates
 /// like the routes below.
-Future<void> openSound({FxDestination? item, SoundPlayer? player}) => _pushOnce(
+Future<void> openSound({FxDestination? item}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead()
-      ? (_) => SoundPage(initial: item, player: player)
-      : null,
+  () async => await _catalogueRead() ? (_) => SoundPage(initial: item) : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
