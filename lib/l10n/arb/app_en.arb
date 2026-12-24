@@ -6280,6 +6280,14 @@
             }
         }
     },
+    "libraryDriveTitle": "Which drive?",
+    "@libraryDriveTitle": {
+        "description": "The sheet before a copy or a backup when two or more USB drives are in."
+    },
+    "libraryDriveContinue": "Continue",
+    "@libraryDriveContinue": {
+        "description": "Goes on with the copy or the backup, on the chosen drive."
+    },
     "libraryAudioCopyTitle": "Copy to {drive}",
     "@libraryAudioCopyTitle": {
         "description": "The copy sheet's title (LibAudioCopy).",
