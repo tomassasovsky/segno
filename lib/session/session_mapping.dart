@@ -486,7 +486,9 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
 /// apply path when they land, not here.
 ///
 /// A [template] (#1513 D2) replaces the track chains of its channels with
-/// its own and drops their lane chains; every other chain stays.
+/// its own and drops their lane chains; every other chain stays. The tracks
+/// it sets inputs for (SEG-280) record exactly those, one per lane, and all
+/// their lanes play to the outputs the first one had.
 ///
 /// Without [keepSetup] the new session starts with no effects and no tempo
 /// ([Session.forNewLoop]); a template's chains still go on its tracks.
@@ -496,6 +498,7 @@ SessionRig rigForNewLoop(
   bool keepSetup = true,
 }) {
   final channels = template?.trackChains.keys.toSet() ?? const <int>{};
+  final inputs = template?.trackInputs ?? const <int, List<int>>{};
   final session = template == null
       ? live.forNewLoop(keepSetup: keepSetup)
       : live.forNewLoop(
@@ -515,6 +518,24 @@ SessionRig rigForNewLoop(
               for (final chain in live.laneChains)
                 if (!channels.contains(chain.channel)) chain,
           ],
+          laneInputs: {
+            for (final MapEntry(:key, :value) in live.laneInputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              for (final (lane, input) in value.indexed) (channel, lane): input,
+          },
+          laneOutputs: {
+            for (final MapEntry(:key, :value) in live.laneOutputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              if (live.laneOutputs[(channel, 0)] case final outputs?)
+                for (final lane in value.indexed) (channel, lane.$1): outputs,
+          },
+          laneCounts: {
+            ...live.laneCounts,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              channel: value.length,
+          },
         );
   return rigFromBundle((
     session: session,
