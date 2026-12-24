@@ -1488,10 +1488,31 @@ void main() {
   });
 
   group('pedal timing', () {
-    test('long-press defaults to 800 ms and round-trips', () async {
-      expect(await repository.loadPedalLongPressMs(), 800);
-      await repository.savePedalLongPressMs(750);
-      expect(await repository.loadPedalLongPressMs(), 750);
+    test('a Hold takes 0.8 s by default, and a chosen time is kept', () async {
+      expect(await repository.loadPedalHoldTime(), PedalHoldTime.medium);
+      for (final time in PedalHoldTime.values) {
+        await repository.savePedalHoldTime(time);
+        expect(await repository.loadPedalHoldTime(), time);
+      }
+    });
+
+    test('a stored time that is not offered loads as the nearest', () async {
+      for (final (stored, time) in [
+        (0, PedalHoldTime.short),
+        (600, PedalHoldTime.short),
+        (650, PedalHoldTime.medium),
+        (750, PedalHoldTime.medium),
+        (1000, PedalHoldTime.medium),
+        (1001, PedalHoldTime.long),
+        (1500, PedalHoldTime.long),
+      ]) {
+        await store.setInt('pedal.long_press_ms', stored);
+        expect(
+          await repository.loadPedalHoldTime(),
+          time,
+          reason: '$stored ms',
+        );
+      }
     });
 
     test(
@@ -1682,7 +1703,7 @@ void main() {
   });
 
   group('console LEDs', () {
-    test('default to full brightness, manual, uncalibrated', () async {
+    test('default to full brightness, manual', () async {
       expect(await repository.loadConsoleLeds(), const ConsoleLedSettings());
       expect(const ConsoleLedSettings().brightness, 1);
       expect(const ConsoleLedSettings().automatic, isFalse);
@@ -1693,8 +1714,6 @@ void main() {
         brightness: 0.6,
         automatic: true,
         offset: -0.25,
-        darkReading: 30,
-        brightReading: 120,
       );
       await repository.saveConsoleLeds(settings);
       expect(await repository.loadConsoleLeds(), settings);
@@ -1715,17 +1734,6 @@ void main() {
       await store.setInt('console_leds.last_reading', 999);
       expect(await repository.loadConsoleLedReading(), isNull);
     });
-
-    test(
-      'a calibration with its points too close reads as the default',
-      () async {
-        await store.setInt('console_leds.dark_reading', 100);
-        await store.setInt('console_leds.bright_reading', 110);
-        final settings = await repository.loadConsoleLeds();
-        expect(settings.darkReading, ConsoleLedSettings.defaultDarkReading);
-        expect(settings.brightReading, ConsoleLedSettings.defaultBrightReading);
-      },
-    );
   });
 
   group('saved FX presets', () {

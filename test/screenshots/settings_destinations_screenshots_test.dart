@@ -115,7 +115,7 @@ void main() {
         currentVersion: Version.parse('2.4.0'),
       ),
     );
-    link.hello(firmwareMajor: 2, firmwareMinor: 7);
+    link.hello(firmwareMajor: 2, firmwareMinor: 10);
     await tester.pump();
     for (var i = 0; i < 12; i++) {
       await harness.presets.save(name: 'Sound $i', entries: const []);
@@ -262,6 +262,43 @@ void main() {
     await shot('failed');
   }, skip: !rendersScreenshots);
 
+  // Displays after a calibration that was kept, then one that timed out.
+  for (final large in const [false, true]) {
+    final suffix = large ? '_large' : '';
+    testWidgets('displays_calibrated$suffix', (tester) async {
+      final harness = DestinationHarness()
+        ..touch = FakeTouchCalibrationClient();
+      await harness.pump(tester, largeText: large);
+      unawaited(openDisplaySettings());
+      await tester.pumpAndSettle();
+      for (final name in const ['kept', 'timed_out']) {
+        await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('visible_area_next')));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 4; i++) {
+          await tester.tapAt(
+            tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+          );
+          await tester.pumpAndSettle();
+        }
+        if (name == 'kept') {
+          await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+        } else {
+          await tester.pump(const Duration(seconds: 30));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_calibration_$name$suffix.png',
+          ),
+        );
+      }
+    }, skip: !rendersScreenshots);
+  }
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {
@@ -269,10 +306,10 @@ void main() {
     final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -301,16 +338,16 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  // Console LEDs with a sensor reading 1024 of 4095, in Automatic.
+  // Console LEDs with a sensor seeing 23 lux, in Automatic.
   testWidgets('console_leds_sensor', (tester) async {
     final link = FakePedalLink();
     final harness = DestinationHarness();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();

@@ -1058,17 +1058,17 @@ void main() {
         final saved = await repoFor(source)
             .save(dir, settings: const SessionSettings());
 
-        expect(saved.tracks.single.lanes.single.layers, const [
-          SessionLayer(
-            file: 'track0_lane0_L0.wav',
-            heard: 'track0_lane0_L0_heard.wav',
-          ),
-          SessionLayer(
-            file: 'track0_lane0_L1.wav',
-            heard: 'track0_lane0_L1_heard.wav',
-          ),
-          SessionLayer(file: 'track0_lane0_L2.wav'),
-        ]);
+        expect(
+          [
+            for (final layer in saved.tracks.single.lanes.single.layers)
+              (layer.file, layer.heard),
+          ],
+          [
+            ('track0_lane0_L0.wav', 'track0_lane0_L0_heard.wav'),
+            ('track0_lane0_L1.wav', 'track0_lane0_L1_heard.wav'),
+            ('track0_lane0_L2.wav', null),
+          ],
+        );
         final wav = WavCodec.decodeFloat32(
           File('$dir/track0_lane0_L1_heard.wav').readAsBytesSync(),
         );
@@ -1963,6 +1963,32 @@ void main() {
       }
     },
   );
+
+  test('open refuses a layer that is missing or cut short', () async {
+    final dir = '${tempDir.path}/damaged-layer';
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    await repoFor(engine).save(dir, settings: const SessionSettings());
+    final manifest = Session.fromJson(
+      jsonDecode(File('$dir/${Session.manifestName}').readAsStringSync())
+          as Map<String, dynamic>,
+    );
+    final layer = File(
+      '$dir/${manifest.tracks.single.lanes.single.layers.single.file}',
+    );
+
+    layer.writeAsBytesSync(layer.readAsBytesSync().sublist(0, 50));
+    await expectLater(
+      repoFor(engine).open(dir),
+      throwsA(isA<SessionCorruptLayers>()),
+    );
+
+    layer.deleteSync();
+    await expectLater(
+      repoFor(engine).open(dir),
+      throwsA(isA<SessionCorruptLayers>()),
+    );
+  });
 
   test('read throws when the bundle is missing', () async {
     final engine = FakeSessionEngine();

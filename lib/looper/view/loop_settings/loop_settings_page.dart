@@ -11,6 +11,7 @@ import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/timing_track_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_mode_block.dart';
 import 'package:segno/looper/view/loop_settings/loop_playback_blocks.dart';
@@ -29,7 +30,7 @@ enum LoopSettingsTab {
   /// The current mode's card.
   mode,
 
-  /// Tap tempo.
+  /// Tap tempo, or the current mode's card while the tempo is locked.
   tempo,
 
   /// How takes start and end (the page's first stop).
@@ -270,6 +271,15 @@ class _LoopBoard extends StatelessWidget {
     final band = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.transport.looperMode == LooperMode.band,
     );
+    // Tap tempo takes no focus while the tempo is locked: the encoder starts
+    // on the loop mode above it.
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) => tempoLocked(bloc.state),
+    );
+    final onTempo = initial == LoopSettingsTab.tempo && !locked;
+    final onMode =
+        initial == LoopSettingsTab.mode ||
+        (initial == LoopSettingsTab.tempo && locked);
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         child: Column(
@@ -282,15 +292,13 @@ class _LoopBoard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  LoopModeBlock(autofocus: initial == LoopSettingsTab.mode),
+                  LoopModeBlock(autofocus: onMode),
                   const SizedBox(height: kLoopBlockGap),
                   Expanded(
                     child: LoopBlockRow(
                       children: [
                         LoopBlockSpan(
-                          child: LoopTempoBlock(
-                            autofocus: initial == LoopSettingsTab.tempo,
-                          ),
+                          child: LoopTempoBlock(autofocus: onTempo),
                         ),
                         const LoopBlockSpan(child: LoopClickBlock()),
                         const LoopBlockSpan(child: LoopCountInBlock()),

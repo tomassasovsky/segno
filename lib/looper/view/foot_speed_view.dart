@@ -7,7 +7,6 @@ import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_pedal_rows.dart';
 import 'package:segno/looper/view/foot_top_bar.dart';
 import 'package:segno/looper/view/performance_pedal.dart';
@@ -40,7 +39,7 @@ class FootSpeedView extends StatelessWidget {
         children: [
           FootTopBar(
             exitKey: const Key('foot_speed_exit'),
-            onExit: () => control.setMode(InteractionMode.record),
+            onExit: control.exitMode,
           ),
           Expanded(
             child: Padding(
