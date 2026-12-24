@@ -430,6 +430,12 @@ enum LibraryFailure {
   /// A New session with Ed's setup no longer fit the effects budget.
   templateDoesNotFit,
 
+  /// A session was to be given a name another one has.
+  nameTaken,
+
+  /// A folder was to be given a name that is taken.
+  folderNameTaken,
+
   /// Any other catalog action failed.
   actionFailed,
 
@@ -466,7 +472,8 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.captureInProgress => LibraryFailure.captureInProgress,
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
-    SessionError.nameCollision ||
+    SessionError.nameCollision => LibraryFailure.nameTaken,
+    SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
     SessionError.unknown => LibraryFailure.actionFailed,
     // No failure is classified: nothing to say.
@@ -504,6 +511,12 @@ class LibraryFailureLine extends StatelessWidget {
         context.read<SessionCubit>().state.currentSessionName ?? '',
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
+      LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
+      LibraryFailure.folderNameTaken => l10n.libraryFolderNameTaken(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
       LibraryFailure.actionFailed => l10n.libraryActionFailed,
       LibraryFailure.busy => l10n.operationBusy(refusedBy?.name ?? 'other'),
     };

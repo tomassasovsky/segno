@@ -1301,7 +1301,7 @@ class SessionRepository {
     }
     final root = await _rootPath();
     if (Directory('$root/$slug').existsSync()) {
-      throw SessionNameCollision(slug: slug);
+      throw SessionNameCollision(slug: slug, folder: true);
     }
     Directory('$root/$slug').createSync(recursive: true);
   }
@@ -1325,7 +1325,7 @@ class SessionRepository {
     if (slug == from) return;
     if (FileSystemEntity.typeSync('$root/$slug', followLinks: false) !=
         FileSystemEntityType.notFound) {
-      throw SessionNameCollision(slug: slug);
+      throw SessionNameCollision(slug: slug, folder: true);
     }
     dir.renameSync('$root/$slug');
   }
@@ -2110,6 +2110,30 @@ class SessionRepository {
   Future<SessionBundle> read(String directory) async =>
       (await open(directory)).bundle;
 
+  /// Decodes the layer [file] of the bundle [directory]; one that is missing
+  /// or damaged throws [SessionCorruptLayers].
+  Future<WavData> _readLayer(
+    String directory,
+    String file, {
+    required int channel,
+    required int lane,
+  }) async {
+    Never corrupt(String reason) => throw SessionCorruptLayers(
+      channel: channel,
+      lane: lane,
+      reason: '$file: $reason',
+    );
+    try {
+      return WavCodec.decodeFloat32(
+        await File('$directory/$file').readAsBytes(),
+      );
+    } on FileSystemException catch (error) {
+      corrupt(error.message);
+    } on FormatException catch (error) {
+      corrupt(error.message);
+    }
+  }
+
   /// Reads and validates the `.segno` bundle [directory] for loading, as
   /// [read] does, and converts a manifest written by an older schema in
   /// memory (see [decodeSessionManifest]). [liveSettings] supplies the
@@ -2167,8 +2191,12 @@ class SessionRepository {
         final layers = <Float32List>[];
         final heardLayers = <Float32List>[];
         for (final layer in lane.layers) {
-          final bytes = await File('$directory/${layer.file}').readAsBytes();
-          final clean = WavCodec.decodeFloat32(bytes).samples;
+          final clean = (await _readLayer(
+            directory,
+            layer.file,
+            channel: track.channel,
+            lane: lane.lane,
+          )).samples;
           layers.add(clean);
           final heard = layer.heard;
           if (heard == null) {
@@ -2177,8 +2205,11 @@ class SessionRepository {
           }
           // The heard image stands frame for frame beside the clean take
           // (#1713); the engine refuses any other import.
-          final wav = WavCodec.decodeFloat32(
-            await File('$directory/$heard').readAsBytes(),
+          final wav = await _readLayer(
+            directory,
+            heard,
+            channel: track.channel,
+            lane: lane.lane,
           );
           if (wav.channels != 2 || wav.frames != clean.length) {
             throw SessionCorruptLayers(
