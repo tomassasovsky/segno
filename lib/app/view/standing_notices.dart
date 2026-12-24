@@ -18,6 +18,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
@@ -194,7 +195,14 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   void _syncFxHeld(LooperState looper) {
-    final held = looper.fxHoldNotice;
+    // The chain the edit panel is open on goes last: the panel says that one
+    // is off, so the message names, and opens, one it does not.
+    final edits = context.read<StageEditCubit>().state;
+    final held = [
+      for (final address in looper.fxHoldNotice)
+        if (!edits.showsEffects(address)) address,
+      ...looper.fxHoldNotice.where(edits.showsEffects),
+    ];
     if (held.isEmpty) {
       _set(AppNoticeId.fxHeld, null);
       return;
@@ -206,8 +214,8 @@ class _StandingNoticesState extends State<StandingNotices> {
       outputChannels: looper.status.outputChannels,
     );
     final sources = looper.liveSources;
-    final takes = _heldTakeInputs(looper);
-    String banner(AppLocalizations l10n, {required bool namesTakes}) {
+    final takes = _heldTakeInputs(looper, held);
+    List<String> chains(AppLocalizations l10n, {required bool namesTakes}) {
       final labels = <String>[];
       for (final (index, address) in held.indexed) {
         final label = fxHeldChainLabel(
@@ -222,7 +230,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         );
         if (!labels.contains(label)) labels.add(label);
       }
-      return l10n.fxHeldBanner(fxHeldList(l10n, labels), labels.length);
+      return labels;
     }
 
     _set(
@@ -232,14 +240,12 @@ class _StandingNoticesState extends State<StandingNotices> {
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) =>
-            '${banner(l10n, namesTakes: true)} ${l10n.fxNoRoomAdvice}',
-        // What to do comes before which take it is: Open effects opens it.
-        shortBodies: [
-          (l10n) => '${banner(l10n, namesTakes: false)} ${l10n.fxNoRoomAdvice}',
-          (l10n) => banner(l10n, namesTakes: true),
-          (l10n) => banner(l10n, namesTakes: false),
-        ],
+        body: (l10n) => fxHeldList(l10n, chains(l10n, namesTakes: true)),
+        shortBody: (l10n) {
+          final labels = chains(l10n, namesTakes: false);
+          final more = labels.length - 1;
+          return more == 0 ? labels.first : '${labels.first} +$more';
+        },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
           id: AppNoticeId.fxHeldOpen,
@@ -251,6 +257,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         secondary: NoticeAction(
           id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
+          closes: true,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
           ),
@@ -295,7 +302,10 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.starting != current.status.starting ||
             previous.status.outputChannels != current.status.outputChannels ||
             previous.fxHoldNotice != current.fxHoldNotice ||
-            !listEquals(_heldTakeInputs(previous), _heldTakeInputs(current)) ||
+            !listEquals(
+              _heldTakeInputs(previous, previous.fxHoldNotice),
+              _heldTakeInputs(current, current.fxHoldNotice),
+            ) ||
             previous.outputFxWaiting != current.outputFxWaiting,
         listener: (_, _) => _sync(),
       ),
@@ -307,6 +317,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           ..clear(AppNoticeId.undoClearAll)
           ..clear(AppNoticeId.sessionAudioDropped),
       ),
+      BlocListener<StageEditCubit, StageEditState>(listener: (_, _) => _sync()),
       BlocListener<TracksCubit, TracksState>(
         listenWhen: (previous, current) => previous.names != current.names,
         listener: (_, _) => _sync(),
@@ -348,10 +359,10 @@ class _FxHeld extends Equatable {
   List<Object?> get props => [held, takes, names];
 }
 
-/// The input each chain the effects-off message names was recorded from, null
-/// for one that is not a take's.
-List<int?> _heldTakeInputs(LooperState looper) => [
-  for (final address in looper.fxHoldNotice)
+/// The input each chain in [held] was recorded from, null for one that is not
+/// a take's.
+List<int?> _heldTakeInputs(LooperState looper, List<FxAddress> held) => [
+  for (final address in held)
     if (address.stage == FxStage.loop)
       fxTrackInputs(looper.tracks.elementAtOrNull(address.index))
           .where((each) => each.lane == address.lane)

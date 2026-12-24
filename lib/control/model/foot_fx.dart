@@ -100,7 +100,6 @@ class FootFxPedal extends Equatable {
     this.hold,
     this.channel,
     this.effects = const [],
-    this.chainOn = false,
   });
 
   /// The physical switch.
@@ -122,9 +121,6 @@ class FootFxPedal extends Equatable {
   /// That channel's Track-stage chain, in signal order.
   final List<TrackEffect> effects;
 
-  /// Whether that chain plays: on, and not held off by the effects budget.
-  final bool chainOn;
-
   /// Whether [drives] is the whole chain this switch's column shows.
   bool isOwnChain(FootFxTarget drives) =>
       drives.target is FxChainTarget && isOnOwnTrack(drives);
@@ -142,15 +138,7 @@ class FootFxPedal extends Equatable {
   };
 
   @override
-  List<Object?> get props => [
-    button,
-    role,
-    press,
-    hold,
-    channel,
-    effects,
-    chainOn,
-  ];
+  List<Object?> get props => [button, role, press, hold, channel, effects];
 }
 
 /// Every switch of the FX face. Equatable, so the face rebuilds only when
@@ -260,7 +248,6 @@ FootFxPedal _project(
           : null,
       channel: channel,
       effects: track?.effects ?? const [],
-      chainOn: chainOn,
     );
   }
   if (PedalBindingKey.keepsItsJob.contains(button)) {
@@ -283,7 +270,6 @@ FootFxPedal _project(
           ),
     channel: channel,
     effects: track?.effects ?? const [],
-    chainOn: chainOn,
   );
 }
 

@@ -40,6 +40,7 @@ class NoticeActionOf<L> {
     this.icon,
     this.id,
     this.filled = false,
+    this.closes = false,
   });
 
   /// The button's label.
@@ -57,6 +58,10 @@ class NoticeActionOf<L> {
   /// Whether the button is the white one, for a task the message invites
   /// (`ExternalPlugged`'s Set up).
   final bool filled;
+
+  /// Whether the button only takes the message away: drawn as a close cross
+  /// at the message's end, with [label] read out.
+  final bool closes;
 }
 
 /// One target a brief confirmation changed, and its value (SEG-230).
@@ -99,7 +104,7 @@ class NoticeOf<L> {
     required this.title,
     this.tone = NoticeTone.neutral,
     this.body,
-    this.shortBodies = const [],
+    this.shortBody,
     this.overline,
     this.icon,
     this.action,
@@ -123,9 +128,8 @@ class NoticeOf<L> {
   /// A second part: the consequence or what to do.
   final NoticeTextOf<L>? body;
 
-  /// What a bar says in place of [body] where that does not fit whole: the
-  /// first of them that does.
-  final List<NoticeTextOf<L>> shortBodies;
+  /// What a bar says in place of [body] where that does not fit on one line.
+  final NoticeTextOf<L>? shortBody;
 
   /// A track's message: the short cause over it.
   final NoticeTextOf<L>? overline;

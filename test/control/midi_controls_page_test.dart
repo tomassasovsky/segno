@@ -143,6 +143,7 @@ void main() {
       ),
     );
     when(() => looper.sessionRevision).thenReturn(1);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(0);
     when(() => looper.mixSettingsSettled).thenReturn(true);
     when(() => looper.mixRecoveryRequired).thenReturn(false);

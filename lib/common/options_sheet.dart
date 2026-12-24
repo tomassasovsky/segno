@@ -172,7 +172,7 @@ class SheetOptionRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: destructive
                   ? labelStyle(context)
-                        .copyWith(color: context.systemPalette.destructive)
+                        .copyWith(color: context.systemPalette.destructiveInk)
                   : labelStyle(context),
             ),
           ),

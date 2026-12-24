@@ -87,6 +87,10 @@ void main() {
         define('PEDAL_AMBIENT_STEPS_PER_DOUBLING'),
         PedalAmbientLight.stepsPerDoubling,
       );
+      expect(
+        define('PEDAL_AMBIENT_UNITS_PER_LUX'),
+        PedalAmbientLight.unitsPerLux,
+      );
       expect(define('PEDAL_LINK_LED_LEVEL_FULL'), PedalLinkCodec.ledLevelFull);
     });
 

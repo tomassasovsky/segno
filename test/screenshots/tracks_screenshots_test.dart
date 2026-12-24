@@ -221,6 +221,7 @@ void main() {
     when(() => repository.cancelArm(channel: any(named: 'channel')))
         .thenReturn(EngineResult.ok);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;
@@ -1339,6 +1340,10 @@ void main() {
           fxHeld: {
             if (scene == 'states_held') const FxAddress(stage: FxStage.track),
           },
+          outputChains: {
+            if (scene == 'states_long')
+              0: FxChainEnvelope(entries: [boom.first]),
+          },
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
@@ -1451,7 +1456,13 @@ void main() {
       ];
       when(repository.allMonitors).thenReturn({
         for (var input = 0; input < 4; input++)
-          input: InputMonitor(input: input, effects: effects[input]),
+          input: InputMonitor(
+            input: input,
+            effects: effects[input],
+            // Input 1 and 4 are on; a momentary one only while held.
+            chainEnabled:
+                input == 0 || input == 3 || (input == 1 && scene == 'held'),
+          ),
       });
       // A target's reading also asks whether a hold has the chain.
       when(() => repository.fxChainHeld(any())).thenReturn(false);
@@ -1517,6 +1528,11 @@ void main() {
             ? const Locale('es')
             : null,
       );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
       final contact = Object();
       if (scene == 'held') {
         when(
@@ -1806,8 +1822,9 @@ void main() {
             deviceName: 'Segno',
             sampleRate: 48000,
             inputChannels: 2,
-            outputChannels: 2,
+            outputChannels: 4,
           ),
+          outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
               : const TransportState(
@@ -1933,8 +1950,9 @@ void main() {
       deviceName: 'Segno',
       sampleRate: 48000,
       inputChannels: 2,
-      outputChannels: 2,
+      outputChannels: 4,
     ),
+    outputBusCount: 2,
     transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
     tracks: [
       Track(state: TrackState.playing, lengthFrames: 96000),
@@ -3039,6 +3057,7 @@ void main() {
       WidgetTester tester, {
       TrackView view = TrackView.meters,
       bool animations = false,
+      bool largeText = false,
       Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
@@ -3073,7 +3092,12 @@ void main() {
           ],
         ),
       );
-      await pump(tester, animations: animations, locale: locale);
+      await pump(
+        tester,
+        animations: animations,
+        locale: locale,
+        largeText: largeText,
+      );
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -3181,6 +3205,51 @@ void main() {
       }
     });
 
+    // SEG-274: the time line is on the band's bottom edge, clear of the
+    // words, for one line and two, in each language and text size.
+    group('time line', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final large in [false, true]) {
+          testWidgets("the time line is on the band's edge, clear of the "
+              'words (${locale.languageCode}${large ? ', large' : ''})', (
+            tester,
+          ) async {
+            await stage(tester, locale: locale, largeText: large);
+            final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+            for (final (lines, title) in [
+              (1, 'Saved Evening loop'),
+              (2, 'Could not save your current session. ' * 2),
+            ]) {
+              notices.show(Notice(id: 'said', title: (_) => title.trim()));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 200));
+              expect(
+                find.byKey(const Key('notice_sentence_wrapped')),
+                lines == 2 ? findsOneWidget : findsNothing,
+              );
+              final words = tester.getRect(
+                find.byKey(const Key('notice_bar_text')),
+              );
+              final line = tester.getRect(
+                find.byKey(const Key('notice_bar_time_left')),
+              );
+              expect(line.bottom, band.bottom, reason: title);
+              expect(
+                line.top - words.bottom,
+                greaterThanOrEqualTo(16),
+                reason: title,
+              );
+              notices.clear('said');
+              await tester.pump(const Duration(milliseconds: 200));
+            }
+            await tester.pump(const Duration(seconds: 10));
+          });
+        }
+      }
+    });
+
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(
       id: 'lost',
@@ -3203,6 +3272,23 @@ void main() {
       );
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
+
+    // SEG-274: a message too long for one line, clear of its time line.
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('two lines over the time line (${locale.languageCode})', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale, largeText: true);
+        notices.show(
+          Notice(
+            id: 'saveFailed',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.librarySaveFailed,
+          ),
+        );
+        await shoot(tester, 'two_lines_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
 
     // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
     // app's own presenter, as the Penpot frame "External pedal
@@ -3356,32 +3442,36 @@ void main() {
       await shoot(tester, 'must_act_count_in');
     }, skip: !rendersScreenshots);
 
-    testWidgets('warning must-act: the whole bar', (tester) async {
-      await stage(tester);
-      notices.raise(
-        Notice(
-          id: 'fx_held',
-          tone: NoticeTone.warning,
-          title: (l10n) => l10n.fxHeldTitle,
-          body: (l10n) {
-            final take = l10n.fxHeldTake('RC-20', 'Acoustic guitar');
-            return '${l10n.fxHeldBanner(take, 1)} ${l10n.fxNoRoomAdvice}';
-          },
-          shortBodies: [
-            (l10n) => '${l10n.fxHeldBanner('RC-20', 1)} ${l10n.fxNoRoomAdvice}',
-          ],
-          action: NoticeAction(
-            label: (l10n) => l10n.fxHeldOpen,
-            onPressed: () {},
+    for (final locale in [null, const Locale('es')]) {
+      final tag = locale == null ? '' : '_es';
+      testWidgets('effects held off: a warning until it is closed$tag', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale);
+        notices.raise(
+          Notice(
+            id: 'fx_held',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+            body: (l10n) => l10n.fxHeldTake('RC-20', 'Acoustic guitar'),
+            shortBody: (_) => 'RC-20',
+            action: NoticeAction(
+              label: (l10n) => l10n.fxHeldOpen,
+              onPressed: () {},
+            ),
+            secondary: NoticeAction(
+              label: (l10n) => l10n.dismiss,
+              closes: true,
+              onPressed: () {},
+            ),
           ),
-          secondary: NoticeAction(
-            label: (l10n) => l10n.dismiss,
-            onPressed: () {},
-          ),
-        ),
-      );
-      await shoot(tester, 'must_act_warning');
-    }, skip: !rendersScreenshots);
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        await shoot(tester, 'must_act_warning$tag');
+      }, skip: !rendersScreenshots);
+    }
 
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
@@ -3908,16 +3998,19 @@ void main() {
       ]) {
         testWidgets('$name$tag', (tester) async {
           stubWrites();
-          const track = FxAddress(stage: FxStage.track, index: 1);
-          final held = name == 'fx_no_room_turn_on';
-          when(() => repository.fxChainHeld(track)).thenReturn(held);
-          when(() => repository.fxHeldChainFits(track)).thenReturn(!held);
+          // A chain the player switched off: the panel does not say that
+          // there is no room for it, so the band does.
+          final chainOn = name != 'fx_no_room_turn_on';
+          when(() => repository.trackChainEnabled(any())).thenReturn(chainOn);
           final low = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
           final effects = [
             low.copyWith(params: [for (final _ in low.params) 0]),
           ];
           when(() => repository.trackEffects(any())).thenReturn(effects);
-          seed(rig(effects: effects, held: {if (held) track}));
+          when(repository.allTrackChains).thenReturn({
+            1: FxChainEnvelope(chainEnabled: chainOn, entries: effects),
+          });
+          seed(rig(effects: effects, chainOn: chainOn));
           await openPanel(
             tester,
             const FxDestination.recordedTrack(1),
@@ -3936,6 +4029,11 @@ void main() {
           });
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byKey(const Key('notice_bar_text')), findsOneWidget);
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            findsNothing,
+          );
           await shoot(tester, '$name$tag');
           await tester.pump(const Duration(seconds: 7));
           stageEdits.dismiss();

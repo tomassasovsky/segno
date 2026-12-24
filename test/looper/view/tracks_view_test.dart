@@ -223,6 +223,7 @@ void main() {
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(repository.allMonitors).thenReturn(const {});
     when(() => repository.laneCount(any())).thenReturn(1);
@@ -828,6 +829,56 @@ void main() {
       expect(key('stage_backing_empty'), findsOneWidget);
     });
 
+    for (final outputs in [1, 2, 8]) {
+      testWidgets('the backing panel has the outputs it plays on, of '
+          '$outputs (SEG-264)', (tester) async {
+        seed(
+          LooperState(
+            tracks: const [Track()],
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              outputChannels: outputs * 2,
+            ),
+            outputBusCount: outputs,
+          ),
+        );
+        await pump(tester);
+        await openMenu(tester);
+        await tester.tap(key('stage_menu_backing'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final last = key('stage_panel_output_${outputs - 1}');
+        final mask = backingMix.state.mix.outputMask;
+        await tester.tap(last);
+        verify(() => backingMix.setOutput(mask ^ (3 << (outputs * 2 - 2))))
+            .called(1);
+      });
+    }
+
+    testWidgets('the backing panel takes no output before its mix is read '
+        '(SEG-264)', (tester) async {
+      backingMix = stageBackingMix(const BackingMixState());
+      seed(
+        const LooperState(
+          tracks: [Track()],
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            outputChannels: 4,
+          ),
+          outputBusCount: 2,
+        ),
+      );
+      await pump(tester);
+      await openMenu(tester);
+      await tester.tap(key('stage_menu_backing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(key('stage_panel_output_1'));
+      verifyNever(() => backingMix.setOutput(any()));
+    });
+
     testWidgets('Backing track names the loaded file and where it is '
         '(SEG-232)', (tester) async {
       backing = stageBacking(
@@ -1068,6 +1119,7 @@ void main() {
       Set<FxAddress> held = const {},
     }) => LooperState(
       fxHeld: held,
+      fxHoldNotice: held.toList(),
       status: const EngineStatus(inputChannels: 2),
       tracks: [
         const Track(state: TrackState.playing, lengthFrames: 1000),
@@ -1293,20 +1345,17 @@ void main() {
             .projectFromRepository();
         await tester.pump();
         await tester.pump();
-        expect(find.byKey(const Key('fx_chain_off_note')), findsOneWidget);
-        expect(
-          find.text('Not enough processing. Remove another effect first.'),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('fx_chain_no_room')), findsOneWidget);
+        expect(find.text('No processing left'), findsOneWidget);
+        expect(find.text('Remove an effect'), findsOneWidget);
+        expect(find.text('Push to turn the chain on'), findsNothing);
         expect(find.textContaining('plays dry'), findsNothing);
         expect(find.text('Chain off'), findsOneWidget);
         await tester.tap(find.byKey(const Key('fx_chain_switch')));
         await tester.pump();
-        // Refused for room, so the switch the player left on stays on.
-        expect(
-          find.text('Not enough processing left to turn this on.'),
-          findsOneWidget,
-        );
+        // Refused for room, so the switch the player left on stays on. The
+        // panel says why, so the band does not.
+        expect(find.byKey(const Key('notice_bar_text')), findsNothing);
         verifyNever(
           () => repository.setMonitorChainEnabled(
             input: any(named: 'input'),
@@ -1332,6 +1381,40 @@ void main() {
       });
     }
 
+    for (final (what, others, said) in [
+      (
+        'the band leaves out that effects are off while the panel is open on '
+            'the one chain that is',
+        <FxAddress>{},
+        false,
+      ),
+      (
+        'the band says effects are off while the panel speaks for only one '
+            'of them',
+        {const FxAddress(stage: FxStage.allTracks)},
+        true,
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        const track = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(any())).thenReturn(false);
+        final edits = await openOn(tester, rig(held: {track, ...others}));
+        notices.raise(
+          Notice(
+            id: AppNoticeId.fxHeld,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+          ),
+        );
+        addTearDown(() => notices.clear(AppNoticeId.fxHeld));
+        await settle(tester);
+        expect(find.text('Effects off'), said ? findsOneWidget : findsNothing);
+        edits.dismiss();
+        await settle(tester);
+        expect(find.text('Effects off'), findsOneWidget);
+      });
+    }
+
     for (final (what, chainOn, fits) in [
       ('there is room for again', true, true),
       ('the player switched off', false, false),
@@ -1345,7 +1428,7 @@ void main() {
           rig(chainOn: chainOn, held: {address}),
         );
         expect(find.textContaining('plays dry'), findsOneWidget);
-        expect(find.textContaining('Not enough processing'), findsNothing);
+        expect(find.byKey(const Key('fx_chain_no_room')), findsNothing);
         expect(find.text('Chain off'), findsOneWidget);
         edits.dismiss();
         await settle(tester);
@@ -1384,7 +1467,7 @@ void main() {
       (
         'adding an effect',
         chain,
-        'Not enough processing left to add this.',
+        'No processing left to add this',
         (WidgetTester tester, VoidCallback fill) async {
           tester
               .element(find.byType(TracksView))
@@ -1405,7 +1488,7 @@ void main() {
       (
         'switching an effect on',
         [offDrive],
-        'Not enough processing left to turn this on.',
+        'No processing left to turn this on',
         (WidgetTester tester, VoidCallback fill) async {
           fill();
           Actions.invoke(
@@ -1420,7 +1503,7 @@ void main() {
           for (final fx in chain.take(2).cast<BuiltInEffect>())
             fx.copyWith(rack: rack.copyWith(bypassed: true)),
         ],
-        'Not enough processing left to turn this on.',
+        'No processing left to turn this on',
         (WidgetTester tester, VoidCallback fill) async {
           await openRackMenu(tester);
           fill();
@@ -1432,14 +1515,14 @@ void main() {
         [
           lowDrive.copyWith(params: [for (final _ in lowDrive.params) 0]),
         ],
-        'Not enough processing left for this setting.',
+        'No processing left for this setting',
         (WidgetTester tester, VoidCallback fill) {
           fill();
           return doubleTap(tester, 0);
         },
       ),
     ]) {
-      testWidgets('$what with no room says so, and what to do', (tester) async {
+      testWidgets('$what with no room says so', (tester) async {
         final edits = await openOn(tester, rig(effects: effects));
         when(
           () => repository.fxGrowthNs(
@@ -1456,18 +1539,7 @@ void main() {
         });
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.textContaining(said), findsOneWidget);
-        // The test font leaves the band no room for the advice.
-        expect(
-          tester
-              .element(find.byType(TracksView))
-              .read<NoticesCubit>()
-              .state
-              .message!
-              .notice
-              .body!(lookupAppLocalizations(const Locale('en'))),
-          'Remove another effect first.',
-        );
+        expect(find.text(said), findsOneWidget);
         await tester.pump(const Duration(seconds: 7));
         edits.dismiss();
         await settle(tester);
@@ -3552,8 +3624,8 @@ void main() {
     expect(control.state.cursor, 1); // the digit still selects
   });
 
-  testWidgets('a number key on a chain held off for room is refused with why '
-      'and what to do', (tester) async {
+  testWidgets('a number key on a chain held off for room is refused with '
+      'why', (tester) async {
     const address = FxAddress(stage: FxStage.track, index: 1);
     registerFallbackValue(address);
     when(() => repository.fxChainHeld(address)).thenReturn(true);
@@ -3571,20 +3643,7 @@ void main() {
     await pump(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump();
-    expect(
-      said.titles,
-      contains('Not enough processing left to turn this on.'),
-    );
-    expect(
-      tester
-          .element(find.byType(TracksView))
-          .read<NoticesCubit>()
-          .state
-          .message!
-          .notice
-          .body!(lookupAppLocalizations(const Locale('en'))),
-      'Remove another effect first.',
-    );
+    expect(said.titles, contains('No processing left to turn this on'));
     verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
     verifyNever(
       () => repository.setTrackChainEnabled(channel: 1, enabled: false),
@@ -3936,12 +3995,12 @@ void main() {
     });
   });
 
-  testWidgets('long-pressing a tile stops that channel', (tester) async {
+  testWidgets('a long press on a track does not stop it', (tester) async {
     seed(const LooperState(tracks: [Track()]));
     await pump(tester);
 
     await tester.longPress(find.byKey(const Key('tracks_tile_0')));
-    verify(() => bloc.add(const LooperStopPressed(0))).called(1);
+    verifyNever(() => bloc.add(const LooperStopPressed(0)));
   });
 
   testWidgets('shows one bank of four and switches A/B', (tester) async {
@@ -4812,6 +4871,22 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
     }
+
+    testWidgets("a scaled band keeps a message's line on its edge (SEG-274)", (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester, size: const Size(1024, 600));
+      notices.show(Notice(id: 'saved', title: (_) => 'Saved'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+      final line = tester.getRect(
+        find.byKey(const Key('notice_bar_time_left')),
+      );
+      expect(line.bottom, moreOrLessEquals(band.bottom, epsilon: 0.5));
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
@@ -5883,7 +5958,7 @@ void main() {
 
         // Every surface's clear-all lands in ControlCubit.clearAll, which
         // fires the cue the view listens for; the message fades in.
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(
@@ -5931,7 +6006,7 @@ void main() {
         });
         pedalLink.hello();
         await pump(tester, standing: true);
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(notices.state.message?.notice.id, AppNoticeId.undoClearAll);
@@ -6002,7 +6077,7 @@ void main() {
 
       // Nothing to restore, so clearAll never fires the cue — no toast, no
       // lingering timer.
-      await control.clearAll();
+      control.clearAll();
       await tester.pumpAndSettle();
 
       expect(said.shown, isEmpty);
