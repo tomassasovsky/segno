@@ -10176,7 +10176,7 @@
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },

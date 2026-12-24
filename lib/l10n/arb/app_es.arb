@@ -2565,7 +2565,7 @@
     "setupStorageFreeUp": "Liberar espacio",
     "setupStorageCaptures": "Las capturas son grabaciones de actuación y pistas de acompañamiento. Ocupan {size} en total.",
     "setupStorageCapturesPlain": "Las capturas son grabaciones de actuación y pistas de acompañamiento.",
-    "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
+    "setupStorageSessionsSub": "Abre la Biblioteca para borrar grabaciones o sesiones",
     "setupStorageDriveSpace": "{free} libres de {total}",
     "networkConnectedAt": "Conectado. Dirección {address}",
     "networkConnectedNoInternetAt": "Conectado. Sin internet. Dirección {address}",
