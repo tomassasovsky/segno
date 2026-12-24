@@ -82,6 +82,24 @@ void main() {
     expect(volume(RemovableVolumeStatus.mounted, at: null).readable, isFalse);
   });
 
+  test('a volume is writable when it is mounted read-write and has a mount '
+      'point', () {
+    RemovableVolume volume(RemovableVolumeStatus status, {String? at = '/m'}) =>
+        RemovableVolume(
+          generation: 1,
+          fingerprint: 'f',
+          label: 'L',
+          fsType: 'vfat',
+          sizeBytes: 1,
+          status: status,
+          mountPoint: at,
+        );
+    expect(volume(RemovableVolumeStatus.mounted).writable, isTrue);
+    expect(volume(RemovableVolumeStatus.readOnly).writable, isFalse);
+    expect(volume(RemovableVolumeStatus.ejecting).writable, isFalse);
+    expect(volume(RemovableVolumeStatus.mounted, at: null).writable, isFalse);
+  });
+
   test('only FAT32 limits the size of one file (#1794)', () {
     RemovableVolume volume(String fsType) => RemovableVolume(
       generation: 1,

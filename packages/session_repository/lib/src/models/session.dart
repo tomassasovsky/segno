@@ -1504,7 +1504,8 @@ class Session {
   /// into this constructor call, and the field-table test fails until it is.
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
-  /// in place of this session's.
+  /// in place of this session's, and its own [laneInputs], [laneOutputs] and
+  /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
@@ -1515,6 +1516,9 @@ class Session {
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    Map<(int, int), int>? laneInputs,
+    Map<(int, int), int>? laneOutputs,
+    Map<int, int>? laneCounts,
     bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
@@ -1560,9 +1564,9 @@ class Session {
     trackLengthPresetOverrides: trackLengthPresetOverrides,
     trackLevels: trackLevels,
     trackPans: trackPans,
-    laneInputs: laneInputs,
-    laneOutputs: laneOutputs,
-    laneCounts: laneCounts,
+    laneInputs: laneInputs ?? this.laneInputs,
+    laneOutputs: laneOutputs ?? this.laneOutputs,
+    laneCounts: laneCounts ?? this.laneCounts,
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,

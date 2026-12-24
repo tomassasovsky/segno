@@ -1115,7 +1115,11 @@ void main() {
       bool chainOn = true,
       List<Lane> lanes = const [Lane(inputChannel: 0)],
       List<TrackEffect>? effects,
+      Set<FxAddress> held = const {},
     }) => LooperState(
+      fxHeld: held,
+      fxHoldNotice: held.toList(),
+      status: const EngineStatus(inputChannels: 2),
       tracks: [
         const Track(state: TrackState.playing, lengthFrames: 1000),
         Track(
@@ -1306,6 +1310,129 @@ void main() {
       edits.dismiss();
       await settle(tester);
     });
+
+    for (final (what, destination) in [
+      ('an input', const FxDestination.liveInput(0)),
+      ('a track', const FxDestination.recordedTrack(1)),
+      ('a take', FxDestination.recordedTrack(1, part: FxTrackPart.part(1))),
+    ]) {
+      testWidgets('the chain of $what held off for room reads off, and its '
+          'switch asks for on without storing off', (tester) async {
+        final address = destination.address!;
+        when(repository.allMonitors)
+            .thenReturn({0: InputMonitor(input: 0, effects: chain)});
+        when(() => repository.monitorEffects(0)).thenReturn(chain);
+        when(() => repository.monitorChainEnabled(0)).thenReturn(true);
+        when(() => repository.laneEffects(1, 1)).thenReturn(chain);
+        when(() => repository.laneChainEnabled(1, 1)).thenReturn(true);
+        when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+        final edits = await openOn(
+          tester,
+          rig(
+            lanes: [
+              const Lane(inputChannel: 0),
+              Lane(inputChannel: 1, effects: chain),
+            ],
+            held: {address},
+          ),
+          destination: destination,
+        );
+        when(() => repository.fxChainHeld(address)).thenReturn(true);
+        tester
+            .element(find.byType(TracksView))
+            .read<MonitorCubit>()
+            .projectFromRepository();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('fx_chain_no_room')), findsOneWidget);
+        expect(find.text('No processing left'), findsOneWidget);
+        expect(find.text('Remove an effect'), findsOneWidget);
+        expect(find.text('Push to turn the chain on'), findsNothing);
+        expect(find.textContaining('plays dry'), findsNothing);
+        expect(find.text('Chain off'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('fx_chain_switch')));
+        await tester.pump();
+        // Refused for room, so the switch the player left on stays on. The
+        // panel says why, so the band does not.
+        expect(find.byKey(const Key('notice_bar_text')), findsNothing);
+        verifyNever(
+          () => repository.setMonitorChainEnabled(
+            input: any(named: 'input'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => repository.setTrackChainEnabled(
+            channel: any(named: 'channel'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => repository.setLaneChainEnabled(
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 7));
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
+
+    for (final (what, others, said) in [
+      (
+        'the band leaves out that effects are off while the panel is open on '
+            'the one chain that is',
+        <FxAddress>{},
+        false,
+      ),
+      (
+        'the band says effects are off while the panel speaks for only one '
+            'of them',
+        {const FxAddress(stage: FxStage.allTracks)},
+        true,
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        const track = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(any())).thenReturn(false);
+        final edits = await openOn(tester, rig(held: {track, ...others}));
+        notices.raise(
+          Notice(
+            id: AppNoticeId.fxHeld,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+          ),
+        );
+        addTearDown(() => notices.clear(AppNoticeId.fxHeld));
+        await settle(tester);
+        expect(find.text('Effects off'), said ? findsOneWidget : findsNothing);
+        edits.dismiss();
+        await settle(tester);
+        expect(find.text('Effects off'), findsOneWidget);
+      });
+    }
+
+    for (final (what, chainOn, fits) in [
+      ('there is room for again', true, true),
+      ('the player switched off', false, false),
+    ]) {
+      testWidgets('a held chain $what does not ask for another effect to be '
+          'turned off', (tester) async {
+        const address = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(address)).thenReturn(fits);
+        final edits = await openOn(
+          tester,
+          rig(chainOn: chainOn, held: {address}),
+        );
+        expect(find.textContaining('plays dry'), findsOneWidget);
+        expect(find.byKey(const Key('fx_chain_no_room')), findsNothing);
+        expect(find.text('Chain off'), findsOneWidget);
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
 
     testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
       final edits = await openOn(
