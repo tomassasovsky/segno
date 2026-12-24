@@ -7,11 +7,13 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
+import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Library > Audio (`LibAudio`, SEG-244): the finished performances or the
@@ -47,8 +49,13 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
             current.export != null,
-        listener: (context, state) =>
-            unawaited(askLibraryExport(context, state.export!)),
+        listener: (context, state) {
+          if (state.export case LibraryExportRunning(:final generation?)) {
+            // New files go to it: why it did not eject before is old.
+            context.read<StorageCubit>().forgetEjectFailure(generation);
+          }
+          unawaited(askLibraryExport(context, state.export!));
+        },
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -659,8 +666,8 @@ class LibraryAudioListenLine extends StatelessWidget {
 }
 
 /// The foot of the selected file: its actions; while it is copied, the
-/// progress and Cancel (`LibAudioCopying`); then where the copy is and Done
-/// (`LibAudioCopied`).
+/// progress and Cancel (`LibAudioCopying`); then where the copy is, Done and
+/// Eject (`LibAudioCopied`).
 ///
 /// `Copy to USB`, `Cancel` and `Done` are one button that turns into the
 /// next. What stands over it and beside it fades out and in around that,
@@ -695,7 +702,10 @@ class LibraryAudioFoot extends StatelessWidget {
       LibraryExportDone() => (
         'copied',
         LibraryCopyDone(export: export),
-        const SizedBox.shrink(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: LibraryEjectButton(generation: export.generation),
+        ),
       ),
       _ => (
         'actions',
@@ -999,23 +1009,21 @@ class LibraryCopyDone extends StatelessWidget {
     return Padding(
       key: const Key('library_export_done'),
       padding: const EdgeInsets.only(bottom: 18),
-      child: Semantics(
-        liveRegion: true,
-        child: Row(
-          children: [
-            const LibraryTickDisc(),
-            const SizedBox(width: 14),
-            Expanded(
-              child: AppText(
-                l10n.libraryAudioCopied(
-                  libraryDriveName(l10n, export.drive),
-                  export.folder,
-                ),
-                style: _status(context),
+      child: Row(
+        children: [
+          const LibraryTickDisc(),
+          const SizedBox(width: 14),
+          Expanded(
+            child: LibraryEjectLine(
+              generation: export.generation,
+              done: l10n.libraryAudioCopied(
+                libraryDriveName(l10n, export.drive),
+                export.folder,
               ),
+              style: _status(context),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -2445,6 +2445,7 @@ class _LengthSnapshot extends EngineSnapshot {
         outputMuted: source.outputMuted,
         outputMono: source.outputMono,
         outputBalances: source.outputBalances,
+        outputFaultCounts: source.outputFaultCounts,
         tailResetRev: source.tailResetRev,
         perfFollowOutput: source.perfFollowOutput,
         perfCaptureBus: source.perfCaptureBus,
