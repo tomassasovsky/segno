@@ -57,6 +57,7 @@ void main() {
     WidgetTester tester,
     LooperState state, {
     int bank = 0,
+    Widget child = const FootSpeedView(),
   }) async {
     whenListen(looper, const Stream<LooperState>.empty(), initialState: state);
     whenListen(
@@ -81,7 +82,7 @@ void main() {
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
           ],
-          child: const Scaffold(body: FootSpeedView()),
+          child: Scaffold(body: child),
         ),
       ),
     );
@@ -254,5 +255,29 @@ void main() {
       note: '+12 st',
       card: true,
     );
+  });
+
+  testWidgets("a strip button's caption stays level over words set smaller "
+      'to fit', (tester) async {
+    await pump(
+      tester,
+      const LooperState(),
+      child: Row(
+        children: [
+          for (final (button, press) in [
+            (PedalButton.recPlay, 'A track name far wider than its button'),
+            (PedalButton.mode, 'Exit'),
+          ])
+            SizedBox(
+              width: 280,
+              child: FootStripCell(
+                pedal: FootPedal(button: button, press: press),
+                mode: InteractionMode.speed,
+              ),
+            ),
+        ],
+      ),
+    );
+    expectLevel(tester, [find.text('REC/PLAY'), find.text('MODE')]);
   });
 }
