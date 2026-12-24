@@ -985,6 +985,7 @@
     "stageBarsUnit": "{count, plural, =1{compás} other{compases}}",
     "stageLayersUnit": "{count, plural, =1{capa} other{capas}}",
     "stageNoBars": "—",
+    "stageReverseMarker": "REV",
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Efectos de pista activos",
     "a11yStageFxBypassed": "Efectos de pista en bypass",
