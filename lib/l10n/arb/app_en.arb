@@ -1891,9 +1891,14 @@
             }
         }
     },
-    "powerOptionsBodyUnnamed": "Playback stops and this session is saved first. You name it before it saves.",
+    "powerOptionsBodyUnnamed": "Playback stops and this session is saved as {session} first.",
     "@powerOptionsBodyUnnamed": {
-        "description": "Power panel body for an unnamed session with content: Save As opens before the save."
+        "description": "Power panel body for an unnamed session with content: it is saved under the next automatic name, such as New session 5.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
     },
     "powerOptionsBodyEmpty": "Playback stops. This session is empty, so there is nothing to save.",
     "@powerOptionsBodyEmpty": {
@@ -2120,7 +2125,7 @@
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, with their inputs and Ed’s Rack sounds. RC20 has no effects.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
@@ -2134,7 +2139,28 @@
     },
     "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
-        "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
+        "description": "The New session sheet with Ed's setup chosen when its racks do not fit the effects budget."
+    },
+    "libraryNewLoopEdsGuitar": "Guitar",
+    "@libraryNewLoopEdsGuitar": {
+        "description": "The New session sheet with Ed's setup chosen: label of the row that picks the guitar's input. The names of the tracks that record it are under it."
+    },
+    "libraryNewLoopEdsMic": "Mic",
+    "@libraryNewLoopEdsMic": {
+        "description": "The New session sheet with Ed's setup chosen: label of the row that picks the vocal microphone's input."
+    },
+    "libraryNewLoopEdsOneInput": "All four tracks record {input}.",
+    "@libraryNewLoopEdsOneInput": {
+        "description": "The New session sheet with Ed's setup chosen on an interface with one input: there is nothing to pick.",
+        "placeholders": {
+            "input": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryNewLoopEdsNoInputs": "There is no input to record now, so the tracks keep the ones they have.",
+    "@libraryNewLoopEdsNoInputs": {
+        "description": "The New session sheet with Ed's setup chosen and no input to record: usually no audio interface is connected."
     },
     "libraryNewLoopNamesShared": "Track names are shared by every session.",
     "@libraryNewLoopNamesShared": {
@@ -2160,6 +2186,10 @@
                 "type": "String"
             }
         }
+    },
+    "sessionTemplateInputsChanged": "An input Ed's setup records is no longer there, so no new session started.",
+    "@sessionTemplateInputsChanged": {
+        "description": "Ed's setup was refused when the new session was about to start because the audio interface's inputs changed after they were picked."
     },
     "sessionTemplateDoesNotFit": "Ed's setup would go over the effects budget, so no new session started.",
     "@sessionTemplateDoesNotFit": {
@@ -3457,18 +3487,6 @@
     "@fxBindOverBudget": {
         "description": "Shown when saving a pedal, MIDI or external switch assignment is refused: the effects it could switch on would not fit the audio processing, so nothing was saved."
     },
-    "fxHeldBanner": "{chains} {count, plural, =1{is} other{are}} off",
-    "@fxHeldBanner": {
-        "description": "Standing stage notice: chains the rig could not run when it came up are switched off (#1515). chains is a list such as 'Guitar's input chain and Track 3'.",
-        "placeholders": {
-            "chains": {
-                "type": "String"
-            },
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "outputFxWaitingTitle": "Effects kept for a missing output",
     "@outputFxWaitingTitle": {
         "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."
@@ -3485,9 +3503,9 @@
             }
         }
     },
-    "fxHeldTitle": "Some effects are off",
+    "fxHeldTitle": "Effects off",
     "@fxHeldTitle": {
-        "description": "Must-act message when effects came up switched off because the rig does not fit them (#1515, #1562)."
+        "description": "Must-act message when effects came up switched off because the rig does not fit them (#1515, #1562). The names of the chains follow it: 'Effects off  RC-20 Acoustic guitar'."
     },
     "fxHeldOpen": "Open effects",
     "@fxHeldOpen": {
@@ -3497,6 +3515,18 @@
     "@fxHeldInputChain": {
         "description": "One item of the effects-off notice's list: a live input's chain.",
         "placeholders": {
+            "input": {
+                "type": "String"
+            }
+        }
+    },
+    "fxHeldTake": "{track} {input}",
+    "@fxHeldTake": {
+        "description": "One item of the effects-off notice's list: a track's take, by the input it was recorded from, as in 'Effects off  RC-20 Acoustic guitar'.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            },
             "input": {
                 "type": "String"
             }
@@ -10881,6 +10911,31 @@
     "@setupPedalsColoursSub": {
         "description": "Setup > Pedals: under Pedal colours."
     },
+    "setupPedalsHoldTimeTitle": "Hold time",
+    "@setupPedalsHoldTimeTitle": {
+        "description": "Setup > Pedals: the block that sets how long a hold takes."
+    },
+    "setupPedalsHoldTimeHelp": "How long a hold takes, for every pedal.",
+    "@setupPedalsHoldTimeHelp": {
+        "description": "Setup > Pedals: under Hold time."
+    },
+    "setupPedalsHoldTimeSaveFailed": "Couldn't save the hold time.",
+    "@setupPedalsHoldTimeSaveFailed": {
+        "description": "Setup > Pedals: the message when only the hold time was not saved."
+    },
+    "setupPedalsHoldTimeValue": "{seconds} s",
+    "@setupPedalsHoldTimeValue": {
+        "description": "Setup > Pedals: one hold time, in seconds.",
+        "placeholders": {
+            "seconds": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
     "setupPedalsExternalTitle": "External pedals",
     "@setupPedalsExternalTitle": {
         "description": "Setup > Pedals: the block with the two CTRL jacks."
@@ -11300,6 +11355,14 @@
     "stageSavingLabel": "SAVING",
     "@stageSavingLabel": {
         "description": "The band's recording timer while the recorded performance is saved."
+    },
+    "stageRecLowSpace": "Low space",
+    "@stageRecLowSpace": {
+        "description": "Beside the band's recording timer: the disk the performance records to is nearly full."
+    },
+    "stageRecDropouts": "Dropouts",
+    "@stageRecDropouts": {
+        "description": "Beside the band's recording timer: the performance recording lost some audio."
     },
     "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
     "@a11yStageRecording": {
@@ -11935,6 +11998,14 @@
     "@fxChainSwitch": {
         "description": "Announced label of the chain switch under Chain."
     },
+    "fxChainHeldNote": "No processing left",
+    "@fxChainHeldNote": {
+        "description": "At the end of the row of dimmed blocks while the whole chain is held off because the rig has no processing left for it. fxChainHeldAdvice is under it."
+    },
+    "fxChainHeldAdvice": "Remove an effect",
+    "@fxChainHeldAdvice": {
+        "description": "Under fxChainHeldNote, smaller: what to do. It does not say to turn one off: an effect that is off still counts while a pedal or a control can turn it on."
+    },
     "fxChainOffNote": "Effects off · {name} plays dry",
     "@fxChainOffNote": {
         "description": "The amber line beside the dimmed blocks while the whole chain is off (FxChainOff).",
@@ -12230,6 +12301,10 @@
     "boardRecordsTo": "Records to track",
     "@boardRecordsTo": {
         "description": "Sound page, the pedalboard."
+    },
+    "boardNotOnInterface": "Not on this interface",
+    "@boardNotOnInterface": {
+        "description": "Under an input or output a track uses that the open audio interface does not have. It is kept."
     },
     "boardRecordsFrom": "Records from",
     "@boardRecordsFrom": {

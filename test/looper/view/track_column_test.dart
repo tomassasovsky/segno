@@ -260,6 +260,54 @@ void main() {
       whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
     });
 
+    testWidgets('a chain held off for room wears the FX chip of an off one', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(456, 936)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final driven = Track(
+        state: TrackState.playing,
+        lengthFrames: 48000,
+        effects: [BuiltInEffect(type: TrackEffectType.drive)],
+      );
+      for (final (held, chip) in [
+        (const <FxAddress>{}, FxChip.active),
+        ({const FxAddress(stage: FxStage.track)}, FxChip.bypassed),
+      ]) {
+        when(() => bloc.state)
+            .thenReturn(LooperState(tracks: [driven], fxHeld: held));
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(chip),
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: RepositoryProvider<LooperRepository>.value(
+              value: repository,
+              child: BlocProvider<LooperBloc>.value(
+                value: bloc,
+                child: Scaffold(
+                  body: TrackColumn(
+                    track: driven,
+                    name: 'BOOM',
+                    selected: false,
+                    mode: InteractionMode.record,
+                    view: TrackView.values.first,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester.widget<TrackColumnHeader>(find.byType(TrackColumnHeader)).fx,
+          chip,
+        );
+      }
+    });
+
     for (final view in TrackView.values) {
       testWidgets('${view.name} shows Clearing while the pedal is held', (
         tester,
