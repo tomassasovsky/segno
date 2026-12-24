@@ -152,7 +152,13 @@ class FootCustomView extends StatelessWidget {
                 )
               : footPedalName(l10n, pedal.button),
           hold: hold == null ? null : label(hold),
-          kind: _actsAsInTracks(pedal) ? FootPedalKind.same : FootPedalKind.lit,
+          kind:
+              ControlGesturePair(
+                press: press,
+                hold: hold,
+              ).isUsualFor(pedal.button)
+              ? FootPedalKind.same
+              : FootPedalKind.lit,
         ),
       };
     }
@@ -196,25 +202,6 @@ class FootCustomView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Whether [pedal] does in Custom what it does in Tracks: Rec/Play records
-/// and plays, Stop stops, Undo undoes (a hold redoes).
-bool _actsAsInTracks(FootCustomPedal pedal) {
-  final press = pedal.press;
-  final hold = pedal.hold;
-  return switch (pedal.button) {
-    PedalButton.recPlay =>
-      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
-    PedalButton.stop =>
-      press == const CommandAction(ControlCommand.stop) && hold == null,
-    PedalButton.undo =>
-      press == const CommandAction(ControlCommand.undo) &&
-          (hold == null || hold == const CommandAction(ControlCommand.redo)),
-    PedalButton.bank =>
-      press == const CommandAction(ControlCommand.nextBank) && hold == null,
-    _ => false,
-  };
 }
 
 class _CustomColumn extends StatelessWidget {

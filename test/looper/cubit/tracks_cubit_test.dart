@@ -66,5 +66,47 @@ void main() {
       ],
       verify: (_) async => expect(await settings.loadTrackName(0), 'BASS'),
     );
+
+    group('when a name cannot be saved', () {
+      late _RefusingStore store;
+
+      setUp(() {
+        store = _RefusingStore();
+        settings = SettingsRepository(store: store);
+      });
+
+      blocTest<TracksCubit, TracksState>(
+        'rename keeps the name and reports the error',
+        build: () => TracksCubit(settings: settings),
+        act: (cubit) => cubit.rename(1, 'Guitar'),
+        expect: () => [
+          isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
+        ],
+        errors: () => [isA<StateError>()],
+      );
+
+      test('renameAll tries every name and throws the first failure', () async {
+        final cubit = TracksCubit(settings: settings);
+        addTearDown(cubit.close);
+        await expectLater(
+          cubit.renameAll({0: 'VOX', 1: 'BASS'}),
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'message', 'write 1'),
+          ),
+        );
+        expect(cubit.state.names.take(2), ['VOX', 'BASS']);
+        expect(store.writes, 2);
+      });
+    });
   });
+}
+
+class _RefusingStore extends FakeKeyValueStore {
+  int writes = 0;
+
+  @override
+  Future<void> setString(String key, String value) async {
+    writes++;
+    throw StateError('write $writes');
+  }
 }

@@ -67,9 +67,7 @@ class PerformanceRepository {
   /// trusts a take's files. The composition root supplies it. An empty id
   /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853). [_revealFolder] opens a
-  /// take's folder in the host's file manager; the composition root passes
-  /// the platform's, and without one [revealTake] does nothing.
+  /// each arm snapshot a start puts back (#1853).
   new({
     required this._engine,
     required this._exportsRoot,
@@ -82,7 +80,6 @@ class PerformanceRepository {
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
-    this._revealFolder,
   });
 
   final AudioEngine _engine;
@@ -95,13 +92,6 @@ class PerformanceRepository {
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
-  final Future<void> Function(String path)? _revealFolder;
-
-  /// Opens the take folder at [path] in the host's file manager: Finder on
-  /// macOS, the desktop's file manager elsewhere.
-  Future<void> revealTake(String path) async {
-    await _revealFolder?.call(path);
-  }
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on
@@ -833,7 +823,7 @@ class PerformanceRepository {
           dir,
           chains: const PerformanceChains(),
           writeChains: false,
-          stampTakeId: true,
+          atDisarm: true,
         ),
       );
 
@@ -894,25 +884,6 @@ class PerformanceRepository {
     _armedAt = null;
     _setStatus(PerformanceCaptureStatus.done);
     return EngineResult.ok;
-  }
-
-  /// Exports every currently-settled (non-capturing) lane's PCM into the
-  /// in-progress capture directory's `loops/`, overwriting any prior export
-  /// for that lane. A no-op when not armed.
-  ///
-  /// Supports D-CLEAR: `ControlCubit` awaits this before issuing a clear
-  /// while armed — clear-all is a legitimate performance move (logged as an
-  /// event), but a track currently capturing is skipped here (its buffer is
-  /// being written by the audio thread and would tear); the retired-layer
-  /// persistence path (part 5) covers those instead.
-  Future<void> persistLiveLanes() async {
-    final dir = _armedDir;
-    if (dir == null) return;
-    _captureSettledLanes(
-      dir,
-      chains: const PerformanceChains(),
-      writeChains: false,
-    );
   }
 
   /// Scans the exports root for capture directories whose sidecar lacks
@@ -1944,7 +1915,15 @@ class PerformanceRepository {
     // A failed directory sync does not undo the finalize: the manifest is
     // in place, and if a power cut takes it back the next start finalizes
     // the take again.
-    await _publishManifest(dir, manifest);
+    try {
+      await _publishManifest(dir, manifest);
+    } on FileSystemException {
+      if (disarmSnapshot == null) rethrow;
+      // The loops from the disarm took the drive's last space: the take
+      // matters more than the stems that need them.
+      _deleteEndLoops(dir);
+      await _publishManifest(dir, manifest);
+    }
     if (armFile.existsSync()) armFile.deleteSync();
 
     // Kick off the offline render (dry stems, wet stems, master
@@ -1980,26 +1959,31 @@ class PerformanceRepository {
   /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
   /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
   /// `deferred: true` lane entries instead of exporting (D-SNAP) — its buffer
-  /// is being written by the audio thread and exporting it would tear.
-  /// [stampTakeId] writes each track's settled take id onto its lane-0 entry
-  /// as `takeId` (#819). Only the DISARM pass sets it: the offline renderer
-  /// consumes `takeId` solely from `disarmSnapshot.tracks`, so an arm-time
-  /// manifest stays byte-identical to a build without take ids.
+  /// is being written by the audio thread and exporting it would tear. So does
+  /// a track whose last overdub is still being finished.
+  ///
+  /// [atDisarm] is the disarm pass: its files are named `-end`, beside the arm
+  /// pass's, because a stem plays both images. It also writes each track's
+  /// settled take id onto its lane-0 entry as `takeId` (#819), which the
+  /// offline renderer reads only from `disarmSnapshot.tracks`.
   List<PerformanceTrackSnapshot> _captureSettledLanes(
     String dir, {
     required PerformanceChains chains,
     required bool writeChains,
-    bool stampTakeId = false,
+    bool atDisarm = false,
     Map<int, String> names = const {},
   }) {
     final snapshot = _engine.snapshot();
     final tracks = <PerformanceTrackSnapshot>[];
     var touchedLoops = false;
+    var driveFull = false;
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
       final capturing =
           track.state == engine.TrackState.recording ||
-          track.state == engine.TrackState.overdubbing;
+          track.state == engine.TrackState.overdubbing ||
+          // A pass still fading out after its punch-out (SEG-50).
+          track.layerInFlight;
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
@@ -2014,10 +1998,10 @@ class PerformanceRepository {
               deferred: true,
               effects: laneChain?.effects ?? const [],
               chainEnabled: laneChain?.chainEnabled ?? true,
-              volume: track.lanes[laneIndex].volume,
-              pan: track.lanes[laneIndex].pan,
-              muted: track.lanes[laneIndex].muted,
-              outputMask: track.lanes[laneIndex].outputMask,
+              volume: lane.volume,
+              pan: lane.pan,
+              muted: lane.muted,
+              outputMask: lane.outputMask,
             ),
           );
           continue;
@@ -2026,41 +2010,46 @@ class PerformanceRepository {
         final pcm = _engine.exportTrackLane(channel, laneIndex);
         if (pcm.isEmpty) continue;
 
-        final filename = 'loops/track$channel-lane$laneIndex.wav';
+        final end = atDisarm ? '-end' : '';
+        final filename = 'loops/track$channel-lane$laneIndex$end.wav';
         final wavFile = File('$dir/$filename');
-        wavFile.parent.createSync(recursive: true);
-        touchedLoops = true;
-        // Flushed: the sync of the file is what writes its size into its
-        // entry on vfat (#1801).
-        wavFile.writeAsBytesSync(
-          WavCodec.encodeFloat32(
-            samples: pcm,
-            sampleRate: snapshot.sampleRate,
-            channels: 1,
-          ),
-          flush: true,
-        );
-        // What the player heard (#1713): the wet stem plays it where the lane
-        // played it. Exported in the same settled window as the clean take,
-        // so the two stand frame for frame. This export replaces the lane's
-        // earlier one, so a take without a heard image also removes the one
-        // an earlier take left beside it.
+        final heardName = 'loops/track$channel-lane$laneIndex$end-heard.wav';
+        // What the player heard (#1713): the wet stem plays it where the
+        // lane played it. Exported in the same settled window as the clean
+        // take, so the two stand frame for frame.
         final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
-        final heardName = 'loops/track$channel-lane$laneIndex-heard.wav';
-        final heardWav = File('$dir/$heardName');
-        String? heardFile;
-        if (heard.length == 2 * pcm.length) {
-          heardFile = heardName;
-          heardWav.writeAsBytesSync(
-            WavCodec.encodeFloat32(
-              samples: heard,
-              sampleRate: snapshot.sampleRate,
-              channels: 2,
-            ),
-            flush: true,
-          );
-        } else if (heardWav.existsSync()) {
-          heardWav.deleteSync();
+        final heardFile = heard.length == 2 * pcm.length ? heardName : null;
+        touchedLoops = true;
+        try {
+          if (!driveFull) {
+            wavFile.parent.createSync(recursive: true);
+            // Flushed: the sync of the file is what writes its size into its
+            // entry on vfat (#1801).
+            wavFile.writeAsBytesSync(
+              WavCodec.encodeFloat32(
+                samples: pcm,
+                sampleRate: snapshot.sampleRate,
+                channels: 1,
+              ),
+              flush: true,
+            );
+            if (heardFile != null) {
+              File('$dir/$heardName').writeAsBytesSync(
+                WavCodec.encodeFloat32(
+                  samples: heard,
+                  sampleRate: snapshot.sampleRate,
+                  channels: 2,
+                ),
+                flush: true,
+              );
+            }
+          }
+        } on FileSystemException {
+          if (!atDisarm) rethrow;
+          // The take is still finalized. Its manifest names the loops that
+          // are not there, so a stem that needs one is reported failed.
+          driveFull = true;
+          _deleteEndLoops(dir);
         }
         lanes.add(
           PerformanceLaneSnapshot(
@@ -2080,8 +2069,8 @@ class PerformanceRepository {
             // track's settled take id so the offline renderer can anchor this
             // disarm image by identity. Presence-keyed (written only when > 0);
             // never stamped on the arm pass, which the renderer never reads it
-            // from — see [stampTakeId].
-            takeId: stampTakeId && laneIndex == 0 ? track.settledTakeId : 0,
+            // from — see [atDisarm].
+            takeId: atDisarm && laneIndex == 0 ? track.settledTakeId : 0,
           ),
         );
       }
@@ -2113,6 +2102,21 @@ class PerformanceRepository {
       }
     }
     return tracks;
+  }
+
+  /// Deletes the loops the disarm pass wrote in [dir], to free their space.
+  static void _deleteEndLoops(String dir) {
+    try {
+      for (final file in Directory('$dir/loops').listSync()) {
+        if (file is File &&
+            (file.path.endsWith('-end.wav') ||
+                file.path.endsWith('-end-heard.wav'))) {
+          file.deleteSync();
+        }
+      }
+    } on FileSystemException {
+      // The drive is gone.
+    }
   }
 
   /// [name] trimmed, or `null` when there is none to keep.

@@ -47,6 +47,9 @@ class StageTopBar extends StatelessWidget {
   /// The band's height: the redesign's 112.
   static const double height = 112;
 
+  /// The rule along the band's bottom edge.
+  static const double rule = 2;
+
   /// The track run's inset from the screen edges: the pen's 60.
   static const double sideInset = 60;
 
@@ -80,7 +83,7 @@ class StageTopBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.stagePalette.band,
         border: Border(
-          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: rule),
         ),
       ),
       // The backing panel hangs from the band: its pill and the menu's
@@ -260,7 +263,12 @@ class _NarrowScale extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: SizedBox(
               width: StageTopBar.rowWidth,
-              height: StageTopBar.height,
+              // As high as the band once scaled, so a message's time line
+              // stays on the band's edge.
+              height:
+                  constraints.maxHeight *
+                  StageTopBar.rowWidth /
+                  constraints.maxWidth,
               child: child,
             ),
           ),
@@ -626,6 +634,7 @@ class _BandRowState extends State<_BandRow>
         // few pixels: the message lays out at no less than its least, on
         // the centre, and shows what the room holds.
         child: ClipRect(
+          clipper: const _MessageClip(),
           child: LayoutBuilder(
             builder: (context, box) => OverflowBox(
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
@@ -644,6 +653,18 @@ class _BandRowState extends State<_BandRow>
       ),
     ],
   );
+}
+
+/// The message's box, down over the band's rule, where its time line is.
+class _MessageClip extends CustomClipper<Rect> {
+  const new();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, size.width, size.height + StageTopBar.rule);
+
+  @override
+  bool shouldReclip(_MessageClip oldClipper) => false;
 }
 
 /// Which of [_BandLayout]'s children.
