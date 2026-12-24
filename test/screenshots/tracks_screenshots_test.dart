@@ -3549,8 +3549,9 @@ void main() {
         notices.show(
           outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 8),
         );
+        // No time passes before the shot, so its time line is still full.
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
         // One line, with its button.
         expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
         expect(find.text(locale == null ? 'Sound' : 'Sonido'), findsOneWidget);
