@@ -21,6 +21,7 @@ void main() {
   });
   tearDown(() {
     SessionRepository.debugOnSaveWrite = null;
+    SessionRepository.debugOnDirectorySync = null;
     root.deleteSync(recursive: true);
   });
 
@@ -188,6 +189,51 @@ void main() {
         (await sessions.read(bundle('s-a'))).laneStems[(0, 0)],
         hasLength(2),
       );
+    });
+
+    test('one that fails once its bundle is in place knows what is there: '
+        'the next one writes in place, or keeps it', () async {
+      final take = Float32List.fromList([1, 1, 1, 1]);
+      final overdub = Float32List.fromList([2, 2, 2, 2]);
+      engine.seedLayers(0, [take]);
+      final sessions = repository();
+      await save(sessions, 's-a');
+      engine.seedLayers(0, [take, overdub], undoDepth: 1);
+      SessionRepository.debugOnDirectorySync = (path) {
+        if (path == root.path) throw const FileSystemException('sync failed');
+      };
+      await expectLater(
+        saveKeeping(sessions, 's-a'),
+        throwsA(isA<FileSystemException>()),
+      );
+      SessionRepository.debugOnDirectorySync = null;
+      final placed = await sessions.read(bundle('s-a'));
+      expect(placed.laneStems[(0, 0)], hasLength(2));
+
+      expect(await saveKeeping(sessions, 's-a'), isNotNull);
+
+      // Another overdub in its place: the one that was written is kept.
+      engine.seedLayers(0, [
+        take,
+        Float32List.fromList([3, 3, 3, 3]),
+      ], undoDepth: 1);
+      SessionRepository.debugOnDirectorySync = (path) {
+        if (path == root.path) throw const FileSystemException('sync failed');
+      };
+      await expectLater(
+        save(sessions, 's-a'),
+        throwsA(isA<FileSystemException>()),
+      );
+      SessionRepository.debugOnDirectorySync = null;
+      engine.seedLayers(0, [take, overdub], undoDepth: 1);
+
+      expect(await saveKeeping(sessions, 's-a'), isNull);
+      expect((await sessions.read(bundle('s-a'))).laneStems[(0, 0)]!.last, [
+        3,
+        3,
+        3,
+        3,
+      ]);
     });
 
     test('a session a power cut left mid-swap is put back, and not written '
