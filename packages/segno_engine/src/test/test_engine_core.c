@@ -43044,6 +43044,12 @@ int main(void) {
   SHARD(test_sound_wait_gives_way_to_a_section_wait);
   SHARD(test_take_wait_moves_from_sound_and_clock);
   SHARD(test_sound_wait_gives_way_to_an_overdub);
+  SHARD(test_sound_wait_ends_at_an_overdub);
+  SHARD(test_sound_wait_stays_ended_after_undo);
+  SHARD(test_sound_wait_outlasts_an_ending_press);
+  SHARD(test_sound_wait_outlasts_a_refused_overdub);
+  SHARD(test_sound_wait_ends_at_a_song_overdub);
+  SHARD(test_sound_wait_ends_at_a_band_overdub);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);
