@@ -252,7 +252,9 @@ class LibraryState extends Equatable {
     this.backup,
     this.backups = const [],
     this.selectedBackup,
+    this.restoring,
     this.restoreError,
+    this.restoreBlockedBy,
     this.restoredId,
     this.driveFreeBytes,
     this.backupsDrive,
@@ -308,8 +310,15 @@ class LibraryState extends Equatable {
   /// The selected backup's directory name on the drive.
   final String? selectedBackup;
 
+  /// The name of the backup a running `Restore to Library` copies, or null
+  /// when none runs.
+  final String? restoring;
+
   /// Why the last `Restore to Library` failed.
   final LibraryRestoreError? restoreError;
+
+  /// What refused it, on [LibraryRestoreError.busy].
+  final GuardKind? restoreBlockedBy;
 
   /// The session the last `Restore to Library` added.
   final SessionId? restoredId;
@@ -379,13 +388,16 @@ class LibraryState extends Equatable {
     LibraryBackup? backup,
     List<SessionSummary>? backups,
     String? selectedBackup,
+    String? restoring,
     LibraryRestoreError? restoreError,
+    GuardKind? restoreBlockedBy,
     SessionId? restoredId,
     int? driveFreeBytes,
     int? backupsDrive,
     bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
+    bool clearRestoring = false,
     bool clearRestoreError = false,
     bool clearPreview = false,
     bool clearListen = false,
@@ -410,9 +422,13 @@ class LibraryState extends Equatable {
     selectedBackup: clearSelectedBackup
         ? null
         : (selectedBackup ?? this.selectedBackup),
+    restoring: clearRestoring ? null : (restoring ?? this.restoring),
     restoreError: clearRestoreError
         ? null
         : (restoreError ?? this.restoreError),
+    restoreBlockedBy: clearRestoreError
+        ? null
+        : (restoreBlockedBy ?? this.restoreBlockedBy),
     restoredId: restoredId ?? this.restoredId,
     driveFreeBytes: clearDriveFreeBytes
         ? null
@@ -437,7 +453,9 @@ class LibraryState extends Equatable {
     backup,
     backups,
     selectedBackup,
+    restoring,
     restoreError,
+    restoreBlockedBy,
     restoredId,
     driveFreeBytes,
     backupsDrive,

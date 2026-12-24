@@ -40,21 +40,35 @@ part 'library_state.dart';
 /// other, and the page refreshes the catalog when it lands
 /// ([LibraryState.restoredId]). Selecting a row can never reach the engine.
 class LibraryCubit({
-  required final SessionRepository _sessions,
+  required SessionRepository sessions,
   required StorageRepository storage,
   required PedalRepository pedal,
   required final LogSink _log,
   required final GuardRegistry _guards,
 
+  /// Told of a restore that ended where this page cannot say so: it added a
+  /// session after the Library closed, or failed with no Backups page open.
+  required final void Function({required bool restored}) _onRestoreEndedAway,
+
   /// How often a playing preview's progress is read.
   final Duration _listenPoll = const Duration(milliseconds: 100),
 }) extends Cubit<LibraryState> {
-  /// Creates a [LibraryCubit] over [_sessions], [storage] and [pedal].
-  this : super(LibraryState(volumes: storage.current)) {
+  /// Creates a [LibraryCubit] over [sessions], [storage] and [pedal].
+  this
+    : super(
+        LibraryState(
+          volumes: storage.current,
+          restoring: sessions.runningRestore?.name,
+        ),
+      ) {
     _pedalSubscription = pedal.events.listen(_onPedalEvent);
     _volumesSubscription = storage.volumes.listen(_onVolumes);
+    if (sessions.runningRestore case final running?) {
+      unawaited(_follow(running));
+    }
   }
 
+  final SessionRepository _sessions = sessions;
   final StorageRepository _storage = storage;
 
   /// The policy the last backup ran under, which `Retry` repeats.
@@ -288,6 +302,8 @@ class LibraryCubit({
         volumes: state.volumes,
         backupsDrive: state.backupsDrive,
         dismissalRequested: state.dismissalRequested,
+        // A restore runs on without a selection.
+        restoring: state.restoring,
       ),
     );
   }
@@ -309,7 +325,9 @@ class LibraryCubit({
 
   /// Browses [location]; the USB location reads the drive's backups.
   void setLocation(LibraryLocation location) {
-    emit(state.copyWith(location: location));
+    // A restore's failure stays until the list opens afresh, whatever drives
+    // come and go.
+    emit(state.copyWith(location: location, clearRestoreError: true));
     if (location == LibraryLocation.usb) loadBackups();
   }
 
@@ -343,7 +361,6 @@ class LibraryCubit({
       state.copyWith(
         backups: backups,
         clearSelectedBackup: !keep,
-        clearRestoreError: true,
         clearDriveFreeBytes: true,
       ),
     );
@@ -363,31 +380,95 @@ class LibraryCubit({
       emit(state.copyWith(selectedBackup: id, clearRestoreError: true));
 
   /// `Restore to Library`: adds the selected backup as a new session, then
-  /// shows it selected in Internal (pen 34 `Restored session selected`).
+  /// shows it selected in Internal (pen 34 `Restored session selected`). A
+  /// press while one runs does nothing. A player who left the USB list
+  /// meanwhile keeps their own selection; the catalog still reads again.
+  ///
+  /// The drive is held while it is read, so an eject, a shutdown or a take
+  /// recorded to it waits for the copy.
   Future<void> restore() async {
     final drive = _readableDrive;
-    final backup = state.selectedBackup;
-    if (drive == null || backup == null) return;
-    emit(state.copyWith(clearRestoreError: true));
+    final backup = state.backups
+        .where((b) => b.id == state.selectedBackup)
+        .firstOrNull;
+    if (drive == null || backup == null || state.restoring != null) return;
+    emit(state.copyWith(restoring: backup.name, clearRestoreError: true));
+    HeldLease? reading;
     final SessionId id;
     try {
-      id = await _sessions.restoreFrom(
-        '${drive.mountPoint}/${AudioExportFolders.sessions}/$backup',
+      reading = _storage.acquire(
+        RemovableDestination(drive.generation),
+        WritePurpose.restore,
       );
-    } on GuardRefused {
-      if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.busy));
-      }
+      id = await _sessions.restoreFrom(
+        '${drive.mountPoint}/${AudioExportFolders.sessions}/${backup.id}',
+      );
+    } on StorageBusy catch (busy) {
+      _restoreFailed(blockedBy: busy.kind);
+      return;
+    } on GuardRefused catch (refused) {
+      _restoreFailed(
+        blockedBy: refused.blockers.firstOrNull?.kind ?? GuardKind.sessionWrite,
+      );
       return;
     } on Object {
+      _restoreFailed();
+      return;
+    } finally {
+      reading?.release();
+    }
+    if (isClosed) _onRestoreEndedAway(restored: true);
+    await _restored(id);
+  }
+
+  /// Follows a restore an earlier Library started, which tells its end
+  /// itself.
+  Future<void> _follow(RunningRestore running) async {
+    final SessionId id;
+    try {
+      id = await running.session;
+    } on Object {
       if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.failed));
+        emit(
+          state.copyWith(
+            clearRestoring: true,
+            restoreError: LibraryRestoreError.failed,
+          ),
+        );
       }
       return;
     }
+    await _restored(id);
+  }
+
+  /// The Backups page says why; away from it the app's band says it failed.
+  void _restoreFailed({GuardKind? blockedBy}) {
+    if (isClosed || state.location != LibraryLocation.usb) {
+      _onRestoreEndedAway(restored: false);
+    }
     if (isClosed) return;
-    emit(state.copyWith(location: LibraryLocation.internal, restoredId: id));
-    await select(id);
+    emit(
+      state.copyWith(
+        clearRestoring: true,
+        restoreError: blockedBy == null
+            ? LibraryRestoreError.failed
+            : LibraryRestoreError.busy,
+        restoreBlockedBy: blockedBy,
+      ),
+    );
+  }
+
+  Future<void> _restored(SessionId id) async {
+    if (isClosed) return;
+    final watching = state.location == LibraryLocation.usb;
+    emit(
+      state.copyWith(
+        location: LibraryLocation.internal,
+        clearRestoring: true,
+        restoredId: id,
+      ),
+    );
+    if (watching) await select(id);
   }
 
   /// `Back up to USB` for the selected session [name]d so: asks which drive

@@ -125,6 +125,20 @@ class FakeDrive implements StorageRepository {
     }
   }
 
+  /// The leases [acquire] gave that are still held.
+  final List<WritePurpose> held = [];
+
+  @override
+  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+    leasePurposes.add(purpose);
+    if (leaseRefusal case final refusal?) throw refusal;
+    held.add(purpose);
+    return HeldLease(
+      WriteLease(target: destination, purpose: purpose),
+      onRelease: (_) => held.remove(purpose),
+    );
+  }
+
   @override
   Future<T> withWriteLease<T>(
     StorageDestination target,
@@ -308,6 +322,14 @@ class FakeDrives implements StorageRepository {
               .space(destination),
         InternalDestination() => null,
       };
+
+  @override
+  HeldLease acquire(StorageDestination destination, WritePurpose purpose) =>
+      drives
+          .firstWhere(
+            (d) => destination == StorageDestination.removable(d.generation),
+          )
+          .acquire(destination, purpose);
 
   @override
   Future<String> exportToDrive(
