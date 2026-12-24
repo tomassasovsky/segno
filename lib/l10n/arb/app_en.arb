@@ -2086,9 +2086,9 @@
     },
     "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
-        "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
+        "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
