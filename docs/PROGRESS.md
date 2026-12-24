@@ -45,6 +45,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
 | SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Tried on the console and approved, curve kept. Left: the carrier's pull request, and a full image so the console keeps it | in-review | needs-hardware | `feat/veml7700-light-sensor` |
 | SEG-264 | The Sound page's bottom row: the tracks' cards show their names, and the backing and the click are only in Levels, with their outputs chosen in their own panels | in-review | agent-merges | `feat/sound-row-track-names` |
+| SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -3617,6 +3618,19 @@ a take's chains, where it used to hold each effect as it stood at arm.
   top bar has no room for is said whole on the readout, whose band grows
   over the readout for it, and a `detailed` message (a converted session's
   changes) stays 10 s.
+
+## December 2026 Startup lights (SEG-270)
+
+- Console firmware 2.11 and ring firmware 1.3 show a dim white wave and comet
+  from power-up until the app's first `STATE`. After a restart with the board
+  still powered, `segno-link-starting` asks for them (`STARTING`, `0x15`, still
+  protocol 12): from `system-shutdown/segno-starting` as the Pi goes down, and
+  from `segno-console-flash` early in the boot.
+- `plymouth-quit.service` waits for everything `segno.service` waits for, so the
+  startup picture covers the board checks instead of black screens. On one
+  measured boot with a console flash the screens were black from 4.8 s to
+  18.6 s.
+- Not done: a try on the console.
 
 ## November 2026 Automatic LED brightness from a light sensor (#1564)
 
