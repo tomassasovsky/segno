@@ -182,6 +182,15 @@
     "sessionErrorModeMismatch": "Couldn't load the session — its track lengths don't fit its looper mode. The session was left unchanged.",
     "sessionBootRecoveryTitle": "Session settings need recovery",
     "sessionBootRecoveryBody": "The loaded session is stopped",
+    "sessionLayersUnreadable": "Some layers of {name} could not be read.",
+    "@sessionLayersUnreadable": {
+        "description": "Why a session with damaged overdub layers did not open.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionErrorGeneric": "Session action failed: {details}",
     "@sessionErrorGeneric": {
         "placeholders": {
@@ -6258,6 +6267,19 @@
             }
         }
     },
+    "libraryAudioRenderingStems": "Rendering stems for the DAW project",
+    "@libraryAudioRenderingStems": {
+        "description": "Over the progress bar while Make DAW project renders a recording's stems."
+    },
+    "libraryAudioOtherRendering": "Rendering stems for {name}. You can copy this one when it finishes.",
+    "@libraryAudioOtherRendering": {
+        "description": "Beside another item's dimmed Copy to USB while a recording's stems render.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryAudioOtherCopying": "Copying {name}. You can copy this one when it finishes.",
     "@libraryAudioOtherCopying": {
         "description": "Beside another item's dimmed Copy to USB while a copy runs.",
@@ -6270,6 +6292,10 @@
     "libraryAudioEmpty": "Nothing here yet.",
     "@libraryAudioEmpty": {
         "description": "An empty list in Library > Audio."
+    },
+    "libraryAudioLoadFailed": "Could not read your recordings.",
+    "@libraryAudioLoadFailed": {
+        "description": "Library > Audio when its lists could not be read, over Try again."
     },
     "libraryAudioNoMatches": "No audio matches.",
     "@libraryAudioNoMatches": {
@@ -6479,6 +6505,15 @@
     "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
+    },
+    "libraryRestoring": "Restoring {name}…",
+    "@libraryRestoring": {
+        "description": "In place of Restore to Library while the copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     },
     "libraryRestoreFailed": "Could not restore. Nothing was added.",
     "@libraryRestoreFailed": {
@@ -6692,6 +6727,10 @@
     "storagePurposeUpdate": "reading an update",
     "@storagePurposeUpdate": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): an update package is being copied off it (#1270 Part 8)."
+    },
+    "storagePurposeRestore": "restoring a backup",
+    "@storagePurposeRestore": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
     },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {
@@ -8059,9 +8098,9 @@
             }
         }
     },
-    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "stageFootModeChipBack": "{mode}. Tap to exit.",
     "@stageFootModeChipBack": {
-        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "description": "Accessible name of the band's foot-mode chip, which leaves the mode when tapped.",
         "placeholders": {
             "mode": {
                 "type": "String"
@@ -10102,6 +10141,18 @@
     "@setupUpdateChannelHelp": {
         "description": "Setup > Updates: help under Update channel."
     },
+    "setupExperimentalAskTitle": "Switch to Experimental?",
+    "@setupExperimentalAskTitle": {
+        "description": "Setup > Updates: the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskBody": "Experimental builds may be unstable. Updates come from this channel until you switch back.",
+    "@setupExperimentalAskBody": {
+        "description": "Setup > Updates: under the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskConfirm": "Switch",
+    "@setupExperimentalAskConfirm": {
+        "description": "Setup > Updates: the answer that makes the update channel Experimental."
+    },
     "setupStable": "Stable",
     "@setupStable": {
         "description": "Setup > Updates: the production channel."
@@ -10568,6 +10619,14 @@
     "@setupDisplaysCalibrateStage": {
         "description": "Setup > Displays > Touch: the row that calibrates the main screen's touch."
     },
+    "setupDisplaysCalibrationKept": "Calibration kept",
+    "@setupDisplaysCalibrationKept": {
+        "description": "Under a screen's Calibrate row on the Displays page, after its new touch calibration was kept."
+    },
+    "setupDisplaysCalibrationTimedOut": "Calibration timed out. Your previous calibration is kept.",
+    "@setupDisplaysCalibrationTimedOut": {
+        "description": "Under a screen's Calibrate row on the Displays page, after the test's countdown put the previous calibration back."
+    },
     "setupDisplaysCalibrateHelp": "If taps land off target",
     "@setupDisplaysCalibrateHelp": {
         "description": "Setup > Displays > Touch: the line under a Calibrate row."
@@ -10691,7 +10750,7 @@
             }
         }
     },
-    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Tracks.",
+    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Record or Mute, whichever you were in last.",
     "@setupPedalsModeHelp": {
         "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
     },
@@ -11059,6 +11118,30 @@
                 "type": "int"
             }
         }
+    },
+    "keyboardShift": "Shift",
+    "@keyboardShift": {
+        "description": "Screen reader: the on-screen keyboard's shift key."
+    },
+    "keyboardCapsLock": "Caps lock",
+    "@keyboardCapsLock": {
+        "description": "Screen reader: the on-screen keyboard's shift key while capitals are locked."
+    },
+    "keyboardDelete": "Delete",
+    "@keyboardDelete": {
+        "description": "Screen reader: the on-screen keyboard's key that deletes the last character."
+    },
+    "keyboardSpace": "Space",
+    "@keyboardSpace": {
+        "description": "Screen reader: the on-screen keyboard's space bar."
+    },
+    "keyboardLetters": "ABC",
+    "@keyboardLetters": {
+        "description": "The on-screen keyboard's key that goes back to the letters. At most four characters."
+    },
+    "keyboardSymbols": "123",
+    "@keyboardSymbols": {
+        "description": "The on-screen keyboard's key that shows the digits and symbols. At most four characters."
     },
     "footReverseSwitchBank": "Switch bank",
     "@footReverseSwitchBank": {
