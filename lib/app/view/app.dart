@@ -1014,6 +1014,9 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
+  /// A build landed staged and the player has not been told yet.
+  bool _updateReadyWaiting = false;
+
   /// What the charger offered in the last contract reported, in watts.
   double? _chargerWatts;
 
@@ -1080,6 +1083,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
+    segnoRouteStack.removeListener(_sayUpdateReady);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1087,6 +1091,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    segnoRouteStack.addListener(_sayUpdateReady);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1527,10 +1532,14 @@ class _AppViewState extends State<_AppView> {
   /// A newer build is available: said for a while at startup with Update…,
   /// which opens the Updates page, and Not now, which puts this version off
   /// until a newer one. The page keeps the offer; nothing here needs a
-  /// touch. Not said while Updates is already open.
+  /// touch. Not said while Updates is already open, nor once the build is
+  /// staged: [_sayUpdateReady] says that.
   void _showUpdate(BuildContext context, UpdateState state) {
     final manifest = state.available;
-    if (!state.shouldNotify || manifest == null || isSegnoUpdatesSettingsOpen) {
+    if (!state.shouldNotify ||
+        manifest == null ||
+        state.phase == UpdatePhase.staged ||
+        isSegnoUpdatesSettingsOpen) {
       _notices.clear(AppNoticeId.update);
       return;
     }
@@ -1555,6 +1564,55 @@ class _AppViewState extends State<_AppView> {
           id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
+        ),
+      ),
+    );
+  }
+
+  /// A build is staged and waits for Install and restart: said to a player
+  /// who left Updates, with Open Updates, which lands on that button. It is
+  /// said once, so it waits while something covers the message bar, and
+  /// opening Updates settles it. Dismiss puts this version off, as Not now
+  /// does.
+  void _sayUpdateReady() {
+    if (isSegnoUpdatesSettingsOpen) {
+      _updateReadyWaiting = false;
+      _notices.clear(AppNoticeId.updateReady);
+    }
+    if (!_updateReadyWaiting) return;
+    final updates = context.read<UpdateCubit>();
+    final manifest = updates.state.available;
+    if (manifest == null || stagedUpdateVersion(updates.state) == null) {
+      _updateReadyWaiting = false;
+      return;
+    }
+    if (segnoRouteStack.coversMessageBar) return;
+    // Behind another explanation it would come up later, whatever covers the
+    // bar by then.
+    if (_notices.state.message?.notice.explains ?? false) return;
+    _updateReadyWaiting = false;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.updateReady,
+        // Said once, so another message or the Power screen only delays it.
+        explains: true,
+        icon: NoticeIcon.download,
+        title: (l10n) => l10n.updateReadyTitle('${manifest.version}'),
+        action: NoticeAction(
+          id: AppNoticeId.updateReadyOpen,
+          label: (l10n) => l10n.updateReadyOpen,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(openUpdateSettings());
+          },
+        ),
+        secondary: NoticeAction(
+          id: AppNoticeId.updateReadyDismiss,
+          label: (l10n) => l10n.updatesPageDismiss,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(updates.dismiss(manifest.version));
+          },
         ),
       ),
     );
@@ -1650,6 +1708,7 @@ class _AppViewState extends State<_AppView> {
         : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
+      navigatorObservers: [segnoRouteStack],
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
       theme: painted(
@@ -1786,6 +1845,17 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               context.read<ControlCubit>().state.mode == InteractionMode.fx &&
               !sameTrackChains(previous, current),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        // In Custom mode Undo and Redo name the selected track, or no track
+        // while they would change others (SEG-167).
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) {
+            final control = context.read<ControlCubit>().state;
+            return control.mode == InteractionMode.custom &&
+                selectedTrackOf(previous, control.cursor) !=
+                    selectedTrackOf(current, control.cursor);
+          },
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
@@ -1963,6 +2033,25 @@ class _AppViewState extends State<_AppView> {
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) =>
+              previous.message != null && current.message == null,
+          listener: (_, _) => _sayUpdateReady(),
+        ),
+        // A build that lands staged is said. One an earlier run staged, which
+        // the check finds, is said unless its version was put off.
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              stagedUpdateVersion(previous) != stagedUpdateVersion(current) &&
+              (previous.phase != UpdatePhase.checking ||
+                  current.shouldNotify ||
+                  stagedUpdateVersion(current) == null),
+          listener: (_, _) {
+            _notices.clear(AppNoticeId.updateReady);
+            _updateReadyWaiting = true;
+            _sayUpdateReady();
+          },
+        ),
       ],
       child: StandingNotices(child: rooted),
     );
@@ -2026,6 +2115,7 @@ WaveformDisplayContext _readoutDisplayContext(
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,
+      selected: selectedTrackOf(looper, control.cursor),
       pedalSetup: control.pedalSetup,
       mixer: control.footMixer,
       mixerInput: (slot) =>

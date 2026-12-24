@@ -12,6 +12,7 @@ import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
+import 'package:segno/session/new_loop_template.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
@@ -48,7 +49,7 @@ void main() {
       ..startEngine(
         const EngineConfig(
           sampleRate: 48000,
-          inputChannels: 1,
+          inputChannels: 2,
           outputChannels: 1,
           maxLoopFrames: 48000,
         ),
@@ -199,6 +200,64 @@ void main() {
         for (var o = 0; o < before[c].length; o++) {
           expect(after[c][o], before[c][o], reason: 'track $c layer $o');
         }
+      }
+    },
+  );
+
+  test(
+    'a template has each track record its inputs, and no other (SEG-280)',
+    () async {
+      // Track 1 records both inputs, which the template takes back to one.
+      expect(looper.setLaneCount(channel: 0, count: 2), EngineResult.ok);
+      engine.pump(frames: 0);
+      final live = session.liveSession(settings: settings(), chains: chains());
+      const template = NewLoopTemplate(
+        trackChains: {},
+        names: {},
+        trackInputs: {
+          0: [0],
+          2: [0, 1],
+          3: [1],
+        },
+      );
+      expect(newLoopTemplateInputsExist(looper, template), isTrue);
+      expect(
+        newLoopTemplateInputsExist(
+          looper,
+          const NewLoopTemplate(
+            trackChains: {},
+            names: {},
+            trackInputs: {
+              0: [2],
+            },
+          ),
+        ),
+        isFalse,
+      );
+
+      await looper.applySession(
+        rigForNewLoop(live, template: template),
+        clearPollInterval: poll,
+      );
+      engine.pump(frames: 0);
+
+      List<int> inputs(int channel) => [
+        for (final lane in engine.snapshot().tracks[channel].lanes.take(
+          looper.laneCount(channel),
+        ))
+          lane.inputChannel,
+      ];
+      expect(inputs(0), [0]);
+      expect(inputs(2), [0, 1]);
+      expect(inputs(3), [1]);
+
+      take(2, 0.5);
+      for (var lane = 0; lane < 2; lane++) {
+        expect(
+          engine.exportLayer(2, lane, 0).any((sample) => sample != 0),
+          isTrue,
+          reason: 'lane $lane',
+        );
       }
     },
   );

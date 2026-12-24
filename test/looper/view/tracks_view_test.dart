@@ -53,6 +53,7 @@ import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -2419,6 +2420,63 @@ void main() {
       await tester.pumpAndSettle();
       expect(control.state.mode, InteractionMode.mute);
     });
+  });
+
+  testWidgets('a keyboard Undo in Peel brings back the peeled layer, not the '
+      "selected track's own edit (SEG-157)", (tester) async {
+    seed(
+      const LooperState(
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 48000),
+          Track(
+            channel: 1,
+            state: TrackState.playing,
+            lengthFrames: 48000,
+            historySeq: 7,
+          ),
+        ],
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.peel);
+    await tester.pump();
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    }
+
+    when(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verifyNever(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    );
+    control.emit(
+      control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+    );
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verify(() => repository.undo(channel: 1, restoresClear: false)).called(1);
+
+    // Redo goes through the controls too, which see what it peels again.
+    when(() => repository.redo(channel: any(named: 'channel')))
+        .thenReturn(EngineResult.ok);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    verifyNever(() => bloc.add(const LooperRedoPressed(0)));
+    verify(() => repository.redo()).called(1);
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
@@ -5758,6 +5816,93 @@ void main() {
       expect(said.shown.every((n) => n.tone == NoticeTone.warning), isTrue);
       await tester.pump(const Duration(seconds: 6));
     });
+
+    for (final (name, size, message) in const [
+      ('a message', Size(1920, 1080), true),
+      ('a narrow window', Size(1280, 800), false),
+    ]) {
+      testWidgets('beside $name the recording warnings are one mark, clear '
+          'of the timer (SEG-145)', (tester) async {
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        const take = PerformanceRecorderArmed(
+          elapsed: Duration(seconds: 4),
+          overrun: false,
+        );
+        whenListen(performanceRecorder, states.stream, initialState: take);
+        seed(const LooperState(tracks: [Track()]));
+        if (!message) {
+          backing = stageBacking(
+            const BackingCubitState(
+              backing: BackingState(
+                loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              ),
+            ),
+          );
+        }
+        Future<void> settle() async {
+          for (var frame = 0; frame < 60; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+
+        await pump(tester, size: size);
+        if (message) {
+          notices.raise(
+            Notice(
+              id: 'lost',
+              tone: NoticeTone.critical,
+              title: (_) => 'Audio device lost, and a long explanation of it',
+            ),
+          );
+        }
+        await settle();
+        final timer = find.byKey(const Key('stage_rec_timer'));
+        final words = find.byType(StageNoticeMessage);
+        states.add(
+          const PerformanceRecorderArmed(
+            elapsed: Duration(seconds: 4),
+            overrun: true,
+            lowDiskWarning: true,
+          ),
+        );
+        await settle();
+        expect(find.semantics.byLabel('Low space, Dropouts'), findsOne);
+        expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
+        // No smaller than a message's own mark, with the band's gap between
+        // it and the timer.
+        final mark = tester.getRect(
+          find.descendant(
+            of: find.byType(StageRecWarnings),
+            matching: find.byType(StageGlyphView),
+          ),
+        );
+        final scale = StageTopBar.rowScale(size.width);
+        expect(mark.width, greaterThanOrEqualTo(30 * scale));
+        expect(
+          mark.left - tester.getRect(timer).right,
+          greaterThanOrEqualTo(StageBandStatus.gap * scale - 0.01),
+        );
+        if (message) {
+          // The timer gives up its word, so the message keeps its room.
+          expect(find.text('REC'), findsNothing);
+          expect(find.text('00:04'), findsOneWidget);
+        }
+        final messageBefore = tester.getRect(words);
+
+        if (message) {
+          notices.clear('lost');
+          // The message keeps its room while it fades.
+          for (var frame = 0; frame < 6; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(tester.getRect(words), messageBefore);
+          }
+          await settle();
+          expect(find.byKey(const Key('stage_rec_low_space')), findsOneWidget);
+          expect(find.byKey(const Key('stage_rec_dropouts')), findsOneWidget);
+        }
+      });
+    }
 
     testWidgets('a stop that fails and leaves the take recording says so '
         '(#1639)', (tester) async {

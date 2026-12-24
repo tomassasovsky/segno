@@ -356,6 +356,69 @@ void main() {
       expect(key('board_output_1').hitTestable(), findsNothing);
     });
 
+    testSound('an input the interface lacks is named where a track records '
+        'it, and can be switched off', (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(4)),
+      );
+      await tap(tester, find.byType(BoardSource));
+      final row = key('board_from_1');
+      expect(
+        find.descendant(of: row, matching: find.text('Not on this interface')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('board_from_0'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsNothing,
+      );
+      await tap(tester, row);
+      verify(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(4, 1, selected: false),
+        ),
+      ).called(1);
+    });
+
+    testSound('a recording from an input the interface lacks says so under '
+        "the input's name", (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(2)),
+      );
+      Finder source(String name) => find.ancestor(
+        of: find.text(name),
+        matching: find.byType(BoardSource),
+      );
+      final note = find.text('Not on this interface');
+      expect(
+        find.descendant(of: source('Vocal mic'), matching: note),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: source('Guitar'), matching: note),
+        findsNothing,
+      );
+    });
+
+    testSound('an output the interface lacks is named where a track plays '
+        'through it', (tester, sound) async {
+      await sound.pump(tester, rig: soundBoardRig(outputChannels: 2));
+      await tap(tester, key('board_outputs'));
+      expect(
+        find.descendant(
+          of: key('board_output_1'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testSound('the encoder turns the level, and one undo takes the turn '
         'back', (tester, sound) async {
       await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
