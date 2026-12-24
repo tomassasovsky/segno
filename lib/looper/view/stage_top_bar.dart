@@ -269,8 +269,9 @@ class _NarrowScale extends StatelessWidget {
 
 /// Under the session name in a foot mode: the mode, outlined in its colour,
 /// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
-/// tap goes back to Tracks, so a console with no pedal board plugged in can
-/// always leave.
+/// tap leaves the mode as the MODE pedal does, for the player's Record or Mute,
+/// and Mute for Record, so a console with no pedal board plugged in can always
+/// leave.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -287,7 +288,7 @@ class _FootModeChip extends StatelessWidget {
       key: const Key('stage_foot_mode'),
       semanticLabel: l10n.stageFootModeChipBack(label),
       borderRadius: 8,
-      onTap: () => context.read<ControlCubit>().setMode(InteractionMode.record),
+      onTap: context.read<ControlCubit>().exitMode,
       child: PressDim(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
