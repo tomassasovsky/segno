@@ -2738,9 +2738,17 @@ void main() {
           (TrackState.recording, ledRed),
           (TrackState.overdubbing, ledAmber),
           (TrackState.playing, ledGreen),
-          (TrackState.stopped, const PedalColours().of(PedalButton.track2)!),
+          (TrackState.stopped, ledGreen),
+          (TrackState.empty, const PedalColours().of(PedalButton.track2)!),
         ]) {
-          setEngine(_tracksWith([Track(state: state, lengthFrames: 48000)]));
+          setEngine(
+            _tracksWith([
+              Track(
+                state: state,
+                lengthFrames: state == TrackState.empty ? 0 : 48000,
+              ),
+            ]),
+          );
           await pumpEventQueue();
           expect(
             transport.lastFrame!.colorFor(PedalButton.track2),

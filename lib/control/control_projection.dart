@@ -296,7 +296,6 @@ PedalStateFrame projectFrame(
     overlay,
     leds,
     global: global,
-    performanceArmed: performanceArmed,
     physicalCustomStates: physicalCustomStates,
     tunerStates: tunerStates,
     sessionStates: sessionStates,
@@ -402,7 +401,6 @@ List<PedalLedState?> projectPedalLights(
   ControlState overlay,
   List<PedalTrackLed> trackLeds, {
   required GlobalColor global,
-  bool performanceArmed = false,
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
@@ -412,13 +410,14 @@ List<PedalLedState?> projectPedalLights(
   Set<PedalButton> clearFilling = const {},
 }) {
   final mode = overlay.mode;
-  // Rec/Play reports the loop whatever lit it: a take, a playing loop, or
-  // nothing running.
-  PedalLedState loopState() => switch (global) {
+  // Rec/Play reports the loop: a take, or a loop there is to play, which
+  // keeps its green while stopped or muted. Dark with nothing recorded.
+  PedalLedState? loopState() => switch (global) {
     GlobalColor.red => PedalLedState.recording,
     GlobalColor.amber => PedalLedState.overdubbing,
     GlobalColor.green => PedalLedState.playing,
-    GlobalColor.blue || GlobalColor.off => PedalLedState.idle,
+    GlobalColor.blue ||
+    GlobalColor.off => looper.hasContent ? PedalLedState.playing : null,
   };
   PedalLedState? trackState(PedalButton button) {
     final channel =
@@ -458,11 +457,10 @@ List<PedalLedState?> projectPedalLights(
     };
   }
 
-  // Record / Play shows a running loop wherever Custom puts it, as in Tracks.
+  // Record / Play shows the loop wherever Custom puts it, as in Tracks.
   PedalLedState customState(PedalButton button, ControlGesturePair pair) {
-    if (pair.press == const CommandAction(ControlCommand.recordPlay) &&
-        loopState() != PedalLedState.idle) {
-      return loopState();
+    if (pair.press == const CommandAction(ControlCommand.recordPlay)) {
+      if (loopState() case final loop?) return loop;
     }
     return pair.isUsualFor(button) ? PedalLedState.usual : PedalLedState.lit;
   }
@@ -534,8 +532,7 @@ List<PedalLedState?> projectPedalLights(
     PedalButton.track2 ||
     PedalButton.track3 ||
     PedalButton.track4 => trackState(button),
-    PedalButton.recPlay =>
-      global != GlobalColor.off || performanceArmed ? loopState() : null,
+    PedalButton.recPlay => loopState(),
     PedalButton.undo || PedalButton.stop || PedalButton.clear => null,
   };
 

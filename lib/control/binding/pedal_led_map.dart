@@ -12,7 +12,8 @@ enum PedalLedState {
   /// Summing into an existing loop.
   overdubbing,
 
-  /// A loop is playing, or in Mute mode armed to play.
+  /// A loop is playing, or in Mute mode armed to play. On Rec/Play, also a
+  /// loop that is stopped or muted.
   playing,
 
   /// The selected track (Record cursor, Multiply/Divide target, Mixer
@@ -36,10 +37,6 @@ enum PedalLedState {
 
   /// Tuner mode: the tuned input is muted.
   muted,
-
-  /// Rec/Play lit with no loop running (performance recording armed, or a
-  /// bound FX target engaged).
-  idle,
 
   /// MODE: the mode it is in. MODE is always lit.
   current,
