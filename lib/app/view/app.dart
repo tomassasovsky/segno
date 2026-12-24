@@ -58,6 +58,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
@@ -626,6 +627,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.settings),
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
+        RepositoryProvider.value(value: _runtime.sessionSettings),
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
@@ -734,6 +736,14 @@ class _AppState extends State<App> {
           BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
+          // The Library's Use as backing, which goes on when it closes.
+          BlocProvider(
+            create: (context) => LibraryBackingCubit(
+              player: _runtime.backingPlayer,
+              sessions: context.read<SessionRepository>(),
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
           // The edit panel over the stage (SEG-233): opened from the stage,
@@ -1048,6 +1058,9 @@ class _AppViewState extends State<_AppView> {
   /// A build landed staged and the player has not been told yet.
   bool _updateReadyWaiting = false;
 
+  /// Whether a USB update's failure still has to be said.
+  bool _usbUpdateFailedWaiting = false;
+
   /// What the charger offered in the last contract reported, in watts.
   double? _chargerWatts;
 
@@ -1114,7 +1127,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
-    segnoRouteStack.removeListener(_sayUpdateReady);
+    segnoRouteStack.removeListener(_sayWaiting);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1122,7 +1135,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
-    segnoRouteStack.addListener(_sayUpdateReady);
+    segnoRouteStack.addListener(_sayWaiting);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1649,6 +1662,43 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
+  /// Says what waited for the message bar.
+  void _sayWaiting() {
+    _sayUsbUpdateFailed();
+    _sayUpdateReady();
+  }
+
+  /// A USB update failed after the player left it: said once, with Install
+  /// from USB, which has the reason. It waits as [_sayUpdateReady] does, and
+  /// opening Updates or Install from USB, which both show it, settles it.
+  void _sayUsbUpdateFailed() {
+    if (isSegnoUpdatesSettingsOpen || isSegnoUsbUpdateOpen) {
+      _usbUpdateFailedWaiting = false;
+      _notices.clear(AppNoticeId.usbUpdateFailed);
+    }
+    if (!_usbUpdateFailedWaiting) return;
+    if (segnoRouteStack.coversMessageBar) return;
+    if (_notices.state.message?.notice.explains ?? false) return;
+    _usbUpdateFailedWaiting = false;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.usbUpdateFailed,
+        tone: NoticeTone.warning,
+        explains: true,
+        icon: NoticeIcon.usb,
+        title: (l10n) => l10n.usbUpdateFailedTitle,
+        action: NoticeAction(
+          id: AppNoticeId.usbUpdateFailedOpen,
+          label: (l10n) => l10n.setupInstallFromUsb,
+          onPressed: () {
+            _notices.clear(AppNoticeId.usbUpdateFailed);
+            unawaited(openUsbUpdate());
+          },
+        ),
+      ),
+    );
+  }
+
   /// The second screen's window failed to open. The Displays page holds the
   /// standing state with its Try again; this says it when it happens.
   void _showWaveformWindowFailed() {
@@ -2108,7 +2158,7 @@ class _AppViewState extends State<_AppView> {
         BlocListener<NoticesCubit, NoticesState>(
           listenWhen: (previous, current) =>
               previous.message != null && current.message == null,
-          listener: (_, _) => _sayUpdateReady(),
+          listener: (_, _) => _sayWaiting(),
         ),
         // A build that lands staged is said. One an earlier run staged, which
         // the check finds, is said unless its version was put off.
@@ -2122,6 +2172,16 @@ class _AppViewState extends State<_AppView> {
             _notices.clear(AppNoticeId.updateReady);
             _updateReadyWaiting = true;
             _sayUpdateReady();
+          },
+        ),
+        BlocListener<UsbUpdateCubit, UsbUpdateState>(
+          listenWhen: (previous, current) =>
+              (previous.phase == UsbUpdatePhase.failed) !=
+              (current.phase == UsbUpdatePhase.failed),
+          listener: (_, state) {
+            _notices.clear(AppNoticeId.usbUpdateFailed);
+            _usbUpdateFailedWaiting = state.phase == UsbUpdatePhase.failed;
+            _sayUsbUpdateFailed();
           },
         ),
       ],

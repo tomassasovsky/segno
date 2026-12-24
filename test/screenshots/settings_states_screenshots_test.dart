@@ -47,6 +47,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
+import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -70,6 +72,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
+
+class _MockUsbUpdateCubit extends MockCubit<UsbUpdateState>
+    implements UsbUpdateCubit;
 
 class _MockStorage extends Mock implements StorageRepository;
 
@@ -693,6 +698,7 @@ void main() {
     WidgetTester tester, {
     required Widget page,
     WifiRepository? wifi,
+    UsbUpdateState usbUpdate = const UsbUpdateState(),
     ({
       WaveformWindowCubit waveform,
       HighContrastCubit contrast,
@@ -731,6 +737,12 @@ void main() {
       ),
     );
     addTearDown(() => unawaited(tuner.close()));
+    final usb = _MockUsbUpdateCubit();
+    whenListen(
+      usb,
+      const Stream<UsbUpdateState>.empty(),
+      initialState: usbUpdate,
+    );
     final storage = _MockStorage();
     when(() => storage.current).thenReturn(const [
       RemovableVolume(
@@ -797,6 +809,7 @@ void main() {
                 BlocProvider<PerformanceRecorderCubit>.value(value: s.recorder),
                 BlocProvider.value(value: s.pedal),
                 BlocProvider.value(value: s.update),
+                BlocProvider<UsbUpdateCubit>.value(value: usb),
                 BlocProvider.value(value: s.brightness),
                 BlocProvider.value(value: s.idle),
               ],
@@ -1215,6 +1228,7 @@ void main() {
     Widget page, {
     ConsoleFactsClient? client,
     UpdateState? updateState,
+    UsbUpdateState usbUpdate = const UsbUpdateState(),
     Stream<UpdateState> updateStates = const Stream.empty(),
   }) async {
     await size(tester);
@@ -1231,7 +1245,13 @@ void main() {
       updateState: updateState,
       updateStates: updateStates,
     );
-    await pumpPage(tester, page: page, control: rig, system: system);
+    await pumpPage(
+      tester,
+      page: page,
+      control: rig,
+      system: system,
+      usbUpdate: usbUpdate,
+    );
     await tester.pumpAndSettle();
     return system.facts;
   }
@@ -1362,6 +1382,39 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  for (final (phase, name) in [
+    (UsbUpdatePhase.copying, 'copying'),
+    (UsbUpdatePhase.waiting, 'waiting'),
+    (UsbUpdatePhase.installing, 'installing'),
+    (UsbUpdatePhase.failed, 'failed'),
+  ]) {
+    testWidgets('Updates page, a USB run $name', (tester) async {
+      await pumpSystem(
+        tester,
+        const UpdatesSettingsPage(),
+        updateState: _consoleBuild.copyWith(
+          phase: UpdatePhase.upToDate,
+          usbInstalling: phase != UsbUpdatePhase.failed,
+        ),
+        usbUpdate: UsbUpdateState(
+          phase: phase,
+          chosen: UsbUpdatePackage(
+            generation: 1,
+            path: '/media/1/segno-0.1.1.raucb',
+            sizeBytes: 412000000,
+            version: Version.parse('0.1.1'),
+          ),
+          progress: 0.42,
+          error: phase == UsbUpdatePhase.failed ? UsbUpdateError.removed : null,
+        ),
+      );
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/settings_updates_usb_$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Updates page, staged from a USB drive', (tester) async {
     await pumpSystem(
       tester,
@@ -1379,21 +1432,6 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_updates_staged_usb.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  testWidgets('Updates page, while a USB package copies', (tester) async {
-    await pumpSystem(
-      tester,
-      const UpdatesSettingsPage(),
-      updateState: _consoleBuild.copyWith(
-        phase: UpdatePhase.upToDate,
-        usbInstalling: true,
-      ),
-    );
-    await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/settings_updates_usb_running.png'),
     );
   }, skip: !rendersScreenshots);
 

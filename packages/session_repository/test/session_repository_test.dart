@@ -12,6 +12,7 @@ import 'package:segno_engine/segno_engine.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         TempoSource,
@@ -842,6 +843,10 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {1: PitchMode.unchanged},
+          trackMonitorThrough: {
+            0: MonitorThrough.armed,
+            1: MonitorThrough.recording,
+          },
         ),
       );
       final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
@@ -853,6 +858,10 @@ void main() {
       expect(session.trackFollowTempoOverrides, {0: true});
       expect(session.defaultPitchMode, PitchMode.followsSpeed);
       expect(session.trackPitchModeOverrides, {1: PitchMode.unchanged});
+      expect(session.trackMonitorThrough, {
+        0: MonitorThrough.armed,
+        1: MonitorThrough.recording,
+      });
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {
@@ -1133,6 +1142,7 @@ void main() {
             channels: bad.length == 4 ? 1 : 2,
           ),
         );
+        dropIdentities(dir);
 
         await expectLater(
           repoFor(FakeSessionEngine()).read(dir),
@@ -1318,6 +1328,7 @@ void main() {
       await File(layerPath(dir)!).writeAsBytes(
         WavCodec.encodeFloat32(samples: half, sampleRate: 48000, channels: 1),
       );
+      dropIdentities(dir);
       await expectLater(
         repoFor(FakeSessionEngine()).read(dir),
         throwsA(
@@ -1980,13 +1991,25 @@ void main() {
     layer.writeAsBytesSync(layer.readAsBytesSync().sublist(0, 50));
     await expectLater(
       repoFor(engine).open(dir),
-      throwsA(isA<SessionCorruptLayers>()),
+      throwsA(
+        isA<SessionAudioDamaged>().having(
+          (e) => e.recordings,
+          'recordings',
+          hasLength(1),
+        ),
+      ),
     );
 
     layer.deleteSync();
     await expectLater(
       repoFor(engine).open(dir),
-      throwsA(isA<SessionCorruptLayers>()),
+      throwsA(
+        isA<SessionAudioDamaged>().having(
+          (e) => e.recordings,
+          'recordings',
+          hasLength(1),
+        ),
+      ),
     );
   });
 

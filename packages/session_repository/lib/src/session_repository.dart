@@ -19,6 +19,7 @@ import 'package:segno_engine/segno_engine.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         TempoSource,
@@ -28,15 +29,18 @@ import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
+import 'package:session_repository/src/models/session_audio_repair.dart';
 import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
+import 'package:session_repository/src/session_audio_files.dart';
 import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
 import 'package:session_repository/src/session_id.dart';
 import 'package:session_repository/src/session_migration.dart';
 import 'package:session_repository/src/session_name.dart';
+import 'package:session_repository/src/session_without_audio.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 /// The decoded contents of a `.segno` session bundle: the manifest plus each
@@ -55,6 +59,10 @@ typedef SessionBundle = ({
 /// manifest was written by an older schema, the in-memory conversion that
 /// [SessionRepository.commitConversion] writes back once the load succeeds.
 typedef OpenedSession = ({SessionBundle bundle, SessionConversion? conversion});
+
+/// What [SessionRepository.copyWithoutAudio] made: the new session, and what
+/// changed when the one it was made from had an older schema.
+typedef SessionCopy = ({SessionId id, SessionConversion? conversion});
 
 /// The effect-chain data a [SessionRepository.save] persists that the engine
 /// snapshot alone cannot supply: every FX stage's chains — Input
@@ -207,6 +215,7 @@ class SessionSettings {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.instruments = const SessionInstruments(),
     this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
@@ -280,6 +289,7 @@ class SessionSettings {
       trackPitchModeOverrides = Map.unmodifiable(
         source.trackPitchModeOverrides,
       ),
+      trackMonitorThrough = Map.unmodifiable(source.trackMonitorThrough),
       instruments = _detachedInstruments(source.instruments),
       trackNames = Map.unmodifiable(source.trackNames);
 
@@ -394,6 +404,10 @@ class SessionSettings {
 
   /// Explicit Pitch choices for any track.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (SEG-125);
+  /// a track absent here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// The output setup (slice 3b), persisted session-level.
   final SessionOutputSetup outputSetup;
@@ -1148,20 +1162,56 @@ class SessionRepository {
   }
 
   /// Copies the bundle [source] to the reserved directory [target] under what
-  /// [name] answers once the audio is copied, holding a `sessionWrite` guard
-  /// on each of [guarding] meanwhile, or only from the manifest on when
-  /// [guardAudio] is false. Throws [FileSystemException] when [source] is
-  /// replaced while it copies: the copy would mix two versions.
-  ///
-  /// Staged as a save is, the manifest last. A power cut leaves a stage the
-  /// next catalog read removes: [source] holds everything in it. A failure
-  /// removes the stage and [target], which are this copy's own.
+  /// [name] answers once the audio is copied ([_stageCopy]). Throws
+  /// [FileSystemException] when [source] is replaced while it copies: the
+  /// copy would mix two versions.
   Future<void> _copyBundle(
     String source,
     Directory target, {
     required List<String> guarding,
     required String purpose,
     required Future<String> Function() name,
+    bool guardAudio = true,
+  }) {
+    final manifest = File('$source/${Session.manifestName}');
+    return _stageCopy(
+      target,
+      guarding: guarding,
+      guardAudio: guardAudio,
+      purpose: purpose,
+      fill: (stage) async {
+        final before = manifest.readAsStringSync();
+        await _copyDir(
+          Directory(source),
+          stage,
+          skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
+        );
+        if (manifest.readAsStringSync() != before) {
+          throw FileSystemException('session changed while it copied', source);
+        }
+      },
+      finish: (stage) async => _writeManifestNamed(
+        from: manifest.path,
+        to: '${stage.path}/${Session.manifestName}',
+        name: await name(),
+      ),
+    );
+  }
+
+  /// Puts the bundle that [fill] writes at the reserved directory [target],
+  /// holding a `sessionWrite` guard on each of [guarding] meanwhile, or only
+  /// from [finish] on when [guardAudio] is false.
+  ///
+  /// Staged as a save is, the manifest written last, by [finish] when there is
+  /// one. A power cut leaves a stage the next catalog read removes: what it
+  /// was copied from holds everything in it. A failure removes the stage and
+  /// [target], which are this copy's own.
+  Future<void> _stageCopy(
+    Directory target, {
+    required List<String> guarding,
+    required String purpose,
+    required Future<void> Function(Directory stage) fill,
+    Future<void> Function(Directory stage)? finish,
     bool guardAudio = true,
   }) async {
     final stage = Directory('${target.path}$_copySuffix');
@@ -1181,22 +1231,9 @@ class SessionRepository {
     _staging.add(stage.path);
     try {
       if (guardAudio) guard();
-      final manifest = File('$source/${Session.manifestName}');
-      final before = manifest.readAsStringSync();
-      await _copyDir(
-        Directory(source),
-        stage,
-        skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
-      );
-      if (manifest.readAsStringSync() != before) {
-        throw FileSystemException('session changed while it copied', source);
-      }
+      await fill(stage);
       if (!guardAudio) guard();
-      _writeManifestNamed(
-        from: manifest.path,
-        to: '${stage.path}/${Session.manifestName}',
-        name: await name(),
-      );
+      await finish?.call(stage);
       debugOnDuplicateWrite?.call('${stage.path}/${Session.manifestName}');
       _syncDirectory(stage.path, _directorySync);
       _publish(stage, target);
@@ -1216,7 +1253,8 @@ class SessionRepository {
   /// manifest last (#1178 Part 8: what `Back up to USB` copies). That is the
   /// manifest, every layer and the mixdown, and whatever else the bundle
   /// keeps (a foreign file a save carried, an older schema's original
-  /// manifest or folder), so a backup restores to the same bundle. A
+  /// manifest or folder), so a backup restores to the same bundle. A damaged
+  /// file a repair set aside stays behind: it may not even be readable. A
   /// manifest still being written (`session.json.tmp`) is left out. Throws
   /// [StateError] when there is no bundle [id].
   Future<List<String>> bundleFiles(SessionId id) async {
@@ -1231,13 +1269,378 @@ class SessionRepository {
   static List<String> _bundleFilesAt(String path) =>
       [
           for (final entity in Directory(path).listSync(recursive: true))
-            if (entity is File) entity.path.substring(path.length + 1),
+            if (entity is File && !_damagedPattern.hasMatch(entity.path))
+              entity.path.substring(path.length + 1),
         ]
         ..removeWhere(
           (f) =>
               f == Session.manifestName || f == '${Session.manifestName}.tmp',
         )
         ..sort();
+
+  /// The intact copies of [recording] in the sessions on Internal and in the
+  /// backups under each of [backups] (a drive's `Segno/Sessions/`), one per
+  /// session, Internal first. Each is the recording exactly: a file is taken
+  /// by its samples, rate and length, whatever it is called, and one that
+  /// only shares its name is left out. None for a recording with no identity.
+  ///
+  /// The search ends with what it has once [stopped] says so, asked between
+  /// files.
+  Future<List<AudioCopy>> findCopies(
+    AudioToRepair recording, {
+    List<String> backups = const [],
+    bool Function()? stopped,
+  }) async {
+    final identity = recording.identity;
+    if (identity == null) return const [];
+    final root = await _rootPath();
+    final found = await copiesOf(_storageIo, identity, [
+      root,
+      ...backups,
+    ], stopped: stopped ?? () => false);
+    return [
+      for (final copy in found)
+        AudioCopy(
+          path: copy.path,
+          sessionName: _isBundle(copy.bundle)
+              ? _summaryOf(Directory(copy.bundle), folder: null).name
+              : null,
+          onDrive: copy.root != root,
+        ),
+    ];
+  }
+
+  /// Puts an intact copy of each recording in [copies] where the session [id]
+  /// looks for it. Its manifest names those files already, so it is not
+  /// written.
+  ///
+  /// Every copy is made, flushed and checked again before the first takes its
+  /// name; a failure up to there (a drive that left, a copy that changed, a
+  /// full disk) changes nothing, and one after it is undone. A damaged file is
+  /// never overwritten: it steps aside as `<name>.damaged` in the bundle's own
+  /// directory, where saves carry it over. A file that is whole already is
+  /// left alone.
+  ///
+  /// A copy is not begun once [stopped] says so of it (its drive is being
+  /// ejected).
+  ///
+  /// Throws [SessionCopyLost] naming the recording whose copy is no longer
+  /// intact or cannot be read, a [FileSystemException] when Internal cannot be
+  /// written, a [StateError] for a file name no save writes, and
+  /// [GuardRefused] when the guard table forbids the write.
+  Future<void> repairAudio(
+    SessionId id,
+    Map<AudioToRepair, AudioCopy> copies, {
+    bool Function(AudioCopy copy)? stopped,
+  }) async {
+    _requireId(id);
+    final path = _locate(await _rootPath(), id);
+    if (path == null) throw StateError('no session with id "$id"');
+    for (final file in copies.keys.expand((recording) => recording.files)) {
+      // The names come from the manifest, which can be anyone's: one that is
+      // not a layer's could reach another session.
+      if (!_audioFilePattern.hasMatch(file) &&
+          !_layerFilePattern.hasMatch(file)) {
+        throw StateError('"$file" is not the name of a recording');
+      }
+    }
+    final guard = _guards.enter(
+      GuardKind.sessionWrite,
+      GuardScope.internal(item: path),
+      purpose: writePurpose,
+    );
+    final ready = <(File, String)>[];
+    try {
+      Directory('$path/$audioFolder').createSync();
+      for (final MapEntry(key: recording, value: copy) in copies.entries) {
+        final identity = recording.identity!;
+        for (final file in recording.files) {
+          if (await holdsAudio(_storageIo, '$path/$file', identity)) continue;
+          final part = File('$path/$audioFolder/.${ready.length}.part');
+          ready.add((part, '$path/$file'));
+          await _takeCopy(recording, copy, part.path, stopped);
+        }
+      }
+      _putInPlace(ready, path);
+    } finally {
+      for (final (part, _) in ready) {
+        if (part.existsSync()) part.deleteSync();
+      }
+      guard.release();
+    }
+  }
+
+  /// What the session [id] would play without the recordings in [lost], or
+  /// null when no track would play anything. Reads its manifest and nothing
+  /// else.
+  Future<SessionWithoutAudio?> withoutAudio(
+    SessionId id,
+    List<AudioToRepair> lost,
+  ) async {
+    _requireId(id);
+    final path = _locate(await _rootPath(), id);
+    if (path == null) throw StateError('no session with id "$id"');
+    final session = decodeSessionManifest(
+      await File('$path/${Session.manifestName}').readAsString(),
+    ).session;
+    final files = {for (final recording in lost) ...recording.files};
+    final empty = <int>[];
+    final less = <int>[];
+    for (final track in session.tracks) {
+      final left = TrackWithoutAudio.of(track, files);
+      if (left == null) empty.add(track.channel);
+      if (left?.playsLess ?? false) less.add(track.channel);
+    }
+    return empty.length == session.tracks.length
+        ? null
+        : SessionWithoutAudio(empty: empty..sort(), less: less..sort());
+  }
+
+  /// Copies the session [id] to a new one beside it without the
+  /// [recordings] that have no copy in [copies]. The new
+  /// session holds only what it can play ([TrackWithoutAudio]), with the audio
+  /// in [copies] where [id] has none, and takes the first free
+  /// `<name> (n)`.
+  ///
+  /// Nothing of the session [id] is written, moved or removed, a damaged file
+  /// included, and the new one shares no file with it. A power cut or a
+  /// failure leaves no new session. The mixdown is left out, as it holds what
+  /// is lost; the first save writes one. A session of an older schema is
+  /// converted with [liveSettings], as [open] does.
+  ///
+  /// A copy is not begun once [stopped] says so of it (its drive is being
+  /// ejected).
+  ///
+  /// Throws [SessionCopyLost] naming the recording whose copy is no longer
+  /// intact or cannot be read, a [FileSystemException] when Internal cannot be
+  /// written, a [StateError] when nothing is left to play or a file name could
+  /// reach outside the session, and [GuardRefused] when the guard table
+  /// forbids the write.
+  Future<SessionCopy> copyWithoutAudio(
+    SessionId id, {
+    required List<AudioToRepair> recordings,
+    Map<AudioToRepair, AudioCopy> copies = const {},
+    FutureOr<SessionSettings> Function()? liveSettings,
+    bool Function(AudioCopy copy)? stopped,
+  }) async {
+    _requireId(id);
+    final root = await _rootPath();
+    final source = _locate(root, id);
+    if (source == null) throw StateError('no session with id "$id"');
+    final parent = Directory(source).parent.path;
+    final copyId = _reserveId(root, parent: parent);
+    final target = Directory('$parent/$copyId');
+    SessionConversion? converted;
+    await _stageCopy(
+      target,
+      guarding: [source, target.path],
+      purpose: writePurpose,
+      fill: (stage) async {
+        final (:session, :conversion) = await _decode(
+          await File('$source/${Session.manifestName}').readAsString(),
+          liveSettings,
+        );
+        converted = conversion;
+        final found = {
+          for (final recording in recordings)
+            if (copies.containsKey(recording))
+              for (final file in recording.files) file: recording,
+        };
+        final lost = {
+          for (final recording in recordings)
+            if (!copies.containsKey(recording)) ...recording.files,
+        };
+        Directory('${stage.path}/$audioFolder').createSync(recursive: true);
+        final renamed = <String, String>{};
+        final tracks = <SessionTrack>[];
+        for (final track in session.tracks) {
+          final left = TrackWithoutAudio.of(track, lost);
+          if (left == null) continue;
+          tracks.add(
+            await _trackWithout(
+              left,
+              lost,
+              renamed: renamed,
+              source: source,
+              stage: stage.path,
+              sampleRate: session.sampleRate,
+            ),
+          );
+        }
+        if (tracks.isEmpty) throw StateError('nothing is left to play');
+        final files = {
+          for (final track in tracks)
+            for (final lane in track.lanes)
+              for (final layer in lane.layers) ...[layer.file, ?layer.heard],
+        };
+        for (final written in files) {
+          final file = renamed[written] ?? written;
+          // The names come from the manifest, which can be anyone's.
+          if (!_audioFilePattern.hasMatch(file) &&
+              !_plainWavPattern.hasMatch(file)) {
+            throw StateError('"$file" is not the name of a recording');
+          }
+          final path = '${stage.path}/$written';
+          // A silent lane's, written already.
+          if (File(path).existsSync()) continue;
+          if (found[file] case final recording?) {
+            await _takeCopy(recording, copies[recording]!, path, stopped);
+          } else {
+            await File('$source/$file').copy(path);
+            await _flushFile(_storageIo, path);
+          }
+          debugOnDuplicateWrite?.call(path);
+        }
+        _syncDirectory('${stage.path}/$audioFolder', _directorySync);
+        final name = await _freeRestoredName(_displayName(session.name, id));
+        File('${stage.path}/${Session.manifestName}').writeAsStringSync(
+          const JsonEncoder.withIndent('  ')
+              .convert(session.withTracks(tracks, name: name).toJson()),
+          flush: true,
+        );
+      },
+    );
+    return (id: copyId, conversion: converted);
+  }
+
+  /// The track [left] describes, for a bundle being written at [stage]: its
+  /// own files less those [lost], and silence, written here, for its silent
+  /// lanes. A lost heard image is left out: the lane then plays its clean take
+  /// through its effects. A file with a name of its own (schemas 1 and 2) is
+  /// named by its place, as a save knows a recording to replace, and its old
+  /// name goes in [renamed].
+  Future<SessionTrack> _trackWithout(
+    TrackWithoutAudio left,
+    Set<String> lost, {
+    required Map<String, String> renamed,
+    required String source,
+    required String stage,
+    required int sampleRate,
+  }) async {
+    final track = left.track;
+    final playing = track.lanes.firstWhere(
+      (l) => !left.silent.contains(l.lane),
+    );
+    final end = left.first + left.history.imageCount;
+    final lanes = <SessionLane>[];
+    for (final lane in track.lanes) {
+      final layers = <SessionLayer>[];
+      for (var image = left.first; image < end; image++) {
+        var layer = lane.layers[image];
+        if (!_audioFilePattern.hasMatch(layer.file) &&
+            !_layerFilePattern.hasMatch(layer.file)) {
+          final file = 'track${track.channel}_lane${lane.lane}_L$image.wav';
+          renamed[file] = layer.file;
+          layer = SessionLayer(
+            file: file,
+            identity: layer.identity,
+            heard: layer.heard,
+            heardIdentity: layer.heardIdentity,
+          );
+        }
+        if (left.silent.contains(lane.lane)) {
+          // As long as the lane beside it: the lanes loop together.
+          final beside = playing.layers[image];
+          final frames =
+              beside.identity?.frames ??
+              (File('$source/${beside.file}').lengthSync() -
+                      WavCodec.headerBytes) ~/
+                  4;
+          layers.add(await _writeSilence(stage, frames, sampleRate));
+        } else if (lost.contains(layer.heard)) {
+          layers.add(SessionLayer(file: layer.file, identity: layer.identity));
+        } else {
+          layers.add(layer);
+        }
+      }
+      lanes.add(lane.withLayers(layers, history: left.history));
+    }
+    return track.withLanes(lanes);
+  }
+
+  /// Writes [frames] of silence into the bundle at [path], once.
+  Future<SessionLayer> _writeSilence(
+    String path,
+    int frames,
+    int sampleRate,
+  ) async {
+    final samples = Float32List(frames);
+    final digest = await _storageIo.digestBytesInSteps(
+      Uint8List.sublistView(samples),
+    );
+    final identity = SessionAudioIdentity(
+      audioId: 'sha256:$digest',
+      frames: frames,
+      sampleRate: sampleRate,
+      channels: 1,
+    );
+    final file = _audioFileOf(identity);
+    if (!File('$path/$file').existsSync()) {
+      await _writeWav('$path/$file', samples, sampleRate, channels: 1);
+    }
+    return SessionLayer(file: file, identity: identity);
+  }
+
+  /// Writes [copy], an intact copy of [recording], to the new file [path],
+  /// flushed to the device and checked again. Throws [SessionCopyLost] when
+  /// [stopped] says it must not begin, when it cannot be read, and when it is
+  /// not the recording any more.
+  Future<void> _takeCopy(
+    AudioToRepair recording,
+    AudioCopy copy,
+    String path,
+    bool Function(AudioCopy copy)? stopped,
+  ) async {
+    final identity = recording.identity!;
+    if (stopped?.call(copy) ?? false) throw SessionCopyLost(recording);
+    try {
+      await File(copy.path).copy(path);
+    } on FileSystemException {
+      // A copy that cannot be read is the copy's loss; anything else is
+      // Internal's.
+      if (await holdsAudio(_storageIo, copy.path, identity)) rethrow;
+      throw SessionCopyLost(recording);
+    }
+    await _flushFile(_storageIo, path);
+    if (!await holdsAudio(_storageIo, path, identity)) {
+      throw SessionCopyLost(recording);
+    }
+  }
+
+  /// Renames each part in [ready] to its target in the bundle [path], with
+  /// what is there set aside first. A failure puts everything back.
+  void _putInPlace(List<(File, String)> ready, String path) {
+    final renamed = <(String, String)>[];
+    void rename(String from, String to) {
+      debugOnRepairRename?.call(to);
+      File(from).renameSync(to);
+      renamed.add((from, to));
+    }
+
+    try {
+      for (final (part, target) in ready) {
+        if (File(target).existsSync()) {
+          rename(target, _damagedName('$path/${_basename(target)}'));
+        }
+        rename(part.path, target);
+      }
+      _syncDirectory('$path/$audioFolder', _directorySync);
+      _syncDirectory(path, _directorySync);
+    } on Object {
+      for (final (from, to) in renamed.reversed) {
+        File(to).renameSync(from);
+      }
+      rethrow;
+    }
+  }
+
+  static String _damagedName(String path) {
+    var name = '$path.damaged';
+    for (var n = 2; File(name).existsSync(); n++) {
+      name = '$path.damaged-$n';
+    }
+    return name;
+  }
 
   /// The backups under [root] (a drive's `Segno/Sessions/`), newest save
   /// first, each read as leniently as the catalog reads its own: a backup
@@ -1334,6 +1737,11 @@ class SessionRepository {
   @visibleForTesting
   static void Function(String path)? debugOnDuplicateWrite;
 
+  /// Called before each rename of a [repairAudio] with the new name, so a
+  /// test can fail one.
+  @visibleForTesting
+  static void Function(String path)? debugOnRepairRename;
+
   /// Recursively copies [src] to [dst] (files + nested folders), leaving out
   /// the top-level entries named in [skip], and makes each file and folder
   /// it wrote durable. The bytes are copied and flushed off the UI isolate,
@@ -1347,7 +1755,8 @@ class SessionRepository {
     dst.createSync(recursive: true);
     for (final entity in src.listSync()) {
       final name = _basename(entity.path);
-      if (skip.contains(name)) continue;
+      // A damaged file a repair set aside may not even be readable.
+      if (skip.contains(name) || _damagedPattern.hasMatch(name)) continue;
       if (entity is Directory) {
         await _copyDir(entity, Directory('${dst.path}/$name'));
       } else if (entity is File) {
@@ -2061,7 +2470,7 @@ class SessionRepository {
       // By place, in a bundle saved before its audio was named by content.
       for (final name in [file, image.place]) {
         final kept = '${previous!.path}/$name';
-        if (await _holds(kept, image.identity) &&
+        if (await holdsAudio(_storageIo, kept, image.identity) &&
             _storageIo.linkFile(kept, '$path/$file')) {
           images.remove(file);
           break;
@@ -2146,47 +2555,6 @@ class SessionRepository {
     debugOnSaveWrite?.call(path);
   }
 
-  /// Whether the file at [path] is exactly the WAV a save writes for
-  /// [identity]: its size, its header and the digest of its samples.
-  Future<bool> _holds(String path, SessionAudioIdentity identity) async {
-    final dataBytes = _dataBytesOf(identity);
-    final file = File(path);
-    if (!file.existsSync() ||
-        file.lengthSync() != WavCodec.headerBytes + dataBytes) {
-      return false;
-    }
-    final header = WavCodec.float32Header(
-      dataBytes: dataBytes,
-      sampleRate: identity.sampleRate,
-      channels: identity.channels,
-    );
-    final List<int> stored;
-    try {
-      final opened = file.openSync();
-      try {
-        stored = opened.readSync(header.length);
-      } finally {
-        opened.closeSync();
-      }
-    } on FileSystemException {
-      return false;
-    }
-    for (var i = 0; i < header.length; i++) {
-      if (stored[i] != header[i]) return false;
-    }
-    final digest = await _digestPayload(_storageIo, path);
-    return digest is FileDigested &&
-        'sha256:${digest.sha256}' == identity.audioId;
-  }
-
-  static int _dataBytesOf(SessionAudioIdentity identity) =>
-      identity.frames * identity.channels * 4;
-
-  /// The digest of the samples of the WAV at [path], read off the UI isolate.
-  /// Static, so the isolate's closure captures nothing else.
-  static Future<FileDigest> _digestPayload(StorageIo io, String path) =>
-      Isolate.run(() => io.digestFile(path, offset: WavCodec.headerBytes));
-
   /// Copies into the staged bundle [to] every file of the previous bundle
   /// [from] that a save does not write itself, so a file this build does not
   /// know is kept through a re-save.
@@ -2205,6 +2573,11 @@ class SessionRepository {
           name == mixdownName ||
           _layerFilePattern.hasMatch(name) ||
           _backupManifestPattern.hasMatch(name)) {
+        continue;
+      }
+      if (_damagedPattern.hasMatch(name)) {
+        // As large as a recording, and maybe unreadable: it is never copied.
+        _storageIo.linkFile(entity.path, '${to.path}/$name');
         continue;
       }
       entity.copySync('${to.path}/$name');
@@ -2535,7 +2908,7 @@ class SessionRepository {
         identity != null &&
         File('${stage.path}/$file').existsSync() &&
         File('${stage.path}/$file').lengthSync() ==
-            WavCodec.headerBytes + _dataBytesOf(identity);
+            WavCodec.headerBytes + dataBytesOf(identity);
     try {
       final session = decodeSessionManifest(
         File('${stage.path}/${Session.manifestName}').readAsStringSync(),
@@ -2655,6 +3028,12 @@ class SessionRepository {
     r'^track\d+_lane\d+_L\d+(_heard)?\.wav$',
   );
 
+  /// A damaged file a repair set aside ([repairAudio]).
+  static final RegExp _damagedPattern = RegExp(r'\.wav\.damaged(-\d+)?$');
+
+  /// A WAV in the bundle's own directory, whatever an older schema called it.
+  static final RegExp _plainWavPattern = RegExp(r'^[^/\\.][^/\\]*\.wav$');
+
   /// The names [_audioFileOf] gives.
   static final RegExp _audioFilePattern = RegExp(
     '^$audioFolder/[0-9a-f]{64}(_stereo)?\\.wav\$',
@@ -2668,6 +3047,22 @@ class SessionRepository {
   /// setting at its default; [open] is the load path that keeps the player's.
   Future<SessionBundle> read(String directory) async =>
       (await open(directory)).bundle;
+
+  /// Decodes the manifest [source], asking [liveSettings] for the player's
+  /// current settings only when an older schema wrote it.
+  Future<({Session session, SessionConversion? conversion})> _decode(
+    String source,
+    FutureOr<SessionSettings> Function()? liveSettings,
+  ) async {
+    final version = _versionOf(source);
+    final live =
+        version != null &&
+            version < Session.formatVersion &&
+            liveSettings != null
+        ? await liveSettings()
+        : const SessionSettings();
+    return decodeSessionManifest(source, live: live);
+  }
 
   /// Decodes the layer [file] of the bundle [directory]; one that is missing
   /// or damaged throws [SessionCorruptLayers].
@@ -2712,14 +3107,7 @@ class SessionRepository {
   }) async {
     final source = await File('$directory/${Session.manifestName}')
         .readAsString();
-    final version = _versionOf(source);
-    final live =
-        version != null &&
-            version < Session.formatVersion &&
-            liveSettings != null
-        ? await liveSettings()
-        : const SessionSettings();
-    final (:session, :conversion) = decodeSessionManifest(source, live: live);
+    final (:session, :conversion) = await _decode(source, liveSettings);
     try {
       _validateMusicalGrid(session);
     } on FormatException catch (error) {
@@ -2740,6 +3128,12 @@ class SessionRepository {
         deviceRate: current.sampleRate,
       );
     }
+
+    // Every recording is checked before anything is read into the rig: one
+    // that is not what was recorded is never played, nor saved over the
+    // original's identity (SEG-58).
+    final damaged = await audioToRepair(_storageIo, directory, session);
+    if (damaged.isNotEmpty) throw SessionAudioDamaged(damaged);
 
     // Decode every lane's layers in ordinal order (undo… live … redo).
     final laneStems = <(int, int), List<Float32List>>{};
@@ -3223,6 +3617,7 @@ class SessionRepository {
       trackFollowTempoOverrides: settings.trackFollowTempoOverrides,
       defaultPitchMode: settings.defaultPitchMode,
       trackPitchModeOverrides: settings.trackPitchModeOverrides,
+      trackMonitorThrough: settings.trackMonitorThrough,
       clickMode: settings.clickMode,
       clickOutputMask: settings.clickMask,
       clickVolume: settings.clickVolume,

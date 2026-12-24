@@ -26,6 +26,10 @@
     "@updateReadyOpen": {
         "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
     },
+    "usbUpdateFailedTitle": "USB update failed",
+    "@usbUpdateFailedTitle": {
+        "description": "The message when an update from a USB drive fails while neither Updates nor Install from USB is open. Its button opens Install from USB (setupInstallFromUsb), which says why."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -6578,6 +6582,71 @@
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
     },
+    "libraryUseAsBacking": "Use as backing",
+    "@libraryUseAsBacking": {
+        "description": "Library > Audio: loads the selected file in the backing player."
+    },
+    "libraryBackingAdding": "Adding {name} to Backing…",
+    "@libraryBackingAdding": {
+        "description": "Library > Audio: the file is being copied for the backing player.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingLoaded": "Loaded in Backing.",
+    "@libraryBackingLoaded": {
+        "description": "Library > Audio: Use as backing is done."
+    },
+    "libraryBackingAdded": "Added to Backing, not loaded.",
+    "@libraryBackingAdded": {
+        "description": "Library > Audio: something else took the backing player meanwhile, so this file is not loaded."
+    },
+    "libraryBackingAddedNoDevice": "Added to Backing, but not loaded: no audio interface is running.",
+    "@libraryBackingAddedNoDevice": {
+        "description": "Library > Audio: Use as backing without audio."
+    },
+    "libraryBackingAddedNoMemory": "Added to Backing, but there is not enough memory to load it.",
+    "@libraryBackingAddedNoMemory": {
+        "description": "Library > Audio: Use as backing without memory."
+    },
+    "libraryBackingAddedNotLoaded": "Added to Backing, but it could not be loaded.",
+    "@libraryBackingAddedNotLoaded": {
+        "description": "Library > Audio: Use as backing, the load failed."
+    },
+    "libraryBackingTooLong": "Too long for Backing: a file can be up to 15 minutes.",
+    "@libraryBackingTooLong": {
+        "description": "Library > Audio: Use as backing refused a long file."
+    },
+    "libraryBackingNotCopied": "Could not copy the file to Backing.",
+    "@libraryBackingNotCopied": {
+        "description": "Library > Audio: Use as backing could not write its copy."
+    },
+    "libraryBackingFailed": "This file cannot be used as backing.",
+    "@libraryBackingFailed": {
+        "description": "Library > Audio: Use as backing refused the file."
+    },
+    "libraryBackingReplaceTitle": "Replace the backing?",
+    "@libraryBackingReplaceTitle": {
+        "description": "Question before Use as backing stops a backing file that plays."
+    },
+    "libraryBackingReplaceBody": "{playing} is playing. It stops, and {name} is loaded in its place, stopped.",
+    "@libraryBackingReplaceBody": {
+        "description": "Body of the question before Use as backing stops a backing file that plays.",
+        "placeholders": {
+            "playing": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingReplace": "Replace",
+    "@libraryBackingReplace": {
+        "description": "Confirms that Use as backing stops the backing file that plays."
+    },
     "libraryAudioName": "Recording name",
     "@libraryAudioName": {
         "description": "Title and field label of the keyboard sheet that renames a performance recording in Library > Audio."
@@ -12858,5 +12927,177 @@
     "stagePanelPlaysOn": "Plays on",
     "@stagePanelPlaysOn": {
         "description": "Heading over the outputs the backing or the click plays on, in their panels."
+    },
+    "sessionLoadAudioDamaged": "Audio is missing or damaged. Open it in the Library.",
+    "@sessionLoadAudioDamaged": {
+        "description": "Why a session did not load: recordings are missing or damaged. The Library helps to find copies (SEG-58)."
+    },
+    "sessionErrorAudioDamaged": "Couldn't load the session: some of its audio is missing or damaged. Load it again to find a copy. The session is unchanged.",
+    "sessionRepairTitle": "Open session",
+    "@sessionRepairTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title, and the button that opens it."
+    },
+    "sessionRepairToFind": "{count, plural, =1{1 audio file to find} other{{count} audio files to find}}",
+    "@sessionRepairToFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): how many recordings still need a copy.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairReady": "Audio ready",
+    "@sessionRepairReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): every recording has a copy."
+    },
+    "sessionRepairStays": "Your current session stays open until everything is ready.",
+    "@sessionRepairStays": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairCopyGone": "A copy is no longer there. Find it again. Nothing was changed.",
+    "@sessionRepairCopyGone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a chosen copy left with its drive."
+    },
+    "sessionRepairFailed": "The copies could not be saved. Nothing was opened.",
+    "@sessionRepairFailed": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): Internal could not be written."
+    },
+    "sessionRepairMissing": "The recording is missing",
+    "@sessionRepairMissing": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairDamaged": "The recording is damaged",
+    "@sessionRepairDamaged": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairUnverified": "Missing. It was saved before Segno could check copies.",
+    "@sessionRepairUnverified": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording no copy can be checked against. One line."
+    },
+    "sessionRepairFind": "Find audio",
+    "@sessionRepairFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording's button."
+    },
+    "sessionRepairRowReady": "Ready",
+    "@sessionRepairRowReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording that has a copy."
+    },
+    "sessionRepairCopying": "Copying…",
+    "@sessionRepairCopying": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button while the copies are put in place."
+    },
+    "sessionRepairFindTitle": "Find original recording",
+    "@sessionRepairFindTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title over the copies."
+    },
+    "sessionRepairSearching": "Looking in Internal and in the backups on USB…",
+    "@sessionRepairSearching": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairNone": "No intact copy was found. Connect the USB drive that has a backup of this session.",
+    "@sessionRepairNone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): no copy found."
+    },
+    "sessionRepairChoose": "Choose an intact copy of this recording. Loop length stays the same.",
+    "@sessionRepairChoose": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): over the copies."
+    },
+    "sessionRepairUnfinished": "Unfinished save",
+    "@sessionRepairUnfinished": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy found in a save that never finished."
+    },
+    "sessionRepairOnUsb": "USB backup · {length}",
+    "@sessionRepairOnUsb": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairOnInternal": "Internal · {length}",
+    "@sessionRepairOnInternal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairUse": "Use",
+    "@sessionRepairUse": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy's button."
+    },
+    "sessionRepairOriginal": "Original",
+    "@sessionRepairOriginal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a track's first recording."
+    },
+    "sessionRepairLayer": "Layer {number}",
+    "@sessionRepairLayer": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): an overdub.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairLane": "Lane {number}",
+    "@sessionRepairLane": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a lane past the first.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairHeard": "with effects",
+    "@sessionRepairHeard": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the recording as heard through its effects."
+    },
+    "storagePurposeAudioCopy": "looking for session audio",
+    "@storagePurposeAudioCopy": {
+        "description": "What reads a drive without holding it: looking for a copy of a session's missing recording (SEG-58)."
+    },
+    "sessionRepairLost": "No copy found. Connect a USB backup.",
+    "@sessionRepairLost": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording that was looked for everywhere. One line."
+    },
+    "sessionRepairOpenWithout": "Open without them",
+    "@sessionRepairOpenWithout": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button that opens a new session without the recordings that have no copy."
+    },
+    "sessionRepairEmptyTracks": "{count, plural, =1{Track {tracks} will be empty.} other{Tracks {tracks} will be empty.}}",
+    "@sessionRepairEmptyTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks with nothing left to play, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairLessTracks": "{count, plural, =1{Track {tracks} will be incomplete.} other{Tracks {tracks} will be incomplete.}}",
+    "@sessionRepairLessTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks that lose a lane or their last overdubs, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairAllPlay": "Every track still plays.",
+    "@sessionRepairAllPlay": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): only Undo steps or recorded effects are lost."
+    },
+    "sessionRepairNewSession": "Opens as a new session. This one stays as it is.",
+    "@sessionRepairNewSession": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): after the tracks that play less."
     }
 }

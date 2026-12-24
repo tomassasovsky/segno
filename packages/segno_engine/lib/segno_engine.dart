@@ -66,6 +66,7 @@ export 'src/engine_snapshot.dart'
         LatencyState,
         LooperMode,
         LooperModeGate,
+        MonitorThrough,
         PendingLaunchAction,
         PerfStopReason,
         PitchMode,

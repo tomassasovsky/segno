@@ -284,6 +284,9 @@ void main() {
         ('trackPitchModeOverrides', null),
         ('trackPitchModeOverrides', {'-1': 'unchanged'}),
         ('trackPitchModeOverrides', {'1': 'sideways'}),
+        ('trackMonitorThrough', null),
+        ('trackMonitorThrough', {'8': 'armed'}),
+        ('trackMonitorThrough', {'1': 'sideways'}),
       ]) {
         expect(
           () => Session.fromJson({...good, key: bad}),
@@ -490,10 +493,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v24) and the grid in beats', () {
+    test('serializes the manifest version (v25) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 24);
+      expect(json['version'], 25);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);

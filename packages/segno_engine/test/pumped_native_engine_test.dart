@@ -1703,6 +1703,34 @@ void main() {
       );
     });
 
+    test("a track's effects on the live input, the armed track, an input "
+        "that sounds only while recording and Stop's mute pass through with "
+        'native validation (SEG-125)', () {
+      for (final mode in MonitorThrough.values) {
+        expect(
+          engine.setTrackMonitorThrough(channel: 0, mode: mode),
+          EngineResult.ok,
+        );
+      }
+      expect(
+        engine.setTrackMonitorThrough(channel: -1, mode: MonitorThrough.off),
+        EngineResult.invalid,
+      );
+      expect(engine.setArmedTrack(0), EngineResult.ok);
+      expect(engine.setArmedTrack(null), EngineResult.ok);
+      expect(engine.setArmedTrack(99), EngineResult.invalid);
+      expect(
+        engine.setMonitorWhileRecording(input: 0, enabled: true),
+        EngineResult.ok,
+      );
+      expect(
+        engine.setMonitorWhileRecording(input: -1, enabled: true),
+        EngineResult.invalid,
+      );
+      expect(engine.setLaneMute(muted: true, byStop: true), EngineResult.ok);
+      expect(engine.setLaneMute(muted: false), EngineResult.ok);
+    });
+
     test('master chain setters pass through with native validation', () {
       expect(
         engine.setOutputFx(bus: 0, index: 0, type: TrackEffectType.reverb),
