@@ -1,11 +1,10 @@
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/src/console_facts_models.dart';
 
-/// The console's own facts: disk use, identity, and capture retention.
+/// The console's own facts: disk use and identity.
 ///
 /// The client reports what the box's files say. This repository is what the
-/// app asks: a [StorageUsage], a [ConsoleFacts], and how many captures were
-/// older than a given number of days.
+/// app asks: a [StorageUsage] and a [ConsoleFacts].
 class ConsoleFactsRepository {
   /// Creates a [ConsoleFactsRepository] over [_client].
   const new({required this._client});
@@ -46,14 +45,6 @@ class ConsoleFactsRepository {
             ),
     );
   }
-
-  /// Deletes captures older than [days], returning how many went.
-  ///
-  /// The only write. It does not return the new usage: the caller re-reads
-  /// [storage] afterwards, so what the face shows is measured rather than a
-  /// model of what the delete should have done. A source with no retention
-  /// store reports 0.
-  Future<int> deleteCapturesOlderThan(int days) => _client.removeCaptures(days);
 
   /// How many devices an earlier build paired over Bluetooth.
   Future<int> retiredBluetoothPairings() => _client.retiredBluetoothPairings();

@@ -1461,10 +1461,12 @@ void main() {
     SessionState failed(
       SessionError error, {
       String? failedSessionId,
+      String? takenName,
       int count = 1,
     }) => SessionState(
       status: SessionStatus.failure,
       error: error,
+      takenName: takenName,
       failedSessionId: failedSessionId,
       currentSessionId: 's-cur',
       sessions: _catalog,
@@ -1476,9 +1478,12 @@ void main() {
       WidgetTester tester,
       SessionError error, {
       String? failedSessionId,
+      String? takenName,
     }) async {
       await openLibrary(tester, states: states.stream);
-      states.add(failed(error, failedSessionId: failedSessionId));
+      states.add(
+        failed(error, failedSessionId: failedSessionId, takenName: takenName),
+      );
       await tester.pump();
       await tester.pump();
     }
@@ -1558,6 +1563,45 @@ void main() {
     testWidgets('a folder that still holds sessions says so', (tester) async {
       await failWith(tester, SessionError.folderNotEmpty);
       expect(find.text(l10n.libraryFolderNotEmpty), findsOneWidget);
+    });
+
+    testWidgets('a name another session has says which', (tester) async {
+      await failWith(
+        tester,
+        SessionError.nameCollision,
+        takenName: 'Night set',
+      );
+      expect(find.text(l10n.sessionNameDuplicate('Night set')), findsOneWidget);
+    });
+
+    testWidgets("a folder's taken name says which", (tester) async {
+      await failWith(
+        tester,
+        SessionError.folderNameCollision,
+        takenName: 'Gigs',
+      );
+      expect(find.text(l10n.libraryFolderNameTaken('Gigs')), findsOneWidget);
+    });
+
+    testWidgets('a session whose layers do not read says so on its card', (
+      tester,
+    ) async {
+      await failWith(
+        tester,
+        SessionError.corruptLayers,
+        failedSessionId: 's-cur',
+      );
+      expect(
+        inPreview(
+          find.text(
+            l10n.sessionLayersUnreadable(
+              _catalog.firstWhere((s) => s.id == 's-cur').name,
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('library_failure')), findsNothing);
     });
 
     testWidgets('any other failed action says it did not work', (tester) async {

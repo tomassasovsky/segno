@@ -74,7 +74,7 @@ extension _FootTunerControl on ControlCubit {
     final projection = _tunerProjection();
     final pedal = projection[button];
     if (pedal.role == FootTunerRole.exit) {
-      setMode(InteractionMode.record);
+      exitMode();
       return;
     }
     if (!_tunerEditable || !pedal.available) return;
