@@ -123,6 +123,7 @@ Map<PedalButton, FootPedal> _stripPedals(
         FootPedal(
           button: PedalButton.undo,
           press: l10n.footPedalUndo,
+          captioned: true,
           hold: selection.redo == null ? null : l10n.actionRedo,
         ),
       FootPedal(button: PedalButton.mode, press: l10n.actionModeExit),
@@ -201,56 +202,66 @@ class _BounceColumn extends StatelessWidget {
         // Outlined until it is chosen, then filled.
         switched: (name: word, state: '', on: chosen, held: false),
       ),
-      body: switch (projection.step) {
-        FootBounceStep.bouncing when chosen => _Bouncing(
-          percent: selection.percent,
-        ),
-        FootBounceStep.done when chosen => _Bounced(
-          channel: channel,
-          undone: selection.undone,
-          source: source,
-        ),
-        _ => FootMeter(
-          channel: channel,
-          overlay: source && !choosing
-              ? _SourceMark(
-                  projection.step == FootBounceStep.done ||
-                          // The result stays on the destination.
-                          channel == selection.shownDestination ||
-                          selection.keepSources
-                      ? l10n.footBounceSource
-                      : l10n.footBounceSourceClears,
-                )
-              : null,
-        ),
-      },
+      body: choosing
+          ? FootMeter(channel: channel)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                // Every column keeps the mark's place, so the loops line up.
+                SizedBox(
+                  height: _SourceMark.height,
+                  child: source
+                      ? _SourceMark(
+                          projection.step == FootBounceStep.done ||
+                                  // The result stays on the destination.
+                                  channel == selection.shownDestination ||
+                                  selection.keepSources
+                              ? l10n.footBounceSource
+                              : l10n.footBounceSourceClears,
+                        )
+                      : null,
+                ),
+                Expanded(
+                  child: projection.step == FootBounceStep.bouncing && chosen
+                      ? _Bouncing(percent: selection.percent)
+                      : FootMeter(channel: channel),
+                ),
+                if (projection.step == FootBounceStep.done && chosen)
+                  _Bounced(undone: selection.undone),
+              ],
+            ),
     );
   }
 }
 
-/// Marks a source over its meter once the track pedals choose the
+/// Marks a source above its loop once the track pedals choose the
 /// destination.
 class _SourceMark extends StatelessWidget {
   const new(this.text);
 
   final String text;
 
+  static const double height = 48;
+
   @override
   Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.topStart,
+    alignment: AlignmentDirectional.centerStart,
     child: Container(
       key: const Key('foot_bounce_source'),
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: context.stagePalette.column,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(width: 2, color: context.stagePalette.muted),
       ),
-      child: AppText(
-        text,
-        maxLines: 1,
-        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+      child: Center(
+        widthFactor: 1,
+        child: AppText(
+          text,
+          maxLines: 1,
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+        ),
       ),
     ),
   );
@@ -264,7 +275,8 @@ class _Bouncing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FootPanel(
-    padding: const EdgeInsets.all(24),
+    // With the panel's edge, the inset of the cards' words.
+    padding: const EdgeInsets.fromLTRB(17, 24, 17, 24),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.end,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -295,43 +307,43 @@ class _Bouncing extends StatelessWidget {
   );
 }
 
-/// The destination once the result is on it, or was undone.
+/// Says on the destination that the result is on it, or was undone: in the
+/// place and the size of the pedal card that was there.
 class _Bounced extends StatelessWidget {
-  const new({
-    required this.channel,
-    required this.undone,
-    required this.source,
-  });
+  const new({required this.undone});
 
-  final int channel;
   final bool undone;
-  final bool source;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 20,
-      children: [
-        Expanded(
-          child: FootMeter(
-            channel: channel,
-            overlay: source ? _SourceMark(l10n.footBounceSource) : null,
-          ),
+    final palette = context.stagePalette;
+    return Container(
+      key: const Key('foot_bounce_result'),
+      height: FootTrackCard.cardHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      alignment: AlignmentDirectional.centerStart,
+      decoration: BoxDecoration(
+        color: palette.cellDark,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(width: 3, color: palette.edge),
+      ),
+      child: AppText(
+        undone ? l10n.footBounceUndone : l10n.footBounceBounced,
+        maxLines: 1,
+        style: const TextStyle(
+          fontSize: 32,
+          height: 1.2,
+          fontWeight: FontWeight.w800,
         ),
-        FootFigure(
-          key: const Key('foot_bounce_result'),
-          text: undone ? l10n.footBounceUndone : l10n.footBounceBounced,
-          size: 48,
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// The line under the columns: the sources at the start, the length at the
-/// end, and between them the one thing the player should know. Nothing in it
+/// The line under the columns, on their grid: the sources under the first,
+/// the one thing the player should know under the second, the length's
+/// buttons under the third and the length under the fourth. Nothing in it
 /// moves from step to step.
 class _BounceLine extends StatelessWidget {
   const new({required this.projection, required this.names});
@@ -342,9 +354,6 @@ class _BounceLine extends StatelessWidget {
   /// The line's height, a touch target's.
   static const double height = 64;
 
-  /// The narrowest it is laid out: the longest warning whole.
-  static const double _narrowest = 1600;
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -353,12 +362,11 @@ class _BounceLine extends StatelessWidget {
     final note = projection.step == FootBounceStep.done
         ? null
         : _bounceNote(l10n, projection, names);
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 26),
-      child: Row(
-        spacing: 40,
-        children: [
-          FootSoft(
+    return Row(
+      spacing: 16,
+      children: [
+        _LineCell(
+          child: FootSoft(
             count == 0
                 ? l10n.footBounceChooseTracks
                 : l10n.footBounceSourceCount(count),
@@ -367,32 +375,76 @@ class _BounceLine extends StatelessWidget {
             colour: palette.soft,
             maxLines: 1,
           ),
-          Expanded(
-            child: note == null
-                ? const SizedBox.shrink()
-                : FootSoft(
-                    note,
-                    key: const Key('foot_bounce_note'),
-                    size: 26,
-                    colour: palette.amber,
-                    maxLines: 1,
-                  ),
-          ),
-          if (count > 0) _LengthControls(projection: projection),
-        ],
-      ),
-    );
-    // Narrower than its words need, the line shrinks as one piece.
-    return LayoutBuilder(
-      builder: (context, constraints) => FittedBox(
-        child: SizedBox(
-          width: math.max(constraints.maxWidth, _narrowest),
-          height: height,
-          child: row,
         ),
-      ),
+        _LineCell(
+          child: note == null
+              ? null
+              : FootSoft(
+                  note,
+                  key: const Key('foot_bounce_note'),
+                  colour: palette.amber,
+                  maxLines: 2,
+                ),
+        ),
+        _LineCell(
+          child: count == 0 || projection.step != FootBounceStep.sources
+              ? null
+              : _LengthButtons(projection: projection),
+        ),
+        _LineCell(
+          child: count == 0
+              ? null
+              : AppText(
+                  _lengthText(l10n, projection.selection) ?? '—',
+                  key: const Key('foot_bounce_length'),
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+        ),
+      ],
     );
   }
+}
+
+/// One column's part of the line, between the edges of what that column
+/// holds. In a narrower column it shrinks as one piece.
+class _LineCell extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget? child;
+
+  /// A column's edge and padding.
+  static const double _inset = 26;
+
+  /// Its width on the 1920 stage.
+  static const double _width = 404;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _inset),
+      child: SizedBox(
+        height: _BounceLine.height,
+        child: LayoutBuilder(
+          builder: (context, constraints) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: SizedBox(
+              width: math.max(constraints.maxWidth, _width),
+              height: _BounceLine.height,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Why the player cannot go on or, when they can, the first thing the result
@@ -456,9 +508,9 @@ String? _lengthText(AppLocalizations l10n, FootBounceSelection selection) {
   return l10n.footFadeSecondsSpaced(plan.seconds.toStringAsFixed(1));
 }
 
-/// `[Common cycle]  [−]  [+]  12 bars`. The buttons are there while the
-/// sources are chosen; the length stays where it is after them.
-class _LengthControls extends StatelessWidget {
+/// `[Common cycle]  [−]  [+]`, beside the length they change while the
+/// sources are chosen.
+class _LengthButtons extends StatelessWidget {
   const new({required this.projection});
 
   final FootBounceProjection projection;
@@ -467,25 +519,23 @@ class _LengthControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final control = context.read<ControlCubit>();
-    final choosing = projection.step == FootBounceStep.sources;
     final shorter = projection.shorter;
     final longer = projection.longer;
     return Row(
-      mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
-        _LengthButton(
-          key: const Key('foot_bounce_common'),
-          label: l10n.footBounceCommonCycle,
-          visible: choosing,
-          selected: projection.selection.render.lengthBars == null,
-          onTap: () => control.setFootBounceLength(null),
+        Expanded(
+          child: _LengthButton(
+            key: const Key('foot_bounce_common'),
+            label: l10n.footBounceCommonCycle,
+            selected: projection.selection.render.lengthBars == null,
+            onTap: () => control.setFootBounceLength(null),
+          ),
         ),
         _LengthButton(
           key: const Key('foot_bounce_shorter'),
           label: '−',
           semanticLabel: l10n.footBounceShorter,
-          visible: choosing,
           onTap: shorter == null
               ? null
               : () => control.setFootBounceLength(shorter),
@@ -494,32 +544,19 @@ class _LengthControls extends StatelessWidget {
           key: const Key('foot_bounce_longer'),
           label: '+',
           semanticLabel: l10n.footBounceLonger,
-          visible: choosing,
           onTap: longer == null
               ? null
               : () => control.setFootBounceLength(longer),
-        ),
-        SizedBox(
-          width: 230,
-          child: AppText(
-            _lengthText(l10n, projection.selection) ?? '—',
-            key: const Key('foot_bounce_length'),
-            maxLines: 1,
-            textAlign: TextAlign.end,
-            style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w600),
-          ),
         ),
       ],
     );
   }
 }
 
-/// One button of the length, which keeps its place when it is not
-/// [visible].
+/// One button of the length.
 class _LengthButton extends StatelessWidget {
   const new({
     required this.label,
-    required this.visible,
     required this.onTap,
     this.semanticLabel,
     this.selected,
@@ -528,7 +565,6 @@ class _LengthButton extends StatelessWidget {
 
   final String label;
   final String? semanticLabel;
-  final bool visible;
   final bool? selected;
   final VoidCallback? onTap;
 
@@ -536,39 +572,33 @@ class _LengthButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.stagePalette;
     final selected = this.selected ?? false;
-    return Visibility(
-      visible: visible,
-      maintainSize: true,
-      maintainAnimation: true,
-      maintainState: true,
-      child: StageTap(
-        semanticLabel: semanticLabel ?? label,
-        selected: this.selected,
-        borderRadius: 14,
-        onTap: onTap,
-        child: Opacity(
-          opacity: onTap == null ? 0.45 : 1,
-          child: Container(
-            height: _BounceLine.height,
-            constraints: const BoxConstraints(minWidth: 72),
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                width: 2,
-                color: selected ? palette.muted : palette.edge,
-              ),
+    return StageTap(
+      semanticLabel: semanticLabel ?? label,
+      selected: this.selected,
+      borderRadius: 14,
+      onTap: onTap,
+      child: Opacity(
+        opacity: onTap == null ? 0.45 : 1,
+        child: Container(
+          height: _BounceLine.height,
+          constraints: const BoxConstraints(minWidth: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              width: 2,
+              color: selected ? palette.muted : palette.edge,
             ),
-            child: AppText(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w600,
-                color: selected ? palette.ink : palette.soft,
-              ),
+          ),
+          child: AppText(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+              color: selected ? palette.ink : palette.soft,
             ),
           ),
         ),

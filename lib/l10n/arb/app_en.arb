@@ -12351,11 +12351,11 @@
             }
         }
     },
-    "footBounceNoCycle": "These loops never line up. Choose a length.",
+    "footBounceNoCycle": "These loops never line up.\nChoose a length.",
     "@footBounceNoCycle": {
         "description": "The foot Bounce mode (SEG-64). Under the length."
     },
-    "footBounceNoCycleNoTempo": "These loops never line up. Set a tempo first.",
+    "footBounceNoCycleNoTempo": "These loops never line up.\nSet a tempo first.",
     "@footBounceNoCycleNoTempo": {
         "description": "The foot Bounce mode (SEG-64). Under the length."
     },

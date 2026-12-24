@@ -12,6 +12,7 @@ import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -33,6 +34,7 @@ void main() {
     FootBounceSelection selection, {
     int transpose = 0,
     int bank = 0,
+    bool everyTrack = false,
     Size size = const Size(1920, 1080),
   }) async {
     final looper = _Looper();
@@ -60,7 +62,15 @@ void main() {
             lengthFrames: 96000,
             transpose: (stored: transpose, effective: transpose),
           ),
-          const Track(channel: 1),
+          if (everyTrack)
+            for (final channel in [1, 2, 3])
+              Track(
+                channel: channel,
+                state: TrackState.playing,
+                lengthFrames: 96000,
+              )
+          else
+            const Track(channel: 1),
         ],
       ),
     );
@@ -159,6 +169,88 @@ void main() {
     );
   });
 
+  Rect at(WidgetTester tester, String key) =>
+      tester.getRect(find.byKey(Key(key)));
+
+  testWidgets('the line keeps the edges of the columns', (tester) async {
+    await pump(tester, ready, everyTrack: true);
+    Rect card(int slot) => at(tester, 'foot_card_track${slot + 1}');
+    expect(at(tester, 'foot_bounce_sources').left, card(0).left);
+    expect(at(tester, 'foot_bounce_note').left, card(1).left);
+    expect(at(tester, 'foot_bounce_common').left, card(2).left);
+    expect(at(tester, 'foot_bounce_longer').right, card(2).right);
+    expect(at(tester, 'foot_bounce_length').left, card(3).left);
+  });
+
+  testWidgets('the source mark is above its loop, on the column edge', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      ready.copyWith(step: FootBounceStep.destination, keepSources: false),
+    );
+    final mark = at(tester, 'foot_bounce_source');
+    final meters = find.byType(FootMeter);
+    expect(mark.left, at(tester, 'foot_card_track1').left);
+    expect(mark.bottom, lessThan(tester.getRect(meters.first).top));
+    // The loops line up whether marked or not.
+    for (var slot = 1; slot < 4; slot++) {
+      expect(
+        tester.getRect(meters.at(slot)).top,
+        tester.getRect(meters.first).top,
+      );
+    }
+  });
+
+  testWidgets('the result takes the place of the card', (tester) async {
+    await pump(
+      tester,
+      ready.copyWith(step: FootBounceStep.destination, destination: 1),
+    );
+    final card = at(tester, 'foot_card_track2');
+    final words = tester.getRect(
+      find.descendant(
+        of: pedal(PedalButton.track2),
+        matching: find.text('Put it here'),
+      ),
+    );
+    final loop = tester.getRect(find.byType(FootMeter).at(1));
+    await pump(
+      tester,
+      const FootBounceSelection(
+        step: FootBounceStep.done,
+        route: made,
+        undo: (bounce: made, ready: true),
+      ),
+    );
+    expect(at(tester, 'foot_bounce_result'), card);
+    final result = tester.getRect(find.text('Bounced'));
+    expect(result.topLeft, words.topLeft);
+    expect(result.height, words.height);
+    expect(tester.getRect(find.byType(FootMeter).at(1)), loop);
+  });
+
+  testWidgets('Undo has two lines, level with its neighbours', (tester) async {
+    await pump(
+      tester,
+      const FootBounceSelection(
+        step: FootBounceStep.done,
+        route: made,
+        undo: (bounce: made, ready: true),
+      ),
+    );
+    final caption = inPedal(PedalButton.undo, 'UNDO');
+    expect(caption, findsOneWidget);
+    expect(
+      tester.getRect(caption).top,
+      tester.getRect(inPedal(PedalButton.mode, 'MODE')).top,
+    );
+    expect(
+      tester.getRect(inPedal(PedalButton.undo, 'Undo')).top,
+      tester.getRect(inPedal(PedalButton.mode, 'Exit')).top,
+    );
+  });
+
   testWidgets('one warning at a time, the most important', (tester) async {
     await pump(tester, ready, transpose: 3);
     expect(find.textContaining('Plug-ins not included'), findsOneWidget);
@@ -200,14 +292,20 @@ void main() {
     await pump(tester, ready, transpose: 3, size: const Size(1024, 768));
     // The shared column header is wider than this in the test font.
     tester.takeException();
-    final sources = find.byKey(const Key('foot_bounce_sources'));
-    final length = find.byKey(const Key('foot_bounce_length'));
-    expect(tester.getRect(sources).left, greaterThan(24));
-    expect(tester.getRect(length).right, lessThan(1000));
-    expect(
-      tester.getRect(find.byKey(const Key('foot_bounce_note'))).right,
-      lessThan(tester.getRect(length).left),
+    Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+    Rect column(int slot) => tester.getRect(
+      pedal(PedalButton.values[PedalButton.track1.index + slot]),
     );
+    for (final (slot, key) in [
+      (0, 'foot_bounce_sources'),
+      (1, 'foot_bounce_note'),
+      (2, 'foot_bounce_common'),
+      (3, 'foot_bounce_length'),
+    ]) {
+      expect(rect(key).left, closeTo(column(slot).left + 26, .5));
+      expect(rect(key).right, lessThanOrEqualTo(column(slot).right - 25.5));
+    }
+    expect(rect('foot_bounce_longer').right, closeTo(column(2).right - 26, .5));
   });
 
   testWidgets('shows the destination while it bounces, whatever the bank', (
