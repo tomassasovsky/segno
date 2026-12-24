@@ -289,7 +289,7 @@ class _PowerHostState extends State<PowerHost> {
   bool _followAgain = false;
 
   /// Reads the session again after the tracks changed under the open Power
-  /// options, so Shut down without saving comes with the take that ended. One
+  /// options, so their save switch comes with the take that ended. One
   /// reading at a time, and one more for what changed during it.
   Future<void> _followSession() async {
     if (_following) {

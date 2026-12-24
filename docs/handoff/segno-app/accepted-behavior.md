@@ -617,9 +617,9 @@ Sources:
 8. Power asks before it ends a performance recording (owner, 2026-12-24), then
    finishes recording, stops playback and durably saves before shutdown or
    restart. Stay on/Retry preserves recoverable material on failure. While
-   something is unsaved, Power options offer Shut down without saving, which asks
-   once more and skips only the session save (owner, 2026-12-09); a restart always
-   saves. Transfers/eject guard it. Safe to switch off and Restarting have
+   something is unsaved, Power options have a switch to save it first, on each time
+   they open; off, Shut down and Restart ask once more and skip only the session
+   save (owner, 2026-12-24). Transfers/eject guard it. Safe to switch off and Restarting have
    centered icon/text, and Restarting has no ellipsis. Restart reopens stopped.
 9. Updates separates availability check, explicit Download, internal staging,
    and explicit Install and restart. USB invalid/removed packages cannot turn

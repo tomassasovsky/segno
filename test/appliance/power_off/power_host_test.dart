@@ -50,6 +50,10 @@ const _loops = LooperState(
 );
 
 void main() {
+  // The panel is laid out for the app's own face, not the test font's wide
+  // squares.
+  setUpAll(loadScreenshotFonts);
+
   group(PowerHost, () {
     late FakePowerKeySource keys;
     late PowerCubit cubit;
@@ -187,7 +191,7 @@ void main() {
       final buttons = options ? findsOneWidget : findsNothing;
       while (find.byKey(const Key('power_dialog')).evaluate().isNotEmpty) {
         expect(shown, findsOneWidget);
-        expect(find.byKey(const Key('power_cancel')), buttons);
+        expect(find.byKey(const Key('power_close')), buttons);
         expect(find.byKey(const Key('power_restart')), buttons);
         expect(find.byKey(const Key('power_shut_down')), buttons);
         await tester.pump(const Duration(milliseconds: 16));
@@ -375,10 +379,7 @@ void main() {
         keys.emitPress();
         await settle(tester);
         expect(cubit.state.phase, PowerPhase.options);
-        expect(
-          find.text('Segno 1.1.0 installs during the restart.'),
-          findsOneWidget,
-        );
+        expect(find.text('Installs Segno 1.1.0'), findsOneWidget);
       });
 
       testWidgets('the open refusal follows the download, and turns into '
@@ -405,10 +406,7 @@ void main() {
         expect(find.text('Wait for the update'), findsNothing);
         expect(find.byKey(const Key('power_dialog')), findsOneWidget);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
-        expect(
-          find.text('Segno 1.1.0 installs during the restart.'),
-          findsOneWidget,
-        );
+        expect(find.text('Installs Segno 1.1.0'), findsOneWidget);
         expect(log, isEmpty);
       });
 
@@ -490,7 +488,7 @@ void main() {
         expect(cubit.state.phase, PowerPhase.options);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
 
-        await tester.tap(find.byKey(const Key('power_cancel')));
+        await tester.tap(find.byKey(const Key('power_close')));
         await settle(tester);
         await report(UsbInstallReport.started);
         await tester.pump();
@@ -541,15 +539,12 @@ void main() {
         ),
       );
       await openOptions(tester, update: update);
-      expect(
-        find.text('Segno 1.1.0 installs during the restart.'),
-        findsOneWidget,
-      );
+      expect(find.text('Installs Segno 1.1.0'), findsOneWidget);
     });
 
     testWidgets('no staged update, no install line', (tester) async {
       await openOptions(tester);
-      expect(find.textContaining('installs during the restart'), findsNothing);
+      expect(find.byKey(const Key('power_note')), findsNothing);
     });
 
     testWidgets('press while capturing opens refuse and Keep playing idles', (
@@ -699,10 +694,10 @@ void main() {
       expect(cubit.state.phase, PowerPhase.goodbye);
     });
 
-    testWidgets('Cancel pops only the power dialog', (tester) async {
+    testWidgets('the cross pops only the power dialog', (tester) async {
       await openOptions(tester);
 
-      await tester.tap(find.byKey(const Key('power_cancel')));
+      await tester.tap(find.byKey(const Key('power_close')));
       await settle(tester);
 
       expect(find.byKey(const Key('power_dialog')), findsNothing);
@@ -823,13 +818,7 @@ void main() {
       ) async {
         await openOptions(tester, backing: backing);
 
-        expect(
-          find.text(
-            'Playback stops. This session is empty, so there is nothing '
-            'to save.',
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('Nothing to save'), findsOneWidget);
         await tester.tap(find.byKey(const Key('power_shut_down')));
         await settle(tester);
 
@@ -876,14 +865,12 @@ void main() {
       });
 
       testWidgets('a take that finishes while Power options is open replaces '
-          'the empty line with the save promise', (tester) async {
+          'the empty line with the save switch', (tester) async {
         final states = StreamController<LooperState>();
         addTearDown(states.close);
         whenListen(looper, states.stream, initialState: const LooperState());
         await openOptions(tester, backing: backing);
-        const empty =
-            'Playback stops. This session is empty, so there is nothing '
-            'to save.';
+        const empty = 'Nothing to save';
         expect(find.text(empty), findsOneWidget);
 
         states.add(_loops);
@@ -891,10 +878,7 @@ void main() {
 
         expect(find.text(empty), findsNothing);
         expect(
-          find.text(
-            'Playback stops and this session is saved as New session 1 '
-            'first.',
-          ),
+          find.text('Save as New session 1 first', findRichText: true),
           findsOneWidget,
         );
       });
@@ -1008,7 +992,7 @@ void main() {
       expect(log, ['stop', 'flush']);
     });
 
-    testWidgets('Shut down without saving comes with a take that ends while '
+    testWidgets('the save switch comes with a take that ends while '
         'Power options are open, and halts with no session save (SEG-176)', (
       tester,
     ) async {
@@ -1031,11 +1015,13 @@ void main() {
           });
       await openOptions(tester);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
-      expect(find.byKey(const Key('power_discard')), findsNothing);
+      expect(find.byKey(const Key('power_save_first')), findsNothing);
 
       takes.add(_loops);
       await settle(tester);
-      await tester.tap(find.byKey(const Key('power_discard')));
+      await tester.tap(find.byKey(const Key('power_save_first')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('power_shut_down')));
       await tester.pump(PowerCubit.turnedHold);
       expect(
         find.text('Changes to set since it was last saved are lost.'),
@@ -1091,15 +1077,17 @@ void main() {
         keys.emitPress();
         await settle(tester);
 
-        const line =
-            'Playback stops and this session is saved as New session 3 first.';
-        expect(find.text(line), findsOneWidget);
+        final line = find.text(
+          'Save as New session 3 first',
+          findRichText: true,
+        );
+        expect(line, findsOneWidget);
 
         // The panel opens over the frame settle ends on; let it finish. The
         // line keeps its words while the panel closes over the save.
         await settle(tester);
         await tester.tap(find.byKey(const Key('power_shut_down')));
-        await expectClosesShowing(tester, find.text(line), options: true);
+        await expectClosesShowing(tester, line, options: true);
         await settle(tester);
 
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
@@ -1133,7 +1121,7 @@ void main() {
             .thenAnswer((_) async => throw StateError('no disk'));
         await openOptions(tester);
         expect(find.byKey(const Key('power_dialog')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('power_cancel')));
+        await tester.tap(find.byKey(const Key('power_close')));
         await settle(tester);
 
         when(() => session.refreshSessions())
