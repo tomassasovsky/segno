@@ -1525,7 +1525,9 @@ class LooperRepository {
   }
 
   EngineSnapshot _snapshotAndSettleImages() {
-    _pushOwedChains();
+    // A session's restore reads snapshots between its chains, and sends each
+    // pair its own once: a copy sent from here would be in flight then.
+    if (!_fxRestoring) _pushOwedChains();
     _retryFxHolds();
     // A settled fence may retire an absent image only from a later snapshot.
     // Reading it afterwards can mistake an in-flight join for a cancellation.
