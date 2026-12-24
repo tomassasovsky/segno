@@ -283,7 +283,7 @@ String? _refusalOf(
 }) {
   if (state.status != SessionStatus.failure) return null;
   return switch (state.error) {
-    SessionError.nameCollision => taken,
+    SessionError.nameCollision || SessionError.folderNameCollision => taken,
     SessionError.saveFailed => librarySaveFailedText(
       l10n,
       lowInternalSpace: lowInternalSpace,

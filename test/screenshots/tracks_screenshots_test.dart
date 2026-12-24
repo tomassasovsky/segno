@@ -1769,6 +1769,82 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // SEG-143: a track that plays in reverse wears REV in every track view; the
+  // Mute scene has the fullest header, in Spanish.
+  for (final (scene, view) in const [
+    ('meters', TrackView.meters),
+    ('waves', TrackView.waves),
+    ('rings', TrackView.rings),
+    ('mute_es', TrackView.meters),
+  ]) {
+    testWidgets('a reversed track: $scene', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      await appearance.choose(appearance.state.copyWith(trackView: view));
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(peak: 0.95),
+            TrackLevels(peak: 0.5),
+            TrackLevels(peak: 0.6),
+          ],
+        ),
+      );
+      final effects = [BuiltInEffect(type: TrackEffectType.drive)];
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            const Track(
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+            ),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+              effects: effects,
+            ),
+            Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              muted: true,
+              reversed: true,
+              effects: effects,
+            ),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      if (scene == 'mute_es') control.setMode(InteractionMode.mute);
+      await pump(
+        tester,
+        locale: scene == 'mute_es' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_reverse_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // SEG-229: a Song names each section pedal's next action in a word chip.
   for (final locale in const ['en', 'es']) {
     testWidgets('Song sections name the pedal action ($locale)', (
@@ -3064,6 +3140,7 @@ void main() {
       WidgetTester tester, {
       TrackView view = TrackView.meters,
       bool animations = false,
+      bool largeText = false,
       Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
@@ -3098,7 +3175,12 @@ void main() {
           ],
         ),
       );
-      await pump(tester, animations: animations, locale: locale);
+      await pump(
+        tester,
+        animations: animations,
+        locale: locale,
+        largeText: largeText,
+      );
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -3206,6 +3288,106 @@ void main() {
       }
     });
 
+    // SEG-274: the time line is on the band's bottom edge, clear of the
+    // words, for one line and two, in each language and text size.
+    group('time line', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final large in [false, true]) {
+          testWidgets("the time line is on the band's edge, clear of the "
+              'words (${locale.languageCode}${large ? ', large' : ''})', (
+            tester,
+          ) async {
+            await stage(tester, locale: locale, largeText: large);
+            final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+            for (final (lines, title) in [
+              (1, 'Saved Evening loop'),
+              (2, 'Could not save your current session. ' * 2),
+            ]) {
+              notices.show(Notice(id: 'said', title: (_) => title.trim()));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 200));
+              expect(
+                find.byKey(const Key('notice_sentence_wrapped')),
+                lines == 2 ? findsOneWidget : findsNothing,
+              );
+              final words = tester.getRect(
+                find.byKey(const Key('notice_bar_text')),
+              );
+              final line = tester.getRect(
+                find.byKey(const Key('notice_bar_time_left')),
+              );
+              expect(line.bottom, band.bottom, reason: title);
+              expect(
+                line.top - words.bottom,
+                greaterThanOrEqualTo(16),
+                reason: title,
+              );
+              notices.clear('said');
+              await tester.pump(const Duration(milliseconds: 200));
+            }
+            await tester.pump(const Duration(seconds: 10));
+          });
+        }
+      }
+
+      testWidgets('once a message has faded in, the time line runs from its '
+          'left edge to its right, and its parts share one centre '
+          '(SEG-281)', (tester) async {
+        await stage(tester);
+        for (final (shape, title, button) in [
+          ('one line', 'Saved Evening loop', null),
+          ('with a button', 'Cleared all tracks', 'Undo'),
+          ('two lines', 'Could not save your current session. ' * 2, null),
+          (
+            'two lines and a button',
+            'Could not save the session. ' * 3,
+            'Undo',
+          ),
+        ]) {
+          notices.show(
+            Notice(
+              id: 'said',
+              tone: NoticeTone.warning,
+              title: (_) => title.trim(),
+              action: button == null
+                  ? null
+                  : NoticeAction(
+                      id: 'said_action',
+                      label: (_) => button,
+                      onPressed: () {},
+                    ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            shape.startsWith('two') ? findsOneWidget : findsNothing,
+            reason: shape,
+          );
+          final mark = rect('notice_glyph');
+          final words = rect('notice_bar_text');
+          final last = button == null ? words : rect('said_action');
+          final line = rect('notice_bar_time_left');
+          expect(line.left, moreOrLessEquals(mark.left), reason: shape);
+          expect(line.right, moreOrLessEquals(last.right), reason: shape);
+          for (final part in [mark, last]) {
+            expect(
+              part.center.dy,
+              moreOrLessEquals(words.center.dy, epsilon: 0.5),
+              reason: shape,
+            );
+          }
+          notices.clear('said');
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(seconds: 10));
+      });
+    });
+
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(
       id: 'lost',
@@ -3228,6 +3410,23 @@ void main() {
       );
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
+
+    // SEG-274: a message too long for one line, clear of its time line.
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('two lines over the time line (${locale.languageCode})', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale, largeText: true);
+        notices.show(
+          Notice(
+            id: 'saveFailed',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.librarySaveFailed,
+          ),
+        );
+        await shoot(tester, 'two_lines_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
 
     // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
     // app's own presenter, as the Penpot frame "External pedal
@@ -3313,6 +3512,26 @@ void main() {
         ),
       );
       await shoot(tester, 'undo');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('an update ready to install (SEG-180)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'updateReady',
+          icon: NoticeIcon.download,
+          title: (l10n) => l10n.updateReadyTitle('0.1.1'),
+          action: NoticeAction(
+            label: (l10n) => l10n.updateReadyOpen,
+            onPressed: () {},
+          ),
+          secondary: NoticeAction(
+            label: (l10n) => l10n.updatesPageDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'update_ready');
     }, skip: !rendersScreenshots);
 
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {

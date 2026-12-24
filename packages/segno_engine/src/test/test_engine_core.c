@@ -10937,6 +10937,7 @@ static void test_quantize_overdub_arm_disarm_no_phantom_layer(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+  CHECK(!s.tracks[0].pending); /* taken back, not armed again */
   CHECK(s.tracks[0].undo_depth == 0); /* no phantom layer */
 
   le_engine_destroy(e);
@@ -40692,6 +40693,9 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
       LE_PLOG_FX_CHORDS,
+      LE_PLOG_CLOCK_TRANSPORT,
+      LE_PLOG_CLOCK_SLIP,
+      LE_PLOG_CLOCK_LOST,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -42698,6 +42702,7 @@ int main(void) {
   SHARD(test_sound_wait_leaves_no_stale_arm);
   SHARD(test_sound_wait_replaces_a_grid_start);
   SHARD(test_sound_wait_gives_way_to_a_section_wait);
+  SHARD(test_take_wait_moves_from_sound_and_clock);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);

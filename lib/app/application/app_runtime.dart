@@ -139,6 +139,7 @@ class AppRuntime {
       storage: storage,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
+      pedalResume: pedal.resume,
       powerOff: updates.powerOff,
       reboot: updates.reboot,
       // RAUC's own state, asked again before the goodbye face (#1498).

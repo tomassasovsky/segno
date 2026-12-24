@@ -381,6 +381,19 @@ static int32_t le_miniaudio_open(le_engine* engine, const le_config* config,
   out->output_channels = neg_out;
   out->buffer_frames =
       (int32_t)engine->device.playback.internalPeriodSizeInFrames;
+  const uint32_t play_rate = engine->device.playback.internalSampleRate;
+  uint32_t periods = engine->device.playback.internalPeriods;
+  if (engine->device.pContext->backend == ma_backend_alsa && periods > 2) {
+    /* The duplex loop holds the ring as full as it was when playback started:
+     * two periods, or half of it (the start threshold, SEGNO PATCH #809). */
+    periods = periods > 4 ? periods / 2 : 2;
+  }
+  out->output_latency_frames =
+      play_rate > 0
+          ? (int32_t)((uint64_t)engine->device.playback
+                          .internalPeriodSizeInFrames *
+                      periods * engine->device.sampleRate / play_rate)
+          : 0;
   strncpy(out->device_name, engine->device.playback.name,
           sizeof(out->device_name) - 1);
   out->device_name[sizeof(out->device_name) - 1] = '\0';

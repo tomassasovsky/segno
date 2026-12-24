@@ -141,6 +141,27 @@ void main() {
       expect(await repo.listCaptures(), isEmpty);
     });
 
+    test('throws when the exports root is there and does not read', () async {
+      take('perf-20261006-201700');
+      Process.runSync('chmod', ['000', root]);
+      addTearDown(() => Process.runSync('chmod', ['755', root]));
+      await expectLater(
+        repo.listCaptures(),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
+    test(
+      'a recovered folder that does not read keeps the other takes',
+      () async {
+        take('perf-20261006-201700');
+        final recovered = Directory('$root/recovered')..createSync();
+        Process.runSync('chmod', ['000', recovered.path]);
+        addTearDown(() => Process.runSync('chmod', ['755', recovered.path]));
+        expect(await repo.listCaptures(), hasLength(1));
+      },
+    );
+
     test("reads #1198's parts in stream and index order, the raw inputs' "
         "(#1805) last, and sums the main output's frames", () async {
       take(

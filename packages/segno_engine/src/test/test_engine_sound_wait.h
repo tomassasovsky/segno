@@ -220,3 +220,34 @@ static void test_sound_wait_gives_way_to_a_section_wait(void) {
   CHECK(sound_wait_pending(e) == 0);
   le_engine_destroy(e);
 }
+
+/* A wait for the external clock moves as one for sound does (#1228 Part 5):
+ * whichever a track waits for, a later press for sound, for the clock or for a
+ * section's end ends it. */
+static void test_take_wait_moves_from_sound_and_clock(void) {
+  printf("test_take_wait_moves_from_sound_and_clock\n");
+  for (int v = 0; v < 6; ++v) {
+    const int first = (v & 1) ? LE_ARM_CLOCK : 1, later = 1 + v / 2;
+    le_engine* e = song_queue_fixture();
+    CHECK(record_start_sound(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 3) == LE_OK);
+    drain(e);
+    CHECK(e->tracks[3].pending_trigger == 1);
+    e->tracks[3].pending_trigger = first;
+    if (later == 3) {
+      CHECK(le_engine_play(e, 0) == LE_OK);
+      drain(e);
+    }
+    if (later == LE_ARM_CLOCK) {
+      e->clock_source = 0; /* there, and not running yet */
+      e->clock_wait = 1;
+    }
+    CHECK(le_push(e, LE_CMD_ARM, 4, (float)later) == LE_OK);
+    drain(e);
+    CHECK(e->tracks[4].pending_record &&
+          e->tracks[4].pending_trigger == later);
+    CHECK(!e->tracks[3].pending_record);
+    CHECK(load_i32(&e->tracks[3].a_pending) == 0);
+    le_engine_destroy(e);
+  }
+}

@@ -50,6 +50,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
@@ -4707,6 +4708,22 @@ void main() {
       });
     }
 
+    testWidgets("a scaled band keeps a message's line on its edge (SEG-274)", (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester, size: const Size(1024, 600));
+      notices.show(Notice(id: 'saved', title: (_) => 'Saved'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+      final line = tester.getRect(
+        find.byKey(const Key('notice_bar_time_left')),
+      );
+      expect(line.bottom, moreOrLessEquals(band.bottom, epsilon: 0.5));
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));
@@ -6385,6 +6402,32 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('^Unmute ')), findsOneWidget);
       await tester.tap(find.byKey(const Key('tracks_mute_0')));
       verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
+    });
+
+    testWidgets('a track that plays in reverse wears REV, and its tile says '
+        'so (SEG-143)', (tester) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              reversed: true,
+            ),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.text('REV'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_column_0')),
+          matching: find.byType(ReverseMark),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('Reverse')), findsOneWidget);
     });
 
     testWidgets('a Song names the pedal action on a column that is not '
