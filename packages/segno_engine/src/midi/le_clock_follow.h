@@ -163,9 +163,13 @@ void le_clock_follow_set_den(le_clock_follow* f, int32_t ts_den);
  * read) is counted; an earlier time is ignored. */
 uint32_t le_clock_follow_pulse(le_clock_follow* f, uint64_t t_ns);
 
-/* Start (0xFA), Continue (0xFB) or Stop (0xFC). The follower only remembers
- * whether the master is stopped: silence after a Stop is Waiting, not loss. */
-void le_clock_follow_transport(le_clock_follow* f, uint8_t status);
+/* Start (0xFA), Continue (0xFB) or Stop (0xFC) received at `t_ns`. The
+ * follower remembers whether the master is stopped: silence after a Stop is
+ * Waiting, not loss. A Start or Continue after a pause in the pulses begins
+ * them anew, so the follower is Waiting from there; the silence before it is
+ * no part of a later loss. Returns LE_CLOCK_EVENT_* bits. */
+uint32_t le_clock_follow_transport(le_clock_follow* f, uint8_t status,
+                                   uint64_t t_ns);
 
 /* Messages were lost before the next pulse (the port's gap mark): no
  * interval may span it, and once Synced the pulses it hid are counted. */

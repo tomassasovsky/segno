@@ -321,7 +321,12 @@ Sources:
    performance; 3 Fade, Hold Peel; 4 Reverse, Hold Speed; bank B: 1 Multiply,
    Hold Divide; 2 Sessions, Hold Save session; 3 Tap tempo; 4 Cut all sound)
    and saves it on that first boot, so a later build with
-   another default does not change it. A saved setup is kept as it is. The
+   another default does not change it. A saved setup is kept as it is. In
+   Custom mode Record / Play, Stop, Undo and Redo act on the selected track,
+   and their pedals name it (`Stop GUITAR`), on the main screen and the 7-inch
+   readout; selecting another track changes the name (SEG-167). While Undo or
+   Redo would restore or repeat a Clear all, or Undo would restore another
+   track's clear, that pedal says only Undo or Redo. The
    Clear custom assignments dialog also offers Use default assignments, which
    puts that map in the draft; Restore covers it as it covers a Clear.
 3. Press/Hold are separate actions. Holding a navigation/control pair must not
@@ -370,7 +375,7 @@ Sources:
 | Fade | Tap a track fades out/in; tapping mid-fade reverses continuously. Hold selects its duration. Shared four-second default, optional per-track 0.5–30 second overrides. Undo/Clear adjust, holds restore inheritance; hold Bank selects Defaults. Saved Mixer level and transport remain separate; fades continue after Exit. |
 | Speed | Whole recorded loop uses absolute ½×, 1×, 2×, 4× or 8×; speed couples pitch. Repeated 2× stays 2×. Normal restores only that factor. Live inputs/backing/click are unaffected. |
 | Multiply / Divide | Separately assignable. One selected track: Double repeats its material; direct First half or Last half retains that region. No intermediate chooser. Pitch/speed unchanged; omitted material is recoverable through history. Reject incompatible mode lengths rather than alter other tracks. |
-| Peel | Remove the latest overdub layer, preserve the original, disable if none remain, recover through audio history. |
+| Peel | Remove the latest overdub layer, preserve the original, disable if none remain, recover through audio history. Undo brings back the last layer peeled on this visit, whichever track is selected; pressed again, the one peeled before it. It does nothing before a Peel, or once the track has a newer edit. A layer that a Redo peels again on this visit is one Undo brings back. A keyboard Undo and an assigned Undo command do the same in Peel; an Undo assigned to a named track keeps that track (SEG-157). |
 | Bounce | Select sources across banks, then destination, then explicit Bounce/Replace & bounce. Keep/Clear sources and tail choice are visible; selection alone does nothing. One Undo restores the whole operation. |
 | Backing | Select prepared recordings by foot without interrupting current playback, then Play/Pause, Stop, seek/jump, page and Exit. Exit does not stop backing. |
 | Tuner | Select physical inputs by bank, mute only the selected live input/pair temporarily, adjust A4 420–460 Hz/reset 440, and Exit. Detector is before FX; tracks and capture stay independent. No signal clears the old reading. |
