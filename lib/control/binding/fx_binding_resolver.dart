@@ -54,6 +54,7 @@ extension FxBindingResolver on LooperRepository {
     }
 
     for (final input in allMonitors().keys.toList()..sort()) {
+      if (inputChainRests(input)) continue; // not heard, nor shown
       add(FxAddress(stage: FxStage.input, index: input), monitorEffects(input));
     }
     final laneKeys = allLaneChains().keys.toList()
@@ -121,10 +122,12 @@ extension FxBindingResolver on LooperRepository {
   /// An effect lights only while it sounds — its own switch, its rack's and
   /// its chain's all on, the chain not held off for room (#1515) — as the
   /// page dims a pedal whose rack or chain is off. Pressing still flips the
-  /// effect's own switch ([bindingEnabled]).
+  /// effect's own switch ([bindingEnabled]). Nothing lights on a chain at
+  /// rest: the own chain of a linked pair's right input (SEG-256).
   bool? bindingLit(FxBindingTarget target) {
     final on = bindingOn(target);
     if (on == null) return null;
+    if (chainRests(target.address)) return false;
     return switch (target) {
       FxChainTarget() || FxRackTarget() => on,
       FxSlotTarget(:final address, :final slotId) =>
@@ -135,6 +138,10 @@ extension FxBindingResolver on LooperRepository {
             !fxChainHeld(address),
     };
   }
+
+  /// Whether the chain at [address] is kept but not heard.
+  bool chainRests(FxAddress address) =>
+      address.stage == FxStage.input && inputChainRests(address.index);
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
   /// or when it already holds that value. Switching a held chain on is never

@@ -269,6 +269,7 @@ void main() {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.allMonitors()).thenReturn(const {});
     when(() => repository.monitorEffects(any())).thenReturn(const []);
+    when(() => repository.inputChainRests(any())).thenReturn(false);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     rigReplaced = StreamController<void>.broadcast(sync: true);

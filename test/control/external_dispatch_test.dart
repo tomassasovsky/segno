@@ -1518,6 +1518,106 @@ void main() {
       expect(looper.trackChainEnabled(0), isFalse);
     },
   );
+  const right = FxAddress(stage: FxStage.input, index: 1);
+  const rightSlot = FxSlotTarget(address: right, slotId: 'own');
+  const rightParam = FxParamTarget(address: right, slotId: 'own', param: 0);
+  BuiltInEffect own() => looper.monitorEffects(1).single as BuiltInEffect;
+  void ownEffect(_Rig r) {
+    looper.setMonitorEffects(
+      input: 1,
+      effects: [
+        BuiltInEffect(
+          type: TrackEffectType.drive,
+          slotId: 'own',
+          enabled: false,
+        ),
+      ],
+    );
+    r.settle();
+  }
+
+  void pair(_Rig r, {required bool paired}) {
+    expect(looper.setInputPair(input: 0, paired: paired), EngineResult.ok);
+    r.settle();
+    expect(looper.inputChainRests(1), paired);
+  }
+
+  check(
+    'an external switch leaves the resting effects of a linked right input '
+    'alone, and takes them again once unlinked (SEG-256)',
+    button(
+      [
+        const ExternalActivation(
+          target: rightSlot,
+          condition: ExternalCondition.held,
+        ),
+      ],
+      parameters: [
+        ExternalParameter(
+          target: rightParam,
+          active: .8,
+          inactive: .2,
+          condition: ExternalValueCondition.heldReleased,
+        ),
+      ],
+    ),
+    (r) {
+      ownEffect(r);
+      pair(r, paired: true);
+      final before = own();
+      r
+        ..sample(255)
+        ..settle();
+      expect(own(), before);
+      r
+        ..sample(0)
+        ..settle();
+      expect(own(), before);
+      pair(r, paired: false);
+      r
+        ..sample(255)
+        ..settle();
+      expect(own().enabled, isTrue);
+      expect(own().params[0], closeTo(.8, .0001));
+      // Linked under a held switch: what it held still ends.
+      pair(r, paired: true);
+      r
+        ..sample(0)
+        ..settle();
+      expect(own().enabled, isFalse);
+      expect(own().params[0], closeTo(.2, .0001));
+    },
+  );
+  check(
+    'a MIDI control leaves the resting effects of a linked right input alone, '
+    'and takes them again once unlinked (SEG-256)',
+    ExternalJackSetup.empty,
+    (r) {
+      ownEffect(r);
+      r
+        ..bindMidi(target: rightSlot.canonicalString())
+        ..bindMidi(id: 22, target: rightParam.canonicalString(), high: .9);
+      pair(r, paired: true);
+      final before = own();
+      r
+        ..midiValue(127)
+        ..midiValue(127, id: 22);
+      expect(own(), before);
+      r
+        ..midiValue(0)
+        ..midiValue(0, id: 22);
+      expect(own(), before);
+      pair(r, paired: false);
+      r
+        ..midiValue(127)
+        ..midiValue(127, id: 22);
+      expect(own().enabled, isTrue);
+      expect(own().params[0], closeTo(.9, .0001));
+      pair(r, paired: true);
+      r.midiValue(0);
+      expect(own().enabled, isFalse);
+    },
+  );
   check(
     'release before recipe acknowledgment cannot strand a held activation',
     button([

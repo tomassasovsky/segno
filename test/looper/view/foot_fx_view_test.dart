@@ -85,6 +85,7 @@ void main() {
     }
     // Input 2 carries a reverb; the lane chain exists but is empty; the
     // master output carries a delay.
+    when(() => repository.inputChainRests(any())).thenReturn(false);
     when(repository.allMonitors).thenReturn({
       1: InputMonitor(
         input: 1,
