@@ -27,6 +27,7 @@ import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_manifest.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
+import 'package:performance_repository/src/models/saved_audio.dart';
 import 'package:performance_repository/src/models/unfinalized_capture.dart';
 import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
@@ -1913,6 +1914,132 @@ class PerformanceRepository {
     final first = capture.masterParts.firstOrNull;
     final path = first == null ? null : '${capture.path}/${first.file}';
     if (path == null || !File(path).existsSync()) {
+      return const AuditionStart(result: EngineResult.invalid);
+    }
+    return (await _engine.auditionStartFile(
+      path,
+      stillWanted: stillWanted,
+    )).toRepo;
+  }
+
+  /// The exports root's folder of saved audio (#1202).
+  static const String savedAudioDirName = 'Saved audio';
+
+  Future<String> _savedAudioDir() async =>
+      '${await _exportsRoot()}/$savedAudioDirName';
+
+  /// The files of the `Saved audio` folder, newest first. One that is no
+  /// finished WAV is left out. Throws a [FileSystemException] when the folder
+  /// is there and does not read.
+  Future<List<SavedAudio>> listSavedAudio() async {
+    final dir = Directory(await _savedAudioDir());
+    if (!dir.existsSync()) return const [];
+    return [
+      for (final entity in dir.listSync())
+        if (entity is File) ?_readSavedAudio(entity),
+    ]..sort((a, b) {
+      final byTime = b.savedAt.compareTo(a.savedAt);
+      return byTime != 0 ? byTime : a.name.compareTo(b.name);
+    });
+  }
+
+  /// Reads the header the engine's WAV writer leaves: `RIFF`/`WAVE`, `fmt `,
+  /// then `data` and its size, 44 bytes in all.
+  SavedAudio? _readSavedAudio(File file) {
+    final name = _basename(file.path);
+    if (name.startsWith('.') || !name.toLowerCase().endsWith('.wav')) {
+      return null;
+    }
+    final Uint8List head;
+    final DateTime savedAt;
+    try {
+      savedAt = file.lastModifiedSync();
+      final raf = file.openSync();
+      try {
+        head = raf.readSync(44);
+      } finally {
+        raf.closeSync();
+      }
+    } on FileSystemException {
+      return null;
+    }
+    if (head.length < 44) return null;
+    String tag(int at) => String.fromCharCodes(head, at, at + 4);
+    if (tag(0) != 'RIFF' || tag(8) != 'WAVE' || tag(36) != 'data') return null;
+    final view = ByteData.sublistView(head);
+    final frameBytes = view.getUint16(32, Endian.little);
+    final sampleRate = view.getUint32(24, Endian.little);
+    if (frameBytes == 0 || sampleRate == 0) return null;
+    return SavedAudio(
+      path: file.path,
+      name: name.substring(0, name.length - 4),
+      frames: view.getUint32(40, Endian.little) ~/ frameBytes,
+      sampleRate: sampleRate,
+      savedAt: savedAt,
+    );
+  }
+
+  /// The path to save [frames] stereo float frames at under [name] in the
+  /// `Saved audio` folder, which it creates.
+  ///
+  /// Throws [SavedAudioNameTaken] when a file has that name, in whatever
+  /// case, and [SavedAudioNoSpace] when the file would not fit beside the
+  /// space kept for recordings.
+  Future<String> prepareSavedAudio(String name, {required int frames}) async {
+    final dir = await _savedAudioDir();
+    Directory(dir).createSync(recursive: true);
+    final wanted = '$name.wav'.toLowerCase();
+    for (final entity in Directory(dir).listSync()) {
+      final taken = _basename(entity.path);
+      if (taken.toLowerCase() == wanted) throw SavedAudioNameTaken(name);
+      // Left by a save the power cut: one save runs at a time.
+      if (entity is File && taken.endsWith('.wav.part')) entity.deleteSync();
+    }
+    final space = _engine.volumeSpace(dir);
+    final bytes = 44 + frames * 2 * 4;
+    if (space != null && space.freeBytes < bytes + (_reserveBytes ?? 0)) {
+      throw const SavedAudioNoSpace();
+    }
+    return '$dir/$name.wav';
+  }
+
+  /// Deletes the saved file at [path], if there is one (the Library's
+  /// confirmed Delete, or a save cancelled as it finished).
+  ///
+  /// Refused with [GuardRefused] while a copy reads it or the console shuts
+  /// down, and with [ArgumentError] for a path outside the folder.
+  Future<void> deleteSavedAudio(String path) async {
+    if (_dirname(path) != await _savedAudioDir()) {
+      throw ArgumentError.value(path, 'path', 'not saved audio');
+    }
+    final guard = _guards.enter(
+      GuardKind.sessionWrite,
+      GuardScope.internal(item: path),
+      purpose: deletePurpose,
+    );
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } finally {
+      guard.release();
+    }
+  }
+
+  /// [buckets] absolute peaks over the saved file at [path], or null when it
+  /// does not read.
+  Future<Float32List?> readSavedAudioPeaks(
+    String path, {
+    int buckets = 256,
+  }) async => File(path).existsSync()
+      ? await _engine.filePeaks(path, buckets: buckets)
+      : null;
+
+  /// Plays the saved file at [path] as [startAudition] plays a take.
+  Future<AuditionStart> auditionSavedAudio(
+    String path, {
+    bool Function()? stillWanted,
+  }) async {
+    if (!File(path).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
     }
     return (await _engine.auditionStartFile(

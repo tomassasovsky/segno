@@ -265,6 +265,7 @@ void main() {
         );
     final performance = _MockPerformance();
     when(() => performance.rendering).thenReturn(false);
+    when(performance.listSavedAudio).thenAnswer((_) async => const []);
     when(() => performance.renameCapture(any(), any()))
         .thenThrow(const PerformanceNameCollision(slug: 'x'));
     when(performance.listCaptures).thenAnswer(

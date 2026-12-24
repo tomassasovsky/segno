@@ -16,10 +16,11 @@ part 'library_audio_state.dart';
 typedef DawProjectWriter = Future<Object?> Function(String dir);
 
 /// Owns Library > Audio (#1178 Part 7): the `Performances` list (finished
-/// recordings, the recovered ones kept and marked) and the `Session exports`
-/// list (each saved session's mixdown), the selection's waveform and Listen,
-/// `Copy to USB` through the [StorageRepository], `Make DAW project` and a
-/// recording's Delete.
+/// recordings, the recovered ones kept and marked), the `Session exports`
+/// list (each saved session's mixdown) and the `Saved audio` list (selected
+/// tracks saved as one file), the selection's waveform and Listen,
+/// `Copy to USB` through the [StorageRepository], `Make DAW project`, and
+/// Delete of a recording or a saved file.
 ///
 /// One copy runs at a time and belongs to its item: another item can be
 /// selected while it runs, and its progress or its end is there when the
@@ -30,10 +31,10 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 /// already on the drive is touched: the conflict is held until the player
 /// picks `Keep both` or `Replace` ([resolveConflict]) or cancels.
 ///
-/// A recording's export holds a `transfer` guard on the take for the whole
-/// copy, so its Delete (a `sessionWrite` on the same item) is refused until
-/// the copy ends, even from a Library opened later; the card shows the
-/// copy's purpose beside Delete while it runs (`deleteBlockedBy`).
+/// The export of a recording or a saved file holds a `transfer` guard on it
+/// for the whole copy, so its Delete (a `sessionWrite` on the same item) is
+/// refused until the copy ends, even from a Library opened later; the card
+/// shows the copy's purpose beside Delete while it runs (`deleteBlockedBy`).
 /// The DAW project and the DAW package wait for the take's render: its stems
 /// are written in place while it runs.
 ///
@@ -81,7 +82,7 @@ class LibraryAudioCubit({
   /// with only another drive in, it asks. Null before a drive is known.
   String? _intendedDrive;
 
-  /// Reads both lists. The selection stays when its item is still there. A
+  /// Reads the lists. The selection stays when its item is still there. A
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
   /// stays as it was, so the running item keeps its progress and `Cancel`.
@@ -89,6 +90,7 @@ class LibraryAudioCubit({
     final renames = _renames;
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
+    final saved = await _readSaved();
     if (isClosed) return;
     // A rename since has made the list old.
     if (renames != _renames) return await load();
@@ -96,9 +98,11 @@ class LibraryAudioCubit({
     final shownRecordings =
         recordings ?? (running ? state.recordings : const []);
     final shownMixdowns = mixdowns ?? (running ? state.mixdowns : const []);
+    final shownSaved = saved ?? (running ? state.saved : const []);
     final keys = {
       for (final i in shownRecordings) i.key,
       for (final i in shownMixdowns) i.key,
+      for (final i in shownSaved) i.key,
     };
     final keep = keys.contains(state.selectedKey);
     if (!keep) stopPreview();
@@ -109,6 +113,7 @@ class LibraryAudioCubit({
           for (final (folder, list) in [
             (LibraryAudioFolder.performances, recordings),
             (LibraryAudioFolder.sessions, mixdowns),
+            (LibraryAudioFolder.saved, saved),
           ])
             if (list == null &&
                 (!running || state.failedFolders.contains(folder)))
@@ -116,6 +121,7 @@ class LibraryAudioCubit({
         },
         recordings: shownRecordings,
         mixdowns: shownMixdowns,
+        saved: shownSaved,
         clearSelection: !keep,
       ),
     );
@@ -148,6 +154,18 @@ class LibraryAudioCubit({
     }
   }
 
+  /// The saved files, or null when they do not read.
+  Future<List<LibrarySavedAudio>?> _readSaved() async {
+    try {
+      return [
+        for (final file in await _performance.listSavedAudio())
+          LibrarySavedAudio(file),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
   /// Shows [folder]'s list.
   void openFolder(LibraryAudioFolder folder) {
     if (folder == state.folder) return;
@@ -162,6 +180,16 @@ class LibraryAudioCubit({
         dawProjectWritten: false,
       ),
     );
+  }
+
+  /// Shows the file just saved at [path], selected in its list.
+  Future<void> showSaved(String path) async {
+    openFolder(LibraryAudioFolder.saved);
+    search('');
+    await load();
+    if (isClosed) return;
+    final item = state.saved.where((i) => i.key == path).firstOrNull;
+    if (item != null) await select(item);
   }
 
   /// Whether the last copy failed and the selected item has said so: moving
@@ -198,6 +226,8 @@ class LibraryAudioCubit({
           session.id,
           buckets: peakCount,
         ),
+        LibrarySavedAudio(:final file) =>
+          await _performance.readSavedAudioPeaks(file.path, buckets: peakCount),
       };
     } on Object {
       peaks = null;
@@ -209,10 +239,10 @@ class LibraryAudioCubit({
   /// The purpose of the operation that would refuse [item]'s Delete now (an
   /// export of it, from this Library or one opened before), or null.
   String? _deleteBlocker(LibraryAudioItem item) {
-    if (item is! LibraryRecording) return null;
+    if (item is LibraryMixdown) return null;
     final blockers = _guards.blockers(
       GuardKind.sessionWrite,
-      GuardScope.internal(item: item.capture.path),
+      GuardScope.internal(item: item.key),
     );
     return blockers
         .where((o) => o.kind == GuardKind.transfer)
@@ -253,6 +283,10 @@ class LibraryAudioCubit({
         ),
         LibraryMixdown(:final session) => await _sessions.startAudition(
           session.id,
+          stillWanted: wanted,
+        ),
+        LibrarySavedAudio(:final file) => await _performance.auditionSavedAudio(
+          file.path,
           stillWanted: wanted,
         ),
       };
@@ -526,11 +560,11 @@ class LibraryAudioCubit({
     }
 
     try {
-      // Held for the whole copy: the take's Delete waits for it.
-      if (item case LibraryRecording(:final capture)) {
+      // Held for the whole copy: the item's Delete waits for it.
+      if (item is! LibraryMixdown) {
         reading = _guards.enter(
           GuardKind.transfer,
-          GuardScope.internal(item: capture.path),
+          GuardScope.internal(item: item.key),
           purpose: pending.purpose,
         );
       }
@@ -679,6 +713,12 @@ class LibraryAudioCubit({
           folder: AudioExportFolders.sessions,
           files: [DriveExportFile(mixdown, '{name}.wav')],
         );
+      case LibrarySavedAudio(:final file):
+        return DriveExportPlan(
+          name: driveSafeName(file.name),
+          folder: AudioExportFolders.savedAudio,
+          files: [DriveExportFile(file.path, '{name}.wav')],
+        );
     }
   }
 
@@ -784,11 +824,11 @@ class LibraryAudioCubit({
     await load();
   }
 
-  /// Deletes the selected recording from internal storage, after the page
-  /// confirmed it.
-  Future<void> deleteRecording() async {
+  /// Deletes the selected recording or saved file from internal storage,
+  /// after the page confirmed it.
+  Future<void> deleteSelected() async {
     final item = state.selected;
-    if (item is! LibraryRecording) return;
+    if (item == null || item is LibraryMixdown) return;
     stopPreview();
     emit(
       state.copyWith(
@@ -798,7 +838,14 @@ class LibraryAudioCubit({
       ),
     );
     try {
-      await _performance.deleteCapture(item.capture);
+      switch (item) {
+        case LibraryRecording(:final capture):
+          await _performance.deleteCapture(capture);
+        case LibrarySavedAudio(:final file):
+          await _performance.deleteSavedAudio(file.path);
+        case LibraryMixdown():
+          return;
+      }
     } on Object catch (e) {
       if (!isClosed) {
         emit(

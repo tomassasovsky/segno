@@ -135,6 +135,7 @@ void main() {
     );
     performance = _MockPerformance();
     when(() => performance.rendering).thenReturn(false);
+    when(() => performance.listSavedAudio()).thenAnswer((_) async => []);
     when(() => performance.listCaptures())
         .thenAnswer((_) async => [single, recovered]);
     when(() => performance.readPeaks(any(), buckets: any(named: 'buckets')))
