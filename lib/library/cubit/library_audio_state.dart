@@ -121,6 +121,7 @@ final class LibraryExportRunning extends LibraryAudioExport {
     super.key, {
     required this.name,
     required this.drive,
+    this.generation,
     this.fraction = 0,
     this.cancelling = false,
   });
@@ -132,6 +133,10 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// DAW project render, which go to no drive.
   final String? drive;
 
+  /// Which drive it goes to ([RemovableVolume.generation]); null with no
+  /// [drive].
+  final int? generation;
+
   /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
@@ -140,7 +145,14 @@ final class LibraryExportRunning extends LibraryAudioExport {
   final bool cancelling;
 
   @override
-  List<Object?> get props => [key, name, drive, fraction, cancelling];
+  List<Object?> get props => [
+    key,
+    name,
+    drive,
+    generation,
+    fraction,
+    cancelling,
+  ];
 }
 
 /// The name is taken on the drive: `Keep both` or `Replace`.
@@ -167,7 +179,15 @@ final class LibraryExportNeedsDrive extends LibraryAudioExport {
 /// Done (`LibAudioCopied`).
 final class LibraryExportDone extends LibraryAudioExport {
   /// Creates the done state of a copy into [folder] on [drive].
-  const new(super.key, {required this.drive, required this.folder});
+  const new(
+    super.key, {
+    required this.generation,
+    required this.drive,
+    required this.folder,
+  });
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   /// The drive's label; empty when it has none.
   final String drive;
@@ -176,7 +196,7 @@ final class LibraryExportDone extends LibraryAudioExport {
   final String folder;
 
   @override
-  List<Object?> get props => [key, drive, folder];
+  List<Object?> get props => [key, generation, drive, folder];
 }
 
 /// It stopped with [error], and the drive is as it was.

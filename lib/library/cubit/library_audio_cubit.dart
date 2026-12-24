@@ -426,6 +426,7 @@ class LibraryAudioCubit({
     from.key,
     name: from.name,
     drive: from.drive,
+    generation: from.generation,
     fraction: fraction ?? from.fraction,
     cancelling: cancelling ?? from.cancelling,
   );
@@ -502,6 +503,7 @@ class LibraryAudioCubit({
           item.key,
           name: item.name,
           drive: drive.label,
+          generation: drive.generation,
         ),
         clearError: true,
         dawProjectWritten: false,
@@ -543,6 +545,7 @@ class LibraryAudioCubit({
       end(
         LibraryExportDone(
           item.key,
+          generation: drive.generation,
           drive: drive.label,
           folder: plan.folder.split('/').last,
         ),
