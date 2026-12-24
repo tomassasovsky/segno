@@ -907,6 +907,122 @@ void main() {
         expect(cubit.state.mode, InteractionMode.record);
       });
 
+      for (final home in [InteractionMode.record, InteractionMode.mute]) {
+        for (final mode in InteractionMode.values) {
+          if (mode == InteractionMode.record || mode == InteractionMode.mute) {
+            continue;
+          }
+          test('MODE leaves ${mode.name} for ${home.name}, the mode the '
+              'player came from (SEG-148)', () async {
+            when(() => looper.setTunerInput(input: any(named: 'input')))
+                .thenReturn(EngineResult.ok);
+            cubit
+              ..setMode(home)
+              ..setMode(mode);
+            transport.press(PedalButton.mode, down: true);
+            await pumpEventQueue();
+            transport.press(PedalButton.mode, down: false);
+            await pumpEventQueue();
+            expect(cubit.state.mode, home);
+          });
+        }
+      }
+
+      for (final from in [
+        InteractionMode.mute,
+        InteractionMode.fx,
+        InteractionMode.custom,
+        InteractionMode.peel,
+        InteractionMode.sessions,
+      ]) {
+        test('a new session started from ${from.name}, entered from Mute, '
+            'lands in Record; an opened one stays (SEG-148)', () {
+          cubit
+            ..setMode(InteractionMode.mute)
+            ..setMode(from);
+          sessions.sessionLoaded();
+          expect(cubit.state.mode, from);
+          sessions.newSessionStarted();
+          expect(cubit.state.mode, InteractionMode.record);
+          // Mute is not remembered past it.
+          cubit
+            ..setMode(InteractionMode.fade)
+            ..exitMode();
+          expect(cubit.state.mode, InteractionMode.record);
+        });
+      }
+
+      test('Exit on a Custom pedal leaves as MODE does', () async {
+        await cubit.setPedalSetup(
+          cubit.state.pedalSetup.withCustom(
+            PedalButton.clear,
+            bank: 0,
+            pair: const ControlGesturePair(
+              press: ModeAction(InteractionMode.record),
+            ),
+          ),
+        );
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..setMode(InteractionMode.custom)
+          ..activateFootCustomPedal(PedalButton.clear);
+        expect(cubit.state.mode, InteractionMode.mute);
+      });
+
+      test('Mute is remembered through more than one mode', () async {
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.mute);
+        cubit.exitMode();
+        expect(cubit.state.mode, InteractionMode.record);
+        cubit
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.record);
+      });
+
+      test("back from another mode, a stopped rig keeps the player's Mute "
+          'choice', () {
+        const stopped = [
+          Track(state: TrackState.stopped, lengthFrames: 48000),
+          Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+        ];
+        setEngine(_tracksWith(stopped));
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..trackPressed(1);
+        expect(cubit.state.parkedResume, {0});
+        cubit
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.mute);
+        expect(cubit.state.parkedResume, {0});
+        // Record starts over.
+        cubit
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.mute);
+        expect(cubit.state.parkedResume, {0, 1});
+      });
+
+      test('a Mute left while the loops ran comes back with every track', () {
+        const loop = Track(state: TrackState.playing, lengthFrames: 48000);
+        setEngine(_tracksWith(const [loop]));
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..setMode(InteractionMode.custom);
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.stopped, lengthFrames: 48000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+          ]),
+        );
+        cubit.exitMode();
+        expect(cubit.state.parkedResume, {0, 1});
+      });
+
       test('entering Mute previews the whole content set as parkedResume', () {
         setEngine(
           _tracksWith(const [
@@ -1319,13 +1435,13 @@ void main() {
         },
       );
 
-      test('Custom MODE exits directly to Tracks', () async {
+      test('Custom MODE exits to the Mute it was entered from', () async {
         await stomp(PedalButton.mode);
         expect(cubit.state.mode, InteractionMode.mute);
         await hold(PedalButton.mode);
         expect(cubit.state.mode, InteractionMode.custom);
         await stomp(PedalButton.mode);
-        expect(cubit.state.mode, InteractionMode.record);
+        expect(cubit.state.mode, InteractionMode.mute);
       });
 
       test('an explicitly saved FX Hold keeps its return door', () async {

@@ -1433,6 +1433,14 @@ void main() {
           expect(engine.lastChannel, 2);
         });
 
+        test("an Undo of the track's own history leaves the clear", () {
+          final repo = clearedTrackTwo();
+          expect(repo.undo(channel: 2, restoresClear: false), EngineResult.ok);
+          expect(calls('undo'), 1);
+          expect(engine.lastChannel, 2);
+          expect(repo.state.undoableClear, UndoableClear.track);
+        });
+
         test('the state says so, for every surface that shows Undo', () {
           final repo = clearedTrackTwo();
           expect(repo.state.undoableClear, UndoableClear.track);

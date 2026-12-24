@@ -701,11 +701,17 @@ class LooperRepository {
   int _tunerMuteMask = 0;
 
   /// Musical settings retained across device restarts and restored sessions.
-  /// Explicit edits and session recall update the desired tempo. Stopping the
-  /// engine captures its final tapped/derived tempo and source for reconnect.
+  /// Explicit edits and session recall update the desired tempo. A poll that
+  /// finds the engine's own tempo moved (a tap, a derived tempo that came or
+  /// went) takes it over, so a reopen puts back the tempo the loops know
+  /// (SEG-278); stopping the engine captures its final one.
   /// Live session saves use the engine's settled snapshot as one clock record.
   double _tempoBpm = 0;
   TempoSource _tempoSource = TempoSource.none;
+
+  /// The tempo and source the last poll read from the engine. An edit the
+  /// engine has not applied, as while the device is away, leaves them alone.
+  (double, TempoSource) _polledTempo = (0, TempoSource.none);
   int _tsNum = 4;
   int _tsDen = 4;
   bool _syncTempo = true;
@@ -2763,6 +2769,13 @@ class LooperRepository {
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
+    final tempo = (snapshot.tempoBpm, snapshot.tempoSource.toRepo);
+    // An engine that is not open yet reads no tempo until the replay lands.
+    if (snapshot.isRunning && snapshot.devicePresent && tempo != _polledTempo) {
+      _polledTempo = tempo;
+      _tempoBpm = tempo.$1;
+      _tempoSource = tempo.$2;
+    }
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
@@ -3026,6 +3039,7 @@ class LooperRepository {
               clearRestore: s.tracks[i].clearRestore,
               redoDepth: s.tracks[i].redoDepth,
               peelDepth: s.tracks[i].peelDepth,
+              historySeq: s.tracks[i].historySeq,
               layerInFlight: s.tracks[i].layerInFlight,
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
@@ -5032,7 +5046,10 @@ class LooperRepository {
   /// restore point of the track's own does not stop it: the later clear
   /// replaced that one as the last clear, so it is older, and the next Undo
   /// reaches it.
-  EngineResult undo({int channel = 0}) {
+  ///
+  /// With [restoresClear] false the undo stays on [channel]'s own history
+  /// whatever was cleared since.
+  EngineResult undo({int channel = 0, bool restoresClear = true}) {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
@@ -5044,11 +5061,13 @@ class LooperRepository {
     final group = _intactClearGroup();
     final bounce = _engine.bounceGroup(channel: channel, redo: false);
     // A Bounce made since the clear is undone before it.
-    final clearNewest = bounce == null
-        ? group.isNotEmpty && state.undoRestoresClear(channel)
-        : group.isNotEmpty &&
-              !_editedSinceClear(_engine.snapshot())
-                  .contains(bounce.destination);
+    final clearNewest =
+        restoresClear &&
+        group.isNotEmpty &&
+        (bounce == null
+            ? state.undoRestoresClear(channel)
+            : !_editedSinceClear(_engine.snapshot())
+                  .contains(bounce.destination));
     if (group.contains(channel) || clearNewest) return _undoClearGroup(group);
     if (bounce != null) return _startBounceRecovery(bounce, redo: false);
     return _undoTrack(channel);

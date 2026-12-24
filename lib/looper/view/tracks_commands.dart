@@ -92,18 +92,31 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 
@@ -286,7 +299,7 @@ class TracksCommands {
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
@@ -610,11 +623,14 @@ Notice? sessionOutcomeNotice(
             null => null,
           },
         ),
-        // nameCollision is answered inside the Library's name sheet; here it
-        // falls back to the generic error. corruptLayers is a rare
-        // corrupt/foreign-bundle refusal: the generic message, carrying the
-        // exception's own description, is enough.
+        SessionError.corruptLayers when target != null => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLayersUnreadable(target),
+        ),
+        // A taken name is answered inside the Library's name sheet; here it
+        // falls back to the generic error.
         SessionError.nameCollision ||
+        SessionError.folderNameCollision ||
         SessionError.corruptLayers ||
         SessionError.unknown ||
         null => refuse((l10n) => l10n.sessionErrorGeneric(details)),
