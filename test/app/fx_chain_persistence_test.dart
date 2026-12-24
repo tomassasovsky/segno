@@ -89,6 +89,8 @@ void main() {
     when(looper.allOutputChains).thenReturn(const {});
     when(looper.allTracksChainEnvelope).thenReturn(const FxChainEnvelope());
     when(looper.allMonitors).thenReturn(const {});
+    when(looper.allMonitorThrough)
+        .thenReturn(const {1: MonitorThrough.recording});
   }
 
   test(
@@ -104,6 +106,8 @@ void main() {
       await settings.saveMonitorOutput(2, 2);
       await settings.saveMonitorMute(2, muted: true);
       await settings.saveMonitorEffects(2, 'old monitor FX');
+      await settings.saveTrackMonitorThrough(0, 'armed');
+      await settings.saveTrackMonitorThrough(1, 'armed');
 
       projection.reserveSessionLoad();
       expect(projection.sessionTransitionActive, isTrue);
@@ -115,6 +119,8 @@ void main() {
       expect(await settings.loadTrackFxChain(0), isNull);
       expect(await settings.loadTrackFxChain(7), isNull);
       expect(await settings.loadOutputFxChain(0), isNull);
+      expect(await settings.loadTrackMonitorThrough(0), isNull);
+      expect(await settings.loadTrackMonitorThrough(1), 'recording');
       expect(await settings.loadMonitorInputMode(2), 'off');
       expect(await settings.loadMonitorOutput(2), 3);
       expect(await settings.loadMonitorMute(2), isFalse);

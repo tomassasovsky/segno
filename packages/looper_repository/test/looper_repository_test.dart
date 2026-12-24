@@ -264,9 +264,15 @@ class _RefusingLaneMuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => refuseMute && muted
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _RefusingMonitorMuteEngine extends FakeAudioEngine {
@@ -6927,6 +6933,15 @@ void main() {
 
       repo.startEngine(const EngineConfig());
       expect(engine.lastCrownedChannel, 2);
+    });
+
+    test('timingTrackGate is the engine answer, and open while stopped', () {
+      final repo = buildRepo();
+      engine.timingTrackGates[1] = le.LooperModeGate.spans;
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.open);
+      repo.startEngine(const EngineConfig());
+      expect(repo.timingTrackGate(channel: 0), LooperModeGate.open);
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.spans);
     });
 
     test('crownPrimary applies immediately while running', () {

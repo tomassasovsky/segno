@@ -155,6 +155,33 @@ void main() {
     expect(h.filesUnder(staging()), isEmpty);
   });
 
+  test('a session saves during the copy (SEG-187)', () async {
+    final guards = GuardRegistry();
+    var saved = false;
+    repo = h.build(
+      initial: [h.record(1)],
+      guards: guards,
+      copyBytes: (from, part, shouldAbort) async {
+        guards
+            .enter(
+              GuardKind.sessionWrite,
+              const GuardScope.internal(item: '/sessions/a'),
+              purpose: 'save',
+            )
+            .release();
+        saved = true;
+        await part.writeAsBytes(await from.readAsBytes(), flush: true);
+      },
+    );
+    await pumpEventQueue();
+    await repo.copyUpdatePackage(
+      generation: 1,
+      sourcePath: package(1).path,
+      stagingDirectory: staging(),
+    );
+    expect(saved, isTrue);
+  });
+
   test('a take recording to Internal refuses the copy before a byte is '
       'written', () async {
     final guards = GuardRegistry();

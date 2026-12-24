@@ -222,6 +222,7 @@ void main() {
       when(() => looper.trackOverdubDecayOverrides).thenReturn(const {});
       when(() => looper.trackOneShotOverrides).thenReturn(const {});
       when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
+      when(looper.allMonitorThrough).thenReturn(const {});
       when(() => looper.state).thenReturn(const LooperState());
       when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
       expect(
@@ -1058,6 +1059,7 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {0: PitchMode.unchanged},
+          trackMonitorThrough: {0: MonitorThrough.recording},
           tracks: [
             SessionTrack(
               channel: 0,
@@ -1093,6 +1095,7 @@ void main() {
       expect(rig.trackFollowTempoOverrides, {0: true});
       expect(rig.defaultPitchMode, PitchMode.followsSpeed);
       expect(rig.trackPitchModeOverrides, {0: PitchMode.unchanged});
+      expect(rig.trackMonitorThrough, {0: MonitorThrough.recording});
     });
 
     test('the lap each take was played on reaches the rig (#854)', () {
@@ -1658,9 +1661,11 @@ void main() {
       trackFollowTempoOverrides: const {1: true},
       defaultPitchMode: PitchMode.followsSpeed,
       trackPitchModeOverrides: const {2: PitchMode.unchanged},
+      trackMonitorThrough: const {1: MonitorThrough.armed},
       instruments: const SessionInstruments(
         tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
       ),
+      trackNames: const {0: 'Guitar'},
     );
 
     test('the source session sets every manifest field away from its '
@@ -1722,7 +1727,9 @@ void main() {
         'trackFollowTempoOverrides',
         'defaultPitchMode',
         'trackPitchModeOverrides',
+        'trackMonitorThrough',
         'instruments',
+        'trackNames',
       });
       final defaults = const Session(
         sampleRate: 48000,

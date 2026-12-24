@@ -74,6 +74,13 @@ void main() {
     );
   });
 
+  test('MonitorThrough names are the persisted ones', () {
+    expect(
+      [for (final v in MonitorThrough.values) v.name],
+      ['off', 'armed', 'recording'],
+    );
+  });
+
   test('HistoryKind names are the persisted ones', () {
     expect(
       [for (final v in HistoryKind.values) v.name],

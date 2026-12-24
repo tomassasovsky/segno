@@ -1243,6 +1243,37 @@ void main() {
       expect(after.tracks.first.lengthFrames, greaterThan(0));
     });
 
+    test('a timing track of half the loop becomes the loop', () {
+      expect(engine.setLooperMode(LooperMode.sync), EngineResult.ok);
+      expect(engine.setSyncTempo(on: false), EngineResult.ok);
+      engine.pump(frames: 0);
+      for (final (channel, frames) in [(0, 256), (1, 128)]) {
+        expect(engine.record(channel: channel), EngineResult.ok);
+        if (channel == 1) engine.pump(frames: 256); // to the loop top
+        engine.pump(frames: frames, input: 0.5);
+        expect(engine.record(channel: channel), EngineResult.ok);
+        engine.pump(frames: 0);
+      }
+      var snapshot = engine.snapshot();
+      expect(snapshot.primaryTrack, 0);
+      expect(snapshot.masterLengthFrames, 256);
+      expect(engine.timingTrackGate(channel: 0), LooperModeGate.open);
+      expect(engine.timingTrackGate(channel: 1), LooperModeGate.playing);
+
+      expect(engine.crownPrimary(channel: 1), EngineResult.ok);
+      engine.pump(frames: 0);
+      snapshot = engine.snapshot();
+      expect(snapshot.primaryTrack, 1);
+      expect(snapshot.masterLengthFrames, 128);
+      expect(
+        [for (final track in snapshot.tracks.take(2)) track.lengthFrames],
+        [256, 128],
+      );
+      expect([
+        for (final track in snapshot.tracks.take(2)) track.state,
+      ], everyElement(TrackState.stopped));
+    });
+
     test('looperModeUnfit names the take a mode cannot start with', () {
       expect(engine.looperModeUnfit(LooperMode.multi), isEmpty);
       // Free takes any lengths: 256 frames on track 1, 384 on track 2.
@@ -1670,6 +1701,34 @@ void main() {
         engine.setTrackFxChainEnabled(channel: -1, enabled: true),
         EngineResult.invalid,
       );
+    });
+
+    test("a track's effects on the live input, the armed track, an input "
+        "that sounds only while recording and Stop's mute pass through with "
+        'native validation (SEG-125)', () {
+      for (final mode in MonitorThrough.values) {
+        expect(
+          engine.setTrackMonitorThrough(channel: 0, mode: mode),
+          EngineResult.ok,
+        );
+      }
+      expect(
+        engine.setTrackMonitorThrough(channel: -1, mode: MonitorThrough.off),
+        EngineResult.invalid,
+      );
+      expect(engine.setArmedTrack(0), EngineResult.ok);
+      expect(engine.setArmedTrack(null), EngineResult.ok);
+      expect(engine.setArmedTrack(99), EngineResult.invalid);
+      expect(
+        engine.setMonitorWhileRecording(input: 0, enabled: true),
+        EngineResult.ok,
+      );
+      expect(
+        engine.setMonitorWhileRecording(input: -1, enabled: true),
+        EngineResult.invalid,
+      );
+      expect(engine.setLaneMute(muted: true, byStop: true), EngineResult.ok);
+      expect(engine.setLaneMute(muted: false), EngineResult.ok);
     });
 
     test('master chain setters pass through with native validation', () {

@@ -69,6 +69,13 @@ extension TempoFollowStateFromEngine on engine.TempoFollowState {
   TempoFollowState get toRepo => TempoFollowState.values.byName(name);
 }
 
+/// The engine's monitor-through setting for this value.
+extension MonitorThroughEngine on MonitorThrough {
+  /// The engine setting.
+  engine.MonitorThrough get toEngine =>
+      engine.MonitorThrough.values.byName(name);
+}
+
 /// The engine's pitch mode for this value.
 extension PitchModeEngine on PitchMode {
   /// The engine mode.

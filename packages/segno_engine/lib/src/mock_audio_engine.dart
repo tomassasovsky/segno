@@ -1129,6 +1129,7 @@ class MockAudioEngine
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     final result = _requireRunning();
     if (!result.isOk) return result;
@@ -1544,6 +1545,9 @@ class MockAudioEngine
   }
 
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+
+  @override
   EngineResult crownPrimary({required int channel}) {
     final result = _requireRunning();
     if (!result.isOk) return result;
@@ -1715,6 +1719,20 @@ class MockAudioEngine
     return EngineResult.ok;
   }
 
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => channel < 0 || channel >= LE_MAX_TRACKS
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
+  @override
+  EngineResult setArmedTrack(int? channel) =>
+      channel != null && (channel < 0 || channel >= LE_MAX_TRACKS)
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
   // ---- Output bus chains (slice 3b): same split as the track
   // family above. ----
 
@@ -1875,6 +1893,12 @@ class MockAudioEngine
     required int input,
     required bool enabled,
   }) => _requireRunning();
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) => EngineResult.ok;
 
   @override
   EngineResult setMonitorInputOutput({required int input, required int mask}) =>

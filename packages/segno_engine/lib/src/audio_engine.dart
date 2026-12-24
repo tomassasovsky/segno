@@ -666,11 +666,16 @@ abstract interface class EngineRouting {
   /// `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   EngineResult setLaneVolume(double volume, {int channel = 0, int lane = 0});
 
-  /// Mutes or unmutes lane [lane] of track [channel].
+  /// Mutes or unmutes lane [lane] of track [channel]. [byStop] marks the mute
+  /// as the one Stop in Record mode sends: it silences the loop, and an input
+  /// heard through the track's effects
+  /// ([EffectsControl.setTrackMonitorThrough]) goes on being heard. A lane
+  /// that is muted already does not take the mark.
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   });
 
   /// Sets lane [lane] of track [channel]'s pan: `-1` is hard left, `1` hard
@@ -906,10 +911,19 @@ abstract interface class LooperModeControl {
   /// A refusal, including callback gate rejection, changes none of these.
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars);
 
+  /// What [crownPrimary] would do with [channel] right now: the same answers
+  /// as [looperModeGate]. [LooperModeGate.spans] when another take is not
+  /// half, one, two or four times this one, or this one holds a fraction of
+  /// a beat; [LooperModeGate.open] for today's timing track, for a track
+  /// with no take, and outside Sync and Band.
+  LooperModeGate timingTrackGate({required int channel});
+
   /// Crowns [channel] the primary track (Sync/Band, D18). Accepted in every
-  /// looper mode and NOT gated by the D4 content lock — the crown is a
-  /// persistent per-session designation, not content — though it is inert
-  /// outside Sync/Band. Persists through a track clear/undo-to-empty and
+  /// looper mode, though it is inert outside Sync/Band. There, a track with a
+  /// take becomes the shared loop: playing tracks stop and stay stopped,
+  /// every take keeps its audio and length, and the tempo stays. Refused with
+  /// [EngineResult.invalid] while [timingTrackGate] reads capturing, queued
+  /// or spans. Persists through a track clear/undo-to-empty and
   /// across mode switches; only an explicit re-crown moves it (no
   /// auto-reassignment, and no "un-crown" call exists — see
   /// [EngineSnapshot.primaryTrack]'s doc for the `-1` = none sentinel).
@@ -1344,6 +1358,18 @@ abstract interface class EffectsControl {
     required int channel,
     required bool enabled,
   });
+
+  /// Sets when the inputs track [channel] records are heard through its own
+  /// effect chain (SEG-125). Recordings do not change. A direct store, reset
+  /// to [MonitorThrough.off] by a (re)start.
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  });
+
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
+  EngineResult setArmedTrack(int? channel);
 }
 
 /// Per-input live monitoring: a single chain per hardware input — enable plus
@@ -1356,6 +1382,15 @@ abstract interface class MonitorControl {
   /// and is independent of any track's record/playback state; a loopback-
   /// excluded input is never monitored.
   EngineResult setMonitorInputEnabled({
+    required int input,
+    required bool enabled,
+  });
+
+  /// Tells the engine that [input] is monitored only while a track records it.
+  /// It matters only for an input that a track with a [MonitorThrough] setting
+  /// records: the engine then opens and closes it itself, instead of following
+  /// [setMonitorInputEnabled]. A direct store, reset by a (re)start.
+  EngineResult setMonitorWhileRecording({
     required int input,
     required bool enabled,
   });
