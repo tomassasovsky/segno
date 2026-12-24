@@ -1947,6 +1947,18 @@ void main() {
       expect(next.allTracksChain, session.allTracksChain);
     });
 
+    test("a template's inputs replace the session's (SEG-280)", () {
+      final next = session.forNewLoop(
+        laneInputs: const {(0, 0): 1},
+        laneOutputs: const {(0, 0): 2},
+        laneCounts: const {0: 1},
+      );
+
+      expect(next.laneInputs, {(0, 0): 1});
+      expect(next.laneOutputs, {(0, 0): 2});
+      expect(next.laneCounts, {0: 1});
+    });
+
     test('without the setup, the effects and the tempo go and the routing '
         'stays (SEG-235)', () {
       final source = Session.fromJson({
