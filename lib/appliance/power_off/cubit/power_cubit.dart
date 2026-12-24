@@ -67,6 +67,9 @@ class PowerCubit({
   bool _repairOnSaveAs = false;
   OperationGuard? _guard;
 
+  /// When [updateEnded] turned the refusal into Power options.
+  DateTime? _turnedAt;
+
   /// Marks the save in progress as slow once [slowSave] has passed.
   Timer? _slowTimer;
 
@@ -78,6 +81,11 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
+  /// How long Power options ignore Restart and Shut down after the update
+  /// refusal turned into them: Shut down takes Keep playing's place, and a tap
+  /// already on its way there must not switch Segno off.
+  static const Duration turnedHold = Duration(milliseconds: 700);
+
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
   /// options, or the refusal while a take, an update install or a transfer
   /// is in flight. No-op while any power UI is up.
@@ -87,11 +95,20 @@ class PowerCubit({
     _set(PowerPhase.options);
   }
 
+  /// The update install ended. The refusal that was waiting for it turns
+  /// into Power options, or into whatever else [snapshot] refuses on.
+  void updateEnded(PowerSnapshot snapshot) {
+    if (state.refusal != PowerRefusal.update || _refused(snapshot)) return;
+    _turnedAt = clock.now();
+    _set(PowerPhase.options);
+  }
+
   /// Cancel, Keep playing or Stay on: drops the power UI. No-op once the
   /// save is under way.
   void dismiss() {
     if (!state.isDismissible) return;
     _releaseReset();
+    _turnedAt = null;
     _save = null;
     _session = null;
     _repairOnSaveAs = false;
@@ -159,6 +176,10 @@ class PowerCubit({
     if (state.phase != PowerPhase.idle && state.phase != PowerPhase.options) {
       return;
     }
+    if (_turnedAt case final at? when clock.now().difference(at) < turnedHold) {
+      return;
+    }
+    _turnedAt = null;
     if (_refused(snapshot)) return;
     _repairOnSaveAs = false;
     if (!_decide(action, snapshot, save)) return;

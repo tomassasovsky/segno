@@ -76,6 +76,7 @@ class TouchCalibrationState extends Equatable {
     this.fitFailed = false,
     this.missed = false,
     this.failure,
+    this.timedOut = false,
   });
 
   /// Where the calibration is.
@@ -116,6 +117,10 @@ class TouchCalibrationState extends Equatable {
   /// follows it starts.
   final TouchCalibrationFailure? failure;
 
+  /// Whether the countdown, not the player, put the previous calibration
+  /// back.
+  final bool timedOut;
+
   /// Whether Keep would store the calibration: every test target has been
   /// hit. A test drawn freely has none, so there it may be kept at once.
   bool get canKeep => phase == .test && step >= steps;
@@ -133,6 +138,7 @@ class TouchCalibrationState extends Equatable {
     fitFailed,
     missed,
     failure,
+    timedOut,
   ];
 }
 
@@ -251,6 +257,7 @@ class TouchCalibrationCubit({
     bool fitFailed = false,
     bool missed = false,
     TouchCalibrationFailure? failure,
+    bool timedOut = false,
   }) => emit(
     TouchCalibrationState(
       phase: phase,
@@ -264,6 +271,7 @@ class TouchCalibrationCubit({
       fitFailed: fitFailed,
       missed: missed,
       failure: failure,
+      timedOut: timedOut,
     ),
   );
 
@@ -444,7 +452,7 @@ class TouchCalibrationCubit({
       );
       return;
     }
-    unawaited(_revertThen(.reverted));
+    unawaited(_revertThen(.reverted, timedOut: true));
   }
 
   /// Stores the new calibration and visible area, once every test target has
@@ -515,7 +523,10 @@ class TouchCalibrationCubit({
   /// Reverts what this calibration applied, then emits [next], or starts the
   /// capture over when [next] is null. A failure it follows stays told until
   /// then.
-  Future<void> _revertThen(TouchCalibrationPhase? next) async {
+  Future<void> _revertThen(
+    TouchCalibrationPhase? next, {
+    bool timedOut = false,
+  }) async {
     _countdown?.cancel();
     final failure = state.failure;
     _show(.reverting, failure: failure);
@@ -533,7 +544,7 @@ class TouchCalibrationCubit({
       _capture();
     } else {
       _releaseGuard();
-      _show(next, failure: failure);
+      _show(next, failure: failure, timedOut: timedOut);
     }
   }
 
