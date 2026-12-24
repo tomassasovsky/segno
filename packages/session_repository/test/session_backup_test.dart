@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -217,6 +218,115 @@ void main() {
       );
       expect(Directory(root).listSync(), isEmpty);
       expect(guards.active, isEmpty);
+    });
+
+    test('copies off the event loop, and lists nowhere, not even as a folder, '
+        'until it is whole', () async {
+      final backup = bundle(
+        drive,
+        's-x',
+        name: 'Evening loop',
+        files: {
+          'notes.txt': [1],
+          'track0_lane0_L0.wav': [2],
+        },
+      );
+      final r = repo();
+      final listings = <Future<(List<String>, List<String>)>>[];
+      SessionRepository.debugOnDuplicateWrite = (path) {
+        listings.add(() async {
+          final sessions = await r.listSessions();
+          return ([for (final s in sessions) s.name], await r.listFolders());
+        }());
+      };
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+      var turns = 0;
+      final turning = Timer.periodic(Duration.zero, (_) => turns++);
+      addTearDown(turning.cancel);
+
+      final id = await r.restoreFrom(backup.path);
+
+      expect(turns, isPositive);
+      // Two files, then the manifest: read while the copy runs.
+      expect(listings, hasLength(3));
+      for (final listing in listings.take(2)) {
+        final (sessions, folders) = await listing;
+        expect(sessions, isEmpty);
+        expect(folders, isEmpty);
+      }
+      expect((await r.listSessions()).single.id, id);
+      expect(Directory(root).listSync(), hasLength(1));
+    });
+
+    test('a copy a power cut left half way is removed by the next catalog '
+        'read', () async {
+      Directory('$root/s-20261006-120000').createSync();
+      File('$root/s-20261006-120000.saving/track0_lane0_L0.wav')
+          .createSync(recursive: true);
+      final r = repo();
+
+      expect(await r.listSessions(), isEmpty);
+      expect(await r.listFolders(), isEmpty);
+      expect(Directory('$root/s-20261006-120000.saving').existsSync(), isFalse);
+    });
+
+    test('is told while it runs, and no longer once it ends', () async {
+      final backup = bundle(drive, 's-x', name: 'Evening loop');
+      final r = repo();
+      expect(r.runningRestore, isNull);
+
+      final restore = r.restoreFrom(backup.path);
+      expect(r.runningRestore?.name, 'Evening loop');
+      final followed = r.runningRestore!.session;
+
+      expect(await followed, await restore);
+      expect(r.runningRestore, isNull);
+    });
+
+    test('another session may open while it copies', () async {
+      final backup = bundle(
+        drive,
+        's-x',
+        name: 'Evening loop',
+        files: {
+          'track0_lane0_L0.wav': [1],
+        },
+      );
+      final blockers = <List<ActiveOperation>>[];
+      SessionRepository.debugOnDuplicateWrite = (path) {
+        if (!path.endsWith('.wav')) return;
+        blockers.add(
+          guards.blockers(GuardKind.sessionApply, const GuardScope.internal()),
+        );
+      };
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+
+      await repo().restoreFrom(backup.path);
+
+      expect(blockers, [isEmpty]);
+      expect(guards.active, isEmpty);
+    });
+
+    test('a backup replaced while it copies adds nothing', () async {
+      final backup = bundle(
+        drive,
+        's-x',
+        name: 'Evening loop',
+        files: {
+          'track0_lane0_L0.wav': [1],
+        },
+      );
+      SessionRepository.debugOnDuplicateWrite = (_) {
+        final manifest = File('${backup.path}/${Session.manifestName}');
+        manifest.writeAsStringSync('${manifest.readAsStringSync()} ');
+      };
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+
+      await expectLater(
+        repo().restoreFrom(backup.path),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(Directory(root).listSync(), isEmpty);
     });
 
     test('is refused during a shutdown, adding nothing', () async {
