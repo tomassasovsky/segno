@@ -453,8 +453,8 @@ void main() {
     );
     given(const ControlState(mode: InteractionMode.fx));
     await pump(tester);
-    // Its own switch is still on: that would read Off.
-    expectCard(tester, PedalButton.track1, 'Chain', 'Chain off');
+    // Its own switch is still on, but a press asks for on.
+    expectCard(tester, PedalButton.track1, 'Chain', 'Off');
     expect(within(PedalButton.track1, 'On'), findsNothing);
   });
 

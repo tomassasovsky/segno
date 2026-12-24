@@ -97,6 +97,7 @@ SessionPreview _previewOf(String id) => switch (id) {
   ),
   's-gig' => SessionPreview(
     summary: _catalog[1],
+    trackNames: const {4: 'DRUMS'},
     tracks: [_track(4, 72000)],
     fxCount: 2,
     sampleRate: 48000,
@@ -212,6 +213,7 @@ void main() {
     when(() => tracks.state).thenReturn(
       TracksState(
         names: trackNames ?? List.generate(8, (c) => 'TRACK ${c + 1}'),
+        console: const {1: 'OLD KEYS'},
       ),
     );
     tester.view
@@ -387,6 +389,27 @@ void main() {
       expect(preview.right, 1920);
       expect(preview.top, closeTo(112, 2));
     });
+  });
+
+  testWidgets("the track cards carry the selected session's names, not the "
+      "open one's; one saved before sessions had them shows the console's old "
+      'ones (SEG-252)', (tester) async {
+    await openLibrary(
+      tester,
+      trackNames: ['GUITAR', for (var c = 1; c < 8; c++) 'TRACK ${c + 1}'],
+    );
+    Finder card(String name) => find.descendant(
+      of: find.byKey(const Key('library_track_cards')),
+      matching: find.text(name),
+    );
+    // The open session, saved before schema 24.
+    expect(card('GUITAR'), findsNothing);
+    expect(card('OLD KEYS'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library_row_s-gig')));
+    await tester.pumpAndSettle();
+    expect(card('DRUMS'), findsOneWidget);
+    expect(card('OLD KEYS'), findsNothing);
   });
 
   group('edges', () {
@@ -1930,9 +1953,7 @@ void main() {
       });
 
       testWidgets("Ed's setup says what it does, outlines tracks 1 to 4, "
-          'says names are shared, and starts with its template', (
-        tester,
-      ) async {
+          'and starts with its template', (tester) async {
         await tapNewLoop(tester);
 
         await chooseEds(tester);
@@ -1940,7 +1961,8 @@ void main() {
         expect(selected(tester, 'new_loop_template_eds'), isTrue);
         expect(find.text(l10n.libraryNewLoopEdsSummary), findsOneWidget);
         expect(find.byKey(const Key('new_loop_tick')), findsOneWidget);
-        expect(find.text(l10n.libraryNewLoopNamesShared), findsOneWidget);
+        // It replaces no custom name, so it says nothing of names.
+        expect(find.byKey(const Key('new_loop_names')), findsNothing);
 
         await tester.tap(find.byKey(const Key('new_loop_start')));
         await tester.pumpAndSettle();
@@ -2053,10 +2075,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')}',
-          ),
+          find.text(l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')),
           findsOneWidget,
         );
       });
@@ -2074,10 +2093,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNameReplaced('Bass')}',
-          ),
+          find.text(l10n.libraryNewLoopNameReplaced('Bass')),
           findsOneWidget,
         );
       });

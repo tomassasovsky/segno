@@ -78,6 +78,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/take_running.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
 import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
@@ -670,6 +672,16 @@ class _AppState extends State<App> {
               unawaited(cubit.load());
               return cubit;
             },
+          ),
+          // Beside UpdateCubit, so a copy from a USB drive goes on when the
+          // player leaves its page, as a download does.
+          BlocProvider(
+            create: (context) => UsbUpdateCubit(
+              storage: context.read<StorageRepository>(),
+              updates: context.read<UpdateRepository>(),
+              guards: context.read<GuardRegistry>(),
+              takeRunning: TakeRunning(context.read<LooperRepository>()).call,
+            ),
           ),
           // Each panel's brightness: DDC/CI on a panel that answers it (LG
           // TVs often do not), else a software dim over its window — the

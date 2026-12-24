@@ -376,6 +376,8 @@ void main() {
           create: (_) =>
               FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
+        // The mode, which openTempoPanel and openBackingPanel read there.
+        BlocProvider<ControlCubit>.value(value: control),
         // The edit panel over the stage, which openFx opens.
         BlocProvider(create: (_) => StageEditCubit()),
         BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
@@ -416,7 +418,6 @@ void main() {
                 BlocProvider<LooperBloc>.value(value: bloc),
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
-                BlocProvider<ControlCubit>.value(value: control),
                 BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
@@ -3415,7 +3416,40 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
+
+      // The tempo panel opened from elsewhere replaces the backing's.
+      StageTempoPanelHost.show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_backing_panel'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
     });
+
+    for (final (name, open, panel, from) in [
+      ('tempo', openTempoPanel, 'stage_tempo_panel', InteractionMode.record),
+      (
+        'backing',
+        openBackingPanel,
+        'stage_backing_panel',
+        InteractionMode.mute,
+      ),
+    ]) {
+      testWidgets('opening the $name panel from Speed goes back to '
+          '${from.name}, for the band it hangs from (SEG-58)', (tester) async {
+        control
+          ..setMode(from)
+          ..setMode(InteractionMode.speed);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        expect(key('stage_top_bar'), findsNothing);
+        unawaited(open());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(control.state.mode, from);
+        expect(key(panel), findsOneWidget);
+      });
+    }
 
     testWidgets('a second tap on the tempo closes it, with its motion, and '
         'it opens and closes again after (SEG-232)', (tester) async {
@@ -3711,6 +3745,34 @@ void main() {
     verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     verifyNever(() => bloc.add(const LooperMuteToggled(1)));
     expect(control.state.cursor, 1); // the digit still selects
+  });
+
+  testWidgets('a number key on a chain held off for room is refused with '
+      'why', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    control.setMode(InteractionMode.fx);
+    seed(
+      LooperState(
+        tracks: const [Track(), Track(channel: 1)],
+        fxHeld: {address},
+      ),
+    );
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(said.titles, contains('No processing left to turn this on'));
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
+    verifyNever(
+      () => repository.setTrackChainEnabled(channel: 1, enabled: false),
+    );
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('a number key runs its track switch binding in FX mode, bank '
@@ -4474,7 +4536,7 @@ void main() {
 
     expect(find.text('GUITAR'), findsOneWidget);
     expect(find.text('TRACK 1'), findsNothing);
-    expect(await settings.loadTrackName(0), 'GUITAR');
+    expect(await settings.loadTrackNames(), {0: 'GUITAR'});
   });
 
   group('mute-mode visuals', () {

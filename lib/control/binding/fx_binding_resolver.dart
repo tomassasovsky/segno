@@ -100,21 +100,36 @@ extension FxBindingResolver on LooperRepository {
     }
   }
 
+  /// Whether [target] reads on to a pedal, or `null` when it does not resolve:
+  /// what a press switches from. Its own switch ([bindingEnabled]), but a chain
+  /// held off for room (#1515) reads off whatever its switch says, so a press
+  /// asks for on.
+  bool? bindingOn(FxBindingTarget target) {
+    final enabled = bindingEnabled(target);
+    return switch (target) {
+      FxChainTarget(:final address) when enabled ?? false => !fxChainHeld(
+        address,
+      ),
+      _ => enabled,
+    };
+  }
+
   /// Whether a pedal's LED for [target] is lit, or `null` when [target] does
   /// not resolve: what the Effects page shows for it.
   ///
-  /// A chain or a rack lights with its own switch, as its power button reads.
+  /// A chain or a rack lights with its own switch, as its power button reads;
+  /// a chain held off for room is dark ([bindingOn]).
   /// An effect lights only while it sounds — its own switch, its rack's and
   /// its chain's all on, the chain not held off for room (#1515) — as the
   /// page dims a pedal whose rack or chain is off. Pressing still flips the
   /// effect's own switch ([bindingEnabled]). Nothing lights on a chain at
   /// rest: the own chain of a linked pair's right input (SEG-256).
   bool? bindingLit(FxBindingTarget target) {
-    final enabled = bindingEnabled(target);
-    if (enabled == null) return null;
+    final on = bindingOn(target);
+    if (on == null) return null;
     if (chainRests(target.address)) return false;
     return switch (target) {
-      FxChainTarget() || FxRackTarget() => enabled,
+      FxChainTarget() || FxRackTarget() => on,
       FxSlotTarget(:final address, :final slotId) =>
         chainEntriesAt(
               address,
@@ -129,12 +144,14 @@ extension FxBindingResolver on LooperRepository {
       address.stage == FxStage.input && inputChainRests(address.index);
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
-  /// or when it already holds that value.
+  /// or when it already holds that value. Switching a held chain on is never
+  /// one: it asks for the room again.
   ///
   /// Returns whether anything was written, so a caller can skip the persist
   /// and the LED re-projection a no-op would not need.
   bool setBindingEnabled(FxBindingTarget target, {required bool enabled}) {
-    if (bindingEnabled(target) != !enabled) return false;
+    final now = enabled ? bindingOn(target) : bindingEnabled(target);
+    if (now != !enabled) return false;
     return switch (target) {
       FxChainTarget(:final address) => setChainEnabledAt(
         address,
