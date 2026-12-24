@@ -575,6 +575,8 @@ extern int64_t le_test_decode_budget;
  * destroy). */
 void le_audition_release(le_engine* engine);
 
+void le_arms_collect(le_engine* engine);
+
 /* One bounded timing read. refresh_cache is only true for full snapshots. */
 void le_arms_collect(le_engine* engine);
 le_record_timing_readback le_record_timing_read(le_engine* engine,
@@ -636,6 +638,17 @@ int32_t le_fold_finish_held(le_engine* e, int32_t ch, int32_t slot);
  * in engine_process.c): makes the layer a fold began on channel [ch] complete
  * (SEG-276). Device closed. */
 void le_engine_reopen_fold(le_engine* e, int32_t ch);
+
+/* Handles every event the audio thread has queued (SEG-50), for a capture
+ * about to stop its drain: a pass that retired since the last poll is copied
+ * while the drain can still write it. `replenish` as le_handle_event takes
+ * it: 0 when the command ring is about to be re-initialised. */
+void le_perf_stage_queued(le_engine* engine, int replenish);
+
+/* The same for a capture that a reconfigure ends, before the pools are freed:
+ * the queued retires, then what each track plays, since the disarm snapshot
+ * is taken only after the material is gone. Workers joined, device closed. */
+void le_perf_stage_ending(le_engine* engine);
 
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still

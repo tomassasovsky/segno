@@ -6,7 +6,8 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 
-/// The two things in Sound that play but have no effects.
+/// The two things that play but have no effects: Levels has their level, and
+/// they have no board.
 enum SoundPlayer {
   /// The song file.
   backing,
@@ -21,13 +22,13 @@ enum SoundPlayer {
   };
 }
 
-/// One board of the Sound page: an input, a track, an output, everything the
-/// tracks play together, or a player.
+/// What has a level on the Sound page: a board, or a player.
 sealed class SoundSpot extends Equatable {
   const new();
 }
 
-/// A board with pedals.
+/// A board of the Sound page: an input, a track, an output, or everything the
+/// tracks play together.
 final class ChainSpot extends SoundSpot {
   /// Creates a [ChainSpot] on [destination], a track's own chain for a track.
   const new(this.destination);
@@ -39,7 +40,7 @@ final class ChainSpot extends SoundSpot {
   List<Object?> get props => [destination];
 }
 
-/// The backing's or the click's board.
+/// The backing or the click, which only Levels shows.
 final class PlayerSpot extends SoundSpot {
   /// Creates a [PlayerSpot].
   const new(this.player);
@@ -53,7 +54,7 @@ final class PlayerSpot extends SoundSpot {
 
 /// Every board, in the bottom row's three groups: what comes in, the tracks,
 /// and what they play through.
-List<List<SoundSpot>> soundSpots(SoundRig rig) => [
+List<List<ChainSpot>> soundSpots(SoundRig rig) => [
   [
     for (final source in [...rig.inputs, ...rig.instruments])
       ChainSpot(FxDestination.liveInput(source.input)),
@@ -64,7 +65,6 @@ List<List<SoundSpot>> soundSpots(SoundRig rig) => [
   ],
   [
     const ChainSpot(FxDestination.allTracks()),
-    for (final player in SoundPlayer.values) PlayerSpot(player),
     for (var bus = 0; bus < rig.buses; bus++)
       ChainSpot(FxDestination.output(bus)),
   ],
@@ -110,18 +110,14 @@ class BoardRun extends Equatable {
 
 /// The runs of the board for [spot]: one, or one for each of a track's
 /// [inputs] and then the one they share.
-List<BoardRun> boardRuns(SoundSpot spot, List<BoardInput> inputs) =>
-    switch (spot) {
-      PlayerSpot() => const [],
-      ChainSpot(:final destination) when inputs.length < 2 => [
-        BoardRun([for (final each in inputs) each.destination, destination]),
-      ],
-      ChainSpot(:final destination) => [
-        for (final each in inputs)
-          BoardRun([each.destination], input: each.input),
-        BoardRun([destination]),
-      ],
-    };
+List<BoardRun> boardRuns(ChainSpot spot, List<BoardInput> inputs) => [
+  if (inputs.length < 2)
+    BoardRun([for (final each in inputs) each.destination, spot.destination])
+  else ...[
+    for (final each in inputs) BoardRun([each.destination], input: each.input),
+    BoardRun([spot.destination]),
+  ],
+];
 
 /// Where in a run something goes: a chain and the place in it.
 typedef BoardSlot = ({FxDestination destination, int at});

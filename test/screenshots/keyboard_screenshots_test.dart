@@ -62,6 +62,12 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/keyboard_rename.png'),
     );
+    await tester.tap(find.byKey(const Key('keyboard_layer')));
+    await tester.pump();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/keyboard_rename_symbols.png'),
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('password', (tester) async {
@@ -77,6 +83,12 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/keyboard_password.png'),
+    );
+    await tester.tap(find.byKey(const Key('keyboard_layer')));
+    await tester.pump();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/keyboard_password_symbols.png'),
     );
   }, skip: !rendersScreenshots);
 

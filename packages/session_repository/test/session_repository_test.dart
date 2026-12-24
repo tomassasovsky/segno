@@ -1058,17 +1058,17 @@ void main() {
         final saved = await repoFor(source)
             .save(dir, settings: const SessionSettings());
 
-        expect(saved.tracks.single.lanes.single.layers, const [
-          SessionLayer(
-            file: 'track0_lane0_L0.wav',
-            heard: 'track0_lane0_L0_heard.wav',
-          ),
-          SessionLayer(
-            file: 'track0_lane0_L1.wav',
-            heard: 'track0_lane0_L1_heard.wav',
-          ),
-          SessionLayer(file: 'track0_lane0_L2.wav'),
-        ]);
+        expect(
+          [
+            for (final layer in saved.tracks.single.lanes.single.layers)
+              (layer.file, layer.heard),
+          ],
+          [
+            ('track0_lane0_L0.wav', 'track0_lane0_L0_heard.wav'),
+            ('track0_lane0_L1.wav', 'track0_lane0_L1_heard.wav'),
+            ('track0_lane0_L2.wav', null),
+          ],
+        );
         final wav = WavCodec.decodeFloat32(
           File('$dir/track0_lane0_L1_heard.wav').readAsBytesSync(),
         );
