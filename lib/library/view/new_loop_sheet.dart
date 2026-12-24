@@ -16,6 +16,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/looper/view/edit_panel/edit_choices.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -590,13 +591,11 @@ class _NewLoopInputRowState extends State<NewLoopInputRow> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  AppText(
+                  FitText(
                     [
                       for (final track in edsSetup)
                         if (track.records.contains(widget.part)) track.name,
                     ].join(', '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: context.stagePalette.muted,
                       fontSize: 18,
@@ -630,7 +629,7 @@ class _NewLoopInputRowState extends State<NewLoopInputRow> {
 }
 
 /// What Ed's setup records when there is nothing to pick: the interface's one
-/// [input], or with no interface the inputs the tracks have.
+/// [input], or with none the inputs the tracks have.
 class NewLoopOneInputLine extends StatelessWidget {
   /// Creates the line for [input] in [style].
   const new({
@@ -640,7 +639,7 @@ class NewLoopOneInputLine extends StatelessWidget {
     super.key,
   });
 
-  /// The only input, or null with no interface.
+  /// The only input, or null with none to record.
   final SoundSource? input;
 
   /// What the player calls the inputs, by input.

@@ -223,6 +223,7 @@ void main() {
         ),
       ),
     );
+    when(() => looperRepository.isSource(any())).thenReturn(true);
     final inputs = _MockInputsCubit();
     when(() => inputs.state).thenReturn(InputsState(names: inputNames));
     final tracks = _MockTracksCubit();
@@ -410,6 +411,14 @@ void main() {
     );
     await chooseEds(tester);
     await shot('new_loop_eds_eight_inputs');
+  });
+
+  scene("New session: Ed's setup in larger text", (tester) async {
+    await pump(tester, largeText: true);
+    await chooseEds(tester);
+    expect(tester.takeException(), isNull);
+    expect(clippedTexts(tester), isEmpty);
+    await shot('new_loop_eds_large_text');
   });
 
   scene("New session: Ed's setup with one input", (tester) async {

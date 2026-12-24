@@ -937,7 +937,7 @@
     "libraryNewLoopEdsGuitar": "Guitarra",
     "libraryNewLoopEdsMic": "Micrófono",
     "libraryNewLoopEdsOneInput": "Las cuatro pistas graban {input}.",
-    "libraryNewLoopEdsNoInputs": "No hay una interfaz de audio conectada: las pistas mantienen sus entradas.",
+    "libraryNewLoopEdsNoInputs": "Ahora no hay entradas para grabar: las pistas mantienen las que tienen.",
     "libraryNewLoopNamesShared": "Los nombres de las pistas son los mismos en todas las sesiones.",
     "libraryNewLoopNameReplaced": "Se reemplaza {name}.",
     "libraryNewLoopNamesReplaced": "Se reemplazan {names} y {last}.",

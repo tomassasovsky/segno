@@ -48,7 +48,7 @@ class NewLoopState extends Equatable {
   /// Ed's setup, once read.
   final NewLoopTemplate? template;
 
-  /// The interface's inputs Ed's setup can record, empty with no interface.
+  /// The interface's inputs Ed's setup can record.
   final List<SoundSource> inputs;
 
   /// Which of [inputs] are the guitar and the mic, or null with none.
@@ -66,7 +66,7 @@ class NewLoopState extends Equatable {
       : eds;
 
   /// The template Start new session applies: Ed's setup when it is chosen and
-  /// ready, else none. With no interface its tracks keep their inputs.
+  /// ready, else none. With no input to record its tracks keep their inputs.
   NewLoopTemplate? get chosenTemplate {
     if (start != NewLoopStart.edsSetup || edsForStart != EdsSetupStatus.ready) {
       return null;

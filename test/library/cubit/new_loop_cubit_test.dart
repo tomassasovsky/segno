@@ -193,13 +193,23 @@ void main() {
     );
 
     group('the inputs (SEG-280)', () {
-      LooperState interface(int inputs, {int excluded = 0}) => LooperState(
+      late int leftOut;
+
+      setUp(() {
+        leftOut = -1;
+        when(() => looper.isSource(any())).thenAnswer((inv) {
+          final input = inv.positionalArguments.first as int;
+          return input < rig.status.inputChannels && input != leftOut;
+        });
+      });
+
+      LooperState interface(int inputs, {InputSetup? setup}) => LooperState(
         status: EngineStatus(
           isConnected: true,
           devicePresent: true,
           inputChannels: inputs,
-          excludedInputMask: excluded,
         ),
+        inputSetup: setup ?? const InputSetup.empty(),
       );
 
       blocTest<NewLoopCubit, NewLoopState>(
@@ -245,12 +255,24 @@ void main() {
       blocTest<NewLoopCubit, NewLoopState>(
         'an input the console leaves out is not offered',
         build: () {
-          rig = interface(2, excluded: 2);
+          rig = interface(2);
+          leftOut = 1;
           return build();
         },
         act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
         verify: (cubit) =>
             expect(cubit.state.inputs, [(input: 0, paired: false)]),
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'a stereo pair whose other side the interface lacks is not offered',
+        build: () {
+          rig = interface(3, setup: InputSetup(pairs: const {0: 0, 2: 0}));
+          return build();
+        },
+        act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
+        verify: (cubit) =>
+            expect(cubit.state.inputs, [(input: 0, paired: true)]),
       );
 
       blocTest<NewLoopCubit, NewLoopState>(

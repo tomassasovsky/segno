@@ -126,15 +126,20 @@ void main() {
   late _MockInputsCubit inputs;
 
   /// The console's interface has [count] inputs, or there is none.
-  void interface(int count) => when(() => looperRepository.state).thenReturn(
-    LooperState(
-      status: EngineStatus(
-        isConnected: count > 0,
-        devicePresent: count > 0,
-        inputChannels: count,
+  void interface(int count) {
+    when(() => looperRepository.isSource(any()))
+        .thenAnswer((inv) => (inv.positionalArguments.first as int) < count);
+    when(() => looperRepository.state).thenReturn(
+      LooperState(
+        status: EngineStatus(
+          isConnected: count > 0,
+          devicePresent: count > 0,
+          inputChannels: count,
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   late PedalRepository pedal;
   late StreamController<PedalEvent> pedalEvents;
   late AppLocalizations l10n;

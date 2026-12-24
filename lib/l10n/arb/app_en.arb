@@ -2121,9 +2121,9 @@
             }
         }
     },
-    "libraryNewLoopEdsNoInputs": "No audio interface is connected, so the tracks keep the inputs they have.",
+    "libraryNewLoopEdsNoInputs": "There is no input to record now, so the tracks keep the ones they have.",
     "@libraryNewLoopEdsNoInputs": {
-        "description": "The New session sheet with Ed's setup chosen and no audio interface connected."
+        "description": "The New session sheet with Ed's setup chosen and no input to record: usually no audio interface is connected."
     },
     "libraryNewLoopNamesShared": "Track names are shared by every session.",
     "@libraryNewLoopNamesShared": {

@@ -74,13 +74,14 @@ Map<int, List<int>> edsTrackInputs(EdsInputs chosen) => {
     track.channel: {
       for (final part in track.records)
         ...switch (part) {
-          EdsInput.guitar => _lanesOf(chosen.guitar),
-          EdsInput.mic => _lanesOf(chosen.mic),
+          EdsInput.guitar => sidesOf(chosen.guitar),
+          EdsInput.mic => sidesOf(chosen.mic),
         },
     }.toList(),
 };
 
-List<int> _lanesOf(SoundSource source) => [
+/// The inputs [source] records: both sides of a stereo pair.
+List<int> sidesOf(SoundSource source) => [
   source.input,
   if (source.paired) source.input + 1,
 ];

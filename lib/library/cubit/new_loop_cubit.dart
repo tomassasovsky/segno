@@ -30,13 +30,12 @@ class NewLoopCubit({
       emit(state.copyWith(start: start));
       return;
     }
-    // The inputs are read once, so a choice made here stays.
-    final rig = _looper.state;
+    // The inputs are read once, so a choice made here stays. A stereo pair
+    // whose other side the interface lacks cannot be recorded.
     final inputs = state.edsInputs == null
         ? [
-            for (final source in SoundRig.of(rig).inputs)
-              if (rig.status.excludedInputMask & (1 << source.input) == 0)
-                source,
+            for (final source in SoundRig.of(_looper.state).inputs)
+              if (sidesOf(source).every(_looper.isSource)) source,
           ]
         : state.inputs;
     emit(
