@@ -27,6 +27,7 @@
     "sessionSaved": "Sesión guardada",
     "sessionSavedWithoutAudio": "Sesión guardada sin su audio",
     "sessionSavedWithoutAudioUndo": "Deshacer",
+    "sessionKeptApart": "{session} quedó como estaba. Tus cambios están en {changes}.",
     "sessionAudioNotRestored": "El audio no volvió. La sesión no se volvió a guardar.",
     "sessionOpened": "{name} abierta",
     "sessionLoadedConverted": "Sesión convertida desde un Segno anterior",

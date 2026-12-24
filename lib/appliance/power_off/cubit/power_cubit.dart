@@ -235,8 +235,13 @@ class PowerCubit({
     return true;
   }
 
+  /// The commit's save wrote the session as [name], not under the name it
+  /// was committed with (SEG-138). Called by the save, while it runs.
+  void sessionSavedAs(String name) {
+    if (state.phase == PowerPhase.saving) _session = name;
+  }
+
   Future<void> _run(PowerAction action, {required bool retry}) async {
-    final session = _session;
     final watch = clock.stopwatch()..start();
     var slow = false;
     void reach(PowerStep step) {
@@ -246,7 +251,7 @@ class PowerCubit({
           phase: PowerPhase.saving,
           action: action,
           step: step,
-          session: session,
+          session: _session,
           slow: slow,
         ),
       );
@@ -264,7 +269,7 @@ class PowerCubit({
       reach(PowerStep.saveSettings);
       await _flush(retry: retry);
       // An empty unnamed session's save writes nothing, so it has no step.
-      if (session != null) reach(PowerStep.writeSession);
+      if (_session != null) reach(PowerStep.writeSession);
       await _save!();
     } on Object catch (error, stack) {
       _log.error('power: save failed', error: error, stack: stack);
@@ -272,6 +277,7 @@ class PowerCubit({
       return;
     }
     if (isClosed) return;
+    final session = _session;
     final savedAt = session == null ? null : clock.now();
     reach(PowerStep.finishOnDisk);
     // Held from here to the end: no take, session write or transfer may

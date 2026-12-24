@@ -3549,6 +3549,20 @@ void main() {
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
 
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
+    }, skip: !rendersScreenshots);
+
     testWidgets('warning in the top bar', (tester) async {
       await stage(tester);
       notices.show(

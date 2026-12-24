@@ -86,8 +86,11 @@ void main() {
     return cubit;
   }
 
-  Future<void> backUp(LibraryCubit cubit) =>
-      cubit.backUp(name: 'Evening loop', purpose: 'Backing up Evening loop');
+  Future<void> backUp(LibraryCubit cubit) => cubit.backUp(
+    id: id,
+    name: 'Evening loop',
+    purpose: 'Backing up Evening loop',
+  );
 
   /// A backup of [id] already on the drive, holding [fill].
   void existingBackup(String dir, {int fill = 9}) =>
@@ -424,6 +427,98 @@ void main() {
         expect(other.copies, isEmpty);
       });
 
+      group('of the open session', () {
+        late List<String> order;
+        late Future<bool> Function() save;
+
+        setUp(() {
+          order = [];
+          save = () async {
+            order.add('save');
+            return true;
+          };
+          drive.beforeCopy = (_) => order.add('copy to 3');
+          other.beforeCopy = (_) => order.add('copy to 4');
+        });
+
+        Future<void> backUpOpen() => cubit.backUp(
+          id: id,
+          name: 'Evening loop',
+          purpose: 'Backing up',
+          saveFirst: () => save(),
+        );
+
+        test('asks which drive, then saves once, then copies', () async {
+          await backUpOpen();
+          expect(cubit.state.backup, asking);
+          expect(order, isEmpty);
+
+          await cubit.chooseBackupDrive(4);
+          expect(order, ['save', for (final _ in files) 'copy to 4']);
+          expect(cubit.state.backup, isA<LibraryBackupDone>());
+        });
+
+        test('Cancel at the drives saves nothing', () async {
+          await backUpOpen();
+          cubit.cancelBackup();
+          expect(order, isEmpty);
+        });
+
+        test('is not saved again by the name question, nor by a retry that '
+            'asks for the drive again', () async {
+          File('${other.mount}/Segno/Sessions/$id/session.json')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync([9]);
+          await backUpOpen();
+          await cubit.chooseBackupDrive(4);
+          expect(cubit.state.backup, isA<LibraryBackupConflict>());
+          expect(order, ['save']);
+
+          other
+            ..failOnCopy = 1
+            ..failure = const StorageFailure.full();
+          await cubit.resolveBackupConflict(ConflictPolicy.replace);
+          expect(cubit.state.backup, isA<LibraryBackupInterrupted>());
+
+          await cubit.retryBackup();
+          expect(cubit.state.backup, asking);
+          await cubit.chooseBackupDrive(drive.generation);
+          expect(cubit.state.backup, isA<LibraryBackupDone>());
+          expect(order.where((o) => o == 'save'), hasLength(1));
+          expect(order.first, 'save');
+        });
+
+        test('a second press or answer while it saves starts '
+            'nothing', () async {
+          final hold = Completer<bool>();
+          save = () {
+            order.add('save');
+            return hold.future;
+          };
+          await backUpOpen();
+          final running = cubit.chooseBackupDrive(4);
+          await cubit.chooseBackupDrive(3);
+          await backUpOpen();
+          expect(order, ['save']);
+
+          hold.complete(true);
+          await running;
+          expect(order, ['save', for (final _ in files) 'copy to 4']);
+        });
+
+        test('a save that fails copies nothing, and the next backup asks '
+            'which drive again', () async {
+          save = () async => false;
+          await backUpOpen();
+          await cubit.chooseBackupDrive(4);
+          expect(order, isEmpty);
+          expect(cubit.state.backup, isNull);
+
+          await backUpOpen();
+          expect(cubit.state.backup, asking);
+        });
+      });
+
       test('Replace answered about one drive never replaces on '
           'another', () async {
         existingBackup(id);
@@ -468,6 +563,35 @@ void main() {
       );
       drive.present = true;
       await cubit.retryBackup();
+      expect(cubit.state.backup, isA<LibraryBackupDone>());
+    });
+
+    test('the open session is saved only once a drive is there to take it, '
+        'and a save that fails backs nothing up', () async {
+      drive.present = false;
+      final cubit = await selected();
+      var saves = 0;
+      var saved = false;
+      await cubit.backUp(
+        id: id,
+        name: 'Evening loop',
+        purpose: 'Backing up',
+        saveFirst: () async {
+          saves++;
+          return saved;
+        },
+      );
+      expect(saves, 0);
+
+      drive.present = true;
+      await cubit.retryBackup();
+      expect(saves, 1);
+      expect(cubit.state.backup, isNot(isA<LibraryBackupDone>()));
+      expect(drive.files, isEmpty);
+
+      saved = true;
+      await cubit.retryBackup();
+      expect(saves, 2);
       expect(cubit.state.backup, isA<LibraryBackupDone>());
     });
 
