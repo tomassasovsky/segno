@@ -807,28 +807,39 @@ class _SensorLink extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    excludeSemantics: true,
-    child: SetupFocusable(
-      key: const Key('displays_console_leds'),
-      onActivate: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: SetupText.rowValue(context)),
-          const SizedBox(width: 8),
-          SetupGlyphIcon(
-            SetupGlyph.chevron,
-            size: 26,
-            stroke: 2.6,
-            color: context.setupPalette.dim,
+  Widget build(BuildContext context) {
+    final title = SetupText.blockTitle(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: SetupFocusable(
+        key: const Key('displays_console_leds'),
+        onActivate: onTap,
+        // As tall as the title's line, so the link is level with it.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(context)
+                .scale(title.fontSize! * title.height!)
+                .roundToDouble(),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: SetupText.rowValue(context)),
+              const SizedBox(width: 8),
+              SetupGlyphIcon(
+                SetupGlyph.chevron,
+                size: 26,
+                stroke: 2.6,
+                color: context.setupPalette.dim,
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Touch calibration, one row per screen. A screen that is unplugged, or a

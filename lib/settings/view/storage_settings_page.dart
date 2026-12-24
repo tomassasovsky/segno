@@ -744,6 +744,9 @@ class _FreeUpBlock extends StatelessWidget {
     return SetupBlock(
       key: const Key('storage_free_up'),
       title: l10n.setupStorageFreeUp,
+      // The gap a block's help has, so the sentence shares a line with the USB
+      // block's.
+      gap: 4,
       children: [
         Text(
           // Nothing claimed while the read is in flight: an answer that has
@@ -758,6 +761,7 @@ class _FreeUpBlock extends StatelessWidget {
           key: const Key('storage_captures_sentence'),
           style: _sentence(context),
         ),
+        const SizedBox(height: 6),
         SetupLinkRow(
           key: const Key('storage_open_library'),
           label: l10n.storageSessionsTitle,

@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -9,9 +13,10 @@ const double kLoopBlockGap = 12;
 /// the board's own row height.
 const double kLoopBlockRowHeight = 221;
 
-/// The foot every Loop block's controls sit in: 112 high at the block's
-/// bottom, so the controls line up across a row whatever the heads above
-/// them hold. A head with a help line leaves it a little less.
+/// The foot every Loop block's controls sit in, at the block's bottom: 112
+/// high, or what the row's tallest head leaves when that is less
+/// ([LoopBlockRow]), so the controls start and end on the same lines across a
+/// row whatever the heads above them hold.
 class LoopBlockFoot extends StatelessWidget {
   /// Creates a [LoopBlockFoot] holding [child], stretched to its height, or
   /// at its own height on the foot's floor when [ownHeight] is set.
@@ -29,16 +34,76 @@ class LoopBlockFoot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Align(
-      alignment: Alignment.bottomCenter,
-      child: SizedBox(
-        height: height,
-        child: ownHeight
-            ? Align(alignment: Alignment.bottomCenter, child: child)
-            : child,
-      ),
+    child: _FootBox(
+      child: ownHeight
+          ? Align(alignment: Alignment.bottomCenter, child: child)
+          : child,
     ),
   );
+}
+
+class _FootBox extends SingleChildRenderObjectWidget {
+  const new({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFoot();
+}
+
+/// Lays its child out at the row's foot height, on the floor of the room the
+/// head leaves.
+class _RenderFoot extends RenderShiftedBox {
+  new() : super(null);
+
+  _RenderBlockRow? _row;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    var above = parent;
+    while (above != null && above is! _RenderBlockRow) {
+      above = above.parent;
+    }
+    _row = above as _RenderBlockRow?;
+    _row?._feet.add(this);
+  }
+
+  @override
+  void detach() {
+    _row?._feet.remove(this);
+    _row = null;
+    super.detach();
+  }
+
+  // The foot asks for no height: the row measures what stands above it.
+  @override
+  double computeMinIntrinsicHeight(double width) => 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => 0;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final child = this.child;
+    if (child == null) return;
+    // Never less than the controls need: at a large text size a tall head
+    // can leave less than the row's slider takes.
+    final height = math.min(
+      math.max(
+        _row?._foot ?? LoopBlockFoot.height,
+        child.getMinIntrinsicHeight(size.width),
+      ),
+      size.height,
+    );
+    child.layout(BoxConstraints.tight(Size(size.width, height)));
+    (child.parentData! as BoxParentData).offset = Offset(
+      0,
+      size.height - height,
+    );
+  }
 }
 
 /// One of a [LoopBlockRow]'s blocks, [span] columns wide.
@@ -58,32 +123,100 @@ class LoopBlockSpan extends StatelessWidget {
 
 /// A row of the Loop page's three-column grid: each [LoopBlockSpan] as wide
 /// as its columns and the gaps between them, as the board's grid places
-/// them, and as tall as the row.
-class LoopBlockRow extends StatelessWidget {
+/// them, and as tall as the row. Every [LoopBlockFoot] in the row gets the
+/// same height: the board's, or what the tallest head leaves.
+class LoopBlockRow extends MultiChildRenderObjectWidget {
   /// Creates a [LoopBlockRow].
-  const new({required this.children, super.key});
+  const new({required List<LoopBlockSpan> super.children, super.key});
 
-  /// The row's blocks, left to right.
-  final List<LoopBlockSpan> children;
+  List<int> get _spans => [
+    for (final block in children.cast<LoopBlockSpan>()) block.span,
+  ];
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final column = (constraints.maxWidth - 2 * kLoopBlockGap) / 3;
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, block) in children.indexed) ...[
-            if (i > 0) const SizedBox(width: kLoopBlockGap),
-            SizedBox(
-              width: block.span * column + (block.span - 1) * kLoopBlockGap,
-              child: block,
-            ),
-          ],
-        ],
-      );
-    },
-  );
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBlockRow(_spans);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant RenderObject renderObject,
+  ) => (renderObject as _RenderBlockRow).spans = _spans;
+}
+
+class _BlockParentData extends ContainerBoxParentData<RenderBox>;
+
+class _RenderBlockRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _BlockParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _BlockParentData> {
+  new(this._spans);
+
+  /// The columns each block covers, left to right.
+  List<int> _spans;
+  List<int> get spans => _spans;
+  set spans(List<int> value) {
+    if (listEquals(value, _spans)) return;
+    _spans = value;
+    markNeedsLayout();
+  }
+
+  /// The feet of the row's blocks.
+  final Set<_RenderFoot> _feet = {};
+
+  /// Every foot's height.
+  double _foot = LoopBlockFoot.height;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _BlockParentData) {
+      child.parentData = _BlockParentData();
+    }
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final column = (size.width - 2 * kLoopBlockGap) / 3;
+    final blocks = [
+      for (final (i, block) in getChildrenAsList().indexed)
+        (block, _spans[i] * column + (_spans[i] - 1) * kLoopBlockGap),
+    ];
+    // A foot asks for no height, so a block's own height is its head's.
+    double tallestHead() => [
+      for (final (block, width) in blocks) block.getMinIntrinsicHeight(width),
+    ].fold(0, math.max);
+    final head = tallestHead();
+    final foot = (size.height - head).clamp(0.0, LoopBlockFoot.height);
+    if (foot != _foot) {
+      invokeLayoutCallback<BoxConstraints>((_) {
+        _foot = foot;
+        for (final foot in _feet) {
+          foot.markNeedsLayout();
+        }
+      });
+      // Marking a foot drops the measured heights over it, and a head that
+      // changes later only reaches this row while they stand.
+      tallestHead();
+    }
+    var x = 0.0;
+    for (final (block, width) in blocks) {
+      block.layout(BoxConstraints.tight(Size(width, size.height)));
+      (block.parentData! as _BlockParentData).offset = Offset(x, 0);
+      x += width + kLoopBlockGap;
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 /// A track block's Use default, at the head's end while the track keeps a
