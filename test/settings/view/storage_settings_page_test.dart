@@ -28,26 +28,6 @@ class _MockRecorder extends MockCubit<PerformanceRecorderState>
 
 class _MockLooper extends Mock implements LooperRepository;
 
-/// The fake, except that the housekeeping write is refused.
-class _FailingDeleteFactsClient implements ConsoleFactsClient {
-  final _inner = FakeConsoleFactsClient(latency: Duration.zero);
-
-  @override
-  Future<int> retiredBluetoothPairings() async => 0;
-
-  @override
-  bool get isSupported => true;
-
-  @override
-  Future<StorageReading> storage() => _inner.storage();
-
-  @override
-  Future<ConsoleFactsReading> facts() => _inner.facts();
-
-  @override
-  Future<int> removeCaptures(int days) async => throw StateError('read-only');
-}
-
 /// A client whose reads hang until [release] is called.
 class _SlowFactsClient implements ConsoleFactsClient {
   final _gate = Completer<void>();
@@ -72,9 +52,6 @@ class _SlowFactsClient implements ConsoleFactsClient {
     await _gate.future;
     return await _inner.facts();
   }
-
-  @override
-  Future<int> removeCaptures(int days) async => 0;
 }
 
 /// A client that throws every read, for the "cannot read the disk" face.
@@ -90,9 +67,6 @@ class _FailingFactsClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
-
-  @override
-  Future<int> removeCaptures(int days) async => 0;
 }
 
 /// The drive's one button while it reads [label].
@@ -189,9 +163,6 @@ void main() {
       of: find.byKey(Key('storage_drive_$generation')),
       matching: finder,
     );
-
-    SetupButton button(WidgetTester tester, String key) =>
-        tester.widget<SetupButton>(find.byKey(Key(key)));
 
     group('Internal storage', () {
       testWidgets('the free figure, the disk, and the recording estimate: '
@@ -641,7 +612,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.byType(SetupMorphButton), findsNothing);
-        expect(find.byType(SetupButton), findsOneWidget);
+        expect(find.byType(SetupButton), findsNothing);
       });
 
       testWidgets('a mounted drive that cannot be measured says so', (
@@ -742,55 +713,15 @@ void main() {
     });
 
     group('Free up space', () {
-      testWidgets('deleting captures asks first, and the figure afterwards '
-          'comes from a re-read', (tester) async {
+      testWidgets('says what captures are and what they take', (tester) async {
         final l10n = await pump(tester);
-        String sentence() => tester
-            .widget<Text>(find.byKey(const Key('storage_captures_sentence')))
-            .data!;
 
         expect(
-          sentence(),
+          tester
+              .widget<Text>(find.byKey(const Key('storage_captures_sentence')))
+              .data,
           l10n.setupStorageCaptures(l10n.storageGigabytes(6.2)),
         );
-        expect(find.text(l10n.setupStorageDeleteCaptures(30)), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('storage_delete_captures')));
-        await tester.pumpAndSettle();
-        // Backing out changes nothing.
-        await tester.tap(find.byKey(const Key('console_confirm_cancel')));
-        await tester.pumpAndSettle();
-        expect(
-          sentence(),
-          l10n.setupStorageCaptures(l10n.storageGigabytes(6.2)),
-        );
-
-        await tester.tap(find.byKey(const Key('storage_delete_captures')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-        await tester.pumpAndSettle();
-
-        // The fake mutates its own figures, so this number could not have
-        // been guessed from anything the page already held.
-        expect(
-          sentence(),
-          l10n.setupStorageCaptures(l10n.storageGigabytes(2.1)),
-        );
-      });
-
-      testWidgets('a refused write says so beside its button, and the '
-          'figures stay', (tester) async {
-        final l10n = await pump(tester, client: _FailingDeleteFactsClient());
-
-        await tester.tap(find.byKey(const Key('storage_delete_captures')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('storage_action_failed')), findsOneWidget);
-        expect(find.text(l10n.storageUnknown), findsNothing);
-        expect(facts.state.hasStorage, isTrue);
-        expect(facts.state.busy, isFalse);
       });
 
       testWidgets('nothing is claimed while the read is in flight', (
@@ -801,19 +732,19 @@ void main() {
 
         expect(find.text(l10n.storageUnknown), findsNothing);
         expect(find.text(l10n.setupStorageCapturesPlain), findsOneWidget);
-        expect(button(tester, 'storage_delete_captures').onTap, isNull);
 
         client.release();
         await tester.pumpAndSettle();
-        expect(button(tester, 'storage_delete_captures').onTap, isNotNull);
+        expect(
+          find.text(l10n.setupStorageCaptures(l10n.storageGigabytes(6.2))),
+          findsOneWidget,
+        );
       });
 
-      testWidgets('a build that cannot read the disk says so, and there is '
-          'nothing to delete', (tester) async {
+      testWidgets('a build that cannot read the disk says so', (tester) async {
         final l10n = await pump(tester, client: _FailingFactsClient());
 
         expect(find.text(l10n.storageUnknown), findsOneWidget);
-        expect(button(tester, 'storage_delete_captures').onTap, isNull);
       });
 
       testWidgets('Sessions and takes leads to the Library', (tester) async {

@@ -845,16 +845,6 @@
         }
     },
     "storageUnknown": "Esta versión no puede leer el disco de la consola.",
-    "storageDeleteCapturesTitle": "Borrar capturas antiguas",
-    "storageDeleteCapturesConfirmBody": "Se borran permanentemente todas las capturas de más de {days} días. Las sesiones y tomas no se tocan.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Borrarlas",
     "aboutNameRow": "Nombre",
     "aboutRenameTitle": "Renombrar consola",
     "aboutSerialRow": "Número de serie",
@@ -2573,9 +2563,8 @@
     "setupStorageNoDriveBody": "Conecta una para copiar sesiones, tomas y sonidos.",
     "setupStorageSaveTo": "Las grabaciones de actuación se guardan en",
     "setupStorageFreeUp": "Liberar espacio",
-    "setupStorageCaptures": "Las capturas son exportaciones y stems. Ocupan {size} en total.",
-    "setupStorageCapturesPlain": "Las capturas son exportaciones y stems.",
-    "setupStorageDeleteCaptures": "Borrar capturas de más de {days} días",
+    "setupStorageCaptures": "Las capturas son grabaciones de actuación y pistas de acompañamiento. Ocupan {size} en total.",
+    "setupStorageCapturesPlain": "Las capturas son grabaciones de actuación y pistas de acompañamiento.",
     "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
     "setupStorageDriveSpace": "{free} libres de {total}",
     "networkConnectedAt": "Conectado. Dirección {address}",
