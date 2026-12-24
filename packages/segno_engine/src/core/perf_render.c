@@ -1446,7 +1446,7 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
 /* The loop phase a RECORD_END segment (channel's fresh take finalized at
  * `end_frame`, image length `image_len` frames) starts playing from — the
  * TRACK's epoch. A take over a master says where it began (events.log version
- * 28, SEG-276), so the phase is that position plus the run to the finalize,
+ * 29, SEG-276), so the phase is that position plus the run to the finalize,
  * also when the capture was armed inside the take. Otherwise, a take that
  * defined the loop or an older file, the epoch is anchored at its own
  * RECORD_START (#255 re-review):
@@ -1712,7 +1712,7 @@ typedef struct le_pr_dub_walk {
   int64_t start, take_frame, cont;
   /* The take's first frame, before the capture (negative) for one the arm
    * found recording; its own frame for a take that defined the loop, or one
-   * whose log does not say (before version 28). */
+   * whose log does not say (before version 29). */
   int64_t take_start;
   /* The Record and Stop presses on the channel since the last retire, the
    * latest LE_PR_DUB_PRESSES of them. Every press is logged as it applies,

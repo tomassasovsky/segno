@@ -59,7 +59,7 @@ typedef enum le_perf_log_code {
                                * IDENTITY (#819) rather than the old "first END
                                * while content-free" ordinal proxy. `channel`
                                * aliases the generic arm's arg_i. `lead`
-                               * and `start` (events.log version 28, SEG-276)
+                               * and `start` (events.log version 29, SEG-276)
                                * say where a take over a master began, which a
                                * capture armed inside it has no 300 for; 0 for
                                * a take that defined the loop. A take that

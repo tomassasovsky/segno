@@ -1042,7 +1042,7 @@ static int le_pd_flush(FILE* f) { return fflush(f) == 0; }
  * this codebase can reject. */
 static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
   static const char magic[4] = {'P', 'L', 'E', 'V'};
-  const uint32_t version = 28; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
+  const uint32_t version = 29; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
                                  * 10: LE_PLOG_LENGTH (#1168);
                                  * 11: LE_PLOG_HEAD_SPAN, LE_PLOG_RETIME;
                                  * 12: LE_PLOG_SOURCE_LEN (#1179);
@@ -1081,7 +1081,8 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  * 27: LE_PLOG_TRACK_TAILS_CUT, a source's
                                  *     effect tails ended by a Bounce
                                  *     (SEG-64);
-                                 * 28: LE_PLOG_RECORD_END says where a take
+                                 * 28: taken by another change;
+                                 * 29: LE_PLOG_RECORD_END says where a take
                                  *     over a master began (SEG-276) */
   if (!le_pd_write(f, magic, sizeof(magic))) return 0;
   if (!le_pd_write(f, &version, sizeof(version))) return 0;
