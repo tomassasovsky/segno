@@ -74,6 +74,7 @@ void main() {
     WidgetTester tester,
     PowerCubit power, {
     String? stagedUpdate,
+    UpdateInstall? updateInstall,
     StorageCubit? storage,
   }) async {
     await pumpFace(
@@ -98,7 +99,8 @@ void main() {
         tester.element(find.byKey(const Key('power_ground'))),
         snapshot: _snapshot,
         save: () async {},
-        stagedUpdate: stagedUpdate,
+        stagedUpdate: () => stagedUpdate,
+        updateInstall: () => updateInstall,
       ),
     );
   }
@@ -126,6 +128,23 @@ void main() {
       matchesGoldenFile('goldens/power_options_staged_update.png'),
     );
   }, skip: !rendersScreenshots);
+
+  for (final (name, install) in [
+    ('power_update_refusal', (version: '1.1.0', percent: 62)),
+    ('power_update_refusal_no_progress', null),
+  ]) {
+    testWidgets(name, (tester) async {
+      final power = cubit()..press(const PowerSnapshot(updateInFlight: true));
+      addTearDown(power.close);
+      await openSheet(tester, power, updateInstall: install);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Save failed: Segno is staying on', (tester) async {
     final power = cubit()
