@@ -4712,6 +4712,23 @@
     "@expressionUnavailable": {
         "description": "Shown in place of a value when the control a mapping names is gone from the rig."
     },
+    "bindingEffectRemoved": "Its effect was removed",
+    "@bindingEffectRemoved": {
+        "description": "Under where a MIDI or pedal assignment's effect was, when that effect was taken out of its chain."
+    },
+    "bindingEffectRemovedFrom": "{place}: its effect was removed",
+    "@bindingEffectRemovedFrom": {
+        "description": "The same, on a MIDI mapping that still drives other things: says which track or input lost its effect.",
+        "placeholders": {
+            "place": {
+                "type": "String"
+            }
+        }
+    },
+    "bindingChooseAnother": "Choose another",
+    "@bindingChooseAnother": {
+        "description": "Button that picks something else for a MIDI or pedal assignment whose effect was removed."
+    },
     "expressionUnavailableNote": "This control is no longer available.",
     "@expressionUnavailableNote": {
         "description": "Shown in place of the range heading when the selected control is gone."

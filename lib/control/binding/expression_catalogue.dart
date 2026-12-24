@@ -479,6 +479,17 @@ FxArt? expressionTargetArt(ControlRig rig, Object target) {
   };
 }
 
+/// Whether [target] is an effect, one of its parameters or a rack that was
+/// taken out of its chain. A parameter an effect still there no longer has is
+/// not one.
+bool controlEffectRemoved(ControlRig rig, Object? target) => switch (target) {
+  FxParamTarget(:final address, :final slotId) ||
+  FxSlotTarget(:final address, :final slotId) =>
+    !(rig.chainEntriesAt(address) ?? const []).any((fx) => fx.slotId == slotId),
+  final FxRackTarget rack => fxRackName(rig, rack) == null,
+  _ => false,
+};
+
 /// Names an activation within its destination: the effect's own name, the
 /// rack's, or the whole chain. A chain that is one rack end to end is offered
 /// as its rack ([FxBindingResolver.availableBindingTargets]), so a whole-chain

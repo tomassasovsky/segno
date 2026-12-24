@@ -307,6 +307,14 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                               mapping: mapping,
                               onChanged: (next) => _edit(jack, next),
                             ),
+                            onChooseAnother: (index, control) =>
+                                chooseAnotherControl(
+                                  context,
+                                  current: () => _jack(jack),
+                                  button: index,
+                                  control: control,
+                                  onChanged: (next) => _edit(jack, next),
+                                ),
                             onAdd: () => addExpressionValue(
                               context,
                               current: () => _jack(jack),
@@ -354,6 +362,7 @@ class _JackBlock extends StatelessWidget {
     required this.onTeach,
     required this.onPick,
     required this.onControl,
+    required this.onChooseAnother,
     required this.onEdit,
     required this.onAdd,
     super.key,
@@ -369,6 +378,7 @@ class _JackBlock extends StatelessWidget {
   final VoidCallback onTeach;
   final void Function(int index, String side, SwitchGesture gesture) onPick;
   final void Function(int index, PedalControl control) onControl;
+  final void Function(int index, PedalControl control) onChooseAnother;
   final ValueChanged<ExpressionMapping> onEdit;
   final VoidCallback onAdd;
 
@@ -411,6 +421,7 @@ class _JackBlock extends StatelessWidget {
                       jack: jack,
                       setup: setup,
                       onEdit: onEdit,
+                      onChooseAnother: (control) => onChooseAnother(0, control),
                       onAdd: onAdd,
                       onTeach: onTeach,
                     )
@@ -423,6 +434,7 @@ class _JackBlock extends StatelessWidget {
                       onLearn: onLearn,
                       onPick: onPick,
                       onControl: onControl,
+                      onChooseAnother: onChooseAnother,
                     ),
             ),
           ),
@@ -490,6 +502,7 @@ class _ExpressionBody extends StatelessWidget {
     required this.jack,
     required this.setup,
     required this.onEdit,
+    required this.onChooseAnother,
     required this.onAdd,
     required this.onTeach,
     super.key,
@@ -498,6 +511,7 @@ class _ExpressionBody extends StatelessWidget {
   final PedalCtrlJack jack;
   final ExternalJackSetup setup;
   final ValueChanged<ExpressionMapping> onEdit;
+  final ValueChanged<PedalControl> onChooseAnother;
   final VoidCallback onAdd;
   final VoidCallback onTeach;
 
@@ -514,6 +528,7 @@ class _ExpressionBody extends StatelessWidget {
             calibration: setup.expression.calibration,
             ruled: mapping != setup.expression.mappings.last,
             onTap: () => onEdit(mapping),
+            onChooseAnother: () => onChooseAnother(PedalSweep(mapping)),
           ),
         const SizedBox(height: 16),
         Row(
@@ -545,6 +560,7 @@ class _SwitchBody extends StatelessWidget {
     required this.onLearn,
     required this.onPick,
     required this.onControl,
+    required this.onChooseAnother,
     super.key,
   });
 
@@ -555,6 +571,7 @@ class _SwitchBody extends StatelessWidget {
   final VoidCallback onLearn;
   final void Function(int index, String side, SwitchGesture gesture) onPick;
   final void Function(int index, PedalControl control) onControl;
+  final void Function(int index, PedalControl control) onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -615,6 +632,7 @@ class _SwitchBody extends StatelessWidget {
                   _KeptControlRow(
                     control: control,
                     onTap: () => onControl(index, control),
+                    onChooseAnother: () => onChooseAnother(index, control),
                   ),
               ],
             ],
@@ -627,14 +645,27 @@ class _SwitchBody extends StatelessWidget {
 
 /// An effect a switch turns on, or a value it sets, under the switch's row.
 class _KeptControlRow extends StatelessWidget {
-  const new({required this.control, required this.onTap});
+  const new({
+    required this.control,
+    required this.onTap,
+    required this.onChooseAnother,
+  });
 
   final PedalControl control;
   final VoidCallback onTap;
+  final VoidCallback onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
     final labels = PedalControlLabels.watch(context, control);
+    if (labels.effectRemoved) {
+      return RemovedEffectRow(
+        id: 'ext_control_${control.target}',
+        place: labels.destination,
+        onTap: onTap,
+        onChooseAnother: onChooseAnother,
+      );
+    }
     return BoardLinkRow(
       key: Key('ext_control_${control.target}'),
       label: labels.name,

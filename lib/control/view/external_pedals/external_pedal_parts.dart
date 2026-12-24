@@ -355,6 +355,7 @@ class ExpressionValueRow extends StatelessWidget {
     required this.mapping,
     required this.calibration,
     required this.onTap,
+    required this.onChooseAnother,
     this.ruled = true,
     super.key,
   });
@@ -374,11 +375,25 @@ class ExpressionValueRow extends StatelessWidget {
   /// Opens the value.
   final VoidCallback onTap;
 
+  /// Moves another value over the same range, once this one's effect was
+  /// removed.
+  final VoidCallback onChooseAnother;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final labels = PedalControlLabels.watch(context, PedalSweep(mapping));
     final target = mapping.target;
+    if (labels.effectRemoved) {
+      return RemovedEffectRow(
+        id: 'ext_value_${target.canonicalString()}',
+        place: labels.destination,
+        dot: true,
+        ruled: ruled,
+        onTap: onTap,
+        onChooseAnother: onChooseAnother,
+      );
+    }
     final colour = expressionValueColor(context.pedalBoardPalette, target);
     final top = target.mappingTop;
     final position = context.select<PedalCubit, double?>(
@@ -485,6 +500,138 @@ class ExpressionValueRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The row of a control whose effect was removed: where the effect was, that
+/// it is gone, and "Choose another". The rest of the row opens the control.
+class RemovedEffectRow extends StatelessWidget {
+  /// Creates a [RemovedEffectRow].
+  const new({
+    required this.id,
+    required this.place,
+    required this.onTap,
+    required this.onChooseAnother,
+    this.dot = false,
+    this.ruled = true,
+    super.key,
+  });
+
+  /// The row's key; its button's is this with `_choose` after it.
+  final String id;
+
+  /// Where the effect was.
+  final String place;
+
+  /// Whether a dot comes before [place], as on the values of an expression
+  /// pedal. It is grey: there is nothing to move.
+  final bool dot;
+
+  /// Whether a line runs under the row.
+  final bool ruled;
+
+  /// Opens the control.
+  final VoidCallback onTap;
+
+  /// Chooses something else in its place.
+  final VoidCallback onChooseAnother;
+
+  /// The row's height without its rule: the button clear of both edges.
+  static const double height = 92;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      height: height + (ruled ? 2 : 0),
+      decoration: ruled
+          ? BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.bandRule,
+                  width: 2,
+                ),
+              ),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: BoardTappable(
+              key: Key(id),
+              semanticLabel: '$place, ${l10n.bindingEffectRemoved}',
+              onTap: onTap,
+              builder: (context, pressed) => AnimatedContainer(
+                duration: boardPressEase(pressed),
+                curve: Curves.easeOut,
+                height: height,
+                color: pressed
+                    ? context.stagePalette.buttonPressed
+                    : context.stagePalette.buttonPressed.withValues(alpha: 0),
+                child: Row(
+                  children: [
+                    if (dot) ...[
+                      const SizedBox(width: 16),
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: context.pedalBoardPalette.faint,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                    ],
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 3,
+                        children: [
+                          BoardText(place, size: 23, weight: FontWeight.w700),
+                          BoardText(
+                            l10n.bindingEffectRemoved,
+                            size: 18,
+                            color: context.stagePalette.amber,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          BoardButton(
+            key: Key('${id}_choose'),
+            label: l10n.bindingChooseAnother,
+            anchor: AlignmentDirectional.centerEnd,
+            onTap: onChooseAnother,
+          ),
+          // The row's own way in, past the button.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 18),
+                child: Center(
+                  child: BoardGlyphView(
+                    glyph: BoardGlyph.chevron,
+                    color: context.stagePalette.dim,
+                    size: 26,
+                    stroke: 2.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

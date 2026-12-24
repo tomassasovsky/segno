@@ -76,6 +76,41 @@ sealed class PedalControl {
     ),
   };
 
+  /// A copy of [jack] with this control on [target], of the same kind, in the
+  /// same place and with the same range, or values and condition.
+  ExternalJackSetup repointedIn(
+    ExternalJackSetup jack,
+    Object target, {
+    required int button,
+  }) => switch (this) {
+    PedalActivation(target: final old) => _withControls(
+      jack,
+      button,
+      (controls) => controls.repointActivation(old, target as FxBindingTarget),
+    ),
+    PedalParameter(target: final old) => _withControls(
+      jack,
+      button,
+      (controls) =>
+          controls.repointParameter(old, target as ControlValueTarget),
+    ),
+    PedalSweep(target: final old) => jack.copyWith(
+      expression: jack.expression.copyWith(
+        mappings: [
+          for (final m in jack.expression.mappings)
+            if (m.target == old)
+              ExpressionMapping(
+                target: target as ControlValueTarget,
+                heel: m.heel,
+                toe: m.toe,
+              )
+            else
+              m,
+        ],
+      ),
+    ),
+  };
+
   static ExternalJackSetup _withControls(
     ExternalJackSetup jack,
     int button,
@@ -136,6 +171,7 @@ class PedalControlLabels {
     required this.available,
     required this.blocked,
     required this.art,
+    this.effectRemoved = false,
   });
 
   /// Reads [control] from the cubits over [context], which rebuilds when
@@ -167,6 +203,7 @@ class PedalControlLabels {
       available: availability.resolves(target),
       blocked: blocked,
       art: expressionTargetArt(rig, target),
+      effectRemoved: controlEffectRemoved(rig, target),
     );
   }
 
@@ -184,6 +221,10 @@ class PedalControlLabels {
   /// Whether the rig still has it. A control that lost its effect keeps its
   /// place and says so; it is never repointed at whatever replaced it.
   final bool available;
+
+  /// Whether it was on an effect that is not in its chain any more. It works
+  /// again if that effect comes back.
+  final bool effectRemoved;
 
   /// Why its values cannot be edited right now, or `null`. The control still
   /// works, and keeps the values it has.

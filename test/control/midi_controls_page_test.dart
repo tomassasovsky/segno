@@ -1238,6 +1238,126 @@ void main() {
     expect(control.state.midiEdit, isNull);
   });
 
+  group('a mapping whose effect was removed', () {
+    const gone = FxParamTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'drive-1',
+      param: 0,
+    );
+    final goneKey = gone.canonicalString();
+    MidiMapping lost({List<MidiControl> others = const []}) => MidiMapping(
+      id: 'm1',
+      source: _source,
+      behavior: MidiBehavior.continuous,
+      controls: [
+        MidiParameterControl(key: goneKey, low: 0.3, high: 0.7),
+        ...others,
+      ],
+    );
+    final repointed = MidiParameterControl(
+      key: const TrackVolumeTarget(3).canonicalString(),
+      low: 0.3,
+      high: 0.7,
+    );
+
+    testWidgets('says so once and offers another, in place of its switch', (
+      tester,
+    ) async {
+      await pump(tester, savedMapping: lost());
+      expect(find.text('Its effect was removed'), findsOneWidget);
+      expect(find.textContaining('Missing'), findsNothing);
+      expect(find.byKey(const Key('midi_row_enable_m1')), findsNothing);
+      expect(find.byKey(const Key('midi_row_meter_m1')), findsNothing);
+      expect(find.text('Choose another'), findsOneWidget);
+    });
+
+    testWidgets('Choose another keeps the learned control and the range, '
+        'on Save', (tester) async {
+      await pump(tester, savedMapping: lost());
+      await tap(tester, 'midi_row_choose_m1');
+      await pickTrackVolume(tester, 3);
+      expect(find.byKey(const Key('midi_editor_notice')), findsOneWidget);
+      expect(control.state.midiMappings.byId('m1'), lost());
+      await tap(tester, 'midi_save');
+      final kept = control.state.midiMappings.byId('m1')!;
+      expect(kept.source, _source);
+      expect(kept.controls, [repointed]);
+      expect(find.byKey(const Key('midi_row_choose_m1')), findsNothing);
+      expect(find.byKey(const Key('midi_row_enable_m1')), findsOneWidget);
+    });
+
+    testWidgets('Back from the chooser returns to the list it opened from', (
+      tester,
+    ) async {
+      await pump(tester, savedMapping: lost());
+      await tap(tester, 'midi_row_choose_m1');
+      expect(
+        find.byKey(const Key('expression_kind_recordedTrack')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_row_choose_m1')), findsOneWidget);
+      expect(control.state.midiEdit, isNull);
+      expect(control.state.midiMappings.byId('m1'), lost());
+    });
+
+    testWidgets("the editor's row offers another too", (tester) async {
+      await pump(tester, savedMapping: lost());
+      await tap(tester, 'midi_row_edit_m1');
+      expect(find.text('Its effect was removed'), findsOneWidget);
+      await tap(tester, 'midi_control_choose_$goneKey');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, 'midi_control_choose_$goneKey');
+      await pickTrackVolume(tester, 3);
+      await tap(tester, 'midi_save');
+      expect(control.state.midiMappings.byId('m1')!.controls, [repointed]);
+    });
+
+    testWidgets('beside a control that still works, keeps the switch', (
+      tester,
+    ) async {
+      final volume = MidiParameterControl(
+        key: const TrackVolumeTarget(1).canonicalString(),
+        low: 0,
+        high: 0.5,
+      );
+      await pump(tester, savedMapping: lost(others: [volume]));
+      expect(find.text('TRACK 1: its effect was removed'), findsOneWidget);
+      expect(find.byKey(const Key('midi_row_enable_m1')), findsOneWidget);
+      await tap(tester, 'midi_row_choose_m1');
+      await pickTrackVolume(tester, 3);
+      await tap(tester, 'midi_save');
+      expect(control.state.midiMappings.byId('m1')!.controls, [
+        repointed,
+        volume,
+      ]);
+    });
+
+    testWidgets('works again by itself when the effect comes back', (
+      tester,
+    ) async {
+      final replaced = StreamController<void>.broadcast();
+      addTearDown(replaced.close);
+      when(() => looper.rigReplaced).thenAnswer((_) => replaced.stream);
+      await pump(tester, savedMapping: lost());
+      expect(find.byKey(const Key('midi_row_choose_m1')), findsOneWidget);
+      when(() => looper.allTrackChains())
+          .thenReturn(const {0: FxChainEnvelope()});
+      when(() => looper.trackChainEnabled(any())).thenReturn(true);
+      when(() => looper.trackEffects(0)).thenReturn([
+        BuiltInEffect(type: TrackEffectType.drive, slotId: 'drive-1'),
+      ]);
+      replaced.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_row_choose_m1')), findsNothing);
+      expect(find.byKey(const Key('midi_row_warning_m1')), findsNothing);
+      expect(find.byKey(const Key('midi_row_enable_m1')), findsOneWidget);
+      expect(control.state.midiMappings.byId('m1'), lost());
+    });
+  });
+
   testWidgets('repair replaces a missing target only on Save, keeping range', (
     tester,
   ) async {
