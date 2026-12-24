@@ -58,6 +58,9 @@ abstract interface class MidiBindings {
 
   /// `le_midi_set_serial_port`.
   int le_midi_set_serial_port(Pointer<Char> path);
+
+  /// `le_midi_connected`.
+  int le_midi_connected(Pointer<le_midi> m);
 }
 
 /// The [MidiBindings] that call the engine library's generated `le_midi_*`
@@ -89,6 +92,9 @@ class NativeMidiBindings implements MidiBindings {
   @override
   int le_midi_set_serial_port(Pointer<Char> path) =>
       native.le_midi_set_serial_port(path);
+
+  @override
+  int le_midi_connected(Pointer<le_midi> m) => native.le_midi_connected(m);
 }
 
 /// A [MidiClient] bound to the engine library's MIDI capture, recording its
@@ -279,6 +285,14 @@ class MidiClient {
       calloc.free(idPtr);
       previous?.close();
     }
+  }
+
+  /// Whether the open port still receives from its device. False after a
+  /// replug, although [enumerate] lists the id again: it must then be opened
+  /// again.
+  bool get isConnected {
+    _checkAlive();
+    return _bindings.le_midi_connected(_handle) != 0;
   }
 
   /// Stops capture and closes the open port. Idempotent (a no-op when nothing
