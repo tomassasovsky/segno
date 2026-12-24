@@ -41746,6 +41746,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
@@ -42938,6 +42939,15 @@ int main(void) {
   SHARD(test_cache_job_queue_full_degrades_then_retries);
   SHARD(test_cache_destroy_during_active_render);
   SHARD(test_cache_audio_rev_bump_sites);
+  SHARD(test_image_keys_follow_their_images);
+  SHARD(test_image_keys_never_name_a_written_over_take);
+  SHARD(test_image_keys_survive_length_and_bounce);
+  SHARD(test_image_keys_survive_a_bounce_with_clear_sources);
+  SHARD(test_image_keys_survive_a_reopen);
+  SHARD(test_image_keys_survive_a_refused_record);
+  SHARD(test_image_keys_survive_an_unwritten_punch_in);
+  SHARD(test_image_keys_of_a_frozen_pass);
+  SHARD(test_image_keys_of_an_import_are_new);
   SHARD(test_cache_batch_matches_per_lane);
 
   SHARD(test_recoverable_latches_on_writing_lanes_only);
