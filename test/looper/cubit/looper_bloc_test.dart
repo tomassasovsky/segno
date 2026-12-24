@@ -45,6 +45,7 @@ void main() {
     registerFallbackValue(ClickMode.off);
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(MixSettingsSnapshot());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(FxPlacement.post);
   });
 
@@ -153,6 +154,7 @@ void main() {
     when(() => repository.allTracksEffects).thenReturn(const []);
     when(repository.allLaneChains).thenReturn(const {});
     when(repository.allTrackChains).thenReturn(const {});
+    when(() => repository.inputPairsFit(any())).thenReturn(true);
     when(() => repository.validateMixSettings(any()))
         .thenReturn(EngineResult.ok);
     when(

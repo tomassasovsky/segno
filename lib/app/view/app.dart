@@ -394,8 +394,23 @@ class _AppState extends State<App> {
             action: retryAction(AppNoticeId.mixSettings, recovery.retryMix),
           ),
         );
-      case MixRefused(:final notSaved, :final recoveryRequired):
+      case MixRefused(
+        :final notSaved,
+        :final recoveryRequired,
+        :final overBudget,
+      ):
         if (!recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
+        // Said as an effect that does not fit is.
+        if (overBudget) {
+          _notices.show(
+            Notice(
+              id: AppNoticeId.fx,
+              tone: NoticeTone.warning,
+              title: (l10n) => l10n.fxNoRoomForSetting,
+            ),
+          );
+          return;
+        }
         _notices.show(
           Notice(
             id: AppNoticeId.mixSettings,

@@ -356,8 +356,9 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
     monitors: [
       // Every CONFIGURED monitor, not just inputs carrying an FX chain —
       // same rule as [chainsFromLooper]: a dry-but-enabled monitor is part of
-      // the rig the capture is documenting.
-      for (final monitor in looper.allMonitors().values)
+      // the rig the capture is documenting. As heard: both of a linked pair
+      // play the pair's chain, as the log's effect changes describe it.
+      for (final monitor in looper.monitorsAsHeard().values)
         PerformanceMonitorState(
           input: monitor.input,
           enabled: monitor.mode != MonitorMode.off,

@@ -302,6 +302,32 @@ void main() {
       expect(inForce(0), le.MonitorThrough.off);
     });
 
+    test('it gives way to a pair being linked (SEG-256)', () {
+      start(inputs: [0], tracks: [0, 1]);
+      expect(turnOn(0), EngineResult.ok);
+      expect(repo.monitorThroughHeld(0), isFalse);
+      expect(repo.setInputPair(input: 0, paired: true), EngineResult.ok);
+      expect(repo.monitorThroughHeld(0), isTrue);
+      expect(inForce(0), le.MonitorThrough.off);
+      expect(repo.setInputPair(input: 0, paired: false), EngineResult.ok);
+      expect(repo.monitorThroughHeld(0), isFalse);
+      expect(inForce(0), le.MonitorThrough.armed);
+    });
+
+    test('it gives way to the chain a right input gets back when its pair is '
+        'unlinked (SEG-256)', () {
+      start(inputs: [1, 2, 3], tracks: [0]);
+      repo.setLaneInput(channel: 0, lane: 0, inputChannel: 2);
+      // The left input has no effects, so the pair rests the right one's.
+      expect(repo.setInputPair(input: 0, paired: true), EngineResult.ok);
+      expect(turnOn(0), EngineResult.ok);
+      expect(repo.setInputPair(input: 0, paired: false), EngineResult.ok);
+      expect(repo.monitorThroughHeld(0), isTrue);
+      const right = FxAddress(stage: FxStage.input, index: 1);
+      expect(repo.fxChainHeld(right), isFalse);
+      expect(repo.fxRoomNs, greaterThanOrEqualTo(0));
+    });
+
     test('it never refuses a control assignment or an audio setting', () {
       start(inputs: [0, 1], tracks: [0]);
       repo
