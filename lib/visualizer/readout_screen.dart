@@ -98,10 +98,10 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
             previous.visible != current.visible ||
             previous.view != current.view ||
             previous.footModeChanged != current.footModeChanged ||
-            previous.readout.highContrast != current.readout.highContrast,
+            previous.highContrast != current.highContrast,
         builder: (context, state) {
           final area = state.calibrationArea;
-          final highContrast = state.readout.highContrast;
+          final highContrast = state.highContrast;
           if (area != null) {
             return ReadoutVisibleAreaFace(
               area: area,
