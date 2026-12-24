@@ -16,6 +16,7 @@ export 'package:audio_values/audio_values.dart'
         MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory;
 

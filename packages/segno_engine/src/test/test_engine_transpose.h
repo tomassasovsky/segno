@@ -675,6 +675,47 @@ static void test_transpose_handed_out_slot_has_no_key(void) {
   le_engine_destroy(e);
 }
 
+/* The speed, a track's pitch and the Transpose bypass are kept with the
+ * material: a half-speed rig comes back stopped at half speed, the pitch held
+ * under the bypass, and heard once the bypass lifts and the render lands. */
+static void test_transpose_reopen_keeps_speed_and_pitch(void) {
+  printf("test_transpose_reopen_keeps_speed_and_pitch\n");
+  static float out[8 * TP_LEN];
+  le_engine* e = tp_engine(2);
+  uint64_t id = 0;
+  const uint64_t pitch = tp_install(e, 1, 12);
+  drain(e);
+  fade_result(e, pitch, LE_OK);
+  CHECK(le_engine_set_speed(e, 1, 2, &id) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  CHECK(le_engine_set_transpose_bypass(e, 1, &id) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+
+  int32_t outcome = -99, dropped = -99;
+  CHECK(le_engine_reopen_configured(e, TP_SR, 1, 1, 30000, &outcome,
+                                    &dropped) == LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED && dropped == 0);
+
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.speed_numer == 1 && s.speed_denom == 2);
+  CHECK(s.transpose_bypass == 1);
+  CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+  CHECK(s.tracks[0].transpose_st == 0);
+  CHECK(s.tracks[1].state == LE_TRACK_STOPPED);
+  CHECK(s.tracks[1].transpose_st == 12);
+  CHECK(tp_effective(e, 1) == 0);
+
+  CHECK(le_engine_set_transpose_bypass(e, 0, &id) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  CHECK(tp_until(e, 1, 12, out, 8 * TP_LEN) >= 0);
+  le_engine_destroy(e);
+}
+
 static void run_transpose_tests(void) {
   test_transpose_two_pass_undo_renders_afresh();
   test_transpose_handed_out_slot_has_no_key();
@@ -690,4 +731,5 @@ static void run_transpose_tests(void) {
   test_transpose_two_lanes_move_together();
   test_transpose_no_print_while_transposed();
   test_transpose_stopped_render_kept_and_configure();
+  test_transpose_reopen_keeps_speed_and_pitch();
 }

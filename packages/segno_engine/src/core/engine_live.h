@@ -24,13 +24,18 @@
  * While recording. Control thread, while no callback runs. */
 void le_live_reset(le_engine* e);
 
+/* A performance capture arms (audio thread): its log starts with no track
+ * heard through, and the first frame logs one that is. */
+void le_live_perf_armed(le_engine* e);
+
 /* The callback's start, once the track chains and prints are snapshotted and
  * before the monitors are: which tracks may carry a live signal in this
  * callback, and which inputs on While recording the engine opens itself
  * (le_live_monitor_on). A track that lost its live signal while its Pre run
- * may still ring keeps off its print ([track_ent]). */
+ * may still ring keeps off its print ([track_ent]). [frame] is the
+ * callback's first capture frame, for the log. */
 void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
-                   const le_wet_entry* track_ent[]);
+                   const le_wet_entry* track_ent[], uint64_t frame);
 
 /* Whether input [c] is monitored this callback: [enabled], the player's own
  * setting, unless the input is on While recording and a track set to be heard
@@ -49,9 +54,10 @@ void le_live_inputs(le_engine* e, int tc, const int32_t* lane_n,
                     const le_wet_entry* track_ent[]);
 
 /* One frame, before the mixer: picks the live track and moves every gain a
- * step. Called only while le_live.on. */
+ * step. Logs a change of it at capture frame [frame] (LE_PLOG_LIVE_TRACK).
+ * Called only while le_live.on. */
 void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
                    const int* solo, int any_solo, uint32_t out_enabled,
-                   float step);
+                   float step, uint64_t frame);
 
 #endif /* SEGNO_ENGINE_LIVE_H */

@@ -118,6 +118,49 @@ void main() {
     expect(snapshot.tempoBpm, closeTo(137.93, 1e-3));
   });
 
+  test('a session opens at its speed with each pitch kept under the bypass, '
+      'and the next one at its own (#1179)', () async {
+    SessionRig transformed({
+      SpeedFactor speed = SpeedFactor.normal,
+      int semitones = 0,
+      bool bypass = false,
+    }) => SessionRig(
+      baseLengthFrames: 480,
+      speed: speed,
+      transposeBypass: bypass,
+      tracks: [
+        SessionRigTrack(
+          fadeAmount: 1,
+          reversed: false,
+          channel: 0,
+          transposeSemitones: semitones,
+          lanes: [lane(0, take(480, .25))],
+        ),
+      ],
+    );
+
+    await repository.applySession(
+      transformed(speed: SpeedFactor.half, semitones: -5, bypass: true),
+    );
+    var snapshot = engine.snapshot();
+    expect(snapshot.speed, le.SpeedFactor.half);
+    expect(snapshot.transposeBypass, isTrue);
+    expect(snapshot.tracks[0].state, le.TrackState.stopped);
+    expect(snapshot.tracks[0].transpose, (stored: -5, effective: 0));
+
+    await repository.applySession(transformed());
+    snapshot = engine.snapshot();
+    expect(snapshot.speed, le.SpeedFactor.normal);
+    expect(snapshot.transposeBypass, isFalse);
+    expect(snapshot.tracks[0].transpose, (stored: 0, effective: 0));
+
+    // A session without takes turns the last one's bypass off too.
+    await repository.applySession(transformed(bypass: true));
+    expect(engine.snapshot().transposeBypass, isTrue);
+    await repository.applySession(const SessionRig());
+    expect(engine.snapshot().transposeBypass, isFalse);
+  });
+
   for (final mode in [LooperMode.song, LooperMode.free]) {
     test('a ${mode.name} session with two tracks of different lengths opens '
         'with each track stopped on its own length', () async {
