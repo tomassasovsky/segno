@@ -80,6 +80,12 @@ typedef struct le_heard_tail {
   float* in[LE_MAX_LANES];
   float* in_r[LE_MAX_LANES];
   le_fx_frozen_chain chain[LE_MAX_LANES];
+  /* Per lane, for a pass that ended while the source of its take was fading
+   * (le_heard.pre_mix, SEG-198): the chain's Pre run, the mix the last write
+   * had and the one it goes to. [pre] is the chain's count otherwise. */
+  int32_t pre[LE_MAX_LANES];
+  float pre_mix[LE_MAX_LANES];
+  float pre_to[LE_MAX_LANES];
   le_fx_tempo tempo[LE_MAX_LANES];
   float trim[LE_MAX_LANES];
   float* out[LE_MAX_LANES];
@@ -194,6 +200,8 @@ static void le_heard_tail_end(le_engine* e, int t) {
     d->trim[l] = le_source_is_instrument(c) || c >= LE_MAX_CHANNELS
                      ? 1.0f
                      : load_f32(&e->a_in_trim_bits[c]);
+    d->pre_mix[l] = e->heard[t][l].pre_mix;
+    d->pre_to[l] = e->heard[t][l].pre_to;
     d->tempo[l] = e->monitors[c].fx_time.tempo;
     d->tempo[l].chords_asked = NULL; /* it keeps the chords it has */
   }
@@ -399,12 +407,23 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
                          m->fx.hop_seed, m->fx.owner_id);
     /* Where the lane runs Post entries live, what the take recorded of the
      * chain is its Pre run (#1741, le_heard_post), and the Post entries
-     * ring out on the lane: the tail is the Pre run's alone. */
-    const le_lane* lane = &e->tracks[t].lanes[l];
-    if (load_i32(&lane->a_fx_count) > load_i32(&lane->a_fx_pre_count)) {
-      const int32_t pre =
-          atomic_load_explicit(&e->heard_mon_pre[c], memory_order_relaxed);
-      if (pre >= 0 && pre < j->chain[l].count) j->chain[l].count = pre;
+     * ring out on the lane: the tail is the Pre run's alone. A take that
+     * ended on its way from one to the other goes on fading in its tail,
+     * unless the chain holds a hosted plugin, whose output cannot be
+     * rendered (below): then the tail is the one it was going to. */
+    const int32_t pre =
+        atomic_load_explicit(&e->heard_mon_pre[c], memory_order_relaxed);
+    j->pre[l] = j->chain[l].count;
+    if (pre >= 0 && pre < j->chain[l].count) {
+      if (end.pre_mix[l] != end.pre_to[l] &&
+          !le_fx_frozen_has(&j->chain[l], 0, j->chain[l].count,
+                            LE_FX_PLUGIN)) {
+        j->pre[l] = pre;
+        j->pre_mix[l] = end.pre_mix[l];
+        j->pre_to[l] = end.pre_to[l];
+      } else if (end.pre_to[l] >= 1.0f) {
+        j->chain[l].count = j->pre[l] = pre;
+      }
     }
     if (!le_fx_frozen_has(&j->chain[l], 0, j->chain[l].count, LE_FX_NONE)) {
       continue; /* no chain: the input itself, which leaves no tail */
@@ -523,6 +542,9 @@ static int le_heard_tail_render_lane(le_engine* e, le_heard_tail* j, int l) {
   int32_t kept = 0;
   int32_t quiet = 0;
   const float trim = j->trim[l];
+  const int32_t pre = j->pre[l];
+  const float step = le_heard_pre_step(sr);
+  float mix = j->pre_mix[l];
   for (int32_t f = 0; ok && f < j->window + most; ++f) {
     if ((f & 4095) == 0 &&
         (le_cache_shutting_down(e) ||
@@ -533,8 +555,18 @@ static int le_heard_tail_render_lane(le_engine* e, le_heard_tail* j, int l) {
     float a = f < j->window ? j->in[l][f] : 0.0f;
     float b = j->in_r[l] == NULL ? a : f < j->window ? j->in_r[l][f] : 0.0f;
     fx->clock = c->clock0 + (uint32_t)f;
-    fx_apply_chain(fx, sr, j->fx_cap, &a, &b, c->count, c->type, c->params,
-                   bits);
+    fx_apply_chain(fx, sr, j->fx_cap, &a, &b, pre, c->type, c->params, bits);
+    if (pre < c->count) {
+      const float pa = a;
+      const float pb = b;
+      fx_apply_chain_from(fx, sr, j->fx_cap, &a, &b, pre, c->count, c->type,
+                          c->params, bits, 1);
+      if (f >= j->window) {
+        mix = le_gate_step(mix, j->pre_to[l], step);
+        a = le_heard_blend(a, pa, mix);
+        b = le_heard_blend(b, pb, mix);
+      }
+    }
     if (f < j->window) continue;
     out[2 * kept] = a * trim;
     out[2 * kept + 1] = b * trim;

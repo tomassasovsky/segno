@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
@@ -131,6 +132,109 @@ void main() {
       expect(entry.sound, driftSound());
     },
   );
+
+  test('Internal is read the same on another isolate', () async {
+    repository = AbletonLibraryRepository(
+      scan: PresetLibrary.scan,
+      internalRoot: () async => internal.path,
+      drives: drives.stream,
+      beginDriveRead: (_) => null,
+      log: logged.add,
+      runElsewhere: Isolate.run,
+    );
+    final library = await settled();
+    expect(logged, isEmpty);
+    final entry = library.byDevice('Drift')!.folders.single.presets.single;
+    expect(entry.place, InternalPresets(internal.path));
+    expect(entry.sound, driftSound());
+  });
+
+  group('with a saved library', () {
+    late LibraryIndex index;
+    var scans = 0;
+
+    Future<AbletonLibrary> open() async {
+      repository = AbletonLibraryRepository(
+        scan:
+            (
+              root, {
+              required stopped,
+              stopRequested,
+              filesRead,
+              wavetablesInto,
+              samplesInto,
+            }) {
+              scans++;
+              return PresetLibrary.scan(root, stopped: stopped);
+            },
+        internalRoot: () async => internal.path,
+        drives: drives.stream,
+        beginDriveRead: (_) => null,
+        saved: () async => index,
+        log: logged.add,
+      );
+      return await settled();
+    }
+
+    setUp(() {
+      scans = 0;
+      // One repository after another listens.
+      drives = StreamController.broadcast();
+      index = LibraryIndex(path: '${usb.path}/index.json', version: '1');
+      // One that plays, a rack, and one whose values cannot be read.
+      writePreset(internal, 'Racks/Layer.adg', rackPreset());
+      writePreset(
+        internal,
+        'Instruments/Drift/Pad/Broken.adv',
+        devicePreset('Drift', driftStored()..remove('Lfo_Rate')),
+      );
+    });
+
+    test('a start with the same files reads none of them', () async {
+      final read = await open();
+      expect(scans, 1);
+      await repository.dispose();
+      final saved = await open();
+      expect(scans, 1);
+      expect(saved.devices, isNotEmpty);
+      expect(saved.devices, read.devices);
+      expect(logged, isEmpty);
+    });
+
+    test('a changed file, or Look again, reads them', () async {
+      await open();
+      writePreset(
+        internal,
+        'Instruments/Drift/Bass/New.adv',
+        devicePreset('Drift', driftStored()),
+      );
+      await repository.dispose();
+      expect(presetNames(await open(), 'Drift'), contains('Bass/New'));
+      expect(scans, 2);
+      await repository.rescan();
+      expect(scans, 3);
+    });
+
+    test('a saved library of another shape is read again', () async {
+      const unplayedWithNoReason = {
+        'name': 'Pad',
+        'device': 'Drift',
+        'folders': <String>[],
+        'path': 'Pad.adv',
+      };
+      for (final entry in <Object>[
+        {'name': 'half'},
+        unplayedWithNoReason,
+        'text',
+      ]) {
+        scans = 0;
+        index.write(LibraryIndex.stamp(internal)!, [entry]);
+        expect(presetNames(await open(), 'Drift'), contains('Bass/Bass One'));
+        expect(scans, 1);
+        await repository.dispose();
+      }
+    });
+  });
 
   test('a mounted drive adds its presets, merged by Live folder; playable '
       'devices come first, and what cannot play is listed as such', () async {

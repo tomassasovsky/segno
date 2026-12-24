@@ -5,8 +5,24 @@
 
 #include "../console_board/console_board.ino"
 #include "stusb4500_sim.h"
+#include "veml7700_sim.h"
+
+// The ring's snapshot, which it sends every 20 ms: the board answers with its
+// ring state only then (SEG-273).
+static void ringSpeaks() {
+  const uint8_t payload[ring_link::INPUT_LEN] = {7};
+  uint8_t packet[ring_link::MAX_FRAME];
+  const size_t size = ring_link::encode(ring_link::INPUT_STATE, payload, packet);
+  for (size_t i = 0; i < size; ++i) ringLink.received.push_back(packet[i]);
+}
 
 static void at(uint32_t now) {
+  fake_arduino::now = now;
+  ringSpeaks();
+  loop();
+}
+
+static void atWithRingQuiet(uint32_t now) {
   fake_arduino::now = now;
   loop();
 }
@@ -102,7 +118,7 @@ static void ringStateForwarding() {
   auto ring = lastRingState();
   assert(ring.r == 255 && ring.g == 235 && ring.b == 0 && ring.gain == 200);
   assert(ring.flags == (ring_link::FLAG_LIVE | ring_link::FLAG_ACTIVE | ring_link::FLAG_LOADED));
-  // Every frame is forwarded at once, so the gain arc follows without delay.
+  // Every frame is forwarded, so the gain arc follows.
   state.master_gain = 201;
   ringLink.sent.clear();
   receive(state, now += 1);
@@ -124,6 +140,50 @@ static void ringStateForwarding() {
   assert(lastRingState().flags == ring_link::FLAG_LIVE);
   at(now += 5001);
   expectRingDark();
+}
+
+// The ring's wires disturb each other when both carry data, so a state waits
+// for the end of the ring's next snapshot, and one goes out for all that asked
+// meanwhile (SEG-273).
+static void ringStateWaitsForTheRing() {
+  uint32_t now = 500000;
+  pedal_state state = {};
+  receive(state, now);
+  ringLink.sent.clear();
+  const auto frameIn = [&](uint8_t gain) {
+    state.master_gain = gain;
+    uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+    const size_t size = pedal_link_encode_state(&state, bytes);
+    for (size_t i = 0; i < size; ++i) fake_arduino::received.push_back(bytes[i]);
+  };
+  frameIn(10);
+  atWithRingQuiet(now += 5);
+  frameIn(20);
+  atWithRingQuiet(now += 5);
+  assert(ringLink.sent.empty());
+  // Half a snapshot is the ring still speaking.
+  ringSpeaks();
+  const std::deque<uint8_t> whole = ringLink.received;
+  ringLink.received.resize(9);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  // So is a whole one with the next already starting.
+  ringLink.received.assign(whole.begin() + 9, whole.end());
+  ringLink.received.insert(ringLink.received.end(), whole.begin(), whole.begin() + 3);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  ringLink.received.assign(whole.begin() + 3, whole.end());
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.size() == 2 && lastRingState().gain == 20);  // LEVEL, STATE
+  // No ring to listen for: the state goes out anyway, well inside its lease.
+  ringLink.sent.clear();
+  frameIn(30);
+  atWithRingQuiet(now += 1);
+  atWithRingQuiet(now += RING_WAIT_MS - 1);
+  assert(ringLink.sent.empty());
+  atWithRingQuiet(now += 1);
+  assert(lastRingState().gain == 30);
+  static_assert(ring_link::STATE_MS + RING_WAIT_MS < ring_link::TIMEOUT_MS / 2, "");
 }
 
 // Every HELLO is followed by the PD trigger's status (#1352). Nothing answers
@@ -180,6 +240,7 @@ static void ledLevel() {
   receiveLedLevel(128, now += 1);
   at(now += RENDER_MS);  // one render: one fade step, not a jump
   assert(ind.shown[59] == (onePixel(191, 255 - LED_FADE_STEP) << 16));
+  at(now += 1);  // the ring's follows its next snapshot
   assert(lastRingLevel() == 255 - LED_FADE_STEP);
   for (int i = 0; i < 60; ++i) at(now += RENDER_MS);
   assert(ind.shown[59] == (onePixel(191, 128) << 16));
@@ -239,36 +300,36 @@ static void runFor(unsigned long duration) {
   while (fake_arduino::now < end) at(fake_arduino::now + 10);
 }
 
-// AMBIENT (#1564): nothing on J22 is reported as no sensor from the first
-// hello on; a sensor plugged in is found by two probes and reported once it
-// has a second of light. The probe's pulls never reach a sample.
+// AMBIENT (SEG-134): nothing on J22 is reported as no sensor within two
+// seconds; a sensor plugged in is set up, read over the sketch's own pins and
+// reported once it has a second of light.
+static Veml7700Sim lightSensor;
 static void ambientLight() {
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  fake_gpio::onDirection = [](unsigned pin, bool output) {
+    if (pin == PIN_ALS_SCL) lightSensor.setScl(!output);
+    if (pin == PIN_ALS_SDA) lightSensor.setSda(!output);
+  };
+  fake_gpio::lineLevel = [](unsigned pin) -> int {
+    return pin == PIN_ALS_SCL ? lightSensor.scl() : pin == PIN_ALS_SDA ? lightSensor.sda() : -1;
+  };
+  lightSensor.present = false;
   fake_arduino::now = 900000;
   setup();
   fake_arduino::sent.clear();
-  runFor(PEDAL_LINK_HELLO_MS + 20);
+  runFor(2 * PEDAL_LINK_HELLO_MS + 20);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  assert(!fake_arduino::pullUp[PIN_AMBIENT] || g_ambientPhase != AMBIENT_SAMPLING);
 
-  // A lead with the sensor reading 300 counts, and the 2.2 k holding the
-  // pull-up to about 170 counts above that.
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 300;
-  fake_arduino::loaded[PIN_AMBIENT] = 170;
-  runFor(2 * AMBIENT_PROBE_MS + 2 * PEDAL_LINK_HELLO_MS + 100);
-  const auto reading = lastAmbient();
-  assert(reading.first == PEDAL_AMBIENT_READING);
-  assert(std::abs(reading.second - 132) <= 1);  // 16 * log2(300)
+  lightSensor.present = true;
+  lightSensor.light = 1488;  // 100 lux
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
+  assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_READING, 170));  // 16 * log2(1600)
 
-  // Pulled out again: two probes later, no sensor.
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  lightSensor.present = false;
   fake_arduino::sent.clear();
-  runFor(2 * AMBIENT_PROBE_MS + PEDAL_LINK_HELLO_MS + 100);
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 0;
-  fake_arduino::loaded[PIN_AMBIENT] = 0;
+  fake_gpio::onDirection = nullptr;
+  fake_gpio::lineLevel = nullptr;
 }
 
 // A trigger that was not answering is asked again only every tenth hello,
@@ -684,10 +745,92 @@ static void clearFlashPerPill() {
   for (unsigned pixel = 0; pixel < 8; ++pixel) assert(ind.shown[pillPixelIndex(2, pixel)] == 0);
 }
 
+static void sendStarting(uint32_t now) {
+  uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+  const size_t size = pedal_link_encode_starting(bytes);
+  for (size_t i = 0; i < size; ++i) fake_arduino::received.push_back(bytes[i]);
+  at(now);
+}
+
+static uint32_t pillTotal(unsigned group) {
+  uint32_t sum = 0;
+  for (unsigned pixel = 0; pixel < 8; ++pixel) sum += ind.shown[group * 8 + pixel] & 255;
+  return sum;
+}
+
+// The startup lights (SEG-270): a dim white wave from the left pedal to the
+// right until the app's first frame, which it mixes into.
+static void startingLights() {
+  uint32_t now = 900000;
+  pedal_state state = {};
+  state.active_button_mask = 0x3ff;
+  for (auto &color : state.pedal_colors) color = {0, 255, 0};
+  receive(state, now += 20);
+  const auto green = ind.shown;
+  state.goodbye = 1;
+  receive(state, now += 20);
+  expectAllDark();
+  at(now += 5001);
+  expectAllDark(); expectRingDark();  // a goodbye says nothing about a return
+
+  // The Pi restarts: white and dim everywhere, never quite dark once risen,
+  // and the crest passes the front row's columns in order.
+  const uint32_t from = now += 20;
+  sendStarting(from);
+  assert(lastRingState().flags == ring_link::FLAG_STARTING);
+  uint32_t crest[10] = {}, at_[10] = {};
+  while (now < from + 2 * ring_link::STARTING_PERIOD_MS) {
+    at(now += 20);
+    for (const uint32_t p : ind.shown) {
+      assert((p >> 16) == (p & 255) && ((p >> 8) & 255) == (p & 255));
+      assert((p & 255) <= ring_link::STARTING_PEAK);
+    }
+    if (now < from + ring_link::STARTING_PERIOD_MS) continue;
+    for (unsigned group = 0; group < 10; ++group) {
+      const uint32_t total = pillTotal(group);
+      assert(total > 0);
+      if (total > crest[group]) { crest[group] = total; at_[group] = now; }
+    }
+  }
+  for (unsigned group = 1; group < 8; ++group) assert(at_[group] < at_[group - 1]);
+  assert(at_[8] == at_[5] && at_[9] == at_[4]);  // CLEAR with UNDO, BANK with MODE
+
+  // Said again, the wave runs on where it was.
+  const uint32_t since = g_startingSinceMs;
+  sendStarting(now += 20);
+  assert(g_startingSinceMs == since);
+  // The switches report meanwhile.
+  buttonEdge(PEDAL_BTN_STOP, 3, true, now);
+  buttonEdge(PEDAL_BTN_STOP, 3, false, now);
+
+  // The app's first frame: no jump, then its colours exactly.
+  const auto wave = ind.shown;
+  state.goodbye = 0;
+  receive(state, now += 20);
+  assert(ind.shown == wave);
+  at(now += ring_link::STARTING_FADE_MS / 2);
+  assert(ind.shown != wave && ind.shown != green);
+  at(now += ring_link::STARTING_FADE_MS / 2);
+  assert(ind.shown == green);
+  assert(lastRingState().flags & ring_link::FLAG_LIVE);
+  // An app that goes quiet leaves the panel dark, not starting.
+  at(now += 5001);
+  expectAllDark();
+
+  // An app that never comes: dark after STARTING_MAX_MS.
+  sendStarting(now += 20);
+  for (uint32_t step = 0; step < STARTING_MAX_MS - 100; step += 1000) at(now += 1000);
+  at(now += 1000);
+  at(now += ring_link::STARTING_FADE_MS);
+  expectAllDark(); expectRingDark();
+}
+
 int main() {
   fake_arduino::analog[26] = fake_arduino::analog[27] = 4095;
   setup();
   expectAllDark();
+  at(500);  // powered up with no app yet: the startup lights, unasked
+  assert(channelTotal() > 0 && lastRingState().flags == ring_link::FLAG_STARTING);
   const uint8_t buttons[10] = {7,6,5,4,3,2,1,0,8,9};
   const uint8_t bright[8] = {28,69,151,191,191,151,69,28};
   pedal_state state = {};
@@ -702,6 +845,7 @@ int main() {
   state.global_color = PEDAL_GLOBAL_RED;
   for (auto &led : state.track_leds) led = PEDAL_LED_BLUE;
   receive(state, now);
+  at(now += ring_link::STARTING_FADE_MS);
   expectAllDark();
   for (uint8_t bank = 0; bank < 2; ++bank) {
     state.active_bank = bank;
@@ -818,9 +962,11 @@ int main() {
   clearHoldUnderRed();
   clearFlashPerPill();
   ringStateForwarding();
+  ringStateWaitsForTheRing();
   pdStatusFollowsHello();
   lateTrigger();
   ledLevel();
   ambientLight();
-  puts("Console v3 ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
+  startingLights();
+  puts("Console v3 startup lights, ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
 }
