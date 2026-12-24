@@ -146,12 +146,20 @@ class NoticeBarMessage extends StatelessWidget {
     );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
-      current = _PassingMessage(
+      current = Center(
         key: ValueKey('message_${channel}_${shown.notice.id}'),
-        shown: shown,
-        channel: channel,
-        onCard: trackCards,
-        band: rise || twoLines,
+        widthFactor: 1,
+        // As high as the bar, whatever holds it, so the line is drawn on
+        // the bar's edge and not under the words (SEG-274).
+        child: SizedBox(
+          height: double.infinity,
+          child: _PassingMessage(
+            shown: shown,
+            channel: channel,
+            onCard: trackCards,
+            band: rise || twoLines,
+          ),
+        ),
       );
     } else if (banner != null) {
       current = _MustActMessage(
@@ -245,7 +253,6 @@ class _PassingMessage extends StatelessWidget {
     this.channel,
     this.onCard,
     this.band = false,
-    super.key,
   });
 
   final ShownNotice shown;

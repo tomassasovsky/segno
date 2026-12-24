@@ -41,6 +41,7 @@ Future<void> _pump(
   PowerSnapshot snapshot = _named,
   Future<void> Function()? save,
   String? stagedUpdate,
+  UpdateInstall? updateInstall,
   StorageCubit? storage,
 }) {
   cubit.press(snapshot);
@@ -58,7 +59,8 @@ Future<void> _pump(
         body: PowerDialog(
           snapshot: () => snapshot,
           save: save ?? () async {},
-          stagedUpdate: stagedUpdate,
+          stagedUpdate: () => stagedUpdate,
+          updateInstall: () => updateInstall,
         ),
       ),
     ),
@@ -149,12 +151,13 @@ void main() {
       expect(
         find.text(
           'An update is still being downloaded or installed. Segno cannot '
-          'restart or power off until it finishes. To check, press the power '
-          'button again later: when Power options open, it has finished. If '
-          'it succeeded, the Updates page in Settings says Ready to install.',
+          'restart or power off until it finishes.',
         ),
         findsOneWidget,
       );
+      // Its version and progress are not known here (a USB install, or one
+      // that an earlier run started).
+      expect(find.textContaining('Installing Segno'), findsNothing);
       expect(find.text('Wait for the transfer'), findsNothing);
       expect(find.byKey(const Key('power_keep_playing')), findsOneWidget);
       expect(find.byKey(const Key('power_restart')), findsNothing);
@@ -171,8 +174,32 @@ void main() {
       expect(find.text('Wait for the update'), findsNothing);
     });
 
-    testWidgets('the refusal keeps its words when the install ends while it '
-        'is up', (tester) async {
+    testWidgets('the update refusal shows a known install, and no other '
+        'refusal does', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      const install = (version: '1.1.0', percent: 62);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+
+      cubit.dismiss();
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(takeInFlight: true, updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Stop the take first'), findsOneWidget);
+      expect(find.textContaining('Installing Segno'), findsNothing);
+    });
+
+    testWidgets('the refusal keeps its words until the host says the '
+        'install ended', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
