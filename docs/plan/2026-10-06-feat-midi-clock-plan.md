@@ -8,8 +8,9 @@ Status: revision 2, after the plan review of PR #1236
 (`claude-published-review/1228-plan-review/review.md`, request changes:
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
-(`69e18c403`). Parts 1 and 2 are on master (#1246, #1295); Part 3a is on
-`feat/midi-clock-phase-lock-p3a` (SEG-66).
+(`69e18c403`). Parts 1, 2 and 3a are on master (#1246, #1295, #2120); Part 3b
+is on `feat/midi-clock-tempo-retime` (SEG-66). Pitch/time Part 4a, which 3b
+needs, is on master too.
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -564,10 +565,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
   (`pitch-time-core-plan.md:391-394`, `:603-604`): the request then waits,
   the session keeps its tempo and click until the capture ends, and the page
   shows "Tempo change waits for the take to finish." With no content the
-  follower writes the tempo directly (`LE_TEMPO_SOURCE_EXTERNAL`). Before 4a
-  exists (Part 3b not built) a real change with content holds the session
-  tempo and the page says "Loops keep 120 BPM; the clock is at 124." (rule 3:
-  no silent divergence).
+  follower writes the tempo directly (`LE_TEMPO_SOURCE_EXTERNAL`). A loop
+  that cannot be retimed (no whole-bar grid, or a new length the buffers
+  cannot hold) keeps the session tempo and the page says "Loops keep 120
+  BPM; the clock is at 124." (rule 3: no silent divergence).
 - **Defining take under an external clock.** A loop that is not a whole
   number of bars at the master's tempo cannot stay in time with it; a
   human-timed take is typically 0.5 % off, far more than slips correct. So
@@ -584,8 +585,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
   tempo change, the song tempo (shared clock, click, quantize grid) follows
   the master, and each track's Follow tempo decides: a following track is
   retimed; a track with Follow tempo Off keeps its recorded speed (AB 2.6)
-  and detaches from the shared position until its next Stop/Play,
-  pitch/time 4a's rule (`pitch-time-core-plan.md:606-613`). Nothing is
+  and detaches from the shared position until the rig is next stopped and
+  played (a track stopped and played alone while others run stays detached:
+  4a re-parks heads only when the whole transport stops), pitch/time 4a's
+  rule (`pitch-time-core-plan.md:606-613`). Nothing is
   refused. The 07/07 page under Follow tempo Off says "Keeps its recorded
   speed. The MIDI clock changed the song tempo." once that has happened.
 - **The global Follow tempo value under a clock (delta review DM1.2).** 4a
@@ -893,8 +896,8 @@ code 48.
 - Snapshot (appended): `clock_source_port`, `clock_state` (0 internal,
   1 waiting, 2 synced, 3 lost), `clock_bpm_display`, `clock_beat`,
   `clock_follow`, `clock_loss_policy`, `clock_receipt`, `clock_resume_mask`,
-  `clock_spp_refused`, `clock_losses`, `clock_tempo_held` (D4's waiting or
-  pre-4a held state), `clock_detaches` (tracks detached by a real master
+  `clock_spp_refused`, `clock_losses`, `clock_tempo_held` (D4's waiting state,
+  or a loop that cannot be retimed), `clock_detaches` (tracks detached by a real master
   tempo change since the source was selected, D4), `clock_send_late_ticks`, `midi_thru_overruns`.
 - Outputs: `le_engine_attach_midi_out(engine, slot, le_midi_out*, id)` and
   `detach`, with the same enter/leave quiescence as inputs (the scheduler is
@@ -1084,8 +1087,9 @@ As built, with these departures from the text below:
 
 - The anchor is taken at the first tempo-ready block with the transport
   running on a shared clock, and again after anything that moves the clock
-  other than its own frames (a stop, a relaunch, a retime, a new length, a
-  re-fit or a real tempo change). It pairs the shared clock's song frame
+  other than its own frames (a stop, a relaunch, a retime, a new length).
+  Part 3b keeps it through a re-fit and a real tempo change, which 3a
+  dropped it at. It pairs the shared clock's song frame
   with the master's pulse phase there, so a loop keeps whatever offset it
   had to the master's bar line. A loop defined under the clock is anchored
   just after its lock rather than at its take's start; the two differ by
@@ -1098,9 +1102,8 @@ As built, with these departures from the text below:
   callback's wake jitter does not reach the slips.
 - The slip is applied at the first block after the loop top, not on the
   wrap frame itself, and waits a block if moving back would cross the top.
-  A real tempo change (0.05 BPM for a beat) drops the anchor and sets the
-  held state; the held state is engine-internal (`clock_tempo_held`). The
-  snapshot fields and the page line come with Part 3b and Part 8.
+  A real tempo change (0.05 BPM for a beat) sets the held state until Part
+  3b, which replaces it.
 - The fact carries the tracks it turned: `LE_PLOG_CLOCK_SLIP` (349)
   `{slip, turn_frames, position, length, turned}`, events.log version 20.
 - The whole-bar end is the Auto defining take's press under a Synced clock,
@@ -1146,6 +1149,57 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 ### Part 3b. Real master tempo changes through pitch/time 4a (about 150 production lines; needs pitch/time Part 4a)
 
+As built (SEG-66, on master `18ef0bb53`):
+
+- The follower calls 4a's `le_tempo_retime` directly, which gained the lap
+  fraction to put the shared clock at. Following tracks move there under the
+  turn crossfade, also when their rate stands. A Once take was launched, not
+  placed, and a move could step over its end: it reads on at the new rate.
+- **The anchor survives a tempo change and the re-fit over it.** The pulses
+  are counted through both, so a retime makes up all the time the follower
+  took. The place is the nearest one by whole laps. A move that would cross
+  the loop top waits until it does not.
+- **A change lasts a beat**, counted through the re-fit over a step, or from
+  the first ready block after Synced. During a re-fit there is no retime.
+- **An estimate younger than eight beats needs 0.2 BPM, not 0.05.** The seed
+  is only good to 0.15 BPM (D3). On pulses stamped on 512-frame block edges a
+  loop already at 120 was retimed to 119.91 and back in the first four
+  seconds, and a take off its recorded tempo refuses overdub.
+- **A re-fit ends after two beats** (`LE_CF_REFIT_CUT_PULSES`), even if its
+  newest half runs at another tempo. On a ramp from a clean source every half
+  does, and the cut-back line held the re-fit for the whole 8 s.
+- **Laps are counted by their unrounded length.** The clock's length is
+  rounded to whole frames. At a tempo whose bar is not whole frames, 3a's
+  count by the rounded length drifted from the master by the rounding each
+  lap.
+- **The drift of a lap refines the tempo.** A retime lands a few hundredths
+  of a BPM off on coarse pulses. On a long loop that drifts more per lap than
+  the 2 ms slip takes back, so at the loop top the loop is retimed to the
+  tempo that the lap measured (at most 0.1 BPM of change). Within 0.05 BPM of
+  the recorded tempo 4a snaps back to it, so there the loops keep it, Overdub
+  stays available, and one slip takes the whole error of the lap back.
+- Stopped loops are retimed too, without a placement, so Play starts at the
+  master's tempo. After a wait, a master back at the session tempo only moves
+  the loop to its place, with every track on it, Follow tempo Off included.
+- A re-place waits for open turn windows: moving the head that a window fades
+  in would click.
+- A Once take counts the frames it read, each at the rate of its moment, so a
+  retime in the middle of its lap does not make it play a second one.
+- How far re-places leave a Once take from its place on the clock is kept
+  (`once_lag`). A take whose Once is turned off before its lap ends goes back
+  there through a turn window (`le_once_rejoin`). A relaunched Once take keeps
+  the place it was launched at.
+- A Session saved under a clock stores its tempo as manual; the reader refuses
+  an external one.
+- Slips leave a detached track reading on.
+- `le_snapshot` gains `clock_tempo_held` and `clock_detaches`. No Dart code
+  reads the clock fields yet (Parts 8 and 9c).
+- Measured on the ramp oracle, one-bar loop: seven retimes, at most one per
+  bar, error after it about 1 ms or less on every jitter model. Each re-place moves
+  the loop by up to about 48 ms, not the 20 ms expected below, so the
+  listening test (PDL4) matters more. A 120 → 124 step lands within three
+  beats.
+
 D4's real-change rule: the 0.05 BPM for one beat threshold, the request to
 4a's retime, waiting while a track captures, is armed or counts in, the
 "Tempo change waits for the take to finish." state, removal of the held
@@ -1179,8 +1233,8 @@ continue at the new tempo; with an overdub running the retime waits and
 lands at the overdub's end; a 0.01 BPM change is left to slips (no retime).
 The owner decision (delta review DM1.3): a Follow-Off track on a 120 → 124
 change keeps `rate = speed_global` and its `len_src` lap on its private
-counter while a following track is retimed; it re-attaches at its next
-Stop/Play; with the global Follow tempo Off, every inheriting track
+counter while a following track is retimed; it re-attaches when the rig is
+next stopped and played; with the global Follow tempo Off, every inheriting track
 detaches, the shared clock still retimes and `clock_detaches` moves once
 per track.
 

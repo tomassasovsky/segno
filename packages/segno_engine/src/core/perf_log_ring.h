@@ -69,7 +69,7 @@ typedef enum le_perf_log_code {
                                      * (events.log version 21, SEG-226; 0 in
                                      * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
-                                     * channel, slot, generation (mirrors
+                                     * channel, slot, generation, frames (mirrors
                                      * LE_EVT_LAYER_RETIRED's payload verbatim). */
   LE_PLOG_UNDO = 304, /* an undo succeeded (the common in-track swap; the
                        * to-EMPTY edge case logs via LE_CMD_UNDO_TO_EMPTY
@@ -256,6 +256,12 @@ typedef enum le_perf_log_code {
                                 * chain, each followed by the settings that
                                 * moved (306), then one per slot that left it.
                                 * A new entry starts at its type's defaults. */
+  LE_PLOG_TRACK_GATE = 336, /* gate_log: how loud a track holding a take was at
+                             * PERF_ARM (SEG-70, events.log version 23): its
+                             * play gain, and, inside a Stop's fade, its
+                             * tail's (#1400), each with the index it read
+                             * last. The renderer's fades start from them; a
+                             * track with none is at its gate. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -263,6 +269,13 @@ typedef enum le_perf_log_code {
                              * `turned` re-anchored `slip` song frames on
                              * under a `turn_frames` window (a window still
                              * mixing carried), as the callback does. */
+  LE_PLOG_TRACK_TAILS_CUT = 360, /* generic arm: arg_i = channel. Every effect
+                                  * tail of the track ended at this frame, its
+                                  * settings kept (SEG-64, events.log version
+                                  * 27): a Bounce rendered with Wrap tails
+                                  * cleared this source, and the result's first
+                                  * lap carries the tails instead. Logged just
+                                  * before the source's LE_CMD_CLEAR. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
@@ -318,7 +331,7 @@ typedef struct le_log_command {
     struct { int32_t channel, lane, count, pre_count; } fxcount;
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
-    struct { int32_t channel, slot; uint32_t generation; } evt;
+    struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
     struct { int32_t channel, take_id; } take;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;
@@ -361,6 +374,14 @@ typedef struct le_log_command {
       uint8_t in_mode, out_mode, type, rack; /* le_fx_type, LE_FX_RACK_* */
       float placement, level;
     } fx_entry_log;
+    struct { /* LE_PLOG_TRACK_GATE: a fading voice of a track at the arm: its
+              * play gain (tail 0) or its Stop's tail (tail 1), and the index
+              * it read last, in Q32.32. */
+      uint8_t channel, tail;
+      uint16_t pad;
+      float gain;
+      uint32_t index_lo, index_hi;
+    } gate_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

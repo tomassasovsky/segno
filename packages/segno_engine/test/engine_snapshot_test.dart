@@ -1027,6 +1027,8 @@ void main() {
         ptr.ref.output_mono[0] = 1;
         ptr.ref.output_balance[1] = -0.25;
         ptr.ref.output_level[2] = 0.1;
+        ptr.ref.output_fault_count[1] = 3;
+        ptr.ref.output_fault_count[2] = 9;
         ptr.ref.tail_reset_rev = 7;
         ptr.ref.perf_follow_output = 1;
         ptr.ref.perf_capture_bus = 1;
@@ -1112,6 +1114,7 @@ void main() {
         expect(snapshot.outputMuted, [false, true]);
         expect(snapshot.outputMono, [true, false]);
         expect(snapshot.outputBalances[1], closeTo(-0.25, 1e-6));
+        expect(snapshot.outputFaultCounts, [0, 3]);
         expect(snapshot.tailResetRev, 7);
         expect(snapshot.perfFollowOutput, isTrue);
         expect(snapshot.perfCaptureBus, 1);
@@ -1258,6 +1261,7 @@ void main() {
       List<bool>? outputMuted,
       List<bool>? outputMono,
       List<double>? outputBalances,
+      List<int>? outputFaultCounts,
       int tailResetRev = 0,
       bool perfFollowOutput = false,
       int perfCaptureBus = -1,
@@ -1310,6 +1314,7 @@ void main() {
       outputMuted: outputMuted ?? List<bool>.filled(2, false),
       outputMono: outputMono ?? List<bool>.filled(2, false),
       outputBalances: outputBalances ?? List<double>.filled(2, 0),
+      outputFaultCounts: outputFaultCounts ?? List<int>.filled(2, 0),
       tailResetRev: tailResetRev,
       perfFollowOutput: perfFollowOutput,
       perfCaptureBus: perfCaptureBus,
@@ -1334,6 +1339,7 @@ void main() {
       expect(build(), isNot(equals(build(outputMuted: [true, false]))));
       expect(build(), isNot(equals(build(outputMono: [false, true]))));
       expect(build(), isNot(equals(build(outputBalances: [0, -1]))));
+      expect(build(), isNot(equals(build(outputFaultCounts: [0, 1]))));
       expect(build(), isNot(equals(build(tailResetRev: 1))));
       expect(build(), isNot(equals(build(perfFollowOutput: true))));
       expect(build(), isNot(equals(build(perfCaptureBus: 0))));
@@ -1926,6 +1932,7 @@ void main() {
         'outputMuted',
         'outputMono',
         'outputBalances',
+        'outputFaultCounts',
         'tailResetRev',
         'perfFollowOutput',
         'perfCaptureBus',

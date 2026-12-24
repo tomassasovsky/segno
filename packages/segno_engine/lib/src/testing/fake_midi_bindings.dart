@@ -39,6 +39,10 @@ class FakeMidiBindings implements MidiBindings {
   /// The result code [le_midi_close] returns.
   int closeResult;
 
+  /// Whether the open port still receives from its device. An open sets it;
+  /// a test clears it to unplug the device.
+  bool connected = false;
+
   /// Ordered log of MIDI calls, e.g. `create`, `open`, `close`, `destroy`.
   final List<String> calls = [];
 
@@ -93,12 +97,17 @@ class FakeMidiBindings implements MidiBindings {
     calls.add('open');
     lastOpenedId = id.cast<Utf8>().toDartString();
     lastOpenedCallback = cb.asFunction<void Function(int, int, int, int)>();
+    connected = openResult == 0;
     return openResult;
   }
 
   @override
   int le_midi_close(Pointer<le_midi> m) {
     calls.add('close');
+    connected = false;
     return closeResult;
   }
+
+  @override
+  int le_midi_connected(Pointer<le_midi> m) => connected ? 1 : 0;
 }
