@@ -37,7 +37,16 @@ framing, CRC-16/CCITT-FALSE, version 3, PIO UART at 115200 8N1.
   detent count and the cumulative button edge count (odd means pressed).
   Snapshots recover dropped short presses as well as missing clicks; the
   console turns them into the pedal link's `ENCODER` and `ENCODER_BUTTON`
-  frames.
+  frames. None is sent while an update arrives (firmware 1.4).
+
+**The two data wires must not run together** (SEG-273). Twisted or tied side by
+side, each picks up the other's signal: on the owner's console no 1 KB update
+chunk reached the ring, and the ring went dark now and then. With the same wires
+kept apart every message arrived. So route them a few centimetres apart, or
+twist each one with a ground wire of its own, never with the other. As a second
+line of defence the console (firmware 2.12) sends only in the 18 ms after a
+snapshot, while the ring is quiet, and the ring sends no snapshots during an
+update.
 
 ## Rendering
 
