@@ -22,7 +22,7 @@ class SessionRepairState extends Equatable {
     this.finding,
     this.without,
     this.repairing = false,
-    this.openId,
+    this.toOpen,
     this.failure,
   });
 
@@ -31,7 +31,9 @@ class SessionRepairState extends Equatable {
 
   /// The copies found of each recording looked for so far, on Internal and on
   /// the drives connected now.
-  final Map<AudioToRepair, List<AudioCopy>> found;
+  ///
+  /// Null for one whose search failed: it can be asked for again.
+  final Map<AudioToRepair, List<AudioCopy>?> found;
 
   /// The copy chosen for each recording that has one.
   final Map<AudioToRepair, AudioCopy> chosen;
@@ -49,7 +51,7 @@ class SessionRepairState extends Equatable {
 
   /// The session to open now: this one, whole again, or the new one made
   /// without what is lost.
-  final SessionId? openId;
+  final SessionCopy? toOpen;
 
   /// Why the last attempt changed nothing. Cleared by the next change.
   final SessionRepairFailure? failure;
@@ -61,7 +63,8 @@ class SessionRepairState extends Equatable {
   bool get ready => toFind == 0;
 
   /// The copies found of [finding]; null while they are looked for.
-  List<AudioCopy>? get copies => found[finding];
+  List<AudioCopy>? get copies =>
+      found.containsKey(finding) ? found[finding] ?? const [] : null;
 
   /// Whether [recording] was looked for everywhere and has no copy, or none
   /// that could be checked.
@@ -86,12 +89,12 @@ class SessionRepairState extends Equatable {
 
   /// A copy with the given fields; [failure] is cleared unless passed.
   SessionRepairState copyWith({
-    Map<AudioToRepair, List<AudioCopy>>? found,
+    Map<AudioToRepair, List<AudioCopy>?>? found,
     Map<AudioToRepair, AudioCopy>? chosen,
     AudioToRepair? Function()? finding,
     SessionWithoutAudio? Function()? without,
     bool? repairing,
-    SessionId? openId,
+    SessionCopy? toOpen,
     SessionRepairFailure? failure,
   }) => SessionRepairState(
     recordings: recordings,
@@ -100,7 +103,7 @@ class SessionRepairState extends Equatable {
     finding: finding == null ? this.finding : finding(),
     without: without == null ? this.without : without(),
     repairing: repairing ?? this.repairing,
-    openId: openId ?? this.openId,
+    toOpen: toOpen ?? this.toOpen,
     failure: failure,
   );
 
@@ -112,7 +115,7 @@ class SessionRepairState extends Equatable {
     finding,
     without,
     repairing,
-    openId,
+    toOpen,
     failure,
   ];
 }

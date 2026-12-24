@@ -607,11 +607,12 @@ class SessionCubit({
     return _open(id);
   }
 
-  /// Opens the session [id], just made from one that could not open
+  /// Opens the session [copy], just made from one that could not open
   /// (SEG-58). When it does not open, it is deleted: the one it was made from
   /// has everything in it.
-  Future<void> openCopy(SessionId id) async {
-    await _open(id, copy: true);
+  Future<void> openCopy(SessionCopy copy) async {
+    final id = copy.id;
+    await _open(id, copy: copy);
     // Loaded, or loaded and waiting for its boot settings to be saved.
     if (state.currentSessionId == id || _pendingLoadedId == id) return;
     await discardCopy(id);
@@ -632,9 +633,9 @@ class SessionCubit({
   SessionSettings get liveSettings => _captureSettings.current();
 
   // A [copy] that is refused is deleted, so its failure is shown on no
-  // session.
-  Future<void> _open(SessionId id, {bool copy = false}) =>
-      _run(subject: copy ? null : id, () async {
+  // session. One made from an older schema was converted as it was made.
+  Future<void> _open(SessionId id, {SessionCopy? copy}) =>
+      _run(subject: copy == null ? id : null, () async {
         try {
           return await _captureSettings.runExclusive(() async {
             // The target is read and validated first (read-only: a refusal
@@ -667,6 +668,15 @@ class SessionCubit({
               instruments: bundle.session.instruments,
               path: path,
               conversion: conversion,
+              converted: switch (copy?.conversion) {
+                null => null,
+                final made => SessionConversionNotice(
+                  fromVersion: made.fromVersion,
+                  // The session it was made from is the original, kept.
+                  written: true,
+                  changes: made.changes,
+                ),
+              },
             );
             await _recordOpenedFingerprint();
             return _ActionResult(
@@ -683,7 +693,9 @@ class SessionCubit({
         } on SessionAudioDamaged catch (error) {
           _fxPersistence.cancelSessionLoad();
           // Nothing to find for a copy that is about to go.
-          if (copy) throw StateError('the new session cannot be read: $error');
+          if (copy != null) {
+            throw StateError('the new session cannot be read: $error');
+          }
           rethrow;
         } on Object {
           _fxPersistence.cancelSessionLoad();
@@ -851,6 +863,7 @@ class SessionCubit({
     SessionInstruments? instruments,
     String? path,
     SessionConversion? conversion,
+    SessionConversionNotice? converted,
   }) async {
     var applied = false;
     // The apply's own failure, logged where it is caught (SEG-108).
@@ -1009,7 +1022,7 @@ class SessionCubit({
         }
         applied = true;
         final notice = conversion == null || path == null
-            ? null
+            ? converted
             : await _commitConversion(path, conversion);
         _pendingLoadedId = id;
         _pendingLoadedName = name;

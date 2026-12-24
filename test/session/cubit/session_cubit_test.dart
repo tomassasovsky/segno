@@ -640,7 +640,7 @@ void main() {
         final cubit = build();
         addTearDown(cubit.close);
 
-        await cubit.openCopy('X');
+        await cubit.openCopy((id: 'X', conversion: null));
 
         expect(cubit.state.error, code);
         expect(cubit.state.failedSessionId, isNull);
@@ -1526,10 +1526,25 @@ void main() {
       final cubit = build(controls: controls);
       addTearDown(cubit.close);
 
-      await cubit.openCopy('A');
+      await cubit.openCopy((id: 'A', conversion: _conversion));
 
       expect(cubit.state.bootRecoveryRequired, isTrue);
       verifyNever(() => repository.deleteSession(any()));
+
+      // Its older schema was converted as it was made; the player still
+      // hears of what changed.
+      when(controls.sessionLoaded).thenReturn(null);
+      await cubit.retryLoadedSession();
+      expect(cubit.state.status, SessionStatus.success);
+      expect(
+        cubit.state.conversion,
+        SessionConversionNotice(
+          fromVersion: _conversion.fromVersion,
+          written: true,
+          changes: _conversion.changes,
+        ),
+      );
+      verifyNever(() => repository.commitConversion(any(), any()));
     });
 
     group('an older session', () {

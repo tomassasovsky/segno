@@ -129,6 +129,8 @@ void main() {
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
     registerFallbackValue(_track(0, 1));
     registerFallbackValue(repairRecordings.first);
+    const SessionCopy anyCopy = (id: 's', conversion: null);
+    registerFallbackValue(anyCopy);
     registerFallbackValue(<TrackEffect>[]);
   });
 
@@ -1760,6 +1762,7 @@ void main() {
       testWidgets('a session made without the lost recordings is '
           '${confirmed ? 'opened' : 'deleted when it is not opened'} '
           '(SEG-58)', (tester) async {
+        const SessionCopy copy = (id: 's-copy', conversion: null);
         when(
           () => repository.findCopies(
             any(),
@@ -1778,7 +1781,7 @@ void main() {
             liveSettings: any(named: 'liveSettings'),
             stopped: any(named: 'stopped'),
           ),
-        ).thenAnswer((_) async => 's-copy');
+        ).thenAnswer((_) async => copy);
         when(() => session.openCopy(any())).thenAnswer((_) async {});
         when(() => session.discardCopy(any())).thenAnswer((_) async {});
         final states = StreamController<SessionState>();
@@ -1812,7 +1815,7 @@ void main() {
         await tester.pumpAndSettle();
         verifyNever(() => session.open(any()));
         if (confirmed) {
-          verify(() => session.openCopy('s-copy')).called(1);
+          verify(() => session.openCopy(copy)).called(1);
           verifyNever(() => session.discardCopy(any()));
         } else {
           verify(() => session.discardCopy('s-copy')).called(1);

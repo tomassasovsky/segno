@@ -712,7 +712,7 @@ class LibraryPreviewActions extends StatelessWidget {
 Future<void> openWithConfirm(
   BuildContext context,
   SessionSummary summary, {
-  bool copy = false,
+  SessionCopy? copy,
 }) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
@@ -732,13 +732,13 @@ Future<void> openWithConfirm(
       confirmLabel: l10n.libraryOpenConfirm,
     );
     if (!confirmed) {
-      if (copy) await session.discardCopy(summary.id);
+      if (copy != null) await session.discardCopy(copy.id);
       return;
     }
   }
   // An Open ends Listen (plan D10).
   library.stopListening();
-  await (copy ? session.openCopy(summary.id) : session.open(summary.id));
+  await (copy == null ? session.open(summary.id) : session.openCopy(copy));
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview

@@ -17,7 +17,7 @@ import 'package:storage_repository/storage_repository.dart';
 /// without the ones that have none. Gives the session to open; Cancel, or a
 /// tap outside, changes nothing and gives null. [liveSettings] fills in what a
 /// session of an older schema did not hold.
-Future<SessionId?> showSessionRepair(
+Future<SessionCopy?> showSessionRepair(
   BuildContext context, {
   required SessionId id,
   required String name,
@@ -26,7 +26,7 @@ Future<SessionId?> showSessionRepair(
 }) {
   final sessions = context.read<SessionRepository>();
   final storage = context.read<StorageRepository>();
-  return showSystemSheet<SessionId>(
+  return showSystemSheet<SessionCopy>(
     context,
     builder: (_) => BlocProvider(
       create: (_) => SessionRepairCubit(
@@ -50,19 +50,21 @@ class SessionRepairSheet extends StatelessWidget {
   /// The session's name.
   final String name;
 
-  /// Closes this sheet to open [id], whatever opened over it meanwhile.
-  static void _close(BuildContext context, SessionId id) {
+  /// Closes this sheet to open [session], whatever opened over it meanwhile.
+  static void _close(BuildContext context, SessionCopy session) {
     final route = ModalRoute.of(context)!;
     final navigator = Navigator.of(context);
-    route.isCurrent ? navigator.pop(id) : navigator.removeRoute(route, id);
+    route.isCurrent
+        ? navigator.pop(session)
+        : navigator.removeRoute(route, session);
   }
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SessionRepairCubit>();
     return BlocConsumer<SessionRepairCubit, SessionRepairState>(
-      listenWhen: (previous, current) => previous.openId != current.openId,
-      listener: (context, state) => _close(context, state.openId!),
+      listenWhen: (previous, current) => previous.toOpen != current.toOpen,
+      listener: (context, state) => _close(context, state.toOpen!),
       builder: (context, state) => PopScope(
         // While the copies are written nothing closes the sheet: the session
         // would not open after they land.
@@ -290,12 +292,16 @@ class SessionRepairList extends StatelessWidget {
         ),
         failed: failure != null,
         line: switch (failure) {
-          null when offered != null => sessionWithoutText(l10n, offered),
+          null when offered != null =>
+            '${sessionWithoutText(l10n, offered)}\n'
+                '${l10n.sessionRepairNewSession}',
           null when state.searching => l10n.sessionRepairSearching,
           null => l10n.sessionRepairStays,
-          SessionRepairFailure.copyGone => l10n.sessionRepairCopyGone,
-          SessionRepairFailure.busy => l10n.operationBusy('other'),
-          SessionRepairFailure.failed => l10n.sessionRepairFailed,
+          // The button is still there, so what it does stays too.
+          final failure when offered != null =>
+            '${sessionRepairFailureText(l10n, failure)}\n'
+                '${sessionWithoutText(l10n, offered)}',
+          final failure => sessionRepairFailureText(l10n, failure),
         },
         rows: [
           for (final (i, recording) in state.recordings.indexed)
@@ -402,18 +408,26 @@ String audioPlaceText(AppLocalizations l10n, AudioPlace place) => [
   if (place.heard) l10n.sessionRepairHeard,
 ].join(' · ');
 
-/// What opening without the lost recordings does: which tracks play less,
-/// and that it is a new session.
+/// Why nothing was opened.
+String sessionRepairFailureText(
+  AppLocalizations l10n,
+  SessionRepairFailure failure,
+) => switch (failure) {
+  SessionRepairFailure.copyGone => l10n.sessionRepairCopyGone,
+  SessionRepairFailure.busy => l10n.operationBusy('other'),
+  SessionRepairFailure.failed => l10n.sessionRepairFailed,
+};
+
+/// Which tracks play less in a session opened without its lost recordings.
 String sessionWithoutText(AppLocalizations l10n, SessionWithoutAudio without) {
   String tracks(List<int> channels) =>
       channels.map((channel) => channel + 1).join(', ');
   final SessionWithoutAudio(:empty, :less) = without;
-  final plays = [
+  return [
     if (empty.isNotEmpty)
       l10n.sessionRepairEmptyTracks(empty.length, tracks(empty)),
     if (less.isNotEmpty)
       l10n.sessionRepairLessTracks(less.length, tracks(less)),
     if (empty.isEmpty && less.isEmpty) l10n.sessionRepairAllPlay,
   ].join(' ');
-  return '$plays\n${l10n.sessionRepairNewSession}';
 }

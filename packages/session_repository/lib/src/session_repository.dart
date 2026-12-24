@@ -59,6 +59,10 @@ typedef SessionBundle = ({
 /// [SessionRepository.commitConversion] writes back once the load succeeds.
 typedef OpenedSession = ({SessionBundle bundle, SessionConversion? conversion});
 
+/// What [SessionRepository.copyWithoutAudio] made: the new session, and what
+/// changed when the one it was made from had an older schema.
+typedef SessionCopy = ({SessionId id, SessionConversion? conversion});
+
 /// The effect-chain data a [SessionRepository.save] persists that the engine
 /// snapshot alone cannot supply: every FX stage's chains — Input
 /// ([monitors]), Loop ([laneChains]), Track ([trackChains]), All tracks
@@ -1343,7 +1347,7 @@ class SessionRepository {
   }
 
   /// Copies the session [id] to a new one beside it without the
-  /// [recordings] that have no copy in [copies], and returns its id. The new
+  /// [recordings] that have no copy in [copies]. The new
   /// session holds only what it can play ([TrackWithoutAudio]), with the audio
   /// in [copies] where [id] has none, and takes the first free
   /// `<name> (n)`.
@@ -1362,7 +1366,7 @@ class SessionRepository {
   /// written, a [StateError] when nothing is left to play or a file name could
   /// reach outside the session, and [GuardRefused] when the guard table
   /// forbids the write.
-  Future<SessionId> copyWithoutAudio(
+  Future<SessionCopy> copyWithoutAudio(
     SessionId id, {
     required List<AudioToRepair> recordings,
     Map<AudioToRepair, AudioCopy> copies = const {},
@@ -1376,15 +1380,17 @@ class SessionRepository {
     final parent = Directory(source).parent.path;
     final copyId = _reserveId(root, parent: parent);
     final target = Directory('$parent/$copyId');
+    SessionConversion? converted;
     await _stageCopy(
       target,
       guarding: [source, target.path],
       purpose: writePurpose,
       fill: (stage) async {
-        final (:session, conversion: _) = await _decode(
+        final (:session, :conversion) = await _decode(
           await File('$source/${Session.manifestName}').readAsString(),
           liveSettings,
         );
+        converted = conversion;
         final found = {
           for (final recording in recordings)
             if (copies.containsKey(recording))
@@ -1441,7 +1447,7 @@ class SessionRepository {
         );
       },
     );
-    return copyId;
+    return (id: copyId, conversion: converted);
   }
 
   /// The track [left] describes, for a bundle being written at [stage]: its

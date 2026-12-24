@@ -430,11 +430,12 @@ void main() {
         final (original, lost) = await lose();
         final before = filesOf(original);
 
-        final id = await sessions.copyWithoutAudio(
+        final copy = await sessions.copyWithoutAudio(
           original.split('/').last,
           recordings: lost,
         );
-        await session.openCopy(id);
+        final id = copy.id;
+        await session.openCopy(copy);
 
         expect(session.state.errorMessage, isNull);
         expect(session.state.status, SessionStatus.success);
@@ -461,16 +462,17 @@ void main() {
         final (original, lost) = await lose();
         final before = filesOf(original);
         final names = {for (final s in await sessions.listSessions()) s.id};
-        final id = await sessions.copyWithoutAudio(
+        final copy = await sessions.copyWithoutAudio(
           original.split('/').last,
           recordings: lost,
         );
+        final id = copy.id;
         final other = guards.enter(
           GuardKind.deviceChange,
           const GuardScope.internal(),
           purpose: 'audio apply',
         );
-        await session.openCopy(id);
+        await session.openCopy(copy);
         other.release();
 
         expect(session.state.currentSessionId, isNot(id));

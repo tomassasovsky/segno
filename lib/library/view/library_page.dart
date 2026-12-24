@@ -132,23 +132,23 @@ class _LibraryViewState extends State<LibraryView> {
     if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
     final cubit = context.read<SessionCubit>();
-    final openId = await showSessionRepair(
+    final toOpen = await showSessionRepair(
       context,
       id: id,
       name: name ?? id,
       recordings: session.audioToRepair,
       liveSettings: () => cubit.liveSettings,
     );
-    if (openId == null) return;
-    final copy = openId != id;
+    if (toOpen == null) return;
+    final copy = toOpen.id == id ? null : toOpen;
     if (!context.mounted) {
-      if (copy) await cubit.discardCopy(openId);
+      if (copy != null) await cubit.discardCopy(copy.id);
       return;
     }
     // Asked again here: a track may have started while the copies were found.
     await openWithConfirm(
       context,
-      SessionSummary(id: openId, name: name ?? id),
+      SessionSummary(id: toOpen.id, name: name ?? id),
       copy: copy,
     );
   }

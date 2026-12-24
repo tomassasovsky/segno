@@ -44,8 +44,15 @@ class SessionRepairCubit({
   /// any other's.
   Future<void> find(AudioToRepair recording) async {
     if (state.repairing || recording.identity == null) return;
-    emit(state.copyWith(finding: () => recording));
-    if (state.copies == null) await _look();
+    // One whose search failed is looked for again.
+    final searched = state.found[recording] != null;
+    emit(
+      state.copyWith(
+        finding: () => recording,
+        found: searched ? null : ({...state.found}..remove(recording)),
+      ),
+    );
+    if (!searched) await _look();
   }
 
   /// Back to the recordings, with nothing chosen.
@@ -69,7 +76,7 @@ class SessionRepairCubit({
     if (!state.ready) return;
     await _write((stopped) async {
       await _sessions.repairAudio(_id, state.chosen, stopped: stopped);
-      return _id;
+      return (id: _id, conversion: null);
     });
   }
 
@@ -88,18 +95,18 @@ class SessionRepairCubit({
     );
   }
 
-  /// Runs [write], which answers the session to open, holding the drives the
+  /// Runs [write], which answers what to open, holding the drives the
   /// chosen copies are on.
   Future<void> _write(
-    Future<SessionId> Function(bool Function(AudioCopy copy) stopped) write,
+    Future<SessionCopy> Function(bool Function(AudioCopy copy) stopped) write,
   ) async {
     if (state.repairing) return;
     emit(state.copyWith(repairing: true));
-    SessionId? openId;
+    SessionCopy? toOpen;
     SessionRepairFailure? failure;
     var chosen = state.chosen;
     try {
-      openId = await _reading(
+      toOpen = await _reading(
         (drives) => write(
           // A drive that could not be held is leaving, or gone.
           (copy) =>
@@ -120,9 +127,9 @@ class SessionRepairCubit({
     }
     if (isClosed) {
       // The page went while it was made: nobody is left to open it.
-      if (openId != null && openId != _id) {
+      if (toOpen != null && toOpen.id != _id) {
         try {
-          await _sessions.deleteSession(openId);
+          await _sessions.deleteSession(toOpen.id);
         } on Object {
           // It stays in the Library.
         }
@@ -130,7 +137,7 @@ class SessionRepairCubit({
       return;
     }
     if (failure == null) {
-      emit(state.copyWith(repairing: false, openId: openId));
+      emit(state.copyWith(repairing: false, toOpen: toOpen));
       return;
     }
     // A copy that is gone, and drives that changed meanwhile, are looked for
@@ -158,10 +165,10 @@ class SessionRepairCubit({
     while (true) {
       final recording = _next();
       if (recording == null) break;
-      final copies = await _copiesOf(recording, search);
+      final (:copies, :gaveWay) = await _copiesOf(recording, search);
       if (isClosed || search != _search) return;
       // A drive is being ejected: [_onVolumes] looks again without it.
-      if (copies == null) return;
+      if (gaveWay) return;
       emit(
         state.copyWith(
           found: {...state.found, recording: copies},
@@ -179,7 +186,16 @@ class SessionRepairCubit({
       return;
     }
     if (isClosed || search != _search) return;
-    emit(state.copyWith(without: () => without, failure: state.failure));
+    emit(
+      state.copyWith(
+        without: () => without,
+        // Looked for again, as it asked.
+        failure:
+            without != null && state.failure == SessionRepairFailure.copyGone
+            ? null
+            : state.failure,
+      ),
+    );
   }
 
   AudioToRepair? _next() {
@@ -192,9 +208,9 @@ class SessionRepairCubit({
         .firstOrNull;
   }
 
-  /// The copies of [recording], or null when a drive gave way before all of
-  /// it was looked at.
-  Future<List<AudioCopy>?> _copiesOf(
+  /// The copies of [recording], null when the search failed, and whether a
+  /// drive gave way to its eject before all of it was looked at.
+  Future<({List<AudioCopy>? copies, bool gaveWay})> _copiesOf(
     AudioToRepair recording,
     int search,
   ) async {
@@ -213,9 +229,9 @@ class SessionRepairCubit({
               (gaveWay |= drives.values.any((read) => read.isStopRequested)),
         ),
       );
-      return gaveWay ? null : copies;
+      return (copies: copies, gaveWay: gaveWay);
     } on Object {
-      return gaveWay ? null : const [];
+      return (copies: null, gaveWay: gaveWay);
     }
   }
 
@@ -260,7 +276,7 @@ class SessionRepairCubit({
   /// have come.
   void _onVolumes(List<RemovableVolume> volumes) {
     // A write under way looks at the drives itself when it ends.
-    if (state.repairing || state.openId != null) return;
+    if (state.repairing || state.toOpen != null) return;
     final drives = _drivesIn(volumes);
     if (setEquals(drives, _drives)) return;
     _drives = drives;

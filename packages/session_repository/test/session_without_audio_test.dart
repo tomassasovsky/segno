@@ -260,7 +260,10 @@ void main() {
         await repo.withoutAudio('s-a', recordings),
         const SessionWithoutAudio(empty: [1], less: []),
       );
-      final id = await repo.copyWithoutAudio('s-a', recordings: recordings);
+      final (:id, conversion: _) = await repo.copyWithoutAudio(
+        's-a',
+        recordings: recordings,
+      );
 
       expect(id, isNot('s-a'));
       expect(original(), before);
@@ -297,7 +300,10 @@ void main() {
         await repo.withoutAudio('s-a', recordings),
         const SessionWithoutAudio(empty: [], less: []),
       );
-      final id = await repo.copyWithoutAudio('s-a', recordings: recordings);
+      final (:id, conversion: _) = await repo.copyWithoutAudio(
+        's-a',
+        recordings: recordings,
+      );
 
       final layers = (await repo.open(bundle(id)))
           .bundle
@@ -327,7 +333,10 @@ void main() {
           await repo.withoutAudio('s-a', recordings),
           const SessionWithoutAudio(empty: [], less: [0]),
         );
-        final id = await repo.copyWithoutAudio('s-a', recordings: recordings);
+        final (:id, conversion: _) = await repo.copyWithoutAudio(
+          's-a',
+          recordings: recordings,
+        );
 
         final lanes = (await repo.open(bundle(id)))
             .bundle
@@ -358,13 +367,13 @@ void main() {
         onDrive: true,
       );
 
-      Future<SessionId> make({bool stopped = false}) => repo.copyWithoutAudio(
+      Future<SessionCopy> make({bool stopped = false}) => repo.copyWithoutAudio(
         's-a',
         recordings: recordings,
         copies: {recordings.last: found},
         stopped: (_) => stopped,
       );
-      final id = await make();
+      final id = (await make()).id;
       final session = (await repo.open(bundle(id))).bundle.session;
       expect(session.tracks.last.lanes.single.layers, hasLength(2));
       await repo.deleteSession(id);
@@ -396,7 +405,7 @@ void main() {
         var writes = 0;
         SessionRepository.debugOnDuplicateWrite = (_) => writes++;
         await repo.deleteSession(
-          await repo.copyWithoutAudio('s-a', recordings: recordings),
+          (await repo.copyWithoutAudio('s-a', recordings: recordings)).id,
         );
         final total = writes;
         expect(total, greaterThan(4));
@@ -428,7 +437,7 @@ void main() {
           if (cut.isEmpty) cut.addAll(filesOf(root));
         };
         await repo.deleteSession(
-          await repo.copyWithoutAudio('s-a', recordings: recordings),
+          (await repo.copyWithoutAudio('s-a', recordings: recordings)).id,
         );
         for (final MapEntry(key: name, value: bytes) in cut.entries) {
           File('${root.path}$name')
@@ -448,6 +457,26 @@ void main() {
         expect(original(), before);
       },
     );
+
+    test('converts a session of an older schema, and says so', () async {
+      await saved();
+      final manifest = File('${bundle()}/session.json');
+      final json = jsonDecode(manifest.readAsStringSync()) as Map
+        ..['version'] = Session.formatVersion - 1;
+      manifest.writeAsStringSync(jsonEncode(json));
+      file(0, 0).deleteSync();
+      final before = original();
+      final recordings = await refused();
+
+      final (:id, :conversion) = await repo.copyWithoutAudio(
+        's-a',
+        recordings: recordings,
+      );
+
+      expect(conversion?.fromVersion, Session.formatVersion - 1);
+      expect((await repo.open(bundle(id))).conversion, isNull);
+      expect(original(), before);
+    });
 
     test('offers nothing when no track is left, and makes nothing', () async {
       engine.seedTrack(0, pcm(1));

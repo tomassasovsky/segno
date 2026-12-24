@@ -16,13 +16,13 @@ class _MockSessionRepository extends Mock implements SessionRepository;
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
-  SessionId? openId;
+  SessionCopy? toOpen;
   late SessionRepository sessions;
 
   setUpAll(() => registerFallbackValue(repairRecordings.first));
 
   setUp(() {
-    openId = null;
+    toOpen = null;
     sessions = _MockSessionRepository();
     when(
       () => sessions.findCopies(
@@ -52,7 +52,7 @@ void main() {
         ],
         child: Builder(
           builder: (context) => TextButton(
-            onPressed: () async => openId = await showSessionRepair(
+            onPressed: () async => toOpen = await showSessionRepair(
               context,
               id: 's-a',
               name: 'Evening loop',
@@ -102,7 +102,7 @@ void main() {
 
     await tap(tester, 'session_repair_open');
     expect(find.byType(SessionRepairSheet), findsNothing);
-    expect(openId, 's-a');
+    expect(toOpen?.id, 's-a');
   });
 
   testWidgets('Cancel changes nothing', (tester) async {
@@ -114,7 +114,7 @@ void main() {
     verifyNever(
       () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
     );
-    expect(openId, isNull);
+    expect(toOpen, isNull);
   });
 
   testWidgets('a search that ends with no copy while its page shows says to '
@@ -166,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('settings'), findsOneWidget);
     expect(find.byType(SessionRepairSheet, skipOffstage: false), findsNothing);
-    expect(openId, 's-a');
+    expect(toOpen?.id, 's-a');
   });
 
   testWidgets('nothing closes it while the copies are written, and a failure '
@@ -187,7 +187,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.sessionRepairFailed), findsOneWidget);
     expect(find.text(l10n.sessionRepairReady), findsOneWidget);
-    expect(openId, isNull);
+    expect(toOpen, isNull);
   });
 
   group('when copies are nowhere', () {
@@ -209,7 +209,7 @@ void main() {
           liveSettings: any(named: 'liveSettings'),
           stopped: any(named: 'stopped'),
         ),
-      ).thenAnswer((_) async => 's-new');
+      ).thenAnswer((_) async => (id: 's-new', conversion: null));
     }
 
     testWidgets('it says which tracks play less, and opens a new session '
@@ -231,11 +231,35 @@ void main() {
 
       await tap(tester, 'session_repair_open');
       expect(find.byType(SessionRepairSheet), findsNothing);
-      expect(openId, 's-new');
+      expect(toOpen?.id, 's-new');
       verifyNever(
         () =>
             sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
       );
+    });
+
+    testWidgets('a failure leaves what the button does in place', (
+      tester,
+    ) async {
+      findNone(
+        left: const SessionWithoutAudio(empty: [1], less: []),
+      );
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenThrow(StateError('disk full'));
+      await openSheet(tester);
+      await tap(tester, 'session_repair_open');
+      expect(
+        find.text('${l10n.sessionRepairFailed}\nTrack 2 will be empty.'),
+        findsOneWidget,
+      );
+      expect(toOpen, isNull);
     });
 
     testWidgets('with only Undo or effects lost it says every track plays', (

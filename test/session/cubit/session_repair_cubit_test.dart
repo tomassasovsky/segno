@@ -105,12 +105,20 @@ void main() {
     );
   });
 
-  test('a search that fails found nothing', () async {
+  test('a search that fails is not one that found nothing: nothing is '
+      'offered, and it can be asked for again', () async {
     searchFinds((_) => throw const FileSystemException('gone'));
     final cubit = build();
     addTearDown(cubit.close);
+    await pumpEventQueue();
+    expect(cubit.state.searching, isFalse);
+    expect(repairRecordings.where(cubit.state.isLost), isEmpty);
+    expect(cubit.state.offered, isNull);
+    verifyNever(() => sessions.withoutAudio(any(), any()));
+
+    searchFinds((_) => const [internalCopy]);
     await cubit.find(missing);
-    expect(cubit.state.copies, isEmpty);
+    expect(cubit.state.copies, const [internalCopy]);
   });
 
   test('the recording shown is looked for first, and Back leaves nothing '
@@ -145,6 +153,7 @@ void main() {
 
   group('opening without the lost recordings', () {
     const without = SessionWithoutAudio(empty: [1], less: [2]);
+    const SessionCopy copy = (id: 's-new', conversion: null);
 
     setUp(() {
       searchFinds((r) => r == missing ? const [usbCopy] : const []);
@@ -158,7 +167,7 @@ void main() {
           liveSettings: any(named: 'liveSettings'),
           stopped: any(named: 'stopped'),
         ),
-      ).thenAnswer((_) async => 's-new');
+      ).thenAnswer((_) async => copy);
       when(() => sessions.deleteSession(any())).thenAnswer((_) async {});
     });
 
@@ -186,7 +195,7 @@ void main() {
           .called(1);
 
       await cubit.openWithout();
-      expect(cubit.state.openId, 's-new');
+      expect(cubit.state.toOpen, copy);
       final live =
           verify(
                 () => sessions.copyWithoutAudio(
@@ -227,7 +236,7 @@ void main() {
         expect(cubit.state.searching, isFalse);
         expect(cubit.state.offered, isNull);
         await cubit.openWithout();
-        expect(cubit.state.openId, isNull);
+        expect(cubit.state.toOpen, isNull);
       }
     });
 
@@ -288,12 +297,27 @@ void main() {
       ).thenThrow(const FileSystemException('full'));
       await cubit.openWithout();
       expect(cubit.state.failure, SessionRepairFailure.failed);
-      expect(cubit.state.openId, isNull);
+      expect(cubit.state.toOpen, isNull);
       expect(cubit.state.offered, without);
     });
 
+    test('a chosen copy that leaves and is nowhere else is said to be lost, '
+        'with the offer', () async {
+      searchFinds((_) => drive.present ? const [usbCopy] : const []);
+      final cubit = build([missing]);
+      addTearDown(cubit.close);
+      await chooseTheOther(cubit);
+      drive
+        ..present = false
+        ..announce();
+      await pumpEventQueue();
+      expect(cubit.state.chosen, isEmpty);
+      expect(cubit.state.offered, without);
+      expect(cubit.state.failure, isNull);
+    });
+
     test('one made after the sheet went is deleted', () async {
-      final made = Completer<SessionId>();
+      final made = Completer<SessionCopy>();
       when(
         () => sessions.copyWithoutAudio(
           any(),
@@ -307,7 +331,7 @@ void main() {
       await chooseTheOther(cubit);
       final open = cubit.openWithout();
       await cubit.close();
-      made.complete('s-new');
+      made.complete(copy);
       await open;
       verify(() => sessions.deleteSession('s-new')).called(1);
     });
@@ -336,7 +360,7 @@ void main() {
     addTearDown(cubit.close);
     await chooseBoth(cubit);
     await cubit.repair();
-    expect(cubit.state.openId, 's-a');
+    expect(cubit.state.toOpen?.id, 's-a');
     verify(
       () => sessions.repairAudio('s-a', {
         missing: internalCopy,
@@ -373,7 +397,7 @@ void main() {
       await cubit.repair();
       expect(cubit.state.failure, failure);
       expect(cubit.state.chosen, chosen);
-      expect(cubit.state.openId, isNull);
+      expect(cubit.state.toOpen, isNull);
     });
   }
 
