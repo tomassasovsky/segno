@@ -8,6 +8,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
@@ -26,7 +27,7 @@ List<int> watchTrackSources(BuildContext context, int track) =>
 
 /// The outputs [spot] can be heard on now: none for an input that is not
 /// heard live. Null for what has none to choose. Watched.
-int? watchHeardMask(BuildContext context, SoundSpot spot) {
+int? watchHeardMask(BuildContext context, ChainSpot spot) {
   final mask = watchSpotMask(context, spot);
   if (spot case ChainSpot(:final destination)
       when destination.kind == FxDestinationKind.liveInput) {
@@ -38,6 +39,10 @@ int? watchHeardMask(BuildContext context, SoundSpot spot) {
   return mask;
 }
 
+/// What the pedals that all [count] inputs of a track share are called.
+String boardSharedName(AppLocalizations l10n, int count) =>
+    count == 2 ? l10n.boardBothInputs : l10n.boardAllInputs(count);
+
 /// Everything on a board that is not a pedal or a cable: what comes in, where
 /// it goes, and the words that say whose pedals are whose.
 class BoardAround extends StatelessWidget {
@@ -45,6 +50,8 @@ class BoardAround extends StatelessWidget {
   const new({
     required this.spot,
     required this.inputs,
+    required this.counts,
+    required this.cables,
     required this.empty,
     required this.open,
     required this.target,
@@ -61,10 +68,16 @@ class BoardAround extends StatelessWidget {
   });
 
   /// Whose board it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// The inputs of a track's recording.
   final List<BoardInput> inputs;
+
+  /// How many pedals of its own each of them has.
+  final List<int> counts;
+
+  /// The board's cables.
+  final BoardCables cables;
 
   /// Whether it is a track with nothing on it.
   final bool empty;
@@ -122,9 +135,7 @@ class BoardAround extends StatelessWidget {
           ];
     final outputs = switch (playing) {
       null =>
-        spot is ChainSpot && !spot.destination.isAllTracks
-            ? watchSpotName(context, spot)
-            : null,
+        spot.destination.isAllTracks ? null : watchSpotName(context, spot),
       [] => l10n.boardNotPlaying,
       [final one] => one,
       [final one, final two] => '$one + $two',
@@ -132,6 +143,9 @@ class BoardAround extends StatelessWidget {
     };
     final names = [
       for (final each in inputs) watchInputName(context, each.input),
+    ];
+    final glyphs = [
+      for (final each in inputs) watchInputGlyph(context, each.input),
     ];
     final others = [
       for (final (i, name) in names.indexed)
@@ -146,21 +160,31 @@ class BoardAround extends StatelessWidget {
             top: 400,
           ),
           BoardShape.line => _Source(spot: spot, empty: empty, onTap: onSource),
-          BoardShape.pair => Stack(
-            children: [
-              for (final (i, each) in inputs.indexed)
-                BoardSource(
-                  glyphs: [watchInputGlyph(context, each.input)],
-                  label: names[i],
-                  top: 230.0 + i * 350,
-                  small: true,
-                ),
-            ],
+          BoardShape.pair || BoardShape.rows => AnimatedBuilder(
+            animation: motion,
+            builder: (context, _) => Stack(
+              children: [
+                for (final (i, name) in names.indexed)
+                  BoardSource(
+                    glyphs: [glyphs[i]],
+                    label: name,
+                    top: motion.value('source$i', or: plan.sourceAt(i)) - 56,
+                    small: true,
+                  ),
+                if (plan.shape == BoardShape.rows)
+                  BoardBothSources(
+                    glyphs: glyphs,
+                    label: boardSharedName(l10n, names.length),
+                    centre: plan.rows.last.band.center.dy,
+                  ),
+              ],
+            ),
           ),
           BoardShape.box => Stack(
             children: [
               BoardInputsBox(
                 inputs: inputs,
+                counts: counts,
                 plan: box,
                 open: open,
                 target: target,
@@ -168,17 +192,32 @@ class BoardAround extends StatelessWidget {
                 onOpen: onOpen,
                 onScroll: onScroll,
               ),
-              BoardOwnLabel(
-                text: l10n.boardOnly(names[open]),
-                left: 235,
-                right: plan.junction,
-              ),
-              BoardOwnLabel(
-                text: names.length == 2
-                    ? l10n.boardBothInputs
-                    : l10n.boardAllInputs(names.length),
-                left: plan.junction + 20,
-                right: 1540,
+              // They go with the junction between them.
+              AnimatedBuilder(
+                animation: motion,
+                builder: (context, _) {
+                  // From 0, with the shared pedals open, to 1.
+                  final own =
+                      (motion.value('junction', or: plan.junction) - 470) / 870;
+                  double mix(double shared, double mine) =>
+                      shared + (mine - shared) * own;
+                  return Stack(
+                    children: [
+                      BoardOwnLabel(
+                        text: l10n.boardOnly(names[open]),
+                        centre: mix(340, 781),
+                        top: mix(318, 122),
+                        width: mix(240, 700),
+                      ),
+                      BoardOwnLabel(
+                        text: boardSharedName(l10n, names.length),
+                        centre: mix(1019, 1455),
+                        top: mix(122, 318),
+                        width: mix(700, 200),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),
@@ -205,7 +244,7 @@ class BoardAround extends StatelessWidget {
                 ? others.single
                 : l10n.boardOtherInputs(others.length),
             motion: motion,
-            junction: plan.junction,
+            cables: cables,
           ),
       ],
     );
@@ -216,15 +255,15 @@ class BoardAround extends StatelessWidget {
 class _Source extends StatelessWidget {
   const new({required this.spot, required this.empty, required this.onTap});
 
-  final SoundSpot spot;
+  final ChainSpot spot;
   final bool empty;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final spot = this.spot;
-    if (spot case ChainSpot(:final destination) when empty) {
+    final destination = spot.destination;
+    if (empty) {
       final sources = watchTrackSources(context, destination.index);
       return BoardSource(
         glyphs: sources.isEmpty
@@ -244,29 +283,18 @@ class _Source extends StatelessWidget {
         onTap: onTap,
       );
     }
-    final (glyph, label, jack) = switch (spot) {
-      PlayerSpot() => (
-        watchSpotGlyph(context, spot),
-        watchSpotName(context, spot),
+    final (glyph, label, jack) = switch (destination.kind) {
+      FxDestinationKind.liveInput => (
+        watchInputGlyph(context, destination.index),
+        watchInputName(context, destination.index),
+        destination.index < kInstrumentSourceBase,
+      ),
+      FxDestinationKind.recordedTrack => (
+        BoardGlyph.mix,
+        l10n.boardAllTracks,
         false,
       ),
-      ChainSpot(:final destination) => switch (destination.kind) {
-        FxDestinationKind.liveInput => (
-          watchInputGlyph(context, destination.index),
-          watchInputName(context, destination.index),
-          destination.index < kInstrumentSourceBase,
-        ),
-        FxDestinationKind.recordedTrack => (
-          BoardGlyph.mix,
-          l10n.boardAllTracks,
-          false,
-        ),
-        FxDestinationKind.output => (
-          BoardGlyph.mix,
-          l10n.boardEverything,
-          false,
-        ),
-      },
+      FxDestinationKind.output => (BoardGlyph.mix, l10n.boardEverything, false),
     };
     return BoardSource(
       glyphs: [glyph],
