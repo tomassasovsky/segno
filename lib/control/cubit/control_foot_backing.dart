@@ -87,17 +87,13 @@ extension _FootBackingControl on ControlCubit {
       case ControlCommand.backingStop:
         backing.stop();
       case ControlCommand.backingPrevious:
-        _selectBacking(backing, projection.neighbour(-1)!);
+        backing.select(projection.neighbour(-1)!.digest);
       case ControlCommand.backingNext:
-        _selectBacking(backing, projection.neighbour(1)!);
+        backing.select(projection.neighbour(1)!.digest);
       case ControlCommand.backingRewind:
-        final to =
-            backing.state.player.positionTime - FootBackingProjection.jump;
-        backing.seek(to.isNegative ? Duration.zero : to);
+        backing.seekBy(-FootBackingProjection.jump);
       case ControlCommand.backingForward:
-        backing.seek(
-          backing.state.player.positionTime + FootBackingProjection.jump,
-        );
+        backing.seekBy(FootBackingProjection.jump);
       case ControlCommand.backingEnd:
         final settings = _backingSettings;
         if (settings == null || !settings.mixOwner.ready) return false;
@@ -106,16 +102,6 @@ extension _FootBackingControl on ControlCubit {
         return false;
     }
     return true;
-  }
-
-  /// Selects [item] and shows its page.
-  void _selectBacking(BackingPlayer backing, BackingItem item) {
-    backing.select(item.digest);
-    emit(
-      state.copyWith(
-        footBackingPage: FootBackingProjection.pageOfSelection(backing.state),
-      ),
-    );
   }
 
   /// Plays or pauses, and says why when the file could not be loaded: as soon
@@ -141,10 +127,16 @@ extension _FootBackingControl on ControlCubit {
     );
   }
 
-  /// The list can get shorter under the page in view.
+  /// The page follows the selection, whatever moved it, and stays inside a
+  /// list that gets shorter.
   void _onBackingProjection(FootBackingProjection projection) {
-    if (projection.page != state.footBackingPage) {
-      emit(state.copyWith(footBackingPage: projection.page));
+    final moved = projection.selected != _backingSelected;
+    _backingSelected = projection.selected;
+    final page = moved
+        ? FootBackingProjection.pageOfSelection(_backing!.state)
+        : projection.page;
+    if (page != state.footBackingPage) {
+      emit(state.copyWith(footBackingPage: page));
     }
     if (state.mode == InteractionMode.backing) _pushProjected();
   }

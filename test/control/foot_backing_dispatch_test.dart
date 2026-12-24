@@ -420,6 +420,36 @@ void main() {
     expect(rig.control.state.footBackingFailures, 1);
   });
 
+  test('a Play that waits for a file read again says when it cannot be '
+      'read', () async {
+    await prepare();
+    await rig.stomp(PedalButton.recPlay);
+    await rig.stomp(PedalButton.stop);
+    final read = Completer<void>();
+    rig.backing.decoder.beforeDecode = () => read.future;
+    rig.backing.engine
+      ..stop()
+      ..start(const native.EngineConfig(sampleRate: 44100, outputChannels: 2));
+    rig.backing.repository.refresh();
+    await _pump();
+    await rig.stomp(PedalButton.recPlay);
+    expect(rig.control.state.footBackingFailures, 0);
+    read.completeError(const BackingFailure(BackingFailureReason.damaged));
+    await _pump(const Duration(milliseconds: 50));
+    expect(rig.control.state.footBackingFailures, 1);
+  });
+
+  test('the page follows the file that Next moves on to', () async {
+    await prepare();
+    await rig.backing.settings.setEnd(BackingEnd.next);
+    await rig.stomp(PedalButton.track4);
+    await rig.stomp(PedalButton.recPlay);
+    await _pump(const Duration(milliseconds: 50));
+    await rig.backing.advance(61 * _second);
+    expect(rig.inPlayer, ('e', BackingTransport.playing));
+    expect(rig.control.state.footBackingPage, 1);
+  });
+
   test('two quick presses of Backing at the end take two steps', () async {
     await prepare();
     unawaited(rig.backing.settings.cycleEnd());

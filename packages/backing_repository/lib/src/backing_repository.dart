@@ -270,8 +270,9 @@ class BackingRepository {
   /// An engine restart not yet seen is handled first; while its reload of the
   /// loaded file is still decoding, Play waits for it, so the press is never
   /// spent on the reload (review of P5, M1). A later Pause, Stop or Clear
-  /// wins over a Play still waiting (review of P5, L3).
-  void play() {
+  /// wins over a Play still waiting (review of P5, L3). Completes when that
+  /// reload is done.
+  Future<void> play() async {
     refresh();
     final reload = _reload;
     final press = ++_press;
@@ -279,13 +280,9 @@ class BackingRepository {
       _transport(BackingTransportOp.play);
       return;
     }
-    unawaited(
-      reload.then((ok) {
-        if (ok && !_disposed && press == _press) {
-          _transport(BackingTransportOp.play);
-        }
-      }),
-    );
+    if (await reload && !_disposed && press == _press) {
+      _transport(BackingTransportOp.play);
+    }
   }
 
   /// The reload a restart started, while it decodes.
@@ -311,6 +308,7 @@ class BackingRepository {
   }
 
   void _transport(BackingTransportOp op) {
+    if (op == BackingTransportOp.stop) _sought = null;
     _engine.backingTransport(op);
     _settling = _settlePolls;
     refresh();
@@ -328,11 +326,27 @@ class BackingRepository {
   }
 
   /// Moves the loaded file to [position], clamped by the engine.
-  void seek(Duration position) {
-    final rate = _state.sampleRate > 0 ? _state.sampleRate : _rate;
-    _engine.backingSeek(
-      position.inMicroseconds * rate ~/ Duration.microsecondsPerSecond,
-    );
+  void seek(Duration position) => _seekTo(_framesOf(position));
+
+  /// Moves the loaded file by [offset]. It counts from a seek the engine has
+  /// not applied yet, so quick jumps add up.
+  void seekBy(Duration offset) {
+    refresh();
+    _seekTo((_sought ?? _state.position) + _framesOf(offset));
+  }
+
+  /// Where a seek on its way to the engine will land.
+  int? _sought;
+
+  int _framesOf(Duration time) =>
+      time.inMicroseconds *
+      (_state.sampleRate > 0 ? _state.sampleRate : _rate) ~/
+      Duration.microsecondsPerSecond;
+
+  void _seekTo(int frame) {
+    final last = _state.frames > 0 ? _state.frames - 1 : 0;
+    final to = _sought = frame.clamp(0, last);
+    _engine.backingSeek(to);
     _settling = _settlePolls;
     refresh();
   }
@@ -385,6 +399,12 @@ class BackingRepository {
       if (clearLoading) _emit(_state.copyWith(clearLoading: true));
       _restarted(s);
       return;
+    }
+    if (_sought case final to?
+        when _settling == 0 ||
+            _tokens[s.item] != _state.loaded ||
+            (s.position >= to && s.position < to + _rate)) {
+      _sought = null;
     }
     _emit(
       _state.copyWith(

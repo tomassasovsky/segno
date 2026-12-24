@@ -1518,6 +1518,9 @@ class ControlCubit({
   // The player's failure count last told on the stage.
   int _toldBackingFailures = 0;
 
+  // The file last seen selected in the backing player.
+  String? _backingSelected;
+
   // What the tuner was last armed with, so a re-projection only re-arms on a
   // real change. Null while the mode is down.
   ({int source, Set<int> muted})? _tunerArmed;
