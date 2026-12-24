@@ -198,7 +198,6 @@ class PerformanceReadout extends Equatable {
     this.brightness = 1,
     this.dimmed = false,
     this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
-    this.highContrast = false,
     this.tracks = const [],
     this.beat = 0,
     this.loopBar = 0,
@@ -231,7 +230,6 @@ class PerformanceReadout extends Equatable {
       brightness: (map['brightness'] as num? ?? 1).toDouble(),
       dimmed: map['dimmed'] == true,
       visibleArea: _areaOf(map['visibleArea']),
-      highContrast: map['highContrast'] == true,
       tracks: switch (map['tracks']) {
         final List<Object?> tracks => [
           for (final track in tracks)
@@ -293,10 +291,6 @@ class PerformanceReadout extends Equatable {
   /// draws inside the rest.
   final ReadoutVisibleArea visibleArea;
 
-  /// Whether the readout is drawn in the high-contrast colours
-  /// (Setup › Appearance › Contrast).
-  final bool highContrast;
-
   /// Every track, in channel order (SEG-237): the Tracks and Song views.
   final List<ReadoutTrack> tracks;
 
@@ -357,7 +351,6 @@ class PerformanceReadout extends Equatable {
       visibleArea.right,
       visibleArea.bottom,
     ],
-    'highContrast': highContrast,
     'tracks': [for (final track in tracks) track.toMap()],
     'beat': beat,
     'loopBar': loopBar,
@@ -386,7 +379,6 @@ class PerformanceReadout extends Equatable {
     brightness,
     dimmed,
     visibleArea,
-    highContrast,
     tracks,
     beat,
     loopBar,

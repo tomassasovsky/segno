@@ -67,7 +67,9 @@ Sources:
    regions, not decorative blocks. Mixer keeps stereo detail and its gain marker
    integrated over the stereo meter. All views share the same music and mix state.
 4. Musical color is meaningful: playback green, recording/overdub red in the
-   accepted Segno treatment, stopped/muted content pale, empty dark. Selection
+   accepted Segno treatment, stopped/muted content pale, empty dark. A muted
+   track also shows a speaker-off mark, and Rec/Play on it only brings it back:
+   it unmutes and plays, and the next press overdubs (SEG-141). Selection
    has a distinct light outline. Encoder focus is a separate amber outline.
    Retain bars and layers with explicit spacing, an active/bypassed/absent FX
    indication, and a thin bottom progress bar. Shared side dB scales and output

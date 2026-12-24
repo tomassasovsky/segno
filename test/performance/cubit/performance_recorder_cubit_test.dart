@@ -431,6 +431,27 @@ void main() {
       expect(cubit.state, isA<PerformanceRecorderIdle>());
     });
 
+    test(
+      'takes locked while the free space is measured start no take',
+      () async {
+        var locked = false;
+        final cubit = build(
+          takeLocked: () => locked,
+          freeSpaceBytes: (_) async {
+            locked = true;
+            return null;
+          },
+        );
+        addTearDown(cubit.close);
+
+        final outcome = await cubit.toggleArm();
+
+        expect(outcome, (accepted: false, announced: false));
+        expect(performance.armedDirectory, isNull);
+        expect(cubit.state, isA<PerformanceRecorderIdle>());
+      },
+    );
+
     test('stamps the provider chains into the arm snapshot', () async {
       // The bug this guards: every call site used to arm with no chains at
       // all, so the snapshot documented an empty rig and a wet stem exported
@@ -2323,6 +2344,30 @@ void main() {
       await performance.disarmAndFinalize();
       await completedWithin(cubit);
     }
+
+    test('a second press while the arm is under way joins it, and the take '
+        'keeps its drive', () async {
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+
+      final outcomes = await Future.wait([
+        cubit.toggleArm(),
+        cubit.toggleArm(),
+      ]);
+      await pumpEventQueue();
+
+      expect(outcomes.every((outcome) => outcome.accepted), isTrue);
+      expect(storage.leasesOn(destination), hasLength(1));
+      expect(
+        cubit.state,
+        isA<PerformanceRecorderArmed>().having(
+          (s) => s.volumeLabel,
+          'volumeLabel',
+          'SEGNO USB',
+        ),
+      );
+      await finishTake(cubit);
+    });
 
     test('a take arms on the drive under a recording lease, and the armed '
         'readout names the drive', () async {
