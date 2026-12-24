@@ -129,7 +129,11 @@ class FakeDrive implements StorageRepository {
   final List<WritePurpose> held = [];
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
     leasePurposes.add(purpose);
     if (leaseRefusal case final refusal?) throw refusal;
     held.add(purpose);
@@ -324,12 +328,15 @@ class FakeDrives implements StorageRepository {
       };
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) =>
-      drives
-          .firstWhere(
-            (d) => destination == StorageDestination.removable(d.generation),
-          )
-          .acquire(destination, purpose);
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) => drives
+      .firstWhere(
+        (d) => destination == StorageDestination.removable(d.generation),
+      )
+      .acquire(destination, purpose, item: item);
 
   @override
   Future<String> exportToDrive(
