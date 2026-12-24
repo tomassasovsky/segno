@@ -168,8 +168,10 @@ static void test_take_extra_is_an_overdub(void) {
       if (!late) {
         tx_check_history(e, &c, len);
       } else {
-        /* A press 30 ms late makes no layer. */
+        /* A press 30 ms late makes no layer, and its loop still wraps on what
+         * was played there. */
         CHECK(tx_track(e).undo_depth == 0);
+        CHECK(tx_wrong(e, &c, len, 0, 0, 0) == 0);
       }
       CHECK(load_i32((_Atomic int32_t*)&e->a_take_extra_dropped) == 0);
       le_engine_destroy(e);
@@ -242,7 +244,9 @@ static void test_take_extra_without_a_layer(void) {
   CHECK(tx_track(e).length_frames == TX_BASE);
   const float* got = cx_take(e, 1);
   int bad = 0;
-  for (int i = 0; i < TX_BASE; ++i) bad += got[i] != tx_in(i);
+  for (int i = 0; i < TX_BASE; ++i) {
+    bad += fabsf(got[i] - tx_want(&c, TX_BASE, i, 0, 0)) > 1e-5f;
+  }
   CHECK(bad == 0);
   CHECK(load_i32((_Atomic int32_t*)&e->a_take_extra_dropped) == 1);
   le_engine_destroy(e);
@@ -432,6 +436,32 @@ static void test_take_extra_quantized_round_back(void) {
     free(got);
     le_engine_destroy(e);
   }
+}
+
+/* The dub that goes on from a take reaches the loop's end before the fold has
+ * been round it, with many lanes and long blocks: the layer waits for it. */
+static void test_take_extra_boundary_waits_for_the_fold(void) {
+  printf("test_take_extra_boundary_waits_for_the_fold\n");
+  enum { L = 96000, PLAYED = L * 17 / 10, BLOCK = 4096 };
+  const tx_take c = {L, 400000, 0, 0, PLAYED, 0, 1, 8};
+  le_engine* e = tx_record(&c);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  static float in[BLOCK], out[BLOCK];
+  int early = 0;
+  for (int64_t at = PLAYED; at < PLAYED + 2 * L; at += BLOCK) {
+    for (int i = 0; i < BLOCK; ++i) in[i] = tx_in(at + i);
+    le_engine_process(e, out, in, BLOCK);
+    early += e->tracks[1].fold.left > 0 &&
+             e->tracks[1].dub_slot != e->tracks[1].fold.shadow;
+    le_engine_drain_events(e);
+  }
+  CHECK(early == 0);
+  CHECK(le_engine_stop_track(e, 1) == LE_OK);
+  tg_advance(e, L);
+  settle_layers(e);
+  CHECK(tx_track(e).undo_depth >= 1);
+  CHECK(tx_wrong(e, &c, L, 0, 0, 0) == 0);
+  le_engine_destroy(e);
 }
 
 /* The control thread zeroes a cleared track's length before its CLEAR can
@@ -724,6 +754,49 @@ static void test_take_extra_render_matches_live(void) {
   }
 }
 
+/* A capture armed just before a finish that rounds back to a grid line from
+ * before it: the finish is logged at the capture's first frame, where the take
+ * has already played on by the frames between. */
+static void test_take_end_before_the_capture(void) {
+  printf("test_take_end_before_the_capture\n");
+  enum { L = 96000, BACK = 5000, ARMED = 1000 };
+  const tx_take c = {L, 400000, 0, 0, L * 3 / 2, 0, 0, 0, 1};
+  for (int v = 0; v < 2; ++v) {
+    const char* dir = render_test_dir(v ? "take-end-before" : "take-end-after");
+    le_engine* e = tx_record(&c);
+    int64_t at = c.played;
+    tx_feed(e, &at, BACK - ARMED);
+    if (v == 0) tx_feed(e, &at, ARMED - BACK % 64);
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    tx_feed(e, &at, v ? ARMED : BACK % 64);
+    CHECK(at == c.played + BACK);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+    tg_advance(e, 500);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char logbuf[1 << 18];
+    const size_t n = log_entry_count(
+        read_binary_file_for_test(path, logbuf, sizeof(logbuf)));
+    int ends = 0;
+    for (size_t i = 0; i < n; ++i) {
+      le_perf_log_entry entry;
+      decode_log_entry_at(logbuf, i, &entry);
+      if (entry.cmd.code != LE_PLOG_RECORD_END) continue;
+      ++ends;
+      /* The take's position at the entry's frame. */
+      CHECK(entry.frame == 0);
+      CHECK(entry.cmd.take.start == 0);
+      CHECK(entry.cmd.take.lead ==
+            c.played + BACK - (v ? ARMED : BACK % 64));
+    }
+    CHECK(ends == 1);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_take_extra_tests(void) {
   test_take_extra_is_an_overdub();
   test_take_extra_shortest();
@@ -734,6 +807,7 @@ static void run_take_extra_tests(void) {
   test_half_loop_overdub_layer();
   test_take_clear_undo_keeps_all();
   test_take_extra_quantized_round_back();
+  test_take_extra_boundary_waits_for_the_fold();
   test_take_fold_waits_for_a_clear();
   test_take_cancel_redo_keeps_all();
   test_primary_again_clear_undo_keeps_all();
@@ -741,4 +815,5 @@ static void run_take_extra_tests(void) {
   test_take_extra_heard_image();
   test_take_extra_reopen();
   test_take_extra_render_matches_live();
+  test_take_end_before_the_capture();
 }

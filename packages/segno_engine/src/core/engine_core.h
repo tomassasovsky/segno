@@ -253,8 +253,9 @@ static inline void le_plane_fold(float* b, int32_t cap, float* shadow,
     const float* over = NULL;
     if (j < f->from) {
       if (f->from - j < n) n = (int32_t)(f->from - j);
-    } else if (j < f->extra) {
-      if (f->extra - j < n) n = (int32_t)(f->extra - j);
+    } else if (j < f->extra || j < f->seam) {
+      const int32_t end = f->extra > 0 ? f->extra : f->seam;
+      if (end - j < n) n = (int32_t)(end - j);
       over = b + f->src0 + L + j;
     }
     if (src != q && cap - src >= n) {
@@ -267,7 +268,7 @@ static inline void le_plane_fold(float* b, int32_t cap, float* shadow,
       }
     }
     if (shadow != NULL) memcpy(shadow + q, b + q, (size_t)n * sizeof(float));
-    if (over != NULL) {
+    if (over != NULL && f->extra > 0) {
       for (int32_t i = 0; i < n; ++i) {
         const int32_t in = (int32_t)j + i - f->from;
         const int32_t out = f->extra - 1 - ((int32_t)j + i);

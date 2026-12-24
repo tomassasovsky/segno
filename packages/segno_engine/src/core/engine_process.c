@@ -2000,7 +2000,8 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
  * session (dub_fold). It is always shorter than one pass: le_sync_ratio_pow
  * keeps less than 7/8 of the next length, and a take ends by itself at the
  * longest one. With no shadow it is dropped and counted
- * (a_take_extra_dropped); the take is kept as before.
+ * (a_take_extra_dropped), and so is, uncounted, a part under
+ * LE_TAKE_EXTRA_MIN_MS; the take is kept as before.
  *
  * Moving up to a loop of audio at once would break the callback's budget,
  * so le_fold_step moves bounded runs: a first chunk inside the finalize,
@@ -2132,12 +2133,17 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
   }
   if (extra > len) extra = len;
   const int32_t from = s < 0 ? (int32_t)-s : 0;
+  const int32_t held = (int32_t)extra - from;
+  int32_t fade = seam_xfade_frames(e);
+  /* The loop wraps from the take's end on what was played there, also when
+   * that is too short to be an overdub, or has no layer to be one on. */
+  const int32_t seam = wrap == 0 && from == 0 && held >= fade ? fade : 0;
   int32_t shadow = -1;
   /* A press a little late is not an overdub the player made: its Undo would
    * seem to do nothing. With a dub going on ([dub]) it is part of that. */
   const int32_t least =
       dub ? 1 : (int32_t)((int64_t)e->sample_rate * LE_TAKE_EXTRA_MIN_MS / 1000);
-  if (wrap > 0 || extra - from < least) {
+  if (wrap > 0 || held < least) {
     extra = 0;
   } else {
     shadow = le_fold_shadow(t, len);
@@ -2147,10 +2153,7 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
                                 memory_order_relaxed);
     }
   }
-  if (kept <= 0 || (s + kept <= len && extra == 0)) return;
-  int32_t fade = seam_xfade_frames(e);
-  const int32_t held = (int32_t)extra - from;
-  const int32_t seam = extra > 0 && from == 0 && held >= 2 * fade ? fade : 0;
+  if (kept <= 0 || (s + kept <= len && extra == 0 && seam == 0)) return;
   if (fade > held / 2) fade = held / 2;
   /* From where the write head is now, so it stays behind the fold. A wrapped
    * take moves in order from its own end. */
@@ -2924,7 +2927,13 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
    * cleared or undone sibling while this take was in progress, it lands
    * here (a defining take goes through finalize_master's own call). */
   le_primary_reconcile(e);
-  const int32_t lead = t->record_pos - t->record_start - e->frame_counted;
+  int32_t lead = t->record_pos - t->record_start - e->frame_counted;
+  if (cut > 0) {
+    /* A take that ended before the capture began is logged at its start. */
+    const uint64_t now =
+        atomic_load_explicit(&e->a_perf_frames, memory_order_relaxed);
+    if (now < (uint64_t)cut) lead += cut - (int32_t)now;
+  }
   t->record_pos = 0;
   /* Take id (#819): logged in the RECORD_END payload and published as the
    * settled take so the disarm manifest can anchor by identity. Its lead is
@@ -3130,6 +3139,9 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
   if (t->dub_draining) return; /* the armed shadow belongs to the old session */
   if (t->dub_slot >= 0 && t->dub_count >= t->dub_len) {
     if (t->dub_retire_slot >= 0) return; /* frozen: retire is stuck */
+    /* The fold is still filling this shadow (SEG-276; many lanes and long
+     * blocks): the next pass merges into the layer. */
+    if (t->dub_fold > 0 && t->fold.left > 0) return;
     t->dub_retire_slot = t->dub_slot;
     t->dub_slot = -1;
     t->dub_fold = 0;
