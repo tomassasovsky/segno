@@ -22,9 +22,13 @@ import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
+import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/test_log.dart';
@@ -191,12 +195,32 @@ void main() {
     late FakePedalLink transport;
     late PedalRepository pedal;
     late PerformanceRepository performance;
+    late FakeAudioEngine performanceEngine;
     late ControlCubit cubit;
     late SessionControls sessions;
     late RecordingLog recordedLog;
     late bool takeIsLocked;
     late Directory tempDir;
     late DateTime clock;
+
+    /// A recorder that answers [cubit]'s performance requests, as in the app.
+    PerformanceRecorderCubit wireRecorder({
+      StorageRepository? storage,
+      StorageDestination destination = const StorageDestination.internal(),
+      int? freeBytes,
+    }) {
+      final recorder = PerformanceRecorderCubit(
+        performance: performance,
+        now: () => clock,
+        freeSpaceBytes: (_) async => freeBytes,
+        storage: storage,
+        destination: () => destination,
+      );
+      addTearDown(recorder.close);
+      final toggles = answerPerformanceToggles(cubit, recorder);
+      addTearDown(toggles.cancel);
+      return recorder;
+    }
 
     /// The repository's remembered Track-chain intent, stubbed as real state
     /// (absence == enabled) so a stomp's read-modify-write behaves like the
@@ -408,7 +432,7 @@ void main() {
       performance = PerformanceRepository(
         bootId: () => '',
         guards: GuardRegistry(),
-        engine: FakeAudioEngine(),
+        engine: performanceEngine = FakeAudioEngine(),
         exportsRoot: () async => tempDir.path,
         now: () => clock,
         storageIo: fakeStorageIo,
@@ -1325,6 +1349,7 @@ void main() {
         await pumpEventQueue();
         expect(cubit.state.activeBank, 1);
         expect(performance.armedDirectory, isNull);
+        wireRecorder();
 
         final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
         await hold(PedalButton.bank);
@@ -3666,8 +3691,7 @@ void main() {
         );
         addTearDown(locked.close);
         locked.togglePerformanceRecord();
-        await pumpEventQueue();
-        expect(performance.armedDirectory, isNull);
+        expect(locked.state.performanceToggleRequest, 0);
       });
 
       test('takeLocked suppresses pedal Clear', () async {
@@ -5261,9 +5285,17 @@ void main() {
     });
 
     group('performance recording (D-PEDAL)', () {
+      Future<void> holdBank() async {
+        transport.press(PedalButton.bank, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.bank, down: false);
+      }
+
       test('togglePerformanceRecord arms the repository when unarmed, then '
           'disarms it on a second call', () async {
         expect(performance.armedDirectory, isNull);
+        wireRecorder();
 
         final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
         cubit.togglePerformanceRecord();
@@ -5286,71 +5318,110 @@ void main() {
         expect(performance.armedDirectory, isNull);
       });
 
-      test(
-        'the pedal arm stamps the provider chains into the snapshot',
-        () async {
-          // The pedal gesture must record the same rig the toolbar path does —
-          // before this was wired both armed with an empty chain set, so a
-          // capture documented no FX at all.
-          final ownedFade = testFadeSettings();
-          final wired = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: performance,
-            currentChains: () => const PerformanceChains(
-              monitors: [
-                PerformanceMonitorState(
-                  input: 1,
-                  enabled: true,
-                  outputMask: 0x2,
-                  volume: 1,
-                  muted: false,
-                  effects: [],
-                ),
-              ],
-              limiterEnabled: true,
-              limiterCeiling: 0.8,
+      test('a Bank hold with a USB drive chosen records on the drive, and a '
+          'second hold stops the take', () async {
+        final mount = '${tempDir.path}/media/1-SEGNO_USB';
+        Directory(mount).createSync(recursive: true);
+        final client = FakeUsbStorageClient(
+          initial: [
+            RemovableVolumeRecord(
+              generation: 1,
+              kname: 'sda1',
+              fingerprint: 'SanDisk_Ultra_4C530001-1A2B-3C4D',
+              label: 'SEGNO USB',
+              fsType: 'exfat',
+              mountPoint: mount,
+              sizeBytes: 32000000000,
+              status: RemovableVolumeRecordStatus.mounted,
+              readOnly: false,
+              writeBytesPerSecond: 16777216,
             ),
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(wired.close);
+          ],
+        );
+        addTearDown(client.dispose);
+        final storage = StorageRepository(
+          guards: GuardRegistry(),
+          client: client,
+          exportsRoot: () async => tempDir.path,
+          volumeSpace: (_) => null,
+          storageIo: const le.NativeStorageIo(),
+        );
+        addTearDown(storage.dispose);
+        await pumpEventQueue();
+        wireRecorder(
+          storage: storage,
+          destination: const StorageDestination.removable(1),
+        );
 
-          final armed = awaitStatus(
-            performance,
-            PerformanceCaptureStatus.armed,
-          );
-          wired.togglePerformanceRecord();
-          await armed;
+        final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
+        await holdBank();
+        await armed;
+        await pumpEventQueue();
+        expect(
+          performance.armedDirectory,
+          startsWith(
+            '$mount/${PerformanceRecorderCubit.usbPerformancesDirectory}/',
+          ),
+        );
+        expect(transport.lastFrame?.performanceArmed, isTrue);
 
-          final snapshot = jsonDecode(
-            File('${performance.armedDirectory}/arm-snapshot.json')
-                .readAsStringSync(),
-          ) as Map<String, dynamic>;
-          expect(snapshot['limiterOn'], isTrue);
-          expect(snapshot['limiterCeiling'], 0.8);
-          expect(
-            (snapshot['monitors'] as List).single,
-            containsPair('input', 1),
-          );
-        },
-      );
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        final stopped = awaitStatus(performance, PerformanceCaptureStatus.done);
+        await holdBank();
+        await stopped;
+        expect(performance.armedDirectory, isNull);
+        expect(cubit.state.assignedActionFailure, 0);
+      });
+
+      test('a stop the engine refuses adds no notice to the one the stage '
+          'shows, and the take goes on', () async {
+        final recorder = wireRecorder();
+        final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
+        await holdBank();
+        await armed;
+        await pumpEventQueue();
+
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        performanceEngine.perfDisarmResult = le.EngineResult.device;
+        await holdBank();
+        await pumpEventQueue();
+        expect(recorder.state, isA<PerformanceRecorderArmed>());
+        expect(cubit.state.assignedActionFailure, 0);
+        expect(transport.lastFrame?.performanceArmed, isTrue);
+        performanceEngine.perfDisarmResult = le.EngineResult.ok;
+      });
+
+      test('a Bank hold on a nearly full disk is refused with the low-disk '
+          'notice alone', () async {
+        final recorder = wireRecorder(freeBytes: 1);
+        await holdBank();
+        await pumpEventQueue();
+        expect(performance.armedDirectory, isNull);
+        expect(
+          recorder.state,
+          const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1),
+        );
+        expect(cubit.state.assignedActionFailure, 0);
+        expect(transport.lastFrame?.performanceArmed, isFalse);
+      });
+
+      test('a Bank hold the engine refuses says so once', () async {
+        performanceEngine.perfArmResult = le.EngineResult.invalid;
+        final recorder = wireRecorder();
+        final refused = cubit.stream
+            .firstWhere((state) => state.assignedActionFailure > 0)
+            .timeout(const Duration(seconds: 5));
+        await holdBank();
+        await refused;
+        await pumpEventQueue();
+        expect(cubit.state.assignedActionFailure, 1);
+        expect(
+          cubit.state.assignedActionRefusal,
+          const CommandAction(ControlCommand.recordPerformance),
+        );
+        expect(recorder.state, const PerformanceRecorderIdle());
+        expect(transport.lastFrame?.performanceArmed, isFalse);
+      });
 
       test(
         '_onPerformanceStatus reactivity: an external arm() (bypassing '
@@ -5595,6 +5666,7 @@ void main() {
         test(
           'Bank Hold arms then disarms performance without paging',
           () async {
+            wireRecorder();
             final armed = awaitStatus(
               performance,
               PerformanceCaptureStatus.armed,
