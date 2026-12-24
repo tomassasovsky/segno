@@ -3403,6 +3403,14 @@ void main() {
               lowInternalSpace: low,
             )!,
           );
+          if (low) {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(
+              find.byKey(const Key('notice_sentence_wrapped')),
+              findsNothing,
+            );
+          }
           await shoot(tester, 'save_failed${low ? '_low_space' : ''}_$locale');
         }, skip: !rendersScreenshots);
       }

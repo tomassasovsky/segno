@@ -388,7 +388,7 @@ void main() {
       await fail(tester);
       await finish(tester, low: true);
       expect(said()?.title(l10n), l10n.sessionSaveFailedLowSpace);
-      expect(said()?.body?.call(l10n), l10n.storageLowInternal);
+      expect(said()?.body, isNull);
       await tester.pump(const Duration(seconds: 12));
     });
 

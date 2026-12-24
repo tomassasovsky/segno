@@ -959,7 +959,7 @@
     "libraryNewFolderOption": "Nueva carpeta…",
     "libraryFolderName": "Nombre de la carpeta",
     "libraryFolderNameTaken": "Ya existe una carpeta o sesión llamada «{name}».",
-    "sessionSaveFailedLowSpace": "No se pudo guardar la sesión actual.",
+    "sessionSaveFailedLowSpace": "No se pudo guardar. Queda poco espacio.",
     "librarySaveFailed": "No se pudo guardar la sesión actual. No se cambió nada.",
     "libraryDeleteCurrentRefused": "La sesión abierta no se puede eliminar.",
     "libraryActionFailed": "No funcionó. Inténtalo de nuevo.",

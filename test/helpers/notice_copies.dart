@@ -281,7 +281,6 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'save failed, Internal nearly full',
     (l) => l.sessionSaveFailedLowSpace,
-    body: (l) => l.storageLowInternal,
   ),
   _copy('open session protected', (l) => l.libraryDeleteCurrentRefused),
   _copy('folder not empty', (l) => l.libraryFolderNotEmpty),
