@@ -1073,7 +1073,11 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  * 23: LE_PLOG_TRACK_GATE, a track's fades at
                                  *     the arm (SEG-70);
                                  * 24: never written;
-                                 * 25 and 26: taken by another change;
+                                 * 25: LE_PLOG_CLOCK_TRANSPORT, an external
+                                 *     clock's Start, Stop or Continue
+                                 *     (#1228);
+                                 * 26: LE_PLOG_CLOCK_LOST, an external clock
+                                 *     lost (#1228);
                                  * 27: LE_PLOG_TRACK_TAILS_CUT, a source's
                                  *     effect tails ended by a Bounce
                                  *     (SEG-64);
@@ -1166,6 +1170,8 @@ static int le_pd_player_event(int32_t code) {
     case LE_PLOG_HEARD_SOURCE:
     case LE_PLOG_CLOCK_SLIP:
     case LE_PLOG_TRACK_GATE:
+    case LE_PLOG_CLOCK_TRANSPORT:
+    case LE_PLOG_CLOCK_LOST:
       return 0;
     default:
       return 1;

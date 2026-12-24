@@ -30,7 +30,8 @@ ReadoutGoodbye readoutGoodbyeOf(
   PowerPhase.refuse ||
   PowerPhase.options ||
   PowerPhase.saveAs ||
-  PowerPhase.saveFailed => ReadoutGoodbye.none,
+  PowerPhase.saveFailed ||
+  PowerPhase.resetFailed => ReadoutGoodbye.none,
 };
 
 /// The step's line, as the Saving face lists it: what it does while it runs
@@ -108,6 +109,7 @@ class PowerGoodbye extends StatelessWidget {
       case PowerPhase.options:
       case PowerPhase.saveAs:
       case PowerPhase.saveFailed:
+      case PowerPhase.resetFailed:
         return const SizedBox.shrink();
     }
     return AbsorbPointer(

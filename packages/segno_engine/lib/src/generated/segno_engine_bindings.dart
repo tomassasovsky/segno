@@ -775,6 +775,29 @@ external int le_engine_export_history(
   ffi.Pointer<ffi.Int32> undo_count,
 );
 
+/// Writes the content key of each of track `channel`'s images into `keys`, in
+/// ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+/// many there are. A key names one content of the track for the engine's
+/// lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+/// Clear puts it, and audio written later never has a key seen before. So a
+/// key that is no longer listed names audio the track no longer holds
+/// (SEG-138). Meaningful for a settled track only: a take being recorded has
+/// no key of its own until it closes. Copies no audio. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_export_image_keys(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  ffi.Pointer<ffi.Uint32> keys,
+  int max,
+);
+
 /// Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
 /// `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
 /// undo snapshots, `undo_count` is the live buffer, and the redo snapshots
@@ -6044,7 +6067,8 @@ enum le_command_code {
 
   /// arg_i = track: arm a quantized record (fire at loop
   /// top). arg_f selects the trigger: 0 = grid/loop-top
-  /// (quantize), 1 = input level (auto-record), 3 = a
+  /// (quantize), 1 = input level (auto-record), 2 =
+  /// the external clock (LE_ARM_CLOCK), 3 = a
   /// Song or Band Record waiting for the sounding
   /// section's end (#1323; le_engine_record).
   LE_CMD_ARM(16),
@@ -9917,6 +9941,24 @@ final class le_snapshot extends ffi.Struct {
   /// song's tempo, since the source was selected.
   @ffi.Uint32()
   external int clock_detaches;
+
+  /// Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+  /// which its Continue plays from where they stopped (bit t: track t). 0 with
+  /// none; a local Play or Record forgets them.
+  @ffi.Uint32()
+  external int clock_resume_mask;
+
+  /// Trailing (#1228 Part 4): how many Song Positions were ignored because
+  /// the rig was playing, recording, armed, counting in or about to start,
+  /// since the source was selected.
+  @ffi.Uint32()
+  external int clock_spp_refused;
+
+  /// Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
+  /// that no length could hold, so they were cut; 0 when it kept them all. Read
+  /// with clock_losses.
+  @ffi.Uint32()
+  external int clock_cut_frames;
 }
 
 /// Instrument families, in catalogue order.
@@ -10517,7 +10559,10 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (accepted design, slice 1): what the arm reported by `pending`
   /// waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-  /// signal at the recording input (Sound start), 3 = a Song or Band Record
+  /// signal at the recording input (Sound start), 2 = the external clock
+  /// (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+  /// the take begins on the downbeat of its next Start or Continue, or with
+  /// Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
   /// waiting for the sounding section's end (#1323); -1 while nothing is
   /// pending. The stage names
   /// the boundary from this rather than guessing from the settings.

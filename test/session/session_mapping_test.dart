@@ -1664,6 +1664,7 @@ void main() {
       instruments: const SessionInstruments(
         tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
       ),
+      trackNames: const {0: 'Guitar'},
     );
 
     test('the source session sets every manifest field away from its '
@@ -1727,6 +1728,7 @@ void main() {
         'trackPitchModeOverrides',
         'trackMonitorThrough',
         'instruments',
+        'trackNames',
       });
       final defaults = const Session(
         sampleRate: 48000,

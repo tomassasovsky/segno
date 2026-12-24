@@ -26,8 +26,8 @@ struct Rgb { uint8_t r, g, b; };
 static const uint8_t FW_MAJOR = 1;
 // 1.1: dims with the screens (#1349). 1.2: the console's LED brightness, the
 // ring link's LEVEL (#1564). 1.3: a dim white comet while the console starts
-// (SEG-270).
-static const uint8_t FW_MINOR = 3;
+// (SEG-270). 1.4: no snapshots while an update arrives (SEG-273).
+static const uint8_t FW_MINOR = 4;
 
 // Seeed variant pin aliases, matching ring_board.py's D-number pads.
 static const uint8_t PIN_RING = D0, PIN_ENC_A = D1, PIN_ENC_B = D2, PIN_ENC_SW = D3;
@@ -394,7 +394,9 @@ void loop() {
   encoderSampleFromLoop();
   pollButton();
   const uint32_t now = millis();
-  if ((uint32_t)(now - g_lastSnapshotMs) >= ring_link::SNAPSHOT_MS) {
+  // An update chunk is on the wire for 90 ms, and a snapshot beside it can
+  // damage it (SEG-273). The console reads no snapshots while it bridges one.
+  if (!g_updater.receiving() && (uint32_t)(now - g_lastSnapshotMs) >= ring_link::SNAPSHOT_MS) {
     g_lastSnapshotMs = now;
     sendInput();
   }
