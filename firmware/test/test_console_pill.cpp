@@ -698,7 +698,7 @@ static uint32_t pillTotal(unsigned group) {
   return sum;
 }
 
-// The start-up lights (SEG-270): a dim white wave from the left pedal to the
+// The startup lights (SEG-270): a dim white wave from the left pedal to the
 // right until the app's first frame, which it mixes into.
 static void startingLights() {
   uint32_t now = 900000;
@@ -769,7 +769,7 @@ int main() {
   fake_arduino::analog[26] = fake_arduino::analog[27] = 4095;
   setup();
   expectAllDark();
-  at(500);  // powered up with no app yet: the start-up lights, unasked
+  at(500);  // powered up with no app yet: the startup lights, unasked
   assert(channelTotal() > 0 && lastRingState().flags == ring_link::FLAG_STARTING);
   const uint8_t buttons[10] = {7,6,5,4,3,2,1,0,8,9};
   const uint8_t bright[8] = {28,69,151,191,191,151,69,28};
@@ -907,5 +907,5 @@ int main() {
   ledLevel();
   ambientLight();
   startingLights();
-  puts("Console v3 start-up lights, ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
+  puts("Console v3 startup lights, ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # segno-link-starting -- tell the console board that the Pi is starting, so its
-# pedals and ring show the start-up lights until the app speaks (SEG-270).
+# pedals and ring show the startup lights until the app speaks (SEG-270).
 #
 # A board that has just been powered shows them unasked. One that stayed on
 # through a restart got the app's goodbye and is dark, so it is told: by

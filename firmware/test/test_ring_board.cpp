@@ -235,13 +235,13 @@ static void lifecycle() {
   assert(g_level == ring_link::LEVEL_FULL);
 }
 
-// The start-up comet (SEG-270): white, at its own brightness, through the
+// The startup comet (SEG-270): white, at its own brightness, through the
 // silence of a console being reflashed, then into what the app shows.
 static void startingComet() {
   uint32_t now = 200000;
   ring_link::RingState starting;
   starting.flags = ring_link::FLAG_STARTING;
-  sendLevel(20, now);  // the app's level is not the start-up lights'
+  sendLevel(20, now);  // the app's level is not the startup lights'
   send(starting, now += 20);
   hold(starting, now, ring_link::STARTING_RISE_MS);
   uint32_t peak = 0;
@@ -344,5 +344,5 @@ int main() {
   lifecycle();
   startingComet();
   inputSnapshots();
-  std::puts("Ring carrier: 35-pixel comet, breathe, gain arc, limit, start-up comet, dimming, LED level, lifecycle and input snapshots: ALL PASSED");
+  std::puts("Ring carrier: 35-pixel comet, breathe, gain arc, limit, startup comet, dimming, LED level, lifecycle and input snapshots: ALL PASSED");
 }

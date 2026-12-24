@@ -1,7 +1,7 @@
 // The console sketch's ring-update bridge (#1342): RING_BRIDGE from the Pi
 // turns the board into a byte pipe between the Pi's UART and the ring's, with
 // nothing of its own on the wire, until BRIDGE_END or 5 s of silence from the
-// Pi. The start-up lights run on through it (SEG-270); any other panel is dark.
+// Pi. The startup lights run on through it (SEG-270); any other panel is dark.
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -92,7 +92,7 @@ int main() {
   at(now += 2);
   assert(!g_bridging && hellos(flatten(fake_arduino::sent)) == 1);
 
-  // The start-up lights moved all along. With the app's frames on show the
+  // The startup lights moved all along. With the app's frames on show the
   // panel goes dark instead.
   const auto wave = ind.shown;
   enter(now += 10);

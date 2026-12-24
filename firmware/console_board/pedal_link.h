@@ -126,7 +126,7 @@ extern "C" {
 #define PEDAL_LINK_LED_LEVEL_FULL 255u
 
 /* Pi -> board while the Pi restarts, never from the app (PedalLinkCodec does
- * not encode it): the app is on its way, show the start-up lights until its
+ * not encode it): the app is on its way, show the startup lights until its
  * first STATE (SEG-270). segno-link-starting sends it as the Pi goes down for
  * a restart and again early in the boot; a board that has just been powered
  * shows them unasked. The payload is a fixed magic, like RING_BRIDGE's.

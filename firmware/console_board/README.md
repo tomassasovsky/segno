@@ -40,14 +40,14 @@ does not need the XIAO reflashed.
 The XIAO has no SWD path, so the Pi updates it through this board (#1342).
 `segno-ring-flash` runs after the console flash and before the app, and sends
 `RING_BRIDGE` (pedal-link type `0x12`, payload `'R' 'B'`); the app never sends
-it. The board then darkens the pills (the start-up lights run on), stops its own HELLO and ring state, and
+it. The board then darkens the pills (the startup lights run on), stops its own HELLO and ring state, and
 copies every byte between the Pi's UART and the ring's in both directions. It
 leaves the bridge on the Pi's `BRIDGE_END` update frame, which it spots in the
 Pi's stream (the ring ignores it), or after 5 s without a byte from the Pi,
 and carries on as before. The update itself is the ring's; see
 [its README](../ring_board/README.md#updates-over-the-console).
 
-### Start-up lights (firmware 2.11)
+### Startup lights (firmware 2.11)
 
 From power-up until the app's first `STATE`, a dim white wave crosses the
 pedals from left to right every 2.4 s, and the ring runs a dim white comet
@@ -258,7 +258,7 @@ compete with the ten-button mask for physical output.
 | `0x10 STATE` | segno → board | 53 bytes: flags, mode, looper mode, global colour, bank, selected track, 8 track LEDs, loop length µs (LE32), master gain, ten RGB triples, active mask (LE16), queued switch, queue progress — see `pedal_link.h` |
 | `0x13 CLEAR_HOLD` | segno → board | `button + 1 (0 none), progress 0..255` — every 20 ms while a clear-track hold runs (0..254), 255 once when it fires (the board flashes the pill); optional, firmware 2.6 (#1534) |
 | `0x14 LED_LEVEL` | segno → board | `level 1..255` of full brightness, for the pills and the ring — when it changes and, once the app has set one, before the `STATE` that answers each `HELLO`; optional, firmware 2.7 (#1564) |
-| `0x15 STARTING` | Pi → board | `'S' 'T'` — the Pi is starting: show the start-up lights until the first `STATE`; optional, firmware 2.11 (SEG-270) |
+| `0x15 STARTING` | Pi → board | `'S' 'T'` — the Pi is starting: show the startup lights until the first `STATE`; optional, firmware 2.11 (SEG-270) |
 
 segno answers every compatible `HELLO` with its current `STATE`, so a board that just
 (re)connected is current within a second; the board goes dark if no `STATE`

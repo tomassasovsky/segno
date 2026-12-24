@@ -49,7 +49,7 @@ record_flash() {
 }
 
 # First, whatever follows: a board that stayed powered through a restart shows
-# the start-up lights only once it is told.
+# the startup lights only once it is told.
 "${SEGNO_LINK_STARTING:-/usr/bin/segno-link-starting}" || true
 
 [ -r "$MARKER" ] || { log "no firmware marker at $MARKER; nothing to enforce"; exit 0; }

@@ -47,7 +47,7 @@ constexpr uint8_t FLAG_LIVE = 1, FLAG_ACTIVE = 2, FLAG_LOADED = 4, FLAG_DIMMED =
 // predates the flag (1.2 and older) sees no LIVE and stays dark.
 constexpr uint8_t FLAG_STARTING = 16;
 constexpr uint32_t STARTING_HOLD_MS = 20000;
-// The console's start-up lights, the pills' wave and the ring's comet: one
+// The console's startup lights, the pills' wave and the ring's comet: one
 // pace, eased in, and mixed into the app's colours when it takes over.
 constexpr uint32_t STARTING_PERIOD_MS = 2400, STARTING_RISE_MS = 800, STARTING_FADE_MS = 400;
 constexpr uint8_t STARTING_PEAK = 96;  // LED duty, half of what the app's white reaches

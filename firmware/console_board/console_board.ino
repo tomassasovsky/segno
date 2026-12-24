@@ -69,7 +69,7 @@ struct Rgb { uint8_t r, g, b; };
 // longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
 // again, where the built v3 board wires SW_MODE. 2.10: the light sensor is a
 // VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: the
-// start-up lights, from power-up or a STARTING until the app's first frame
+// startup lights, from power-up or a STARTING until the app's first frame
 // (SEG-270; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
 static const uint8_t FW_MINOR = 11;
@@ -194,7 +194,7 @@ static void resetLedLevel() {
   g_ledLevel = PEDAL_LINK_LED_LEVEL_FULL;
 }
 
-// ---- start-up lights (SEG-270) ----------------------------------------------
+// ---- startup lights (SEG-270) ----------------------------------------------
 // The board is up within milliseconds, the app seconds later. From power-up,
 // or from a STARTING the Pi sends as it restarts, a slow dim white wave
 // crosses the pedals until the app's first frame takes over. An app that never
@@ -471,7 +471,7 @@ static void pollRing() {
 // ---- ring-update bridge ---------------------------------------------------------
 // segno-ring-flash runs before the app. It sends RING_BRIDGE, then talks to the
 // XIAO through this board: every byte is copied between the Pi's UART and the
-// ring's, at the same 115200 baud, and nothing else runs but the start-up
+// ring's, at the same 115200 baud, and nothing else runs but the startup
 // lights. The Pi ends it with
 // a BRIDGE_END update frame, which this board spots in the Pi's stream (the
 // ring ignores it); if the Pi goes quiet instead, the bridge ends on its own.

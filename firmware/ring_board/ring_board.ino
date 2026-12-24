@@ -192,11 +192,11 @@ static uint32_t ambientRingColor(uint32_t c) {
 // (#1564) scales it first, also at once.
 static uint8_t g_shownOutput = ring_link::LEVEL_FULL;
 static bool dimmedNow() { return g_haveState && (g_state.flags & ring_link::FLAG_DIMMED); }
-// The start-up comet has its own brightness.
+// The startup comet has its own brightness.
 static uint8_t outputNow() {
   return startingNow() ? ring_link::LEVEL_FULL : ring_link::outputLevel(g_level, dimmedNow());
 }
-// The mix from the start-up comet to what follows it.
+// The mix from the startup comet to what follows it.
 static bool g_startingFades = false;
 static uint32_t g_startingFadeMs = 0;
 static uint32_t g_startingLast[RING_N];
@@ -272,7 +272,7 @@ static uint8_t g_ringKeyA = 0;  // arc: lit pixels; comet: phase in whole pixels
 static uint32_t g_ringKeyB = 0;  // the colour that view was painted in
 // A Stop freezes the comet but the state no longer carries its colour.
 static Rgb g_cometColour = {0, 255, 0};
-static uint32_t g_startingSinceMs = 0;  // the start-up comet's own clock
+static uint32_t g_startingSinceMs = 0;  // the startup comet's own clock
 
 static void paintCometAt(Rgb c, float phase, uint8_t peak) {
   const uint32_t colour = rgb(c.r, c.g, c.b);
