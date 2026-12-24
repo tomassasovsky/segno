@@ -5,7 +5,7 @@ enum NewLoopStart {
   /// Empty tracks: today's New session.
   emptyTracks,
 
-  /// Ed's setup: tracks 1 to 4 named and each given an Ed's Rack sound.
+  /// Ed's setup: tracks 1 to 4 named, each with an Ed's Rack sound but RC20.
   edsSetup,
 }
 
