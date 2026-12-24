@@ -110,52 +110,29 @@ void main() {
     );
   }
 
-  testWidgets('Power options', (tester) async {
-    final power = cubit()..press(_snapshot);
-    addTearDown(power.close);
-    await openSheet(tester, power);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/power_options.png'),
-    );
-  }, skip: !rendersScreenshots);
+  const named = PowerSnapshot(currentSessionName: 'friday-set', unsaved: true);
+  const unnamed = PowerSnapshot(
+    automaticName: 'New session 5',
+    unsaved: true,
+    savedBefore: false,
+  );
+  // Large text grows only text under 24 px: here, the staged update's line.
+  for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
+    Future<void> shoot(WidgetTester tester, String name) async {
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/$name$suffix.png'),
+      );
+    }
 
-  testWidgets('Power options for an unnamed session', (tester) async {
-    const snapshot = PowerSnapshot(automaticName: 'New session 5');
-    final power = cubit()..press(snapshot);
-    addTearDown(power.close);
-    await openSheet(tester, power, snapshot: snapshot);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/power_options_unnamed.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  for (final (session, snapshot, stagedUpdate) in [
-    (
-      'named',
-      const PowerSnapshot(currentSessionName: 'friday-set', unsaved: true),
-      null,
-    ),
-    (
-      'unnamed',
-      const PowerSnapshot(
-        automaticName: 'New session 5',
-        unsaved: true,
-        savedBefore: false,
-      ),
-      '1.1.0',
-    ),
-  ]) {
-    // Large text leaves these faces as they are: it grows only text under
-    // 24 px.
-    for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
-      final name = '$session$suffix';
-      testWidgets('Shut down without saving, $name', (tester) async {
+    for (final (session, snapshot, stagedUpdate) in [
+      ('on', named, null),
+      ('nothing_to_save', _snapshot, null),
+      ('staged_update', named, '1.1.0'),
+      ('unnamed', unnamed, '1.1.0'),
+    ]) {
+      testWidgets('Power options, $session$suffix', (tester) async {
         final power = cubit()..press(snapshot);
         addTearDown(power.close);
         await openSheet(
@@ -165,68 +142,73 @@ void main() {
           stagedUpdate: stagedUpdate,
           locale: locale,
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile('goldens/power_unsaved_$name.png'),
-        );
-        // Measured here, with the app's own font: the panel keeps its size.
-        final sheet = find.byKey(const Key('power_dialog'));
-        final size = tester.getSize(sheet);
-        power.askToDiscard();
-        await tester.pumpAndSettle();
-        expect(tester.getSize(sheet), size);
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile('goldens/power_discard_$name.png'),
+        await shoot(tester, 'power_options_$session');
+        expect(
+          tester.getSize(find.byKey(const Key('power_dialog'))),
+          const Size(900, 524),
         );
       }, skip: !rendersScreenshots);
     }
-  }
 
-  testWidgets('Power options, with a staged update', (tester) async {
-    final power = cubit()..press(_snapshot);
-    addTearDown(power.close);
-    await openSheet(tester, power, stagedUpdate: '1.1.0');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/power_options_staged_update.png'),
-    );
-  }, skip: !rendersScreenshots);
+    for (final (session, snapshot) in [('', named), ('_unnamed', unnamed)]) {
+      testWidgets('The switch off, and its questions$session$suffix', (
+        tester,
+      ) async {
+        final power = cubit()
+          ..press(snapshot)
+          ..setSaveFirst(saveFirst: false);
+        addTearDown(power.close);
+        await openSheet(tester, power, snapshot: snapshot, locale: locale);
+        if (session.isEmpty) await shoot(tester, 'power_options_off');
+        power.shutDown(snapshot, save: () async {});
+        await shoot(tester, 'power_discard_shut_down$session');
+        power
+          ..keepSession()
+          ..restart(snapshot, save: () async {});
+        await shoot(tester, 'power_discard_restart$session');
+        expect(
+          tester.getSize(find.byKey(const Key('power_dialog'))),
+          const Size(900, 524),
+        );
+      }, skip: !rendersScreenshots);
+    }
 
-  for (final (name, install) in [
-    ('power_update_refusal', (version: '1.1.0', percent: 62)),
-    ('power_update_refusal_no_progress', null),
-  ]) {
-    testWidgets(name, (tester) async {
-      final power = cubit()..press(const PowerSnapshot(updateInFlight: true));
+    for (final (name, snapshot, install) in [
+      ('power_take_refusal', const PowerSnapshot(takeInFlight: true), null),
+      (
+        'power_transfer_refusal',
+        const PowerSnapshot(transferInFlight: true),
+        null,
+      ),
+      (
+        'power_update_refusal',
+        const PowerSnapshot(updateInFlight: true),
+        (version: '1.1.0', percent: 62),
+      ),
+      (
+        'power_update_refusal_no_progress',
+        const PowerSnapshot(updateInFlight: true),
+        null,
+      ),
+    ]) {
+      testWidgets('$name$suffix', (tester) async {
+        final power = cubit()..press(snapshot);
+        addTearDown(power.close);
+        await openSheet(tester, power, updateInstall: install, locale: locale);
+        await shoot(tester, name);
+      }, skip: !rendersScreenshots);
+    }
+
+    testWidgets('Save failed: Segno is staying on$suffix', (tester) async {
+      final power = cubit()
+        ..shutDown(_snapshot, save: () async => throw StateError('disk full'));
       addTearDown(power.close);
-      await openSheet(tester, power, updateInstall: install);
+      await openSheet(tester, power, locale: locale);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/$name.png'),
-      );
+      expect(power.state.phase, PowerPhase.saveFailed);
+      await shoot(tester, 'power_save_failed');
     }, skip: !rendersScreenshots);
   }
-
-  testWidgets('Save failed: Segno is staying on', (tester) async {
-    final power = cubit()
-      ..shutDown(_snapshot, save: () async => throw StateError('disk full'));
-    addTearDown(power.close);
-    await openSheet(tester, power);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(power.state.phase, PowerPhase.saveFailed);
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/power_save_failed.png'),
-    );
-  }, skip: !rendersScreenshots);
 
   testWidgets('Restart failed: Segno is staying on', (tester) async {
     final power = cubit(resetFails: true)

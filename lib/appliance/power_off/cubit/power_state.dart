@@ -18,11 +18,12 @@ enum PowerPhase {
   /// Keep playing only.
   refuse,
 
-  /// Power options: Cancel / Restart / Shut down.
+  /// Power options: Shut down / Restart, whether they save first
+  /// ([PowerState.saveFirst]), and a cross.
   options,
 
-  /// Shut down without saving was chosen and asks once more: Go back / Shut
-  /// down without saving.
+  /// Shut down or Restart ([PowerState.action]) was chosen with saving off,
+  /// and asks once more: Go back / Shut down (or Restart) without saving.
   confirmDiscard,
 
   /// Transport stopping, settings flushing, session writing, storage
@@ -51,6 +52,7 @@ class PowerState extends Equatable {
     this.session,
     this.savedAt,
     this.slow = false,
+    this.saveFirst = true,
   }) : assert(
          (phase == PowerPhase.refuse) == (refusal != null),
          'a refusal names its reason, and only a refusal has one',
@@ -78,7 +80,7 @@ class PowerState extends Equatable {
 
   /// The name the commit saves the session under, from the commit onwards,
   /// and the name it was written under once the write has landed;
-  /// null when nothing is written (an empty unnamed session, or a shutdown
+  /// null when nothing is written (an empty unnamed session, or a commit
   /// without saving) and before a commit.
   final String? session;
 
@@ -89,6 +91,10 @@ class PowerState extends Equatable {
   /// The save has run longer than `PowerCubit.slowSave`, so its face shows.
   /// A faster save shows no face before the goodbye.
   final bool slow;
+
+  /// Whether Shut down and Restart save the session first: Power options'
+  /// switch. On every time they open; off only until they close.
+  final bool saveFirst;
 
   /// Any power UI is up — extra `KEY_POWER` is ignored.
   bool get isUiUp => phase != PowerPhase.idle;
@@ -137,5 +143,6 @@ class PowerState extends Equatable {
     session,
     savedAt,
     slow,
+    saveFirst,
   ];
 }

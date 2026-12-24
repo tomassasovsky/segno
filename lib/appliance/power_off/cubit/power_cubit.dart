@@ -28,8 +28,10 @@ part 'power_state.dart';
 /// saved under the next automatic name; one with nothing to lose
 /// ([PowerSnapshot.sessionHasContent] false) skips only the session write.
 ///
-/// Shut down without saving skips only the session write too, after asking
-/// once more ([PowerPhase.confirmDiscard]). A restart always saves.
+/// With Power options' switch off ([PowerState.saveFirst]), either one skips
+/// only the session write too, after asking once more
+/// ([PowerPhase.confirmDiscard]). An update's Install and restart always
+/// saves.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -82,9 +84,8 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
-  /// How long the panel ignores its commits after it turned: from the update
-  /// refusal, Shut down takes Keep playing's place, and from Power options,
-  /// the confirmation takes the place of the button that asked for it. A tap
+  /// How long the panel ignores its commits after it turned from the update
+  /// refusal into Power options, or from those into the question. A tap
   /// already on its way, or the second of two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
@@ -131,31 +132,31 @@ class PowerCubit({
     required Future<void> Function() save,
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
-  /// Shut down without saving, on Power options: asks once more.
-  void askToDiscard() {
-    if (state.phase != PowerPhase.options || _justTurned) return;
-    _turnedAt = clock.now();
-    _set(PowerPhase.confirmDiscard);
+  /// Power options' switch: whether Shut down and Restart save first.
+  void setSaveFirst({required bool saveFirst}) {
+    if (state.phase != PowerPhase.options) return;
+    emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
   }
 
-  /// Go back: from the question to Power options.
+  /// Go back: from the question to Power options, with saving still off.
   void keepSession() {
     if (state.phase != PowerPhase.confirmDiscard) return;
     _turnedAt = null;
-    _set(PowerPhase.options);
+    emit(const PowerState(phase: PowerPhase.options, saveFirst: false));
   }
 
-  /// The answer to [askToDiscard]: halts without writing the session. The
-  /// settings are still flushed and the storage still settles; nothing saved
-  /// before is touched.
-  void shutDownWithoutSaving(PowerSnapshot snapshot) {
+  /// The answer to the question: restarts or halts without writing the
+  /// session. The settings are still flushed and the storage still settles;
+  /// nothing saved before is touched.
+  void leaveWithoutSaving(PowerSnapshot snapshot) {
     if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
     _turnedAt = null;
+    final action = state.action!;
     if (_refused(snapshot)) return;
-    _log.info('power: shut down without saving the session');
+    _log.info('power: ${action.name} without saving the session');
     _session = null;
     _save = _discard;
-    unawaited(_run(PowerAction.shutDown, retry: false));
+    unawaited(_run(action, retry: false));
   }
 
   bool get _justTurned => switch (_turnedAt) {
@@ -194,6 +195,13 @@ class PowerCubit({
     if (_justTurned) return;
     _turnedAt = null;
     if (_refused(snapshot)) return;
+    // Read from the snapshot too: with nothing unsaved the switch is not
+    // there, and there is nothing to ask about.
+    if (!state.saveFirst && snapshot.unsaved) {
+      _turnedAt = clock.now();
+      emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+      return;
+    }
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
@@ -216,7 +224,7 @@ class PowerCubit({
   /// commit's save so Retry works after a failed flush or storage settle.
   static Future<void> _nothingToSave() async {}
 
-  /// The session write of a shutdown without saving: none. Not
+  /// The session write of a commit without saving: none. Not
   /// [_nothingToSave], so a Retry keeps the player's answer.
   static Future<void> _discard() async {}
 

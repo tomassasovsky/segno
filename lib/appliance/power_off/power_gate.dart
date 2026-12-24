@@ -46,12 +46,12 @@ class PowerSnapshot extends Equatable {
   /// Defaults to true, so a snapshot that does not say keeps the save.
   final bool sessionHasContent;
 
-  /// Whether a shutdown without saving would lose something: an unnamed
+  /// Whether leaving without saving would lose something: an unnamed
   /// session with content, a named one that was never written, or a saved one
   /// changed since.
   final bool unsaved;
 
-  /// Whether a saved version of the session stays after a shutdown without
+  /// Whether a saved version of the session stays after leaving without
   /// saving.
   final bool savedBefore;
 

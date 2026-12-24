@@ -7,8 +7,11 @@ enum SystemGlyph {
   /// `M5 12l5 5 9-10`.
   check,
 
-  /// `M12 3v9` and the open circle `M6.3 6.3a8 8 0 1 0 11.4 0`.
+  /// `M12 2v10` and the open circle `M18.4 6.6a9 9 0 1 1-12.8 0`.
   power,
+
+  /// `M21 12a9 9 0 1 1-2.64-6.36L21 8` and the corner `M21 3v5h-5`.
+  restart,
 
   /// The USB trident: `M12 3v14`, `M8 7l4-4 4 4`, a ring of radius 2 at
   /// (12, 19) and the arms `M12 13l-4-2v-2M12 11l4-2V7`.
@@ -63,16 +66,32 @@ class SystemGlyphPainter extends CustomPainter {
         );
       case SystemGlyph.power:
         canvas
-          ..drawLine(const Offset(12, 3), const Offset(12, 12), paint)
+          ..drawLine(const Offset(12, 2), const Offset(12, 12), paint)
           ..drawPath(
             Path()
-              ..moveTo(6.3, 6.3)
+              ..moveTo(18.4, 6.6)
               ..arcToPoint(
-                const Offset(17.7, 6.3),
-                radius: const Radius.circular(8),
+                const Offset(5.6, 6.6),
+                radius: const Radius.circular(9),
                 largeArc: true,
-                clockwise: false,
               ),
+            paint,
+          );
+      case SystemGlyph.restart:
+        canvas
+          ..drawPath(
+            Path()
+              ..moveTo(21, 12)
+              ..arcToPoint(
+                const Offset(18.36, 5.64),
+                radius: const Radius.circular(9),
+                largeArc: true,
+              )
+              ..lineTo(21, 8),
+            paint,
+          )
+          ..drawPath(
+            poly(const [Offset(21, 3), Offset(21, 8), Offset(16, 8)]),
             paint,
           );
       case SystemGlyph.usb:
