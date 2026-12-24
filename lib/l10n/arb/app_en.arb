@@ -1891,9 +1891,14 @@
             }
         }
     },
-    "powerOptionsBodyUnnamed": "Playback stops and this session is saved first. You name it before it saves.",
+    "powerOptionsBodyUnnamed": "Playback stops and this session is saved as {session} first.",
     "@powerOptionsBodyUnnamed": {
-        "description": "Power panel body for an unnamed session with content: Save As opens before the save."
+        "description": "Power panel body for an unnamed session with content: it is saved under the next automatic name, such as New session 5.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
     },
     "powerOptionsBodyEmpty": "Playback stops. This session is empty, so there is nothing to save.",
     "@powerOptionsBodyEmpty": {
@@ -12304,6 +12309,10 @@
     "boardRecordsTo": "Records to track",
     "@boardRecordsTo": {
         "description": "Sound page, the pedalboard."
+    },
+    "boardNotOnInterface": "Not on this interface",
+    "@boardNotOnInterface": {
+        "description": "Under an input or output a track uses that the open audio interface does not have. It is kept."
     },
     "boardRecordsFrom": "Records from",
     "@boardRecordsFrom": {

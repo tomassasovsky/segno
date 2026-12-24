@@ -73,6 +73,7 @@ void main() {
   Future<void> openSheet(
     WidgetTester tester,
     PowerCubit power, {
+    PowerSnapshot snapshot = _snapshot,
     String? stagedUpdate,
     UpdateInstall? updateInstall,
     StorageCubit? storage,
@@ -97,7 +98,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
-        snapshot: _snapshot,
+        snapshot: () => snapshot,
         save: () async {},
         stagedUpdate: () => stagedUpdate,
         updateInstall: () => updateInstall,
@@ -106,7 +107,7 @@ void main() {
   }
 
   testWidgets('Power options', (tester) async {
-    final power = cubit()..press(_snapshot());
+    final power = cubit()..press(_snapshot);
     addTearDown(power.close);
     await openSheet(tester, power);
     await tester.pump();
@@ -117,8 +118,21 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Power options for an unnamed session', (tester) async {
+    const snapshot = PowerSnapshot(automaticName: 'New session 5');
+    final power = cubit()..press(snapshot);
+    addTearDown(power.close);
+    await openSheet(tester, power, snapshot: snapshot);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_options_unnamed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Power options, with a staged update', (tester) async {
-    final power = cubit()..press(_snapshot());
+    final power = cubit()..press(_snapshot);
     addTearDown(power.close);
     await openSheet(tester, power, stagedUpdate: '1.1.0');
     await tester.pump();
@@ -148,7 +162,7 @@ void main() {
 
   testWidgets('Save failed: Segno is staying on', (tester) async {
     final power = cubit()
-      ..shutDown(_snapshot(), save: () async => throw StateError('disk full'));
+      ..shutDown(_snapshot, save: () async => throw StateError('disk full'));
     addTearDown(power.close);
     await openSheet(tester, power);
     await tester.pump();
@@ -162,7 +176,7 @@ void main() {
 
   testWidgets('Restart failed: Segno is staying on', (tester) async {
     final power = cubit(resetFails: true)
-      ..restart(_snapshot(), save: () async {});
+      ..restart(_snapshot, save: () async {});
     addTearDown(power.close);
     await openSheet(tester, power);
     await tester.pump();
@@ -179,7 +193,7 @@ void main() {
     addTearDown(storage.close);
     await storage.refresh();
     final power = cubit()
-      ..shutDown(_snapshot(), save: () async => throw StateError('disk full'));
+      ..shutDown(_snapshot, save: () async => throw StateError('disk full'));
     addTearDown(power.close);
     await openSheet(tester, power, storage: storage);
     await tester.pump();
@@ -194,7 +208,7 @@ void main() {
   // running step's ring on Saving, at 60 frames a second for the review
   // videos.
   testWidgets('the power sheet, frame by frame', (tester) async {
-    final power = cubit()..press(_snapshot());
+    final power = cubit()..press(_snapshot);
     addTearDown(power.close);
     await pumpFace(
       tester,
@@ -230,7 +244,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
-        snapshot: _snapshot,
+        snapshot: () => _snapshot,
         save: () async {},
       ),
     );
@@ -337,5 +351,4 @@ void main() {
   }
 }
 
-PowerSnapshot _snapshot() =>
-    const PowerSnapshot(currentSessionName: 'friday-set');
+const _snapshot = PowerSnapshot(currentSessionName: 'friday-set');

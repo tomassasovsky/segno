@@ -1010,8 +1010,15 @@ class SessionRepository {
   /// compared case-insensitively so an automatic name never differs from an
   /// existing one by case alone. This only skips numbers and never refuses;
   /// a name the player picks collides case-sensitively ([_requireFreeName]).
-  Future<String> nextAutomaticName(String prefix) async {
-    final taken = {for (final s in await listSessions()) s.name.toLowerCase()};
+  Future<String> nextAutomaticName(String prefix) async =>
+      automaticNameAfter(prefix, await listSessions());
+
+  /// [nextAutomaticName] over [catalog], a listing already read.
+  static String automaticNameAfter(
+    String prefix,
+    Iterable<SessionSummary> catalog,
+  ) {
+    final taken = {for (final s in catalog) s.name.toLowerCase()};
     for (var n = 1; ; n++) {
       final candidate = '$prefix $n';
       if (!taken.contains(candidate.toLowerCase())) return candidate;
