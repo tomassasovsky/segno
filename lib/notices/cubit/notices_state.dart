@@ -18,12 +18,12 @@ class ShownNoticeOf<L> extends Equatable {
   /// reaches a time server.
   final Stopwatch age;
 
-  /// The share of its countdown still to go, from 1 to 0. A brief
-  /// confirmation stays at 1 until [NoticeOf.settle] has passed.
+  /// The share of its time line still to go, from 1 to 0: 1 until
+  /// [NoticeOf.lineHold] has passed.
   double get left {
-    final elapsed = age.elapsedMicroseconds - notice.settle.inMicroseconds;
+    final elapsed = age.elapsedMicroseconds - notice.lineHold.inMicroseconds;
     if (elapsed <= 0) return 1;
-    final total = notice.duration.inMicroseconds;
+    final total = notice.lineRun.inMicroseconds;
     return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
