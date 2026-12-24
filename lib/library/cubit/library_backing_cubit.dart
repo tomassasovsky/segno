@@ -26,6 +26,8 @@ class LibraryBackingCubit({
 
   /// The backing file that plays now, which `Use as backing` would stop;
   /// null when none does.
+  // A getter that only reads the player; the lint takes it for a method.
+  // ignore: prefer_void_public_cubit_methods
   BackingItem? get playing {
     final backing = _player.state;
     return backing.player.playing ? backing.loaded : null;
