@@ -3,17 +3,16 @@ name: Segno Transfer
 # The app carries Segno.vst3 (#1829), so a change to the plugin, the engine
 # and SDK code it runs, or the app code, packages, fonts and dependencies its
 # pedal faces are drawn from rebuilds the app and tests the bundled plugin.
+# On master that happens after every such change. A pull request runs it only
+# when it changes the Mac app or the plugin itself: GitHub's Mac runners are
+# few, and most pull request runs were given up without getting one. main.yaml
+# builds the plugin on Linux and runs its null test when the engine changes.
 on:
   pull_request:
     paths:
       - 'apps/segno_transfer/**'
-      - 'packages/**'
-      - 'lib/**'
-      - 'assets/**'
+      - 'packages/segno_engine/vst3/**'
       - 'test/vst3_faces/**'
-      - 'test/helpers/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
       - '.github/workflows/segno-transfer.yaml'
   push:
     branches: [master]
@@ -29,11 +28,12 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/segno-transfer.yaml'
 
-# A new push replaces the run of the commit before it: Mac runners are few, and
-# a replaced run would hold its place in their queue.
+# On a pull request a new push replaces the run of the commit before it. On
+# master the run in progress finishes and only the newest waits behind it:
+# cancelling it on every merge would leave master untested on a busy day.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

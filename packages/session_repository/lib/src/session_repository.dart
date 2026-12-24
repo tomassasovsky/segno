@@ -2245,7 +2245,12 @@ class SessionRepository {
         savedSettings,
         name,
       );
-      _publish(stage, target);
+      _publish(
+        stage,
+        target,
+        // Even when the save then fails: the bundle there is this one.
+        onPlaced: () => _stored[_basename(directory)] = captured.images,
+      );
       return session;
     } on Object {
       _deleteStage(stage);
@@ -2266,14 +2271,22 @@ class SessionRepository {
   /// Puts the finished bundle [stage] at [target] and makes that durable:
   /// swapped with the bundle there ([_swapIn]), or renamed over an empty
   /// reservation or nothing.
-  void _publish(Directory stage, Directory target) {
+  ///
+  /// [onPlaced] is called once [stage] has the name, before anything after it
+  /// can fail.
+  void _publish(
+    Directory stage,
+    Directory target, {
+    void Function()? onPlaced,
+  }) {
     if (target.existsSync() && target.listSync().isNotEmpty) {
-      _swapIn(staging: stage, target: target);
+      _swapIn(staging: stage, target: target, onPlaced: onPlaced);
       return;
     }
     debugOnSaveWrite?.call(target.path);
     if (target.existsSync()) target.deleteSync();
     stage.renameSync(target.path);
+    onPlaced?.call();
     _syncDirectory(target.parent.path, _directorySync);
   }
 
@@ -2555,7 +2568,11 @@ class SessionRepository {
   /// one is deleted. A failed second rename puts the old one back. A power
   /// cut between the two leaves `<id>.old` and no `<id>`, which
   /// [_recoverInterruptedSwaps] finishes on the next catalog read.
-  void _swapIn({required Directory staging, required Directory target}) {
+  void _swapIn({
+    required Directory staging,
+    required Directory target,
+    void Function()? onPlaced,
+  }) {
     debugOnSaveWrite?.call(target.path);
     final retired = Directory('${target.path}$_retiredSuffix');
     if (retired.existsSync()) retired.deleteSync(recursive: true);
@@ -2569,6 +2586,7 @@ class SessionRepository {
       _syncDirectory(target.parent.path, _directorySync);
       rethrow;
     }
+    onPlaced?.call();
     // The swap is durable before the save reports success, and before
     // the previous save is retired.
     _syncDirectory(target.parent.path, _directorySync);

@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/board_parts.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
@@ -16,7 +18,9 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 
+import '../../helpers/row_edges.dart';
 import '../../helpers/text_fit.dart';
 import 'external_harness.dart';
 
@@ -460,6 +464,138 @@ void main() {
       h.end();
     });
 
+    testWidgets('values of effects that are gone say which track each was on', (
+      tester,
+    ) async {
+      await openPedals(
+        tester,
+        ctrl1: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [
+              for (final track in [0, 1])
+                ExpressionMapping(
+                  target: FxParamTarget(
+                    address: FxAddress(stage: FxStage.track, index: track),
+                    slotId: 'gone-$track',
+                    param: 0,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('TRACK 1'), findsOneWidget);
+      expect(find.text('TRACK 2'), findsOneWidget);
+      expect(find.text('Its effect was removed'), findsNWidgets(2));
+      expect(find.textContaining('Missing'), findsNothing);
+      expect(find.textContaining('gone-'), findsNothing);
+      h.end();
+    });
+
+    for (final (where, opensRow) in [
+      ('on its row', false),
+      ('in its dialog', true),
+    ]) {
+      testWidgets('another value in place of a removed effect, chosen $where, '
+          'keeps the range', (tester) async {
+        const gone = FxParamTarget(
+          address: FxAddress(stage: FxStage.track),
+          slotId: 'gone',
+          param: 0,
+        );
+        final row = 'ext_value_${gone.canonicalString()}';
+        await openPedals(
+          tester,
+          ctrl1: ExternalJackSetup(
+            type: ExternalJackType.expression,
+            expression: ExternalExpressionSetup(
+              mappings: [
+                ExpressionMapping(target: gone, heel: 0.2, toe: 0.75),
+                ExpressionMapping(target: const MasterGainTarget()),
+              ],
+            ),
+          ),
+        );
+        if (opensRow) {
+          await tester.tap(find.byKey(Key(row)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('external_change_control')));
+        } else {
+          await tester.tap(find.byKey(Key('${row}_choose')));
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('expression_kind_output')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('expression_destination_click')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            Key(
+              'expression_target_'
+              '${const ClickVolumeTarget().canonicalString()}',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          saved(PedalCtrlJack.ctrl1).expression.mappings.first.target,
+          gone,
+        );
+        await tester.tap(find.byKey(const Key('ext_save')));
+        await tester.pumpAndSettle();
+        expect(saved(PedalCtrlJack.ctrl1).expression.mappings, [
+          ExpressionMapping(
+            target: const ClickVolumeTarget(),
+            heel: 0.2,
+            toe: 0.75,
+          ),
+          ExpressionMapping(target: const MasterGainTarget()),
+        ]);
+        h.end();
+      });
+    }
+
+    testWidgets("a removed effect's range stays at or under a fader's unity", (
+      tester,
+    ) async {
+      const gone = FxParamTarget(
+        address: FxAddress(stage: FxStage.track),
+        slotId: 'gone',
+        param: 0,
+      );
+      const fader = TrackVolumeTarget(0);
+      await openPedals(
+        tester,
+        ctrl1: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: gone, heel: 0.92, toe: 1)],
+          ),
+        ),
+      );
+      await tester.tap(
+        find.byKey(Key('ext_value_${gone.canonicalString()}_choose')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expression_kind_recordedTrack')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expression_destination_track:0')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(Key('expression_target_${fader.canonicalString()}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_save')));
+      await tester.pumpAndSettle();
+      final kept = saved(PedalCtrlJack.ctrl1).expression.mappings.single;
+      expect(
+        (kept.target, kept.heel, kept.toe),
+        (fader, 0.92 * fader.mappingTop, fader.mappingTop),
+      );
+      h.end();
+    });
+
     testWidgets('another value starts on its own whole range', (tester) async {
       await openPedals(
         tester,
@@ -599,6 +735,166 @@ void main() {
       expect(find.byType(SwitchLearnFlow), findsOneWidget);
       h.end();
     });
+  });
+
+  testWidgets('a removed effect lines up with the rows around it', (
+    tester,
+  ) async {
+    const track = FxAddress(stage: FxStage.track);
+    const goneSweep = FxParamTarget(address: track, slotId: 'gone', param: 0);
+    const goneSwitch = FxSlotTarget(address: track, slotId: 'gone');
+    const kept = FxSlotTarget(address: track, slotId: 'drive-1');
+    await openPedals(
+      tester,
+      ctrl1: ExternalJackSetup(
+        type: ExternalJackType.expression,
+        expression: ExternalExpressionSetup(
+          mappings: [
+            ExpressionMapping(target: const TrackVolumeTarget(1)),
+            ExpressionMapping(target: goneSweep),
+          ],
+        ),
+      ),
+      ctrl2: ExternalJackSetup(
+        type: ExternalJackType.dualSwitch,
+        dualFirst: ExternalSwitchSetup(
+          controls: ExternalControls(
+            activations: const [
+              ExternalActivation(target: goneSwitch),
+              ExternalActivation(target: kept),
+            ],
+          ),
+        ),
+      ),
+    );
+    RowEdges edges(PedalCtrlJack jack, String text) => rowEdges(
+      tester,
+      text: find
+          .descendant(
+            of: find.byKey(Key('ext_jack_${jack.name}')),
+            matching: find.text(text),
+          )
+          .first,
+      chevrons: find.byWidgetPredicate(
+        (w) => w is BoardGlyphView && w.glyph == BoardGlyph.chevron,
+      ),
+    );
+    for (final (removed, others) in [
+      (
+        edges(PedalCtrlJack.ctrl1, 'TRACK 1'),
+        [edges(PedalCtrlJack.ctrl1, 'TRACK 2 · Volume')],
+      ),
+      (
+        edges(PedalCtrlJack.ctrl2, 'TRACK 1'),
+        [
+          for (final row in ['Tip', 'Ring', 'Overdrive'])
+            edges(PedalCtrlJack.ctrl2, row),
+        ],
+      ),
+    ]) {
+      expect(removed.dot, isNotNull);
+      for (final other in others) {
+        expect(removed.dot, other.dot);
+        expect(removed.text, other.text);
+        expect(removed.chevron.left, other.chevron.left);
+      }
+    }
+    for (final (jack, id) in [
+      (PedalCtrlJack.ctrl1, 'ext_value_${goneSweep.canonicalString()}'),
+      (PedalCtrlJack.ctrl2, 'ext_control_$goneSwitch'),
+    ]) {
+      final row = tester.getRect(find.byKey(Key(id)));
+      final button = tester.getRect(find.byKey(Key('${id}_choose')));
+      expect(button.center.dy, row.center.dy);
+      expect(edges(jack, 'TRACK 1').chevron.center.dy, row.center.dy);
+    }
+    h.end();
+  });
+
+  testWidgets("a switch's removed effect gives way to another effect, under "
+      'the same condition', (tester) async {
+    const gone = FxSlotTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'gone',
+    );
+    const other = FxSlotTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'drive-1',
+    );
+    await openPedals(
+      tester,
+      ctrl1: ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          controls: ExternalControls(
+            activations: const [
+              ExternalActivation(
+                target: gone,
+                condition: ExternalCondition.off,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(Key('ext_control_${gone}_choose')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('expression_kind_recordedTrack')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('expression_destination_track:0')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(Key('external_pick_${externalControlKey(other)}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ext_save')));
+    await tester.pumpAndSettle();
+    expect(saved(PedalCtrlJack.ctrl1).single.controls.activations, const [
+      ExternalActivation(target: other, condition: ExternalCondition.off),
+    ]);
+    h.end();
+  });
+
+  testWidgets("a switch's value on a removed effect gives way to another "
+      'value, with its two values', (tester) async {
+    const gone = FxParamTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'gone',
+      param: 0,
+    );
+    await openPedals(
+      tester,
+      ctrl1: ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          controls: ExternalControls(
+            parameters: [
+              ExternalParameter(target: gone, active: 0.6, inactive: 0.1),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(Key('ext_control_${gone}_choose')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('expression_kind_output')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('expression_destination_click')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(
+        Key('expression_target_${const ClickVolumeTarget().canonicalString()}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ext_save')));
+    await tester.pumpAndSettle();
+    expect(saved(PedalCtrlJack.ctrl1).single.controls.parameters, [
+      ExternalParameter(
+        target: const ClickVolumeTarget(),
+        active: 0.6,
+        inactive: 0.1,
+      ),
+    ]);
+    h.end();
   });
 
   testWidgets('a value kept on a switch shows, and Remove takes it off', (
