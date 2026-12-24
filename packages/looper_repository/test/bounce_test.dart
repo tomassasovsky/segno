@@ -522,6 +522,30 @@ void main() {
     expect(repo.record(channel: 2), EngineResult.ok);
   });
 
+  for (final restoresClear in [true, false]) {
+    final undone = restoresClear ? 'that clear' : 'the Bounce';
+    test('after a later clear elsewhere, an Undo with restoresClear '
+        '$restoresClear takes back $undone', () async {
+      await bounce();
+      engine
+        ..bounceGroups[(2, redo: false)] = const BounceGroup(
+          destination: 2,
+          sources: {0, 1},
+          whole: true,
+        )
+        ..undoRestoresClearChannels = {5};
+      expect(repo.clear(channel: 5), EngineResult.ok);
+      await repo.settleFxRecipes();
+      expect(
+        repo.undo(channel: 2, restoresClear: restoresClear),
+        EngineResult.ok,
+      );
+      await pumpEventQueue();
+      expect(engine.undoChannels, restoresClear ? [5] : isEmpty);
+      expect(engine.bounceRecoveries, hasLength(restoresClear ? 0 : 1));
+    });
+  }
+
   test('a session load does not wait for an engine that is gone', () {
     fakeAsync((clock) {
       engine.withholdReceipts = true;

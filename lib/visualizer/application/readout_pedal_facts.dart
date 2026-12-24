@@ -145,6 +145,7 @@ ReadoutPedals? readoutPedalsOf(
         _ => '',
       },
       InteractionMode.peel => switch (button) {
+        PedalButton.undo => l10n.readoutPedalUndo,
         PedalButton.bank => l10n.footPeelSwitchBank,
         _ when track => l10n.readoutPedalPeelTrack(trackName(button)),
         _ => '',

@@ -940,17 +940,19 @@ void main() {
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
   // strings.
-  for (final scene in ['default', 'bank', 'empty', 'spanish']) {
+  for (final scene in ['default', 'bank', 'empty', 'spanish', 'peeled']) {
     testWidgets('Foot Peel $scene scene', (tester) async {
       Track track(
         int channel, {
         int layers = 0,
         TrackState state = TrackState.playing,
+        int historySeq = 0,
       }) => Track(
         channel: channel,
         state: state,
         lengthFrames: 48000,
         peelDepth: layers,
+        historySeq: historySeq,
       );
       seed(
         LooperState(
@@ -968,7 +970,7 @@ void main() {
                 ]
               : [
                   track(0, layers: 3),
-                  track(1),
+                  track(1, historySeq: 7),
                   track(2, layers: 1, state: TrackState.overdubbing),
                   const Track(channel: 3),
                   track(4, layers: 2),
@@ -980,6 +982,12 @@ void main() {
       );
       control.setMode(InteractionMode.peel);
       if (scene == 'bank') control.browseBank(1);
+      if (scene == 'peeled') {
+        // Track 2's only overdub was just peeled: Undo brings it back.
+        control.emit(
+          control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -3320,6 +3328,7 @@ void main() {
       WidgetTester tester, {
       TrackView view = TrackView.meters,
       bool animations = false,
+      bool largeText = false,
       Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
@@ -3354,7 +3363,12 @@ void main() {
           ],
         ),
       );
-      await pump(tester, animations: animations, locale: locale);
+      await pump(
+        tester,
+        animations: animations,
+        locale: locale,
+        largeText: largeText,
+      );
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -3462,6 +3476,106 @@ void main() {
       }
     });
 
+    // SEG-274: the time line is on the band's bottom edge, clear of the
+    // words, for one line and two, in each language and text size.
+    group('time line', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final large in [false, true]) {
+          testWidgets("the time line is on the band's edge, clear of the "
+              'words (${locale.languageCode}${large ? ', large' : ''})', (
+            tester,
+          ) async {
+            await stage(tester, locale: locale, largeText: large);
+            final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+            for (final (lines, title) in [
+              (1, 'Saved Evening loop'),
+              (2, 'Could not save your current session. ' * 2),
+            ]) {
+              notices.show(Notice(id: 'said', title: (_) => title.trim()));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 200));
+              expect(
+                find.byKey(const Key('notice_sentence_wrapped')),
+                lines == 2 ? findsOneWidget : findsNothing,
+              );
+              final words = tester.getRect(
+                find.byKey(const Key('notice_bar_text')),
+              );
+              final line = tester.getRect(
+                find.byKey(const Key('notice_bar_time_left')),
+              );
+              expect(line.bottom, band.bottom, reason: title);
+              expect(
+                line.top - words.bottom,
+                greaterThanOrEqualTo(16),
+                reason: title,
+              );
+              notices.clear('said');
+              await tester.pump(const Duration(milliseconds: 200));
+            }
+            await tester.pump(const Duration(seconds: 10));
+          });
+        }
+      }
+
+      testWidgets('once a message has faded in, the time line runs from its '
+          'left edge to its right, and its parts share one centre '
+          '(SEG-281)', (tester) async {
+        await stage(tester);
+        for (final (shape, title, button) in [
+          ('one line', 'Saved Evening loop', null),
+          ('with a button', 'Cleared all tracks', 'Undo'),
+          ('two lines', 'Could not save your current session. ' * 2, null),
+          (
+            'two lines and a button',
+            'Could not save the session. ' * 3,
+            'Undo',
+          ),
+        ]) {
+          notices.show(
+            Notice(
+              id: 'said',
+              tone: NoticeTone.warning,
+              title: (_) => title.trim(),
+              action: button == null
+                  ? null
+                  : NoticeAction(
+                      id: 'said_action',
+                      label: (_) => button,
+                      onPressed: () {},
+                    ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            shape.startsWith('two') ? findsOneWidget : findsNothing,
+            reason: shape,
+          );
+          final mark = rect('notice_glyph');
+          final words = rect('notice_bar_text');
+          final last = button == null ? words : rect('said_action');
+          final line = rect('notice_bar_time_left');
+          expect(line.left, moreOrLessEquals(mark.left), reason: shape);
+          expect(line.right, moreOrLessEquals(last.right), reason: shape);
+          for (final part in [mark, last]) {
+            expect(
+              part.center.dy,
+              moreOrLessEquals(words.center.dy, epsilon: 0.5),
+              reason: shape,
+            );
+          }
+          notices.clear('said');
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(seconds: 10));
+      });
+    });
+
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(
       id: 'lost',
@@ -3484,6 +3598,23 @@ void main() {
       );
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
+
+    // SEG-274: a message too long for one line, clear of its time line.
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('two lines over the time line (${locale.languageCode})', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale, largeText: true);
+        notices.show(
+          Notice(
+            id: 'saveFailed',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.librarySaveFailed,
+          ),
+        );
+        await shoot(tester, 'two_lines_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
 
     // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
     // app's own presenter, as the Penpot frame "External pedal

@@ -48,7 +48,6 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/motion_first.dart';
-import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -1666,36 +1665,29 @@ class _AppViewState extends State<_AppView> {
           : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
-        // Console only: the appliance has no input method (ivi-homescreen
-        // brings no text-input panel and the image ships no IME), so without
-        // this every TextField on it is dead — including the Wi-Fi password
-        // field. Inside the brightness wrapper so the keys dim with
-        // everything else.
         // Desktop builds play instruments from the computer keyboard, on
         // every route (#1197 D9).
         final typed = EncoderNavigation(
           child: ComputerKeysHost(
-            child: OnScreenKeyboardHost(
-              child: AppTextDefaults(
-                // Setup › Appearance › Motion › Reduced: every animation
-                // that honours the platform's reduce-motion flag stills.
-                // Text size › Large grows the small text only.
-                // Always one MediaQuery, so a change of Motion or Text size
-                // keeps the Navigator's focus scope below it.
-                child: MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    disableAnimations:
-                        MediaQuery.disableAnimationsOf(context) ||
-                        appearance.motion == StageMotion.reduced,
-                    textScaler: switch (appearance.textSize) {
-                      StageTextSize.normal => MediaQuery.textScalerOf(context),
-                      StageTextSize.large => SmallTextScaler(
-                        base: MediaQuery.textScalerOf(context),
-                      ),
-                    },
-                  ),
-                  child: child ?? const SizedBox.shrink(),
+            child: AppTextDefaults(
+              // Setup › Appearance › Motion › Reduced: every animation
+              // that honours the platform's reduce-motion flag stills.
+              // Text size › Large grows the small text only.
+              // Always one MediaQuery, so a change of Motion or Text size
+              // keeps the Navigator's focus scope below it.
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations:
+                      MediaQuery.disableAnimationsOf(context) ||
+                      appearance.motion == StageMotion.reduced,
+                  textScaler: switch (appearance.textSize) {
+                    StageTextSize.normal => MediaQuery.textScalerOf(context),
+                    StageTextSize.large => SmallTextScaler(
+                      base: MediaQuery.textScalerOf(context),
+                    ),
+                  },
                 ),
+                child: child ?? const SizedBox.shrink(),
               ),
             ),
           ),
