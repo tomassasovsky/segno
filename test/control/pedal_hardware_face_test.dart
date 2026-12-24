@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../helpers/standard_palettes.dart';
+
 /// Reads the painter's output at measured points from the hardware study.
 /// The source is rendered, so a path or paint-order error changes pixels even
 /// if a copied path comment still matches the JavaScript study.
@@ -17,6 +19,7 @@ Future<Uint8List> _renderFace(
     MaterialApp(
       theme: ThemeData(
         extensions: const [
+          ...standardPalettes,
           SurfaceTheme.dark,
           SpacingTheme.standard,
           NoticeTheme.standard,

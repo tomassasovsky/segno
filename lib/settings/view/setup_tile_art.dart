@@ -32,7 +32,11 @@ class SetupTileArt extends StatelessWidget {
     child: destination == SetupDestination.sounds
         ? const _SoundsArt()
         : CustomPaint(
-            painter: _TileArtPainter(destination: destination, lines: lines),
+            painter: _TileArtPainter(
+              destination: destination,
+              lines: lines,
+              setupPalette: context.setupPalette,
+            ),
           ),
   );
 }
@@ -86,7 +90,13 @@ class _SoundsArt extends StatelessWidget {
 }
 
 class _TileArtPainter extends CustomPainter {
-  const new({required this.destination, required this.lines});
+  const new({
+    required this.destination,
+    required this.lines,
+    required this.setupPalette,
+  });
+
+  final SetupPalette setupPalette;
 
   final SetupDestination destination;
   final List<String> lines;
@@ -98,8 +108,8 @@ class _TileArtPainter extends CustomPainter {
     canvas.scale(size.width / 260, size.height / 150);
     switch (destination) {
       case SetupDestination.appearance:
-        _rect(canvas, 70, 10, 54, 130, 8, SetupPalette.artWell);
-        _rect(canvas, 70, 58, 54, 82, 8, SetupPalette.green);
+        _rect(canvas, 70, 10, 54, 130, 8, setupPalette.artWell);
+        _rect(canvas, 70, 58, 54, 82, 8, setupPalette.green);
         _rect(
           canvas,
           136,
@@ -107,34 +117,34 @@ class _TileArtPainter extends CustomPainter {
           54,
           130,
           8,
-          SetupPalette.artWell,
-          edge: SetupPalette.ink,
+          setupPalette.artWell,
+          edge: setupPalette.ink,
           width: 3,
         );
-        _rect(canvas, 136, 40, 54, 100, 8, SetupPalette.amber);
+        _rect(canvas, 136, 40, 54, 100, 8, setupPalette.amber);
       case SetupDestination.loop:
         for (final (d, colour) in [
-          ('M136.9 17.4 A58 58 0 0 1 187.6 68.1', SetupPalette.green),
-          ('M187.6 81.9 A58 58 0 0 1 136.9 132.6', SetupPalette.green),
-          ('M123.1 132.6 A58 58 0 0 1 72.4 81.9', SetupPalette.green),
-          ('M72.4 68.1 A58 58 0 0 1 123.1 17.4', SetupPalette.artRingOff),
+          ('M136.9 17.4 A58 58 0 0 1 187.6 68.1', setupPalette.green),
+          ('M187.6 81.9 A58 58 0 0 1 136.9 132.6', setupPalette.green),
+          ('M123.1 132.6 A58 58 0 0 1 72.4 81.9', setupPalette.green),
+          ('M72.4 68.1 A58 58 0 0 1 123.1 17.4', setupPalette.artRingOff),
         ]) {
           _stroke(canvas, d, colour, 14);
         }
-        _text(canvas, _line(0), 130, 86, 30, FontWeight.w800, SetupPalette.ink);
+        _text(canvas, _line(0), 130, 86, 30, FontWeight.w800, setupPalette.ink);
       case SetupDestination.pedals:
-        const leds = [
+        final leds = [
           [
-            SetupPalette.artKeyEdge,
-            SetupPalette.artKeyEdge,
-            SetupPalette.artKeyEdge,
-            SetupPalette.artKeyEdge,
+            setupPalette.artKeyEdge,
+            setupPalette.artKeyEdge,
+            setupPalette.artKeyEdge,
+            setupPalette.artKeyEdge,
           ],
           [
-            SetupPalette.green,
-            SetupPalette.ground,
-            SetupPalette.amber,
-            SetupPalette.artKeyEdge,
+            setupPalette.green,
+            setupPalette.ground,
+            setupPalette.amber,
+            setupPalette.artKeyEdge,
           ],
         ];
         for (var row = 0; row < 2; row++) {
@@ -149,8 +159,8 @@ class _TileArtPainter extends CustomPainter {
               38,
               50,
               6,
-              lit ? SetupPalette.ink : SetupPalette.artKey,
-              edge: SetupPalette.artKeyEdge,
+              lit ? setupPalette.ink : setupPalette.artKey,
+              edge: setupPalette.artKeyEdge,
               width: 2,
             );
             canvas.drawCircle(
@@ -169,23 +179,23 @@ class _TileArtPainter extends CustomPainter {
           (196.0, 48.0),
           (222.0, 52.0),
         ]) {
-          _rect(canvas, x, 20, 16, 110, 4, SetupPalette.artKey);
-          _rect(canvas, x, top, 16, 130 - top, 4, SetupPalette.green);
+          _rect(canvas, x, 20, 16, 110, 4, setupPalette.artKey);
+          _rect(canvas, x, top, 16, 130 - top, 4, setupPalette.green);
         }
         _stroke(
           canvas,
           'M140 75h36M166 65l10 10-10 10',
-          SetupPalette.artArrow,
+          setupPalette.artArrow,
           3,
         );
       case SetupDestination.sounds:
         break;
       case SetupDestination.midi:
         for (final (x, r, colour) in [
-          (58.0, 12.0, SetupPalette.switchOff),
-          (106.0, 16.0, SetupPalette.ink),
-          (154.0, 12.0, SetupPalette.switchOff),
-          (202.0, 12.0, SetupPalette.switchOff),
+          (58.0, 12.0, setupPalette.switchOff),
+          (106.0, 16.0, setupPalette.ink),
+          (154.0, 12.0, setupPalette.switchOff),
+          (202.0, 12.0, setupPalette.switchOff),
         ]) {
           canvas.drawCircle(Offset(x, 75), r, Paint()..color = colour);
         }
@@ -196,7 +206,7 @@ class _TileArtPainter extends CustomPainter {
           135,
           20,
           FontWeight.w700,
-          SetupPalette.dim,
+          setupPalette.dim,
         );
       case SetupDestination.displays:
         _rect(
@@ -206,8 +216,8 @@ class _TileArtPainter extends CustomPainter {
           58,
           36,
           5,
-          SetupPalette.artKey,
-          edge: SetupPalette.artKeyEdge,
+          setupPalette.artKey,
+          edge: setupPalette.artKeyEdge,
           width: 3,
         );
         _rect(
@@ -217,33 +227,33 @@ class _TileArtPainter extends CustomPainter {
           150,
           88,
           8,
-          SetupPalette.artKey,
-          edge: SetupPalette.artKeyEdge,
+          setupPalette.artKey,
+          edge: setupPalette.artKeyEdge,
           width: 3,
         );
         canvas.drawRRect(
           RRect.fromLTRBR(106, 32, 236, 100, const Radius.circular(4)),
           Paint()
-            ..shader = const LinearGradient(
-              colors: [SetupPalette.green, SetupPalette.amber],
+            ..shader = LinearGradient(
+              colors: [setupPalette.green, setupPalette.amber],
             ).createShader(const Rect.fromLTWH(106, 32, 130, 68)),
         );
-        _rect(canvas, 24, 124, 222, 10, 5, SetupPalette.artFaint);
+        _rect(canvas, 24, 124, 222, 10, 5, setupPalette.artFaint);
         final brightness = double.tryParse(_line(0)) ?? 0.8;
-        _rect(canvas, 24, 124, 222 * brightness, 10, 5, SetupPalette.ink);
+        _rect(canvas, 24, 124, 222 * brightness, 10, 5, setupPalette.ink);
       case SetupDestination.network:
-        _stroke(canvas, 'M100 110 A30 30 0 0 1 160 110', SetupPalette.ink, 12);
-        _stroke(canvas, 'M70 110 A60 60 0 0 1 190 110', SetupPalette.ink, 12);
-        _stroke(canvas, 'M40 110 A90 90 0 0 1 220 110', SetupPalette.line, 12);
+        _stroke(canvas, 'M100 110 A30 30 0 0 1 160 110', setupPalette.ink, 12);
+        _stroke(canvas, 'M70 110 A60 60 0 0 1 190 110', setupPalette.ink, 12);
+        _stroke(canvas, 'M40 110 A90 90 0 0 1 220 110', setupPalette.line, 12);
         canvas.drawCircle(
           const Offset(130, 116),
           9,
-          Paint()..color = SetupPalette.ink,
+          Paint()..color = setupPalette.ink,
         );
       case SetupDestination.storage:
-        _rect(canvas, 24, 60, 212, 34, 10, SetupPalette.artFaint);
+        _rect(canvas, 24, 60, 212, 34, 10, setupPalette.artFaint);
         final used = double.tryParse(_line(2)) ?? 0;
-        _rect(canvas, 24, 60, 212 * used, 34, 10, SetupPalette.muted);
+        _rect(canvas, 24, 60, 212 * used, 34, 10, setupPalette.muted);
         _text(
           canvas,
           _line(0),
@@ -251,7 +261,7 @@ class _TileArtPainter extends CustomPainter {
           40,
           24,
           FontWeight.w800,
-          SetupPalette.ink,
+          setupPalette.ink,
           centred: false,
         );
         _text(
@@ -261,7 +271,7 @@ class _TileArtPainter extends CustomPainter {
           128,
           18,
           FontWeight.w600,
-          SetupPalette.dim,
+          setupPalette.dim,
           centred: false,
         );
       case SetupDestination.updates:
@@ -269,11 +279,11 @@ class _TileArtPainter extends CustomPainter {
           const Offset(130, 72),
           50,
           Paint()
-            ..color = SetupPalette.green
+            ..color = setupPalette.green
             ..style = PaintingStyle.stroke
             ..strokeWidth = 10,
         );
-        _stroke(canvas, 'M106 72l16 16 30-32', SetupPalette.green, 10);
+        _stroke(canvas, 'M106 72l16 16 30-32', setupPalette.green, 10);
         _text(
           canvas,
           _line(0),
@@ -281,7 +291,7 @@ class _TileArtPainter extends CustomPainter {
           145,
           18,
           FontWeight.w700,
-          SetupPalette.dim,
+          setupPalette.dim,
         );
     }
   }
@@ -358,5 +368,6 @@ class _TileArtPainter extends CustomPainter {
   @override
   bool shouldRepaint(_TileArtPainter oldDelegate) =>
       oldDelegate.destination != destination ||
-      !listEquals(oldDelegate.lines, lines);
+      !listEquals(oldDelegate.lines, lines) ||
+      oldDelegate.setupPalette != setupPalette;
 }

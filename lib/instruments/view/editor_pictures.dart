@@ -185,9 +185,9 @@ class _EditorPictureViewState extends State<EditorPictureView> {
       width: EditorPictureView.width,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: StagePalette.detail,
+        color: context.stagePalette.detail,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StagePalette.detailEdge, width: 2),
+        border: Border.all(color: context.stagePalette.detailEdge, width: 2),
       ),
       child: Stack(
         children: [
@@ -215,6 +215,7 @@ class _EditorPictureViewState extends State<EditorPictureView> {
                   high: cutoff == null || cutoffParameter == null
                       ? ''
                       : cutoff.readout(cutoffParameter.max),
+                  stagePalette: context.stagePalette,
                 ),
               ),
             ),
@@ -300,7 +301,10 @@ class _PicturePainter extends CustomPainter {
     required this.focused,
     required this.low,
     required this.high,
+    required this.stagePalette,
   });
+
+  final StagePalette stagePalette;
 
   final EditorPicture picture;
   final Map<EditorRole, double> positions;
@@ -321,7 +325,7 @@ class _PicturePainter extends CustomPainter {
 
   void _filter(Canvas canvas, _Geometry g) {
     final rule = Paint()
-      ..color = StagePalette.drawRule
+      ..color = stagePalette.drawRule
       ..strokeWidth = 2;
     for (var x = g.fx0; x < g.fx1; x += 14) {
       canvas.drawLine(
@@ -345,25 +349,32 @@ class _PicturePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = StagePalette.accent
+        ..color = stagePalette.accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4
         ..strokeJoin = StrokeJoin.round,
     );
     final point = Offset(g.fx0 + cut * (g.fx1 - g.fx0), g.base - res * g.peak);
     canvas
-      ..drawCircle(point, 14, Paint()..color = StagePalette.focusFill)
+      ..drawCircle(point, 14, Paint()..color = stagePalette.focusFill)
       ..drawCircle(
         point,
         14,
         Paint()
-          ..color = StagePalette.accent
+          ..color = stagePalette.accent
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4,
       );
     final y = 378 * g.size.height / 388;
-    _text(canvas, low, Offset(g.fx0, y), StagePalette.keyLabel, 18);
-    _text(canvas, high, Offset(g.fx1, y), StagePalette.keyLabel, 18, end: true);
+    _text(canvas, low, Offset(g.fx0, y), stagePalette.faintText, 18);
+    _text(
+      canvas,
+      high,
+      Offset(g.fx1, y),
+      stagePalette.faintText,
+      18,
+      end: true,
+    );
   }
 
   void _envelope(Canvas canvas, _Geometry g) {
@@ -371,7 +382,7 @@ class _PicturePainter extends CustomPainter {
       Offset(g.ex0, g.ey0),
       Offset(g.ex0 + g.ew, g.ey0),
       Paint()
-        ..color = StagePalette.drawRule
+        ..color = stagePalette.drawRule
         ..strokeWidth = 2,
     );
     final points = [
@@ -385,12 +396,12 @@ class _PicturePainter extends CustomPainter {
     canvas
       ..drawPath(
         Path()..addPolygon(points, true),
-        Paint()..color = StagePalette.drawFill,
+        Paint()..color = stagePalette.drawFill,
       )
       ..drawPath(
         shape,
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4
           ..strokeJoin = StrokeJoin.round,
@@ -401,13 +412,13 @@ class _PicturePainter extends CustomPainter {
         ..drawCircle(
           at,
           on ? 14 : 10,
-          Paint()..color = on ? StagePalette.accent : StagePalette.detail,
+          Paint()..color = on ? stagePalette.accent : stagePalette.detail,
         )
         ..drawCircle(
           at,
           on ? 14 : 10,
           Paint()
-            ..color = on ? StagePalette.accent : StagePalette.ink
+            ..color = on ? stagePalette.accent : stagePalette.ink
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3,
         );
@@ -415,7 +426,7 @@ class _PicturePainter extends CustomPainter {
         canvas,
         _handles[role]!,
         at - const Offset(0, 24),
-        on ? StagePalette.accent : StagePalette.muted,
+        on ? stagePalette.accent : stagePalette.muted,
         20,
         centre: true,
       );
@@ -468,7 +479,8 @@ class _PicturePainter extends CustomPainter {
       old.focused != focused ||
       old.low != low ||
       old.high != high ||
-      !_same(old.positions, positions);
+      !_same(old.positions, positions) ||
+      old.stagePalette != stagePalette;
 
   static bool _same(Map<EditorRole, double> a, Map<EditorRole, double> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);

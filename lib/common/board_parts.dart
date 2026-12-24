@@ -174,7 +174,7 @@ class BoardText extends StatelessWidget {
     this.text, {
     required this.size,
     this.weight = FontWeight.w400,
-    this.color = StagePalette.ink,
+    this.color,
     this.maxLines = 1,
     this.height,
     this.align,
@@ -192,8 +192,8 @@ class BoardText extends StatelessWidget {
   /// The weight.
   final FontWeight weight;
 
-  /// The colour.
-  final Color color;
+  /// The colour, or null for the usual one.
+  final Color? color;
 
   /// How many lines it may take.
   final int maxLines;
@@ -217,7 +217,7 @@ class BoardText extends StatelessWidget {
     overflow: TextOverflow.ellipsis,
     textAlign: align,
     style: TextStyle(
-      color: color,
+      color: color ?? context.stagePalette.ink,
       fontSize: size,
       fontWeight: weight,
       height: height,
@@ -346,10 +346,10 @@ class BoardHeader extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: height,
     padding: const EdgeInsets.symmetric(horizontal: 24),
-    decoration: const BoxDecoration(
-      color: StagePalette.band,
+    decoration: BoxDecoration(
+      color: context.stagePalette.band,
       border: Border(
-        bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+        bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
       ),
     ),
     child: Row(
@@ -367,14 +367,14 @@ class BoardHeader extends StatelessWidget {
               height: 64,
               decoration: BoxDecoration(
                 color: pressed
-                    ? StagePalette.buttonPressed
-                    : StagePalette.buttonPressed.withValues(alpha: 0),
+                    ? context.stagePalette.buttonPressed
+                    : context.stagePalette.buttonPressed.withValues(alpha: 0),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Center(
                 child: BoardGlyphView(
                   glyph: leading,
-                  color: StagePalette.ink,
+                  color: context.stagePalette.ink,
                   size: 32,
                   stroke: 2.6,
                 ),
@@ -402,7 +402,11 @@ class BoardHeader extends StatelessWidget {
               ),
               if (subtitle case final subtitle?) ...[
                 const SizedBox(height: 2),
-                BoardText(subtitle, size: 20, color: StagePalette.muted),
+                BoardText(
+                  subtitle,
+                  size: 20,
+                  color: context.stagePalette.muted,
+                ),
               ],
             ],
           ),
@@ -453,14 +457,16 @@ class BoardBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: StagePalette.block,
+      color: context.stagePalette.block,
       borderRadius: BorderRadius.circular(18),
       border: Border.all(
-        color: focus ? StagePalette.accent : StagePalette.bandRule,
+        color: focus
+            ? context.stagePalette.accent
+            : context.stagePalette.bandRule,
         width: focus ? 3 : 2,
       ),
       boxShadow: focus
-          ? const [BoxShadow(color: StagePalette.focusGlow, spreadRadius: 3)]
+          ? [BoxShadow(color: context.stagePalette.focusGlow, spreadRadius: 3)]
           : null,
     ),
     child: Padding(
@@ -486,7 +492,7 @@ class BoardBlock extends StatelessWidget {
                         BoardText(
                           help,
                           size: 19,
-                          color: StagePalette.muted,
+                          color: context.stagePalette.muted,
                           height: 1.3,
                           maxLines: 3,
                         ),
@@ -562,10 +568,10 @@ class BoardButton extends StatelessWidget {
       final ink =
           this.ink ??
           (primary
-              ? StagePalette.band
+              ? context.stagePalette.band
               : dashed
-              ? StagePalette.muted
-              : StagePalette.buttonInk);
+              ? context.stagePalette.muted
+              : context.stagePalette.buttonInk);
       final face = AnimatedContainer(
         // The pressed look shows at once; every other change, a release
         // included, eases.
@@ -578,15 +584,19 @@ class BoardButton extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 24),
         decoration: BoxDecoration(
           color: primary
-              ? (pressed ? StagePalette.buttonInk : StagePalette.ink)
+              ? (pressed
+                    ? context.stagePalette.buttonInk
+                    : context.stagePalette.ink)
               : pressed
-              ? StagePalette.buttonPressed
+              ? context.stagePalette.buttonPressed
               : null,
           borderRadius: BorderRadius.circular(12),
           border: primary || dashed
               ? null
               : Border.all(
-                  color: pressed ? StagePalette.edgePressed : StagePalette.edge,
+                  color: pressed
+                      ? context.stagePalette.edgePressed
+                      : context.stagePalette.edge,
                   width: 2,
                 ),
         ),
@@ -608,7 +618,10 @@ class BoardButton extends StatelessWidget {
         ),
       );
       return dashed
-          ? CustomPaint(painter: const _DashedEdge(), child: face)
+          ? CustomPaint(
+              painter: _DashedEdge(stagePalette: context.stagePalette),
+              child: face,
+            )
           : face;
     },
   );
@@ -616,12 +629,14 @@ class BoardButton extends StatelessWidget {
 
 /// The 2 px dashed outline of an add button, radius 12.
 class _DashedEdge extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = StagePalette.edge
+      ..color = stagePalette.edge
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     final outline = Path()
@@ -639,7 +654,8 @@ class _DashedEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedEdge oldDelegate) => false;
+  bool shouldRepaint(_DashedEdge oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// An option tile (the boards' `opt`): selected is outlined white with a
@@ -702,13 +718,15 @@ class BoardOption extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: selected
-            ? StagePalette.toast
+            ? context.stagePalette.toast
             : pressed
-            ? StagePalette.buttonPressed
-            : StagePalette.sheet,
+            ? context.stagePalette.buttonPressed
+            : context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: selected ? StagePalette.ink : StagePalette.edge,
+          color: selected
+              ? context.stagePalette.ink
+              : context.stagePalette.edge,
           width: _edge,
         ),
       ),
@@ -726,7 +744,7 @@ class BoardOption extends StatelessWidget {
               children: [
                 BoardText(label, size: fontSize, weight: FontWeight.w700),
                 if (sub case final sub?)
-                  BoardText(sub, size: 18, color: StagePalette.muted),
+                  BoardText(sub, size: 18, color: context.stagePalette.muted),
               ],
             ),
           ),
@@ -740,14 +758,14 @@ class BoardOption extends StatelessWidget {
                 child: Container(
                   width: 30,
                   height: 30,
-                  decoration: const BoxDecoration(
-                    color: StagePalette.ink,
+                  decoration: BoxDecoration(
+                    color: context.stagePalette.ink,
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: const BoardGlyphView(
+                  child: BoardGlyphView(
                     glyph: BoardGlyph.tick,
-                    color: StagePalette.band,
+                    color: context.stagePalette.band,
                     size: 20,
                     stroke: 3,
                   ),
@@ -853,11 +871,14 @@ class BoardLinkRow extends StatelessWidget {
       curve: Curves.easeOut,
       constraints: const BoxConstraints(minHeight: 76),
       decoration: BoxDecoration(
-        color: pressed ? StagePalette.buttonPressed : null,
+        color: pressed ? context.stagePalette.buttonPressed : null,
         border: last
             ? null
-            : const Border(
-                bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+            : Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.bandRule,
+                  width: 2,
+                ),
               ),
       ),
       child: Row(
@@ -873,7 +894,7 @@ class BoardLinkRow extends StatelessWidget {
               children: [
                 BoardText(label, size: 23, weight: FontWeight.w700),
                 if (sub case final sub?)
-                  BoardText(sub, size: 18, color: StagePalette.muted),
+                  BoardText(sub, size: 18, color: context.stagePalette.muted),
               ],
             ),
           ),
@@ -883,13 +904,13 @@ class BoardLinkRow extends StatelessWidget {
               child: BoardText(
                 value,
                 size: 22,
-                color: StagePalette.muted,
+                color: context.stagePalette.muted,
                 align: TextAlign.end,
               ),
             ),
-          const BoardGlyphView(
+          BoardGlyphView(
             glyph: BoardGlyph.chevron,
-            color: StagePalette.dim,
+            color: context.stagePalette.dim,
             size: 26,
             stroke: 2.6,
           ),
@@ -911,14 +932,14 @@ class BoardTag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
-      color: StagePalette.tag,
+      color: context.stagePalette.tag,
       borderRadius: BorderRadius.circular(8),
     ),
     child: BoardText(
       text.toUpperCase(),
       size: 18,
       weight: FontWeight.w800,
-      color: StagePalette.muted,
+      color: context.stagePalette.muted,
       spacing: 1,
     ),
   );
@@ -1038,7 +1059,7 @@ class BoardToggle extends StatelessWidget {
         width: 96,
         height: 52,
         decoration: BoxDecoration(
-          color: on ? StagePalette.ink : StagePalette.toggleOff,
+          color: on ? context.stagePalette.ink : context.stagePalette.toggleOff,
           borderRadius: BorderRadius.circular(26),
         ),
         child: AnimatedAlign(
@@ -1054,7 +1075,9 @@ class BoardToggle extends StatelessWidget {
               height: 40,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: on ? StagePalette.band : StagePalette.keyLabel,
+                color: on
+                    ? context.stagePalette.band
+                    : context.stagePalette.knobOff,
               ),
             ),
           ),
@@ -1124,13 +1147,15 @@ class BoardRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
         decoration: BoxDecoration(
           color: selected
-              ? StagePalette.toast
+              ? context.stagePalette.toast
               : pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.sheet,
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.sheet,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? StagePalette.ink : StagePalette.edge,
+            color: selected
+                ? context.stagePalette.ink
+                : context.stagePalette.edge,
             width: selected ? 3 : 2,
           ),
         ),
@@ -1145,7 +1170,7 @@ class BoardRow extends StatelessWidget {
                 children: [
                   BoardText(name, size: 26, weight: FontWeight.w700),
                   if (sub case final sub?)
-                    BoardText(sub, size: 20, color: StagePalette.muted),
+                    BoardText(sub, size: 20, color: context.stagePalette.muted),
                 ],
               ),
             ),

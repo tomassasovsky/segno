@@ -27,6 +27,8 @@ import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -37,6 +39,7 @@ import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
+import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -56,6 +59,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
@@ -67,10 +71,15 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
-class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+class _MockBackingCubit extends MockCubit<BackingCubitState>
+    implements BackingCubit;
+
+class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
+
+class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
 /// What the appliance reports about its own build. A real [UpdateCubit] over
 /// the unsupported backend knows neither its version nor its channel, and the
@@ -156,6 +165,7 @@ ThemeData _theme() => ThemeData(
   fontFamily: SurfaceTheme.displayFont,
   brightness: Brightness.dark,
   extensions: [
+    ...standardPalettes,
     SurfaceTheme.dark,
     routingGraphThemeFromSurface(SurfaceTheme.dark),
     SpacingTheme.standard,
@@ -314,6 +324,7 @@ void main() {
     registerFallbackValue(<FxControlReach>[]);
     when(() => looper.fxReachFits(any())).thenReturn(true);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     stubScreenshotSettings(looper);
     when(() => looper.recordStartSettingsFailures)
         .thenAnswer((_) => const Stream<EngineResult>.empty());
@@ -580,6 +591,7 @@ void main() {
     required SettingsRepository settings,
     ConsoleFactsClient? client,
     UpdateState? updateState,
+    Stream<UpdateState> updateStates = const Stream.empty(),
   }) {
     final waveform = WaveformWindowCubit(settings: settings);
     final contrast = HighContrastCubit(settings: settings);
@@ -631,7 +643,7 @@ void main() {
     final update = _MockUpdateCubit();
     whenListen(
       update,
-      const Stream<UpdateState>.empty(),
+      updateStates,
       initialState: updateState ?? _consoleBuild,
     );
     addTearDown(() => unawaited(waveform.close()));
@@ -1187,6 +1199,7 @@ void main() {
     Widget page, {
     ConsoleFactsClient? client,
     UpdateState? updateState,
+    Stream<UpdateState> updateStates = const Stream.empty(),
   }) async {
     await size(tester);
     final settings = SettingsRepository(store: FakeKeyValueStore());
@@ -1200,6 +1213,7 @@ void main() {
       settings: settings,
       client: client,
       updateState: updateState,
+      updateStates: updateStates,
     );
     await pumpPage(tester, page: page, control: rig, system: system);
     await tester.pumpAndSettle();
@@ -1331,6 +1345,61 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_updates_staged.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, a finished download about to restart', (
+    tester,
+  ) async {
+    final states = StreamController<UpdateState>();
+    addTearDown(states.close);
+    final downloading = _consoleBuild.copyWith(
+      phase: UpdatePhase.downloading,
+      progress: 0.99,
+      available: UpdateManifest(
+        version: Version.parse('0.1.1'),
+        bundle: 'b',
+        channel: 'experimental',
+      ),
+    );
+    final backing = _MockBackingCubit();
+    whenListen(
+      backing,
+      const Stream<BackingCubitState>.empty(),
+      initialState: const BackingCubitState(backing: BackingState()),
+    );
+    final session = _MockSessionCubit();
+    whenListen(
+      session,
+      const Stream<SessionState>.empty(),
+      initialState: const SessionState(currentSessionName: 'set'),
+    );
+    final recorder = _MockRecorder();
+    whenListen(
+      recorder,
+      const Stream<PerformanceRecorderState>.empty(),
+      initialState: const PerformanceRecorderIdle(),
+    );
+    await pumpSystem(
+      tester,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SessionCubit>.value(value: session),
+          BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
+          BlocProvider<BackingCubit>.value(value: backing),
+        ],
+        child: const UpdatesSettingsPage(),
+      ),
+      updateState: downloading,
+      updateStates: states.stream,
+    );
+    states.add(downloading.copyWith(phase: UpdatePhase.staged, progress: 1));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3400));
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_restart_countdown.png'),
     );
   }, skip: !rendersScreenshots);
 

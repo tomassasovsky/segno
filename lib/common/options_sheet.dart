@@ -121,8 +121,8 @@ class SheetOptionRow extends StatelessWidget {
   static const double height = 72;
 
   /// The label's look.
-  static const TextStyle labelStyle = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle labelStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 26,
     fontWeight: FontWeight.w600,
     height: 1.2,
@@ -150,11 +150,16 @@ class SheetOptionRow extends StatelessWidget {
       curve: Curves.easeOut,
       height: height,
       decoration: BoxDecoration(
-        color: pressed ? StagePalette.rowPressed : StagePalette.clear,
+        color: pressed
+            ? context.stagePalette.rowPressed
+            : context.stagePalette.clear,
         border: last
             ? null
-            : const Border(
-                bottom: BorderSide(color: StagePalette.divider, width: 2),
+            : Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.divider,
+                  width: 2,
+                ),
               ),
       ),
       child: Row(
@@ -166,14 +171,15 @@ class SheetOptionRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: destructive
-                  ? labelStyle.copyWith(color: SystemPalette.destructive)
-                  : labelStyle,
+                  ? labelStyle(context)
+                        .copyWith(color: context.systemPalette.destructiveInk)
+                  : labelStyle(context),
             ),
           ),
           if (!destructive)
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.faintText,
+              color: context.stagePalette.faintText,
               size: 26,
               stroke: 2.6,
             ),

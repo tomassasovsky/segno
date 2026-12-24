@@ -1818,6 +1818,7 @@ class EngineSnapshot {
     this.outputMuted = const [],
     this.outputMono = const [],
     this.outputBalances = const [],
+    this.outputFaultCounts = const [],
     this.tailResetRev = 0,
     this.perfFollowOutput = false,
     this.perfCaptureBus = -1,
@@ -1921,6 +1922,7 @@ class EngineSnapshot {
       outputMuted = const [],
       outputMono = const [],
       outputBalances = const [],
+      outputFaultCounts = const [],
       tailResetRev = 0,
       perfFollowOutput = false,
       perfCaptureBus = -1,
@@ -2040,6 +2042,9 @@ class EngineSnapshot {
       outputBalances: [
         for (var k = 0; k < buses; k++) native.output_balance[k],
       ],
+      outputFaultCounts: [
+        for (var k = 0; k < buses; k++) native.output_fault_count[k],
+      ],
       tailResetRev: native.tail_reset_rev,
       perfFollowOutput: native.perf_follow_output != 0,
       perfCaptureBus: native.perf_capture_bus,
@@ -2147,6 +2152,7 @@ class EngineSnapshot {
     List<bool>? outputMuted,
     List<bool>? outputMono,
     List<double>? outputBalances,
+    List<int>? outputFaultCounts,
     int? tailResetRev,
     bool? perfFollowOutput,
     int? perfCaptureBus,
@@ -2247,6 +2253,7 @@ class EngineSnapshot {
     outputMuted: outputMuted ?? this.outputMuted,
     outputMono: outputMono ?? this.outputMono,
     outputBalances: outputBalances ?? this.outputBalances,
+    outputFaultCounts: outputFaultCounts ?? this.outputFaultCounts,
     tailResetRev: tailResetRev ?? this.tailResetRev,
     perfFollowOutput: perfFollowOutput ?? this.perfFollowOutput,
     perfCaptureBus: perfCaptureBus ?? this.perfCaptureBus,
@@ -2672,6 +2679,11 @@ class EngineSnapshot {
   /// Per-bus balance (`-1..1`), retained while Mono.
   final List<double> outputBalances;
 
+  /// Per-bus count of damaged signals (NaN or infinity) met since the engine
+  /// was created: the bad samples played as silence (SEG-73). A fault that
+  /// goes on counts at most ten times a second.
+  final List<int> outputFaultCounts;
+
   /// Advances once per Cut all sound the audio thread applied: a change here
   /// is the only signal that every tail was cleared.
   final int tailResetRev;
@@ -2829,6 +2841,7 @@ class EngineSnapshot {
           _listEquals(outputMuted, other.outputMuted) &&
           _listEquals(outputMono, other.outputMono) &&
           _listEquals(outputBalances, other.outputBalances) &&
+          _listEquals(outputFaultCounts, other.outputFaultCounts) &&
           tailResetRev == other.tailResetRev &&
           perfFollowOutput == other.perfFollowOutput &&
           perfOutputLevel == other.perfOutputLevel &&
@@ -2931,6 +2944,7 @@ class EngineSnapshot {
     Object.hashAll(outputMuted),
     Object.hashAll(outputMono),
     Object.hashAll(outputBalances),
+    Object.hashAll(outputFaultCounts),
     tailResetRev,
     perfFollowOutput,
     perfCaptureBus,

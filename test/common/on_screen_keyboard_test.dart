@@ -187,7 +187,7 @@ void main() {
       await tester.pump();
 
       // Back to off — the modifier ground, no lock bar, and lowercase.
-      expect(shiftGround(tester), SetupPalette.keyMod);
+      expect(shiftGround(tester), SetupPalette.standard.keyMod);
       expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
       await tapKey(tester, 'a');
       expect(controller.text, 'a');
@@ -219,19 +219,19 @@ void main() {
       await tester.pump();
 
       // off: an outline arrow on the modifier ground.
-      expect(shiftGround(tester), SetupPalette.keyMod);
+      expect(shiftGround(tester), SetupPalette.standard.keyMod);
       expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
 
       // one-shot: a filled arrow on the lit ground.
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
-      expect(shiftGround(tester), SetupPalette.trackFill);
+      expect(shiftGround(tester), SetupPalette.standard.trackFill);
       expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
 
       // locked (quick second tap): the bar under the arrow.
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
-      expect(shiftGround(tester), SetupPalette.trackFill);
+      expect(shiftGround(tester), SetupPalette.standard.trackFill);
       expect(find.byKey(const Key('keyboard_caps_bar')), findsOneWidget);
       expect(find.bySemanticsLabel('Caps lock'), findsOneWidget);
     });
@@ -248,7 +248,7 @@ void main() {
       await tapKey(tester, '123');
       await tapKey(tester, 'ABC');
 
-      expect(shiftGround(tester), SetupPalette.keyMod);
+      expect(shiftGround(tester), SetupPalette.standard.keyMod);
 
       await tapKey(tester, 'a');
       expect(controller.text, 'a');

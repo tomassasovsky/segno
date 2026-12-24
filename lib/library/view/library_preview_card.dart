@@ -121,8 +121,8 @@ class LibraryPreviewHeading extends StatelessWidget {
       key: const Key('library_preview_name'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: StagePalette.ink,
+      style: TextStyle(
+        color: context.stagePalette.ink,
         fontSize: 56,
         fontWeight: FontWeight.w800,
         height: 1.05,
@@ -148,8 +148,8 @@ class LibraryPreviewNotice extends StatelessWidget {
     child: AppText(
       text,
       key: textKey,
-      style: const TextStyle(
-        color: StagePalette.muted,
+      style: TextStyle(
+        color: context.stagePalette.muted,
         fontSize: 22,
         height: 1.4,
       ),
@@ -204,8 +204,8 @@ class LibraryBackedUpLine extends StatelessWidget {
       child: AppText(
         context.l10n.libraryBackedUp,
         key: const Key('library_backed_up'),
-        style: const TextStyle(
-          color: StagePalette.muted,
+        style: TextStyle(
+          color: context.stagePalette.muted,
           fontSize: 22,
           height: 1.4,
         ),
@@ -240,11 +240,11 @@ class LibraryPreviewFacts extends StatelessWidget {
       (l10n.libraryModeFact(mode), mode),
       (l10n.libraryTrackCount(count), count > 0 ? '$count' : ''),
     ];
-    const style = TextStyle(
-      color: StagePalette.muted,
+    final style = TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 24,
       height: 1.2,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
     return Row(
       children: [
@@ -357,8 +357,8 @@ class LibraryPreviewRefusals extends StatelessWidget {
           AppText(
             l10n.libraryListenTruncated,
             key: const Key('library_listen_truncated'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 20,
               height: 1.2,
             ),
@@ -387,7 +387,9 @@ class LibraryRefusalLine extends StatelessWidget {
     child: AppText(
       message,
       style: TextStyle(
-        color: failed ? LibraryPalette.failure : StagePalette.amber,
+        color: failed
+            ? context.libraryPalette.failure
+            : context.stagePalette.amber,
         fontSize: 22,
         height: 1.4,
       ),
@@ -498,9 +500,9 @@ class LibraryTrackCard extends StatelessWidget {
       height: 220,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LibraryPalette.cardEdge, width: 2),
+        border: Border.all(color: context.libraryPalette.cardEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,8 +512,8 @@ class LibraryTrackCard extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 22,
               fontWeight: FontWeight.w700,
               height: 1.2,
@@ -520,8 +522,8 @@ class LibraryTrackCard extends StatelessWidget {
           AppText(
             length,
             maxLines: 1,
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 18,
               height: 1.2,
             ),
@@ -529,7 +531,7 @@ class LibraryTrackCard extends StatelessWidget {
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: LibraryPalette.well,
+                color: context.libraryPalette.well,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ClipRRect(
@@ -540,7 +542,7 @@ class LibraryTrackCard extends StatelessWidget {
                     key: const Key('library_track_level'),
                     widthFactor: 1,
                     heightFactor: level,
-                    child: const ColoredBox(color: LibraryPalette.level),
+                    child: ColoredBox(color: context.libraryPalette.level),
                   ),
                 ),
               ),
@@ -567,8 +569,8 @@ class LibrarySavedLine extends StatelessWidget {
     return AppText(
       librarySavedLine(context, at),
       key: const Key('library_preview_saved'),
-      style: const TextStyle(
-        color: StagePalette.muted,
+      style: TextStyle(
+        color: context.stagePalette.muted,
         fontSize: 22,
         height: 1.4,
       ),
@@ -759,11 +761,11 @@ class LibraryListenControl extends StatelessWidget {
               _clock(listen.frames, listen.sampleRate),
             ),
             key: const Key('library_listen_progress'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 22,
               height: 1,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(width: 20),
@@ -772,7 +774,7 @@ class LibraryListenControl extends StatelessWidget {
           key: const Key('library_listen'),
           fontSize: 23,
           padding: 24,
-          textColor: LibraryPalette.figure,
+          textColor: context.libraryPalette.figure,
           icon: playing ? LucideIcons.square : LucideIcons.play,
           label: playing ? l10n.libraryListenStop : l10n.libraryListen,
           onTap: () => unawaited(context.read<LibraryCubit>().listen()),

@@ -41,11 +41,11 @@ class AppearancePage extends StatelessWidget {
     }
 
     return Material(
-      color: StagePalette.ground,
+      color: context.stagePalette.ground,
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,9 +120,9 @@ class AppearancePage extends StatelessWidget {
                                       preview: _Swatch(
                                         colour: switch (colour) {
                                           OverdubColour.amber =>
-                                            StagePalette.overdub,
+                                            context.stagePalette.overdub,
                                           OverdubColour.red =>
-                                            StagePalette.recording,
+                                            context.stagePalette.recording,
                                         },
                                       ),
                                     ),
@@ -349,9 +349,9 @@ class _AppearanceHeader extends StatelessWidget {
       // tap target's 2 px focus ring sits outside it, so the button starts
       // at 10 and the title 12 px after the button.
       padding: const EdgeInsetsDirectional.only(start: 10, end: 24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: StagePalette.sectionEdge, width: 2),
+          bottom: BorderSide(color: context.stagePalette.sectionEdge, width: 2),
         ),
       ),
       child: Row(
@@ -361,14 +361,18 @@ class _AppearanceHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: const Key('appearance_back'),
               semanticLabel: l10n.appearanceBack,
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               onTap: () => Navigator.maybePop(context),
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 64,
                 child: Center(
                   child: SizedBox.square(
                     dimension: 32,
-                    child: CustomPaint(painter: _BackChevronPainter()),
+                    child: CustomPaint(
+                      painter: _BackChevronPainter(
+                        stagePalette: context.stagePalette,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -377,9 +381,9 @@ class _AppearanceHeader extends StatelessWidget {
           AppText(
             l10n.appearanceTitle,
             maxLines: 1,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: SurfaceTheme.displayFont,
-              color: StagePalette.ink,
+              color: context.stagePalette.ink,
               fontSize: 36,
               fontWeight: FontWeight.w800,
             ),
@@ -389,7 +393,7 @@ class _AppearanceHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: const Key('appearance_reset'),
               semanticLabel: l10n.appearanceReset,
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               borderRadius: 12,
               onTap: () {
                 unawaited(context.read<AppearanceCubit>().reset());
@@ -403,14 +407,17 @@ class _AppearanceHeader extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: StagePalette.optionEdge, width: 2),
+                  border: Border.all(
+                    color: context.stagePalette.optionEdge,
+                    width: 2,
+                  ),
                 ),
                 child: AppText(
                   l10n.appearanceReset,
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: SurfaceTheme.displayFont,
-                    color: StagePalette.inkSoft,
+                    color: context.stagePalette.inkSoft,
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                   ),
@@ -426,7 +433,9 @@ class _AppearanceHeader extends StatelessWidget {
 
 /// The board's back chevron: `M15 5l-7 7 7 7`, 2.6 wide.
 class _BackChevronPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -438,7 +447,7 @@ class _BackChevronPainter extends CustomPainter {
           ..lineTo(8, 12)
           ..lineTo(15, 19),
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.6
           ..strokeCap = StrokeCap.round
@@ -447,7 +456,8 @@ class _BackChevronPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BackChevronPainter oldDelegate) => false;
+  bool shouldRepaint(_BackChevronPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// Sections side by side in equal widths, 12 apart.
@@ -544,16 +554,18 @@ class _AppearanceSectionState extends State<AppearanceSection> {
             ? const EdgeInsets.symmetric(horizontal: 18, vertical: 14)
             : const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
         decoration: BoxDecoration(
-          color: StagePalette.well,
+          color: context.stagePalette.well,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: _focused ? StagePalette.focus : StagePalette.sectionEdge,
+            color: _focused
+                ? context.stagePalette.focus
+                : context.stagePalette.sectionEdge,
             width: _focused ? 3 : 2,
           ),
           boxShadow: _focused
               ? [
                   BoxShadow(
-                    color: StagePalette.focus.withValues(alpha: 0.25),
+                    color: context.stagePalette.focus.withValues(alpha: 0.25),
                     spreadRadius: 3,
                   ),
                 ]
@@ -570,9 +582,9 @@ class _AppearanceSectionState extends State<AppearanceSection> {
                 AppText(
                   widget.title,
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: SurfaceTheme.displayFont,
-                    color: StagePalette.ink,
+                    color: context.stagePalette.ink,
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -582,9 +594,9 @@ class _AppearanceSectionState extends State<AppearanceSection> {
                   AppText(
                     note,
                     maxLines: 2,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: SurfaceTheme.displayFont,
-                      color: StagePalette.inkDim,
+                      color: context.stagePalette.inkDim,
                       fontSize: 18,
                       height: 1.2,
                     ),
@@ -661,7 +673,7 @@ class AppearanceOption extends StatelessWidget {
       child: FocusableTapTarget(
         semanticLabel: label,
         selected: chosen,
-        focusColor: StagePalette.focus,
+        focusColor: context.stagePalette.focus,
         borderRadius: 14,
         onTap: onTap,
         child: AnimatedContainer(
@@ -669,10 +681,14 @@ class AppearanceOption extends StatelessWidget {
           curve: Curves.easeOut,
           constraints: BoxConstraints(minHeight: minHeight),
           decoration: BoxDecoration(
-            color: chosen ? StagePalette.optionChosen : StagePalette.surface,
+            color: chosen
+                ? context.stagePalette.optionChosen
+                : context.stagePalette.surface,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: chosen ? StagePalette.ink : StagePalette.optionEdge,
+              color: chosen
+                  ? context.stagePalette.ink
+                  : context.stagePalette.optionEdge,
               width: chosen ? 3 : 2,
             ),
           ),
@@ -695,9 +711,9 @@ class AppearanceOption extends StatelessWidget {
                     AppText(
                       label,
                       maxLines: 2,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: SurfaceTheme.displayFont,
-                        color: StagePalette.ink,
+                        color: context.stagePalette.ink,
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
@@ -736,21 +752,25 @@ class AppearanceCheck extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: size,
     height: size,
-    decoration: const BoxDecoration(
-      color: StagePalette.ink,
+    decoration: BoxDecoration(
+      color: context.stagePalette.ink,
       shape: BoxShape.circle,
     ),
     alignment: Alignment.center,
     child: SizedBox.square(
       dimension: size * 0.625,
-      child: const CustomPaint(painter: _CheckPainter()),
+      child: CustomPaint(
+        painter: _CheckPainter(stagePalette: context.stagePalette),
+      ),
     ),
   );
 }
 
 /// The board's check: `M5 12l5 5 9-10`, 3 wide.
 class _CheckPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -762,7 +782,7 @@ class _CheckPainter extends CustomPainter {
           ..lineTo(10, 17)
           ..lineTo(19, 7),
         Paint()
-          ..color = StagePalette.ground
+          ..color = stagePalette.ground
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round
@@ -771,7 +791,8 @@ class _CheckPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CheckPainter oldDelegate) => false;
+  bool shouldRepaint(_CheckPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// A 28 px colour bar.
@@ -803,7 +824,9 @@ class _OutlineSwatch extends StatelessWidget {
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
-        color: high ? StagePalette.ink : StagePalette.numberEdge,
+        color: high
+            ? context.stagePalette.ink
+            : context.stagePalette.numberEdge,
         width: high ? 4 : 2,
       ),
     ),
@@ -822,7 +845,7 @@ class _TextSample extends StatelessWidget {
     maxLines: 1,
     style: TextStyle(
       fontFamily: SurfaceTheme.displayFont,
-      color: StagePalette.ink,
+      color: context.stagePalette.ink,
       fontSize: large ? 40 : 28,
       fontWeight: FontWeight.w800,
       height: large ? 1 : 1.2,
@@ -852,7 +875,9 @@ class _MotionBars extends StatelessWidget {
             width: 10,
             height: height,
             decoration: BoxDecoration(
-              color: full ? StagePalette.ink : StagePalette.chipEdge,
+              color: full
+                  ? context.stagePalette.ink
+                  : context.stagePalette.chipEdge,
               borderRadius: BorderRadius.circular(3),
             ),
           ),
@@ -874,13 +899,20 @@ class _SetupGlyph extends StatelessWidget {
     child: SizedBox(
       width: 72,
       height: 42,
-      child: CustomPaint(painter: _SetupGlyphPainter(sheet: sheet)),
+      child: CustomPaint(
+        painter: _SetupGlyphPainter(
+          sheet: sheet,
+          stagePalette: context.stagePalette,
+        ),
+      ),
     ),
   );
 }
 
 class _SetupGlyphPainter extends CustomPainter {
-  const new({required this.sheet});
+  const new({required this.sheet, required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final bool sheet;
 
@@ -895,33 +927,33 @@ class _SetupGlyphPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = StagePalette.numberEdge,
+          ..color = stagePalette.numberEdge,
       )
       ..drawRRect(
         box(4, 4, 88, 48, 5),
-        Paint()..color = StagePalette.segmentEmpty,
+        Paint()..color = stagePalette.segmentEmpty,
       );
     if (sheet) {
-      for (final (x, w, colour) in const [
-        (10.0, 17.0, StagePalette.playing),
-        (31.0, 17.0, StagePalette.overdub),
-        (52.0, 17.0, StagePalette.optionEdge),
-        (73.0, 13.0, StagePalette.optionEdge),
+      for (final (x, w, colour) in [
+        (10.0, 17.0, stagePalette.playing),
+        (31.0, 17.0, stagePalette.overdub),
+        (52.0, 17.0, stagePalette.optionEdge),
+        (73.0, 13.0, stagePalette.optionEdge),
       ]) {
         canvas.drawRRect(box(x, 10, w, 20, 2), Paint()..color = colour);
       }
       canvas.drawRRect(
         box(8, 30, 80, 22, 4),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       );
     } else {
-      canvas.drawRRect(box(8, 8, 80, 44, 4), Paint()..color = StagePalette.ink);
+      canvas.drawRRect(box(8, 8, 80, 44, 4), Paint()..color = stagePalette.ink);
     }
   }
 
   @override
   bool shouldRepaint(_SetupGlyphPainter oldDelegate) =>
-      oldDelegate.sheet != sheet;
+      oldDelegate.sheet != sheet || oldDelegate.stagePalette != stagePalette;
 }
 
 /// Pedal colours: the set the pedals' own colours come from, kept in the
@@ -966,13 +998,13 @@ class _PedalColoursSection extends StatelessWidget {
             },
             roomy: set != PedalColourSet.custom,
             preview: switch (set) {
-              PedalColourSet.onePerPedal => const _PedalSwatches(
-                colours: StagePalette.previewPedals,
+              PedalColourSet.onePerPedal => _PedalSwatches(
+                colours: context.stagePalette.previewPedals,
               ),
               PedalColourSet.allWhite => _PedalSwatches(
                 colours: List.filled(
-                  StagePalette.previewPedals.length,
-                  StagePalette.ink,
+                  context.stagePalette.previewPedals.length,
+                  context.stagePalette.ink,
                 ),
               ),
               PedalColourSet.custom => _Hint(
@@ -1027,9 +1059,9 @@ class _Hint extends StatelessWidget {
       child: AppText(
         text,
         maxLines: 2,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.inkDim,
+          color: context.stagePalette.inkDim,
           fontSize: 18,
         ),
       ),
@@ -1067,7 +1099,7 @@ class _FootModePreview extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: StagePalette.previewTile,
+                  color: context.stagePalette.previewTile,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Column(
@@ -1078,7 +1110,7 @@ class _FootModePreview extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(3),
                         child: ColoredBox(
-                          color: StagePalette.well,
+                          color: context.stagePalette.well,
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: FractionallySizedBox(
@@ -1092,7 +1124,7 @@ class _FootModePreview extends StatelessWidget {
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: pedalColours
-                                          ? StagePalette.previewNeutral
+                                          ? context.stagePalette.previewNeutral
                                           : [
                                               looper
                                                   .stageMeterGradient(
@@ -1124,7 +1156,7 @@ class _FootModePreview extends StatelessWidget {
                             Container(
                               width: 3,
                               decoration: BoxDecoration(
-                                color: StagePalette.previewPedals[i],
+                                color: context.stagePalette.previewPedals[i],
                                 borderRadius: BorderRadius.circular(2),
                               ),
                             ),
@@ -1134,7 +1166,7 @@ class _FootModePreview extends StatelessWidget {
                               widthFactor: 0.7,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: StagePalette.inkSoft,
+                                  color: context.stagePalette.inkSoft,
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),

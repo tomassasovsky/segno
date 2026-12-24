@@ -170,7 +170,7 @@ class _PlugTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: const _DashedEdge(),
+    painter: _DashedEdge(setupPalette: context.setupPalette),
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 90),
       child: Center(
@@ -179,9 +179,9 @@ class _PlugTile extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 20,
-              color: SetupPalette.muted,
+              color: context.setupPalette.muted,
               height: 1.2,
             ),
           ),
@@ -194,7 +194,9 @@ class _PlugTile extends StatelessWidget {
 /// A 2 px dashed edge inside the box, radius 14, as a browser draws
 /// `border: 2px dashed`: dashes three times the line's width, gaps as long.
 class _DashedEdge extends CustomPainter {
-  const new();
+  const new({required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   static const double _width = 2;
   static const double _dash = 6;
@@ -202,7 +204,7 @@ class _DashedEdge extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = SetupPalette.line
+      ..color = setupPalette.line
       ..style = PaintingStyle.stroke
       ..strokeWidth = _width;
     final edge = RRect.fromRectAndRadius(
@@ -217,5 +219,6 @@ class _DashedEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedEdge oldDelegate) => false;
+  bool shouldRepaint(_DashedEdge oldDelegate) =>
+      oldDelegate.setupPalette != setupPalette;
 }

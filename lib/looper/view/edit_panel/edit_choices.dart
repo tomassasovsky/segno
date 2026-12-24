@@ -74,8 +74,8 @@ class EditChoiceSection extends StatelessWidget {
             AppText(
               title,
               maxLines: 1,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: context.stagePalette.ink,
                 fontSize: 24,
                 fontWeight: FontWeight.w700,
               ),
@@ -86,8 +86,8 @@ class EditChoiceSection extends StatelessWidget {
                   hint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 20,
                   ),
                 ),
@@ -204,10 +204,12 @@ class _ChoiceCell extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: on ? StagePalette.ink : StagePalette.clear,
+            color: on ? context.stagePalette.ink : context.stagePalette.clear,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: on ? StagePalette.ink : StagePalette.sheetEdge,
+              color: on
+                  ? context.stagePalette.ink
+                  : context.stagePalette.sheetEdge,
               width: 2,
             ),
           ),
@@ -218,7 +220,9 @@ class _ChoiceCell extends StatelessWidget {
                 child: FitText(
                   choice.label,
                   style: TextStyle(
-                    color: on ? StagePalette.band : StagePalette.soft,
+                    color: on
+                        ? context.stagePalette.band
+                        : context.stagePalette.soft,
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
                   ),
@@ -228,9 +232,9 @@ class _ChoiceCell extends StatelessWidget {
                 duration: change,
                 curve: Curves.easeOut,
                 opacity: on ? 1 : 0,
-                child: const StageGlyphView(
+                child: StageGlyphView(
                   glyph: StageGlyph.tick,
-                  color: StagePalette.band,
+                  color: context.stagePalette.band,
                   size: 24,
                   stroke: 3,
                 ),

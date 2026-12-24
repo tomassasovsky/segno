@@ -171,7 +171,9 @@ class _ReadoutBlock extends StatelessWidget {
       help: waveform.openFailed
           ? l10n.waveformWindowFailedBanner
           : l10n.setupDisplaysReadoutHelp,
-      helpColor: waveform.openFailed ? SetupPalette.red : SetupPalette.muted,
+      helpColor: waveform.openFailed
+          ? context.setupPalette.red
+          : context.setupPalette.muted,
       headRight: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -328,9 +330,9 @@ class _ScreenFrame extends StatelessWidget {
     padding: const EdgeInsets.all(8),
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: SetupPalette.ground,
+      color: context.setupPalette.ground,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: SetupPalette.knobOff, width: 4),
+      border: Border.all(color: context.setupPalette.knobOff, width: 4),
     ),
     child: child,
   );
@@ -356,16 +358,20 @@ class _ReadoutPicture extends StatelessWidget {
             track,
             maxLines: 1,
             softWrap: false,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: SetupPalette.ink,
+              color: context.setupPalette.ink,
               height: 1.2,
             ),
           ),
         ),
         const SizedBox(height: 6),
-        const Expanded(child: CustomPaint(painter: _WavePainter())),
+        Expanded(
+          child: CustomPaint(
+            painter: _WavePainter(setupPalette: context.setupPalette),
+          ),
+        ),
       ],
     ),
   );
@@ -374,7 +380,9 @@ class _ReadoutPicture extends StatelessWidget {
 /// The readout picture's 38 green bars, 60 high, centred in the room, and
 /// the white playhead at 40 %.
 class _WavePainter extends CustomPainter {
-  const new();
+  const new({required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   /// Each bar's half height, in the board's 228 by 60 box.
   static const List<double> _bars = [
@@ -386,7 +394,7 @@ class _WavePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final sx = size.width / 228;
     final top = (size.height - 60) / 2;
-    final bar = Paint()..color = SetupPalette.green;
+    final bar = Paint()..color = setupPalette.green;
     for (final (i, half) in _bars.indexed) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -398,12 +406,13 @@ class _WavePainter extends CustomPainter {
     }
     canvas.drawRect(
       Rect.fromLTWH(size.width * 0.4, 0, 3, size.height),
-      Paint()..color = SetupPalette.ink,
+      Paint()..color = setupPalette.ink,
     );
   }
 
   @override
-  bool shouldRepaint(_WavePainter oldDelegate) => false;
+  bool shouldRepaint(_WavePainter oldDelegate) =>
+      oldDelegate.setupPalette != setupPalette;
 }
 
 /// The board's `stage_mini`: the tempo over four track columns with their
@@ -412,11 +421,11 @@ class _StagePicture extends StatelessWidget {
   const new();
 
   /// Each column's colour and its two meters' heights.
-  static const List<(Color, double, double)> _columns = [
-    (SetupPalette.green, 0.6, 0.9),
-    (SetupPalette.amber, 0.9, 0.6),
-    (SetupPalette.green, 0.6, 0.9),
-    (SetupPalette.trackFill, 0.9, 0.6),
+  static List<(Color, double, double)> _columns(BuildContext context) => [
+    (context.setupPalette.green, 0.6, 0.9),
+    (context.setupPalette.amber, 0.9, 0.6),
+    (context.setupPalette.green, 0.6, 0.9),
+    (context.setupPalette.trackFill, 0.9, 0.6),
   ];
 
   @override
@@ -429,8 +438,8 @@ class _StagePicture extends StatelessWidget {
         children: [
           SizedBox(
             height: constraints.maxHeight * 0.16,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -438,7 +447,7 @@ class _StagePicture extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                     height: 1.2,
                   ),
                 ),
@@ -450,8 +459,9 @@ class _StagePicture extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (i, (colour, first, second))
-                    in _columns.indexed) ...[
+                for (final (i, (colour, first, second)) in _columns(
+                  context,
+                ).indexed) ...[
                   if (i > 0) const SizedBox(width: 6),
                   Expanded(
                     child: _StageColumn(
@@ -482,7 +492,7 @@ class _StageColumn extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(6),
     decoration: BoxDecoration(
-      color: SetupPalette.option,
+      color: context.setupPalette.option,
       borderRadius: BorderRadius.circular(6),
     ),
     child: LayoutBuilder(
@@ -518,12 +528,14 @@ class _SettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(minHeight: 76 + 2),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: SetupPalette.rule, width: 2)),
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(color: context.setupPalette.rule, width: 2),
+      ),
     ),
     child: Row(
       children: [
-        Expanded(child: Text(label, style: SetupText.rowLabel)),
+        Expanded(child: Text(label, style: SetupText.rowLabel(context))),
         const SizedBox(width: 14),
         trailing,
       ],
@@ -569,10 +581,10 @@ class DisplayBrightnessSlider extends StatelessWidget {
       children: [
         Text(
           l10n.trayBrightnessLabel,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 21,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             height: 1.2,
           ),
         ),
@@ -712,7 +724,6 @@ class _LightsBlock extends StatelessWidget {
       null when state.holding => l10n.consoleLedsNoteHolding,
       null => l10n.consoleLedsNoteNotReported,
       PedalLightSensor.none => l10n.consoleLedsNoteNoSensor,
-      PedalLightSensor.aboveRange => l10n.consoleLedsNoteAboveRange,
       PedalLightSensor.reading =>
         automatic
             ? l10n.consoleLedsNoteAutomatic
@@ -722,9 +733,6 @@ class _LightsBlock extends StatelessWidget {
       key: const Key('displays_block_lights'),
       title: l10n.consoleLedsTitle,
       help: help,
-      helpColor: state.light?.sensor == PedalLightSensor.aboveRange
-          ? SetupPalette.amber
-          : SetupPalette.muted,
       headRight: _SensorLink(
         label: l10n.consoleLedsSensorPanel,
         onTap: () => Navigator.push(context, ConsoleLedsPage.route()),
@@ -809,13 +817,13 @@ class _SensorLink extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: SetupText.rowValue),
+          Text(label, style: SetupText.rowValue(context)),
           const SizedBox(width: 8),
-          const SetupGlyphIcon(
+          SetupGlyphIcon(
             SetupGlyph.chevron,
             size: 26,
             stroke: 2.6,
-            color: SetupPalette.dim,
+            color: context.setupPalette.dim,
           ),
         ],
       ),

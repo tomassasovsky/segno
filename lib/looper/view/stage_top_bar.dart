@@ -77,10 +77,10 @@ class StageTopBar extends StatelessWidget {
     return Container(
       key: const Key('stage_top_bar'),
       height: height,
-      decoration: const BoxDecoration(
-        color: StagePalette.band,
+      decoration: BoxDecoration(
+        color: context.stagePalette.band,
         border: Border(
-          bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
         ),
       ),
       // The backing panel hangs from the band: its pill and the menu's
@@ -281,7 +281,7 @@ class _FootModeChip extends StatelessWidget {
     );
     if (mode == InteractionMode.record) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final color = StagePalette.footMode(mode);
+    final color = context.stagePalette.footMode(mode);
     final label = l10n.stageFootModeChip(footModeName(l10n, mode));
     return FocusableTapTarget(
       key: const Key('stage_foot_mode'),
@@ -403,16 +403,16 @@ class _MenuButtonState extends State<_MenuButton> {
             ),
           ),
           child: open
-              ? const StageGlyphView(
-                  key: ValueKey('close'),
+              ? StageGlyphView(
+                  key: const ValueKey('close'),
                   glyph: StageGlyph.close,
-                  color: StagePalette.band,
+                  color: context.stagePalette.band,
                   stroke: 2.4,
                 )
-              : const StageGlyphView(
-                  key: ValueKey('menu'),
+              : StageGlyphView(
+                  key: const ValueKey('menu'),
                   glyph: StageGlyph.menu,
-                  color: StagePalette.ink,
+                  color: context.stagePalette.ink,
                 ),
         ),
       ),
@@ -455,15 +455,15 @@ class _BandButtonState extends State<_BandButton> {
   @override
   Widget build(BuildContext context) {
     final fill = widget.inverted
-        ? StagePalette.ink
+        ? context.stagePalette.ink
         : _pressed
-        ? StagePalette.buttonPressed
-        : StagePalette.button;
+        ? context.stagePalette.buttonPressed
+        : context.stagePalette.button;
     final edge = widget.inverted
-        ? StagePalette.ink
+        ? context.stagePalette.ink
         : _pressed
-        ? StagePalette.edgePressed
-        : StagePalette.edge;
+        ? context.stagePalette.edgePressed
+        : context.stagePalette.edge;
     return Listener(
       onPointerDown: (_) => _press(true),
       onPointerUp: (_) => _press(false),
@@ -774,7 +774,7 @@ class _SessionName extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: context.noticeTheme.barTitle.copyWith(
-        color: StagePalette.ink,
+        color: context.stagePalette.ink,
         fontSize: 32,
         fontWeight: FontWeight.w700,
       ),
@@ -857,11 +857,11 @@ class _TempoBlockState extends State<_TempoBlock> {
                 key: const Key('stage_band_bpm'),
                 textAlign: TextAlign.end,
                 maxLines: 1,
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 44,
                   fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   height: 1,
                 ),
               ),
@@ -870,7 +870,7 @@ class _TempoBlockState extends State<_TempoBlock> {
               '${l10n.stageBpmUnit} · $signature',
               key: const Key('stage_band_signature'),
               maxLines: 1,
-              style: const TextStyle(color: StagePalette.muted, fontSize: 20),
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
             ),
           ],
         ),
@@ -890,8 +890,8 @@ class _LoopSpeed extends StatelessWidget {
   /// The widest factor, so every factor takes the same width.
   static const String _widest = '8×';
 
-  static const TextStyle _figure = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _figure(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 30,
     fontWeight: FontWeight.w800,
     height: 1,
@@ -923,18 +923,21 @@ class _LoopSpeed extends StatelessWidget {
                   children: [
                     Stack(
                       children: [
-                        const Opacity(
+                        Opacity(
                           opacity: 0,
-                          child: AppText(_widest, style: _figure),
+                          child: AppText(_widest, style: _figure(context)),
                         ),
-                        AppText(speedFactorLabel(speed), style: _figure),
+                        AppText(
+                          speedFactorLabel(speed),
+                          style: _figure(context),
+                        ),
                       ],
                     ),
                     AppText(
                       l10n.stageLoopSpeed,
                       maxLines: 1,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 20,
                       ),
                     ),
@@ -1002,8 +1005,8 @@ class _LoopModeBlock extends StatelessWidget {
               textAlign: TextAlign.end,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: context.stagePalette.ink,
                 fontSize: 30,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
@@ -1016,7 +1019,7 @@ class _LoopModeBlock extends StatelessWidget {
               textAlign: TextAlign.end,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: StagePalette.muted, fontSize: 20),
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
             ),
           ],
         ),
@@ -1067,8 +1070,8 @@ class _BandReadoutState extends State<_BandReadout> {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           color: _pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.buttonPressed.withValues(alpha: 0),
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Align(widthFactor: 1, child: widget.child),

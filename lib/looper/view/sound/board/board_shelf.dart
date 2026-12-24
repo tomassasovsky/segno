@@ -67,6 +67,7 @@ class BoardShelf extends StatefulWidget {
     required this.current,
     required this.guess,
     required this.fits,
+    required this.chainFull,
     required this.canSave,
     required this.onPedal,
     required this.onSpare,
@@ -91,6 +92,9 @@ class BoardShelf extends StatefulWidget {
 
   /// Whether each pedal fits the processing left, by name.
   final Map<String, bool> fits;
+
+  /// Whether the chain has as many pedals as one can hold.
+  final bool chainFull;
 
   /// Whether there is a sound to save.
   final bool canSave;
@@ -122,7 +126,7 @@ class _BoardShelfState extends State<BoardShelf> {
     final l10n = context.l10n;
     final swapping = widget.swapping;
     return ColoredBox(
-      color: SoundBoardPalette.shelf,
+      color: context.soundBoardPalette.shelf,
       child: Column(
         children: [
           SizedBox(
@@ -144,8 +148,8 @@ class _BoardShelfState extends State<BoardShelf> {
                       child: swapping != null
                           ? AppText(
                               l10n.boardSwapName(swapping),
-                              style: const TextStyle(
-                                color: SoundBoardPalette.ink,
+                              style: TextStyle(
+                                color: context.soundBoardPalette.ink,
                                 fontSize: 34,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -175,6 +179,7 @@ class _BoardShelfState extends State<BoardShelf> {
                     current: widget.current,
                     swapping: swapping != null,
                     fits: widget.fits,
+                    chainFull: widget.chainFull,
                     onPedal: widget.onPedal,
                     onSpare: widget.onSpare,
                   ),
@@ -195,7 +200,7 @@ class _Tabs extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(6),
     decoration: BoxDecoration(
-      color: SoundBoardPalette.disc,
+      color: context.soundBoardPalette.disc,
       borderRadius: BorderRadius.circular(44),
     ),
     child: Row(
@@ -217,16 +222,16 @@ class _Tabs extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 38),
               decoration: BoxDecoration(
                 color: sounds == on
-                    ? SoundBoardPalette.ink
-                    : SoundBoardPalette.inkClear,
+                    ? context.soundBoardPalette.ink
+                    : context.soundBoardPalette.inkClear,
                 borderRadius: BorderRadius.circular(36),
               ),
               child: Center(
                 widthFactor: 1,
                 child: BoardTint(
                   color: sounds == on
-                      ? SoundBoardPalette.onInk
-                      : SoundBoardPalette.muted,
+                      ? context.soundBoardPalette.onInk
+                      : context.soundBoardPalette.muted,
                   builder: (context, color) => AppText(
                     label,
                     style: TextStyle(
@@ -249,6 +254,7 @@ class _Pedals extends StatelessWidget {
     required this.current,
     required this.swapping,
     required this.fits,
+    required this.chainFull,
     required this.onPedal,
     required this.onSpare,
   });
@@ -256,6 +262,7 @@ class _Pedals extends StatelessWidget {
   final ({SoundName name, List<TrackEffect> chain}) current;
   final bool swapping;
   final Map<String, bool> fits;
+  final bool chainFull;
   final ValueChanged<ShelfPedal> onPedal;
   final void Function(FxPreset preset, ShelfPedal pedal) onSpare;
 
@@ -303,10 +310,10 @@ class _Pedals extends StatelessWidget {
             right: 0,
             top: 0,
             child: AppText(
-              l10n.boardFull,
+              chainFull ? l10n.fxChainFull : l10n.boardFull,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: SoundBoardPalette.warning,
+              style: TextStyle(
+                color: context.soundBoardPalette.warning,
                 fontSize: 26,
                 fontWeight: FontWeight.w600,
               ),
@@ -338,8 +345,11 @@ class _Group extends StatelessWidget {
     padding: const EdgeInsets.only(left: 44, right: 34),
     decoration: BoxDecoration(
       border: own
-          ? const Border(
-              right: BorderSide(color: SoundBoardPalette.button, width: 2),
+          ? Border(
+              right: BorderSide(
+                color: context.soundBoardPalette.button,
+                width: 2,
+              ),
             )
           : null,
     ),
@@ -353,8 +363,8 @@ class _Group extends StatelessWidget {
             child: AppText(
               title,
               maxLines: 1,
-              style: const TextStyle(
-                color: SoundBoardPalette.muted,
+              style: TextStyle(
+                color: context.soundBoardPalette.muted,
                 fontSize: 30,
                 height: 1.3,
                 fontWeight: FontWeight.w600,
@@ -590,8 +600,8 @@ class _FamilyChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 32),
       decoration: BoxDecoration(
         color: on
-            ? SoundBoardPalette.shelfTab
-            : SoundBoardPalette.shelfTabClear,
+            ? context.soundBoardPalette.shelfTab
+            : context.soundBoardPalette.shelfTabClear,
         borderRadius: BorderRadius.circular(38),
       ),
       child: Center(
@@ -600,7 +610,9 @@ class _FamilyChip extends StatelessWidget {
           label,
           maxLines: 1,
           style: TextStyle(
-            color: on ? SoundBoardPalette.ink : SoundBoardPalette.muted,
+            color: on
+                ? context.soundBoardPalette.ink
+                : context.soundBoardPalette.muted,
             fontSize: 28,
             fontWeight: FontWeight.w600,
           ),
@@ -630,14 +642,16 @@ class _SoundCard extends StatelessWidget {
     semanticLabel: name,
     borderRadius: 26,
     shrink: 0.97,
-    color: SoundBoardPalette.card,
-    pressedColor: SoundBoardPalette.cardPressed,
+    color: context.soundBoardPalette.card,
+    pressedColor: context.soundBoardPalette.cardPressed,
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 26),
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
-        border: on ? Border.all(color: SoundBoardPalette.ink, width: 4) : null,
+        border: on
+            ? Border.all(color: context.soundBoardPalette.ink, width: 4)
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -647,8 +661,8 @@ class _SoundCard extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: SoundBoardPalette.ink,
+            style: TextStyle(
+              color: context.soundBoardPalette.ink,
               fontSize: 32,
               height: 1.2,
               fontWeight: FontWeight.w700,
@@ -685,10 +699,10 @@ class _SaveCard extends StatelessWidget {
     key: const Key('board_save'),
     borderRadius: 26,
     shrink: 0.97,
-    pressedColor: SoundBoardPalette.cardPressed,
+    pressedColor: context.soundBoardPalette.cardPressed,
     onTap: onTap,
     child: DashedOutline(
-      color: SoundBoardPalette.dashes,
+      color: context.soundBoardPalette.dashes,
       radius: 26,
       width: 3,
       child: SizedBox.expand(
@@ -696,15 +710,15 @@ class _SaveCard extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           spacing: 16,
           children: [
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.save,
-              color: SoundBoardPalette.label,
+              color: context.soundBoardPalette.label,
               size: 48,
             ),
             AppText(
               context.l10n.boardSaveSound,
-              style: const TextStyle(
-                color: SoundBoardPalette.ink,
+              style: TextStyle(
+                color: context.soundBoardPalette.ink,
                 fontSize: 32,
                 fontWeight: FontWeight.w700,
               ),

@@ -254,10 +254,10 @@ class _GainBody extends StatelessWidget {
     final l10n = context.l10n;
     final pan = this.pan;
     final barColour = selected
-        ? StagePalette.ink.withValues(alpha: 0.9)
+        ? context.stagePalette.ink.withValues(alpha: 0.9)
         : muted
-        ? StagePalette.segmentMuted
-        : StagePalette.segmentGrey;
+        ? context.stagePalette.segmentMuted
+        : context.stagePalette.segmentGrey;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
@@ -266,14 +266,14 @@ class _GainBody extends StatelessWidget {
           key: const Key('foot_mixer_gain'),
           text: l10n.footMixerPercent(percent),
           size: 48,
-          colour: muted ? StagePalette.dim : StagePalette.ink,
+          colour: muted ? context.stagePalette.dim : context.stagePalette.ink,
           sub: sub,
         ),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: ColoredBox(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final h = constraints.maxHeight;
@@ -295,16 +295,16 @@ class _GainBody extends StatelessWidget {
                           right: 0,
                           bottom: h * unity,
                           height: 2,
-                          child: const ColoredBox(color: StagePalette.faint),
+                          child: ColoredBox(color: context.stagePalette.faint),
                         ),
                         Positioned(
                           right: 12,
                           bottom: h * unity + 6,
                           child: AppText(
                             l10n.footMixerPercent(100),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
-                              color: StagePalette.dim,
+                              color: context.stagePalette.dim,
                             ),
                           ),
                         ),
@@ -343,7 +343,7 @@ class FootPan extends StatelessWidget {
         : pan < 0
         ? l10n.footMixerPanLeft(amount)
         : l10n.footMixerPanRight(amount);
-    final colour = muted ? StagePalette.dim : StagePalette.ink;
+    final colour = muted ? context.stagePalette.dim : context.stagePalette.ink;
     return SizedBox(
       key: const Key('foot_mixer_pan'),
       height: 32,
@@ -376,7 +376,7 @@ class FootPan extends StatelessWidget {
                       height: 4,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: StagePalette.segment,
+                          color: context.stagePalette.segment,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -385,7 +385,7 @@ class FootPan extends StatelessWidget {
                       left: w / 2 - 1,
                       width: 2,
                       height: 14,
-                      child: const ColoredBox(color: StagePalette.faint),
+                      child: ColoredBox(color: context.stagePalette.faint),
                     ),
                     Positioned(
                       left: (at - 3).clamp(0.0, w - 6),

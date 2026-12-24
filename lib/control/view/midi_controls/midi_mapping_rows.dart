@@ -100,9 +100,9 @@ class _Row extends StatelessWidget {
       constraints: BoxConstraints(minHeight: 84 + (last ? 0 : 2)),
       decoration: last
           ? null
-          : const BoxDecoration(
+          : BoxDecoration(
               border: Border(
-                bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                bottom: BorderSide(color: context.setupPalette.rule, width: 2),
               ),
             ),
       child: Semantics(
@@ -126,21 +126,21 @@ class _Row extends StatelessWidget {
                           row.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
-                            color: SetupPalette.ink,
+                            color: context.setupPalette.ink,
                             height: 1.2,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
                       const SizedBox(width: 18),
-                      const SetupGlyphIcon(
+                      SetupGlyphIcon(
                         SetupGlyph.arrow,
                         size: 24,
                         stroke: 2.4,
-                        color: SetupPalette.dim,
+                        color: context.setupPalette.dim,
                       ),
                       const SizedBox(width: 18),
                       Expanded(
@@ -152,7 +152,7 @@ class _Row extends StatelessWidget {
                               row.targets,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: SetupText.rowLabel,
+                              style: SetupText.rowLabel(context),
                             ),
                             if (warning != null) ...[
                               const SizedBox(height: 3),
@@ -161,9 +161,9 @@ class _Row extends StatelessWidget {
                                 key: Key('midi_row_warning_$id'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: SetupText.rowSub.copyWith(
-                                  color: SetupPalette.amber,
-                                ),
+                                style: SetupText.rowSub(
+                                  context,
+                                ).copyWith(color: context.setupPalette.amber),
                               ),
                             ],
                           ],
@@ -190,11 +190,11 @@ class _Row extends StatelessWidget {
                 onChanged: onEnabled,
               ),
               const SizedBox(width: 18),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -212,11 +212,8 @@ class _Level extends StatelessWidget {
   final MidiControlEvent? reading;
   final bool continuous;
 
-  static const TextStyle _note = TextStyle(
-    fontSize: 18,
-    color: SetupPalette.dim,
-    height: 1.2,
-  );
+  static TextStyle _note(BuildContext context) =>
+      TextStyle(fontSize: 18, color: context.setupPalette.dim, height: 1.2);
 
   @override
   Widget build(BuildContext context) {
@@ -232,12 +229,12 @@ class _Level extends StatelessWidget {
             l10n.setupMidiNoMessage,
             textAlign: TextAlign.right,
             maxLines: 1,
-            style: _note,
+            style: _note(context),
           ),
           final reading when continuous => Container(
             height: 10,
             decoration: BoxDecoration(
-              color: SetupPalette.rule,
+              color: context.setupPalette.rule,
               borderRadius: BorderRadius.circular(5),
             ),
             clipBehavior: Clip.antiAlias,
@@ -245,7 +242,7 @@ class _Level extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: (reading.value / reading.maximum).clamp(0.0, 1.0),
               heightFactor: 1,
-              child: const ColoredBox(color: SetupPalette.green),
+              child: ColoredBox(color: context.setupPalette.green),
             ),
           ),
           _ => Row(
@@ -256,15 +253,15 @@ class _Level extends StatelessWidget {
                   l10n.setupMidiLastPress,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _note,
+                  style: _note(context),
                 ),
               ),
               const SizedBox(width: 10),
               Container(
                 width: 14,
                 height: 14,
-                decoration: const BoxDecoration(
-                  color: SetupPalette.green,
+                decoration: BoxDecoration(
+                  color: context.setupPalette.green,
                   shape: BoxShape.circle,
                 ),
               ),

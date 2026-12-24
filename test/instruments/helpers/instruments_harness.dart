@@ -17,6 +17,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../helpers/standard_palettes.dart';
 import '../../helpers/text_fit.dart';
 import 'instruments_rig.dart';
 
@@ -114,6 +115,7 @@ Future<void> pumpInstruments(
               fontFamily: SurfaceTheme.displayFont,
               fontFamilyFallback: SurfaceTheme.fontFallback,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,

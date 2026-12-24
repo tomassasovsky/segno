@@ -31,7 +31,7 @@ Future<void> showModulateSheet(
     PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: true,
-      barrierColor: StagePalette.popupScrim,
+      barrierColor: context.stagePalette.popupScrim,
       barrierLabel: context.l10n.deviceEditorDone,
       transitionDuration: const Duration(milliseconds: 160),
       reverseTransitionDuration: const Duration(milliseconds: 120),
@@ -107,13 +107,16 @@ class ModulateSheet extends StatelessWidget {
             width: 720,
             padding: const EdgeInsets.fromLTRB(32, 26, 32, 22),
             decoration: BoxDecoration(
-              color: StagePalette.popup,
+              color: context.stagePalette.popup,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: StagePalette.popupEdge, width: 2),
-              boxShadow: const [
+              border: Border.all(
+                color: context.stagePalette.popupEdge,
+                width: 2,
+              ),
+              boxShadow: [
                 BoxShadow(
-                  color: StagePalette.popupShadow,
-                  offset: Offset(0, 30),
+                  color: context.stagePalette.popupShadow,
+                  offset: const Offset(0, 30),
                   blurRadius: 80,
                 ),
               ],
@@ -151,7 +154,7 @@ class ModulateSheet extends StatelessWidget {
                               l10n.deviceEditorModulateCount(moving),
                               key: const Key('editor_modulate_count'),
                               size: 22,
-                              color: StagePalette.muted,
+                              color: context.stagePalette.muted,
                             ),
                           ],
                         ),
@@ -165,8 +168,8 @@ class ModulateSheet extends StatelessWidget {
                             TweenAnimationBuilder<Color?>(
                               tween: ColorTween(
                                 end: pressed
-                                    ? StagePalette.ink
-                                    : StagePalette.muted,
+                                    ? context.stagePalette.ink
+                                    : context.stagePalette.muted,
                               ),
                               duration: boardPressEase(pressed),
                               curve: Curves.easeOut,
@@ -174,7 +177,7 @@ class ModulateSheet extends StatelessWidget {
                                 l10n.deviceEditorDone,
                                 size: 24,
                                 weight: FontWeight.w700,
-                                color: color!,
+                                color: color,
                               ),
                             ),
                       ),
@@ -379,9 +382,12 @@ class _SourceRowState extends State<_SourceRow> {
             },
             child: Container(
               height: _SourceRow.height,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: StagePalette.drawRule, width: 2),
+                  bottom: BorderSide(
+                    color: context.stagePalette.drawRule,
+                    width: 2,
+                  ),
                 ),
               ),
               child: Row(
@@ -393,13 +399,20 @@ class _SourceRowState extends State<_SourceRow> {
                       name,
                       size: 24,
                       weight: FontWeight.w700,
-                      color: value == 0 ? StagePalette.muted : StagePalette.ink,
+                      color: value == 0
+                          ? context.stagePalette.muted
+                          : context.stagePalette.ink,
                     ),
                   ),
                   Expanded(
                     child: SizedBox(
                       height: 20,
-                      child: CustomPaint(painter: _AmountPainter(share)),
+                      child: CustomPaint(
+                        painter: _AmountPainter(
+                          share,
+                          stagePalette: context.stagePalette,
+                        ),
+                      ),
                     ),
                   ),
                   SizedBox(
@@ -411,10 +424,10 @@ class _SourceRowState extends State<_SourceRow> {
                       tabular: true,
                       align: TextAlign.end,
                       color: focused
-                          ? StagePalette.accent
+                          ? context.stagePalette.accent
                           : value == 0
-                          ? StagePalette.keyLabel
-                          : StagePalette.ink,
+                          ? context.stagePalette.faintText
+                          : context.stagePalette.ink,
                     ),
                   ),
                 ],
@@ -430,7 +443,9 @@ class _SourceRowState extends State<_SourceRow> {
 /// An amount's 12 px bar, filled from its middle by [share] (-1..1), with
 /// the middle marked past its edges.
 class _AmountPainter extends CustomPainter {
-  const new(this.share);
+  const new(this.share, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double share;
 
@@ -444,7 +459,7 @@ class _AmountPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRRect(RRect.fromRectAndRadius(bar, const Radius.circular(6)))
-      ..drawRect(bar, Paint()..color = StagePalette.tag);
+      ..drawRect(bar, Paint()..color = stagePalette.tag);
     final middle = bar.center.dx;
     final at = middle + share * bar.width / 2;
     if (share != 0) {
@@ -455,7 +470,7 @@ class _AmountPainter extends CustomPainter {
           at < middle ? middle : at,
           bar.bottom,
         ),
-        Paint()..color = StagePalette.accent,
+        Paint()..color = stagePalette.accent,
       );
     }
     canvas
@@ -466,10 +481,11 @@ class _AmountPainter extends CustomPainter {
           width: 2,
           height: 20,
         ),
-        Paint()..color = StagePalette.edgePressed,
+        Paint()..color = stagePalette.edgePressed,
       );
   }
 
   @override
-  bool shouldRepaint(_AmountPainter old) => old.share != share;
+  bool shouldRepaint(_AmountPainter old) =>
+      old.share != share || old.stagePalette != stagePalette;
 }

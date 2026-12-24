@@ -439,28 +439,54 @@ void main() {
               )
               .style
               ?.color,
-          ReadoutPalette.modeTool,
+          ReadoutPalette.standard.modeTool,
         );
         expect(
           tester.widget<Text>(find.text('FADE MODE')).style?.color,
-          ReadoutPalette.modeTool,
+          ReadoutPalette.standard.modeTool,
         );
       });
 
       test('each mode tone has its chip colour, Tracks ink', () {
-        expect(readoutModeColour(ReadoutModeTone.tracks), StagePalette.ink);
-        expect(readoutModeColour(ReadoutModeTone.fx), ReadoutPalette.modeFx);
         expect(
-          readoutModeColour(ReadoutModeTone.custom),
-          ReadoutPalette.modeCustom,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.tracks,
+          ),
+          StagePalette.standard.ink,
         );
         expect(
-          readoutModeColour(ReadoutModeTone.mixer),
-          ReadoutPalette.modeMixer,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.fx,
+          ),
+          ReadoutPalette.standard.modeFx,
         );
         expect(
-          readoutModeColour(ReadoutModeTone.tool),
-          ReadoutPalette.modeTool,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.custom,
+          ),
+          ReadoutPalette.standard.modeCustom,
+        );
+        expect(
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.mixer,
+          ),
+          ReadoutPalette.standard.modeMixer,
+        );
+        expect(
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.tool,
+          ),
+          ReadoutPalette.standard.modeTool,
         );
       });
 
@@ -550,7 +576,7 @@ void main() {
         tester
             .widgetList<ColoredBox>(find.byType(ColoredBox))
             .map((box) => box.color),
-        contains(ReadoutPalette.ground),
+        contains(ReadoutPalette.standard.ground),
       );
     });
   });

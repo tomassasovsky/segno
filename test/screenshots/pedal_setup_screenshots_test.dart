@@ -26,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -56,6 +57,7 @@ void main() {
   setUp(() {
     looper = _MockLooperRepository();
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.fxReplayConfirmed).thenAnswer(
       (_) => const Stream<({int mixGeneration, int sessionRevision})>.empty(),
     );
@@ -169,6 +171,7 @@ void main() {
         theme: ThemeData(
           fontFamily: SurfaceTheme.displayFont,
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

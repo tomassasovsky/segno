@@ -222,7 +222,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                       onTap: _close,
                       child: FadeTransition(
                         opacity: _eased,
-                        child: const ColoredBox(color: StagePalette.scrim),
+                        child: ColoredBox(color: context.stagePalette.scrim),
                       ),
                     ),
                   ),
@@ -303,19 +303,19 @@ class StagePanelSheet extends StatelessWidget {
       // The board's 28 inside the 2 px edge.
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: StagePalette.edge, width: 2),
-        boxShadow: const [
+        border: Border.all(color: context.stagePalette.edge, width: 2),
+        boxShadow: [
           BoxShadow(
-            color: StagePalette.shadow,
-            offset: Offset(0, 24),
+            color: context.stagePalette.shadow,
+            offset: const Offset(0, 24),
             blurRadius: 60,
           ),
         ],
       ),
       child: DefaultTextStyle.merge(
-        style: const TextStyle(color: StagePalette.ink),
+        style: TextStyle(color: context.stagePalette.ink),
         child: child,
       ),
     ),
@@ -396,7 +396,10 @@ class _StagePanelTapState extends State<StagePanelTap> {
               foregroundDecoration: _focused
                   ? BoxDecoration(
                       borderRadius: BorderRadius.circular(widget.radius),
-                      border: Border.all(color: StagePalette.ink, width: 2),
+                      border: Border.all(
+                        color: context.stagePalette.ink,
+                        width: 2,
+                      ),
                     )
                   : null,
               child: StagePressed(
@@ -505,7 +508,9 @@ class StagePanelButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = strong ? StagePanelPalette.onInk : StagePalette.ink;
+    final ink = strong
+        ? context.stagePanelPalette.onInk
+        : context.stagePalette.ink;
     return StagePanelTap(
       onTap: onTap,
       radius: 14,
@@ -520,7 +525,9 @@ class StagePanelButton extends StatelessWidget {
               ? const EdgeInsets.symmetric(horizontal: 26)
               : null,
           decoration: BoxDecoration(
-            color: strong ? StagePalette.ink : StagePanelPalette.button,
+            color: strong
+                ? context.stagePalette.ink
+                : context.stagePanelPalette.button,
             borderRadius: BorderRadius.circular(14),
           ),
           child: AppText(
@@ -551,8 +558,8 @@ class StagePanelLabel extends StatelessWidget {
   Widget build(BuildContext context) => AppText(
     text.toUpperCase(),
     maxLines: 1,
-    style: const TextStyle(
-      color: StagePanelPalette.faint,
+    style: TextStyle(
+      color: context.stagePanelPalette.faint,
       fontSize: 18,
       fontWeight: FontWeight.w700,
       letterSpacing: 1.4,
@@ -599,7 +606,7 @@ class StagePanelChoices<T> extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: StagePanelPalette.choices,
+        color: context.stagePanelPalette.choices,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -621,8 +628,8 @@ class StagePanelChoices<T> extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: value == selected
-                        ? StagePalette.ink
-                        : StagePanelPalette.choices,
+                        ? context.stagePalette.ink
+                        : context.stagePanelPalette.choices,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: AppText(
@@ -631,8 +638,8 @@ class StagePanelChoices<T> extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: value == selected
-                          ? StagePanelPalette.onInk
-                          : StagePalette.muted,
+                          ? context.stagePanelPalette.onInk
+                          : context.stagePalette.muted,
                       fontSize: 22,
                       fontWeight: value == selected
                           ? FontWeight.w700
@@ -697,8 +704,8 @@ class StagePanelSection extends StatelessWidget {
                           note,
                           key: noteKey,
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: StagePalette.muted,
+                          style: TextStyle(
+                            color: context.stagePalette.muted,
                             fontSize: 18,
                             height: 1.2,
                           ),
@@ -827,11 +834,11 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
                     AppText(
                       readout,
                       maxLines: 1,
-                      style: const TextStyle(
-                        color: StagePalette.ink,
+                      style: TextStyle(
+                        color: context.stagePalette.ink,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         height: 1.2,
                       ),
                     ),
@@ -885,6 +892,8 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
                               painter: _SliderPainter(
                                 value: value,
                                 focused: _focused,
+                                stagePanelPalette: context.stagePanelPalette,
+                                stagePalette: context.stagePalette,
                               ),
                             ),
                           ),
@@ -911,7 +920,16 @@ class _StepIntent extends Intent {
 /// The track, its fill and the knob, as the boards draw them: the knob's
 /// centre on the fill's end, its edges inside the track's ends.
 class _SliderPainter extends CustomPainter {
-  const new({required this.value, required this.focused});
+  const new({
+    required this.value,
+    required this.focused,
+    required this.stagePanelPalette,
+    required this.stagePalette,
+  });
+
+  final StagePanelPalette stagePanelPalette;
+
+  final StagePalette stagePalette;
 
   final double value;
   final bool focused;
@@ -928,7 +946,7 @@ class _SliderPainter extends CustomPainter {
       top + track,
       const Radius.circular(track / 2),
     );
-    canvas.drawRRect(bar, Paint()..color = StagePanelPalette.button);
+    canvas.drawRRect(bar, Paint()..color = stagePanelPalette.button);
     final centre = knob / 2 + value * (size.width - knob);
     canvas
       ..drawRRect(
@@ -939,26 +957,26 @@ class _SliderPainter extends CustomPainter {
           top + track,
           const Radius.circular(track / 2),
         ),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       )
       ..drawCircle(
         Offset(centre, size.height / 2 + 2),
         knob / 2,
         Paint()
-          ..color = StagePanelPalette.knobShadow
+          ..color = stagePanelPalette.knobShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       )
       ..drawCircle(
         Offset(centre, size.height / 2),
         knob / 2,
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       );
     if (focused) {
       canvas.drawCircle(
         Offset(centre, size.height / 2),
         knob / 2 + 4,
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -967,7 +985,10 @@ class _SliderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SliderPainter old) =>
-      old.value != value || old.focused != focused;
+      old.value != value ||
+      old.focused != focused ||
+      old.stagePanelPalette != stagePanelPalette ||
+      old.stagePalette != stagePalette;
 }
 
 /// One control whose contents change (`REC` to `SAVING`, a pill coming

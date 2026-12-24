@@ -207,10 +207,10 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: StagePalette.detail,
+                    color: context.stagePalette.detail,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: StagePalette.detailEdge,
+                      color: context.stagePalette.detailEdge,
                       width: 2,
                     ),
                   ),
@@ -224,7 +224,10 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
                         child: CustomPaint(
                           key: const Key('editor_wave_shape'),
                           size: Size.infinite,
-                          painter: _WavePainter(levels),
+                          painter: _WavePainter(
+                            levels,
+                            stagePalette: context.stagePalette,
+                          ),
                         ),
                       ),
                     ],
@@ -239,7 +242,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
                     BoardText(
                       l10n.deviceEditorOscillator,
                       size: 22,
-                      color: StagePalette.muted,
+                      color: context.stagePalette.muted,
                     ),
                     for (final (i, name) in _names.indexed)
                       Expanded(
@@ -262,10 +265,12 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
             curve: Curves.easeOut,
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
             decoration: BoxDecoration(
-              color: StagePalette.detail,
+              color: context.stagePalette.detail,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: focused ? StagePalette.accent : StagePalette.detailEdge,
+                color: focused
+                    ? context.stagePalette.accent
+                    : context.stagePalette.detailEdge,
                 width: 2,
               ),
             ),
@@ -275,7 +280,9 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
               children: [
                 EditorCaption(
                   l10n.deviceEditorHarmonicsCaption,
-                  color: focused ? StagePalette.accent : StagePalette.keyLabel,
+                  color: focused
+                      ? context.stagePalette.accent
+                      : context.stagePalette.faintText,
                 ),
                 Expanded(
                   child: Stack(
@@ -404,9 +411,9 @@ class _NotPlayed extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(24),
     decoration: BoxDecoration(
-      color: StagePalette.sheet,
+      color: context.stagePalette.sheet,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: StagePalette.edge, width: 2),
+      border: Border.all(color: context.stagePalette.edge, width: 2),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -433,7 +440,9 @@ class _NotPlayed extends StatelessWidget {
 /// One cycle of the wave the harmonics make, each a sine at its level,
 /// scaled to fill the box, on a centre rule.
 class _WavePainter extends CustomPainter {
-  const new(this.levels);
+  const new(this.levels, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final List<double> levels;
 
@@ -444,7 +453,7 @@ class _WavePainter extends CustomPainter {
       Offset(0, mid),
       Offset(size.width, mid),
       Paint()
-        ..color = StagePalette.drawRule
+        ..color = stagePalette.drawRule
         ..strokeWidth = 2,
     );
     const steps = 360;
@@ -466,7 +475,7 @@ class _WavePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = StagePalette.ink
+        ..color = stagePalette.ink
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
         ..strokeJoin = StrokeJoin.round,
@@ -474,7 +483,8 @@ class _WavePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WavePainter old) => !listEquals(old.levels, levels);
+  bool shouldRepaint(_WavePainter old) =>
+      !listEquals(old.levels, levels) || old.stagePalette != stagePalette;
 }
 
 /// The bars, numbered under them. A finger sets the level of every bar it
@@ -662,6 +672,7 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
                   levels: widget.levels,
                   selected: selected,
                   focused: widget.focused,
+                  stagePalette: context.stagePalette,
                 ),
               ),
             ),
@@ -680,7 +691,10 @@ class _BarsPainter extends CustomPainter {
     required this.levels,
     required this.selected,
     required this.focused,
+    required this.stagePalette,
   });
+
+  final StagePalette stagePalette;
 
   final List<double> levels;
   final int selected;
@@ -713,7 +727,7 @@ class _BarsPainter extends CustomPainter {
           topRight: const Radius.circular(3),
         ),
         Paint()
-          ..color = on && focused ? StagePalette.accent : StagePalette.barIdle,
+          ..color = on && focused ? stagePalette.accent : stagePalette.barIdle,
       );
       if (on && focused) {
         final knob = Offset(bar.center.dx, bar.top);
@@ -721,17 +735,17 @@ class _BarsPainter extends CustomPainter {
         canvas
           ..save()
           ..clipRect(Rect.fromLTRB(0, 0, size.width, knob.dy))
-          ..drawCircle(knob, radius, Paint()..color = StagePalette.tag)
+          ..drawCircle(knob, radius, Paint()..color = stagePalette.tag)
           ..restore()
           ..save()
           ..clipRect(Rect.fromLTRB(0, knob.dy, size.width, size.height))
-          ..drawCircle(knob, radius, Paint()..color = StagePalette.sliderFill)
+          ..drawCircle(knob, radius, Paint()..color = stagePalette.sliderFill)
           ..restore()
           ..drawCircle(
             knob,
             radius,
             Paint()
-              ..color = StagePalette.ink
+              ..color = stagePalette.ink
               ..style = PaintingStyle.stroke
               ..strokeWidth = 3,
           );
@@ -744,7 +758,7 @@ class _BarsPainter extends CustomPainter {
               fontFamily: SurfaceTheme.displayFont,
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: on && focused ? StagePalette.accent : StagePalette.muted,
+              color: on && focused ? stagePalette.accent : stagePalette.muted,
             ),
           ),
           textDirection: TextDirection.ltr,

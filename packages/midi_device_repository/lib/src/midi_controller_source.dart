@@ -57,6 +57,10 @@ class MidiControllerSource implements ControllerSource {
     return result;
   }
 
+  /// Whether the open capture still receives from its device. False after a
+  /// replug, although the device is listed again.
+  bool get isConnected => _session != null && _client.isConnected;
+
   /// Invalidates queued input before closing native capture. The client's
   /// close also drops callbacks already queued for Dart delivery.
   int close() {

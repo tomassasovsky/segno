@@ -37,7 +37,7 @@ Future<T?> showSystemSheet<T>(
   bool useRootNavigator = true,
   bool overStage = false,
   bool underBand = false,
-  Color scrim = SystemPalette.scrim,
+  Color? scrim,
 }) {
   return Navigator.of(context, rootNavigator: useRootNavigator).push(
     SystemSheetRoute<T>(
@@ -61,7 +61,7 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
     required this.label,
     this.overStage = false,
     this.underBand = false,
-    this.scrim = SystemPalette.scrim,
+    this.scrim,
     super.settings,
   });
 
@@ -81,7 +81,7 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
   final bool underBand;
 
   /// What dims the screen under the band.
-  final Color scrim;
+  final Color? scrim;
 
   @override
   Color? get barrierColor => null;
@@ -129,7 +129,7 @@ class SystemSheetLayer extends StatefulWidget {
     required this.child,
     this.overStage = false,
     this.underBand = false,
-    this.scrim = SystemPalette.scrim,
+    this.scrim,
     super.key,
   });
 
@@ -142,7 +142,7 @@ class SystemSheetLayer extends StatefulWidget {
   final bool underBand;
 
   /// What dims the screen under the band.
-  final Color scrim;
+  final Color? scrim;
 
   /// 0 closed, 1 open.
   final Animation<double> animation;
@@ -212,7 +212,9 @@ class _SystemSheetLayerState extends State<SystemSheetLayer> {
               child: IgnorePointer(
                 child: FadeTransition(
                   opacity: eased,
-                  child: ColoredBox(color: widget.scrim),
+                  child: ColoredBox(
+                    color: widget.scrim ?? context.systemPalette.scrim,
+                  ),
                 ),
               ),
             ),
@@ -282,13 +284,13 @@ class SystemSheet extends StatelessWidget {
           width: width,
           padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
           decoration: BoxDecoration(
-            color: SystemPalette.sheet,
+            color: context.systemPalette.sheet,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: SystemPalette.line, width: 2),
-            boxShadow: const [
+            border: Border.all(color: context.systemPalette.line, width: 2),
+            boxShadow: [
               BoxShadow(
-                color: SystemPalette.shadow,
-                offset: Offset(0, 30),
+                color: context.systemPalette.shadow,
+                offset: const Offset(0, 30),
                 blurRadius: 80,
               ),
             ],
@@ -299,8 +301,8 @@ class SystemSheet extends StatelessWidget {
             children: [
               AppText(
                 title,
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 44,
                   height: 1.1,
                   fontWeight: FontWeight.w700,
@@ -360,15 +362,15 @@ class SystemButton extends StatelessWidget {
     final enabled = onPressed != null;
     final filled = primary || destructive;
     final fill = primary
-        ? StagePalette.ink
+        ? context.stagePalette.ink
         : destructive
-        ? SystemPalette.destructive
+        ? context.systemPalette.destructive
         : null;
     final ink = primary
-        ? SystemPalette.ground
+        ? context.systemPalette.ground
         : destructive
-        ? SystemPalette.onDestructive
-        : SystemPalette.buttonInk;
+        ? context.systemPalette.onDestructive
+        : context.systemPalette.buttonInk;
     final button = Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: padding),
@@ -376,7 +378,9 @@ class SystemButton extends StatelessWidget {
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.circular(14),
-        border: filled ? null : Border.all(color: SystemPalette.line, width: 2),
+        border: filled
+            ? null
+            : Border.all(color: context.systemPalette.line, width: 2),
       ),
       child: AppText(
         label,
@@ -429,11 +433,8 @@ class SystemMorphButton extends StatelessWidget {
   final Key? labelKey;
 
   /// The dim fill: the ink at the disabled buttons' 45 % over a sheet.
-  static final Color dimFill = Color.lerp(
-    SystemPalette.sheet,
-    StagePalette.ink,
-    0.45,
-  )!;
+  static Color dimFill(BuildContext context) =>
+      Color.lerp(context.systemPalette.sheet, context.stagePalette.ink, 0.45)!;
 
   @override
   Widget build(BuildContext context) {
@@ -441,7 +442,9 @@ class SystemMorphButton extends StatelessWidget {
     final enabled = onPressed != null;
     final style = DefaultTextStyle.of(context).style.merge(
       TextStyle(
-        color: enabled ? SystemPalette.ground : SystemPalette.sheet,
+        color: enabled
+            ? context.systemPalette.ground
+            : context.systemPalette.sheet,
         fontSize: 24,
         height: 1.2,
         fontWeight: FontWeight.w800,
@@ -497,7 +500,7 @@ class SystemMorphButton extends StatelessWidget {
         height: 64,
         padding: const EdgeInsets.symmetric(horizontal: 28),
         decoration: BoxDecoration(
-          color: enabled ? StagePalette.ink : dimFill,
+          color: enabled ? context.stagePalette.ink : dimFill(context),
           borderRadius: BorderRadius.circular(14),
         ),
         child: AnimatedDefaultTextStyle(

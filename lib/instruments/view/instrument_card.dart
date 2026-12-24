@@ -65,7 +65,7 @@ class SoundBlock extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 6,
               children: [
-                BoardText(from, size: 20, color: StagePalette.muted),
+                BoardText(from, size: 20, color: context.stagePalette.muted),
                 BoardText(
                   instrument.name,
                   key: const Key('instruments_card_name'),
@@ -107,9 +107,9 @@ class SoundBlock extends StatelessWidget {
                 ),
               ],
             ),
-            const ColoredBox(
-              color: StagePalette.bandRule,
-              child: SizedBox(height: 2),
+            ColoredBox(
+              color: context.stagePalette.bandRule,
+              child: const SizedBox(height: 2),
             ),
             if (sound != null)
               for (var i = 0; i < parameters.length && i < values.length; i++)
@@ -170,11 +170,13 @@ class _RemoveButton extends StatelessWidget {
       radius: 8,
       onTap: () => unawaited(_remove(context)),
       builder: (context, pressed) => TweenAnimationBuilder<Color?>(
-        tween: ColorTween(end: pressed ? StagePalette.ink : StagePalette.muted),
+        tween: ColorTween(
+          end: pressed ? context.stagePalette.ink : context.stagePalette.muted,
+        ),
         duration: boardPressEase(pressed),
         curve: Curves.easeOut,
         builder: (context, color, _) =>
-            BoardText(label, size: 20, weight: FontWeight.w700, color: color!),
+            BoardText(label, size: 20, weight: FontWeight.w700, color: color),
       ),
     );
   }
@@ -264,7 +266,9 @@ class _FeedbackLine extends StatelessWidget {
           height: 12,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: sounding ? StagePalette.live : StagePalette.edge,
+            color: sounding
+                ? context.stagePalette.live
+                : context.stagePalette.edge,
           ),
         ),
         Flexible(
@@ -272,7 +276,7 @@ class _FeedbackLine extends StatelessWidget {
             text,
             key: const Key('instruments_activity'),
             size: 21,
-            color: StagePalette.muted,
+            color: context.stagePalette.muted,
             maxLines: 2,
           ),
         ),
@@ -332,11 +336,13 @@ class _QuietAction extends StatelessWidget {
     radius: 8,
     onTap: onTap,
     builder: (context, pressed) => TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: pressed ? StagePalette.muted : StagePalette.ink),
+      tween: ColorTween(
+        end: pressed ? context.stagePalette.muted : context.stagePalette.ink,
+      ),
       duration: boardPressEase(pressed),
       curve: Curves.easeOut,
       builder: (context, color, _) =>
-          BoardText(label, size: 21, weight: FontWeight.w700, color: color!),
+          BoardText(label, size: 21, weight: FontWeight.w700, color: color),
     ),
   );
 }

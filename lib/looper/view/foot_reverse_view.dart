@@ -115,7 +115,9 @@ class _Direction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final colour = reversed ? StagePalette.ink : StagePalette.segmentGrey;
+    final colour = reversed
+        ? context.stagePalette.ink
+        : context.stagePalette.segmentGrey;
     return Center(
       child: AnimatedSwitcher(
         duration: footSwapDuration,
@@ -146,10 +148,10 @@ class _Direction extends StatelessWidget {
             AppText(
               note,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
                 height: 1.35,
-                color: StagePalette.dim,
+                color: context.stagePalette.dim,
               ),
             ),
           ],

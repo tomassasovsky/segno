@@ -52,6 +52,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
@@ -142,6 +143,7 @@ void main() {
       ),
     );
     when(() => looper.sessionRevision).thenReturn(1);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(0);
     when(() => looper.mixSettingsSettled).thenReturn(true);
     when(() => looper.mixRecoveryRequired).thenReturn(false);
@@ -402,6 +404,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,

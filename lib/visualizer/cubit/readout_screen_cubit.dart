@@ -11,6 +11,7 @@ class ReadoutScreenState extends Equatable {
   const new({
     required this.frame,
     this.visible = false,
+    this.highContrast = false,
     this.readout = const PerformanceReadout(),
     this.calibration,
     this.calibrationArea,
@@ -21,6 +22,10 @@ class ReadoutScreenState extends Equatable {
   /// Whether the main screen wants the readout drawn. False until it says
   /// so, so a disabled readout preference never flashes it at boot.
   final bool visible;
+
+  /// Whether the high-contrast colours are on (Setup › Appearance ›
+  /// Contrast), whether or not the readout is drawn.
+  final bool highContrast;
 
   /// The latest waveform frame.
   final WaveformFrame frame;
@@ -49,6 +54,7 @@ class ReadoutScreenState extends Equatable {
   /// A copy with the given fields replaced.
   ReadoutScreenState copyWith({
     bool? visible,
+    bool? highContrast,
     WaveformFrame? frame,
     PerformanceReadout? readout,
     ReadoutCalibration? Function()? calibration,
@@ -57,6 +63,7 @@ class ReadoutScreenState extends Equatable {
     bool? footModeChanged,
   }) => ReadoutScreenState(
     visible: visible ?? this.visible,
+    highContrast: highContrast ?? this.highContrast,
     frame: frame ?? this.frame,
     readout: readout ?? this.readout,
     calibration: calibration == null ? this.calibration : calibration(),
@@ -70,6 +77,7 @@ class ReadoutScreenState extends Equatable {
   @override
   List<Object?> get props => [
     visible,
+    highContrast,
     frame,
     readout,
     calibration,
@@ -90,6 +98,7 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
       super(
         ReadoutScreenState(
           visible: repository.visible,
+          highContrast: repository.highContrast,
           frame: repository.frame,
           readout: repository.readout,
           calibration: repository.calibration,
@@ -99,6 +108,9 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
       ) {
     _subscriptions.addAll([
       repository.visibility.listen((v) => emit(state.copyWith(visible: v))),
+      repository.highContrasts.listen(
+        (on) => emit(state.copyWith(highContrast: on)),
+      ),
       repository.frames.listen((f) => emit(state.copyWith(frame: f))),
       repository.readouts.listen(_onReadout),
       repository.calibrations.listen(

@@ -15,7 +15,6 @@ enum BoardKeysLook {
     radius: 6,
     blackRadius: 4,
     blackDepth: 92 / 150,
-    black: StagePalette.tile,
     labelSize: 16,
     labelBottom: 14,
   ),
@@ -27,7 +26,6 @@ enum BoardKeysLook {
     radius: 10,
     blackRadius: 8,
     blackDepth: 0.6,
-    black: StagePalette.pageKeyBlack,
     labelSize: 18,
     labelBottom: 18,
   ),
@@ -39,10 +37,8 @@ enum BoardKeysLook {
     radius: 8,
     blackRadius: 6,
     blackDepth: 0.6,
-    black: StagePalette.pageKeyBlack,
     labelSize: 18,
     labelBottom: 16,
-    label: StagePalette.keyLabelDark,
   );
 
   new({
@@ -51,10 +47,8 @@ enum BoardKeysLook {
     required this.radius,
     required this.blackRadius,
     required this.blackDepth,
-    required this.black,
     required this.labelSize,
     required this.labelBottom,
-    this.label = StagePalette.keyLabel,
   });
 
   /// How many white keys show.
@@ -73,7 +67,8 @@ enum BoardKeysLook {
   final double blackDepth;
 
   /// A black key's fill.
-  final Color black;
+  Color black(StagePalette stagePalette) =>
+      this == block ? stagePalette.tile : stagePalette.pageKeyBlack;
 
   /// The C labels' size.
   final double labelSize;
@@ -82,7 +77,8 @@ enum BoardKeysLook {
   final double labelBottom;
 
   /// The C labels' colour.
-  final Color label;
+  Color label(StagePalette stagePalette) =>
+      this == sheet ? stagePalette.keyLabelDark : stagePalette.keyLabel;
 }
 
 /// Whether [note] is a black key.
@@ -194,14 +190,17 @@ class _Key extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: lit
-                ? StagePalette.accent
+                ? context.stagePalette.accent
                 : black
-                ? look.black
-                : StagePalette.keyWhite,
+                ? look.black(context.stagePalette)
+                : context.stagePalette.keyWhite,
             // A lit black key keeps a dark edge, so it stands apart from the
             // lit white keys under it.
             border: lit && black
-                ? Border.all(color: look.black, width: look.gap)
+                ? Border.all(
+                    color: look.black(context.stagePalette),
+                    width: look.gap,
+                  )
                 : null,
             borderRadius: BorderRadius.circular(
               black ? look.blackRadius : look.radius,
@@ -218,7 +217,7 @@ class _Key extends StatelessWidget {
                       noteName(note),
                       size: look.labelSize,
                       weight: FontWeight.w700,
-                      color: look.label,
+                      color: look.label(context.stagePalette),
                       height: 1,
                     ),
                   ),
@@ -301,14 +300,16 @@ class _Pad extends StatelessWidget {
         alignment: Alignment.bottomLeft,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: lit ? StagePalette.accent : StagePalette.keyWhite,
+          color: lit
+              ? context.stagePalette.accent
+              : context.stagePalette.keyWhite,
           borderRadius: BorderRadius.circular(6),
         ),
         child: BoardText(
           noteName(note),
           size: 16,
           weight: FontWeight.w700,
-          color: StagePalette.keyLabel,
+          color: context.stagePalette.keyLabel,
         ),
       ),
     ),

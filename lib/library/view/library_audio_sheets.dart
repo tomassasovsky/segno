@@ -28,7 +28,7 @@ Future<void> askLibraryExport(
       final kind = await Navigator.of(context).push(
         LibrarySheetRoute<LibraryAudioExportKind>(
           barrierLabel: l10n.cancel,
-          scrim: LibraryPalette.audioScrim,
+          scrim: context.libraryPalette.audioScrim,
           centre: (112 + 1080) / 2,
           builder: (_) => LibraryCopySheet(
             drive: libraryDriveName(l10n, drive),
@@ -99,13 +99,13 @@ class LibraryAudioSheet extends StatelessWidget {
       width: 1100,
       padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
       decoration: BoxDecoration(
-        color: LibraryPalette.sheet,
+        color: context.libraryPalette.sheet,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: StagePalette.edge, width: 2),
-        boxShadow: const [
+        border: Border.all(color: context.stagePalette.edge, width: 2),
+        boxShadow: [
           BoxShadow(
-            color: LibraryPalette.audioShadow,
-            offset: Offset(0, 30),
+            color: context.libraryPalette.audioShadow,
+            offset: const Offset(0, 30),
             blurRadius: 80,
           ),
         ],
@@ -117,8 +117,8 @@ class LibraryAudioSheet extends StatelessWidget {
         children: [
           AppText(
             title,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 44,
               fontWeight: FontWeight.w700,
               height: 1.1,
@@ -253,10 +253,14 @@ class LibraryCopyOption extends StatelessWidget {
             // words stay where they are.
             padding: EdgeInsets.symmetric(horizontal: selected ? 28 : 29),
             decoration: BoxDecoration(
-              color: selected ? StagePalette.toast : StagePalette.sheet,
+              color: selected
+                  ? context.stagePalette.toast
+                  : context.stagePalette.sheet,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected ? StagePalette.ink : StagePalette.edge,
+                color: selected
+                    ? context.stagePalette.ink
+                    : context.stagePalette.edge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -270,8 +274,8 @@ class LibraryCopyOption extends StatelessWidget {
                     children: [
                       AppText(
                         title,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
                           height: 1.2,
@@ -279,8 +283,8 @@ class LibraryCopyOption extends StatelessWidget {
                       ),
                       AppText(
                         body,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontSize: 22,
                           height: 1.2,
                         ),
@@ -313,13 +317,13 @@ class LibraryTickDisc extends StatelessWidget {
     width: 36,
     height: 36,
     alignment: Alignment.center,
-    decoration: const BoxDecoration(
-      color: StagePalette.ink,
+    decoration: BoxDecoration(
+      color: context.stagePalette.ink,
       shape: BoxShape.circle,
     ),
-    child: const LibraryGlyphView(
+    child: LibraryGlyphView(
       glyph: LibraryGlyph.tick,
-      color: StagePalette.band,
+      color: context.stagePalette.band,
       size: 20,
       stroke: 3,
     ),

@@ -113,7 +113,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     ? l10n.pedalSetupLoadFailed
                     : l10n.pedalSetupLoading,
                 key: const Key('pedal_setup_loading'),
-                style: SetupText.help.copyWith(fontSize: 26),
+                style: SetupText.help(context).copyWith(fontSize: 26),
               ),
             ),
           );
@@ -149,12 +149,12 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
           final warning? => _SetupMessage(
             warning,
             key: Key(warningKey!),
-            color: SetupPalette.amber,
+            color: context.setupPalette.amber,
           ),
           _ when _saved && !dirty && !pending => _SetupMessage(
             l10n.pedalSetupSaved,
             key: const Key('pedal_setup_saved'),
-            color: SetupPalette.muted,
+            color: context.setupPalette.muted,
           ),
           _ => null,
         };
@@ -573,7 +573,7 @@ class _SetupMessage extends StatelessWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.right,
-      style: SetupText.help.copyWith(color: color),
+      style: SetupText.help(context).copyWith(color: color),
     ),
   );
 }

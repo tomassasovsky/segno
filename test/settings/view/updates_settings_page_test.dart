@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show LooperState;
+import 'package:looper_repository/looper_repository.dart'
+    show LooperState, Track, TrackState;
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
@@ -30,6 +34,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
 
+class _MockBackingCubit extends MockCubit<BackingCubitState>
+    implements BackingCubit;
+
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 /// What the console knows about itself once `UpdateCubit.load` has run.
@@ -48,14 +55,18 @@ final _offer = UpdateManifest(
 void main() {
   late _MockUpdateCubit update;
   late _MockPowerCubit power;
+  late _MockLooperBloc looper;
   late StreamController<UpdateState> states;
+  late StreamController<LooperState> looperStates;
 
   setUpAll(() => registerFallbackValue(const PowerSnapshot()));
 
   setUp(() {
     update = _MockUpdateCubit();
     power = _MockPowerCubit();
+    looper = _MockLooperBloc();
     states = StreamController<UpdateState>.broadcast();
+    looperStates = StreamController<LooperState>.broadcast();
     when(update.check).thenAnswer((_) async {});
     when(update.startDownload).thenAnswer((_) async {});
     when(update.cancelDownload).thenAnswer((_) async {});
@@ -73,25 +84,35 @@ void main() {
     );
   });
 
-  tearDown(() => states.close());
+  tearDown(() async {
+    await states.close();
+    await looperStates.close();
+  });
 
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(UpdatesSettingsPage)));
 
   /// Mounts the page at the pen's 1920 x 1080 with the providers the app
   /// gives it, starting in [state]; [states] drives later changes.
-  Future<void> pump(WidgetTester tester, UpdateState state) async {
+  Future<void> pump(
+    WidgetTester tester,
+    UpdateState state, {
+    LooperState looperState = const LooperState(),
+    String? sessionName = 'set',
+    BackingState backingState = const BackingState(),
+  }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     whenListen(update, states.stream, initialState: state);
-    final looper = _MockLooperBloc();
+    whenListen(looper, looperStates.stream, initialState: looperState);
+    final backing = _MockBackingCubit();
     whenListen(
-      looper,
-      const Stream<LooperState>.empty(),
-      initialState: const LooperState(),
+      backing,
+      const Stream<BackingCubitState>.empty(),
+      initialState: BackingCubitState(backing: backingState),
     );
     final recorder = _MockRecorder();
     whenListen(
@@ -103,7 +124,7 @@ void main() {
     whenListen(
       session,
       const Stream<SessionState>.empty(),
-      initialState: const SessionState(currentSessionName: 'set'),
+      initialState: SessionState(currentSessionName: sessionName),
     );
     await tester.pumpWidget(
       MultiBlocProvider(
@@ -113,6 +134,7 @@ void main() {
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
+          BlocProvider<BackingCubit>.value(value: backing),
         ],
         child: MaterialApp(
           theme: AppTheme.neon,
@@ -250,7 +272,7 @@ void main() {
             .widget<Text>(find.byKey(const Key('updates_status_sentence')))
             .style!
             .color,
-        SetupPalette.muted,
+        SetupPalette.standard.muted,
       );
       expect(find.byKey(const Key('updates_retry')), findsNothing);
       expect(find.byKey(const Key('updates_discard')), findsNothing);
@@ -333,7 +355,10 @@ void main() {
 
       expect(title(l10n.updatesPanelDownloading), findsOneWidget);
       final bar = tester.widget<FractionallySizedBox>(
-        find.byKey(const Key('updates_progress')),
+        find.descendant(
+          of: find.byKey(const Key('updates_progress')),
+          matching: find.byType(FractionallySizedBox),
+        ),
       );
       expect(bar.widthFactor, closeTo(0.32, 0.001));
       expect(find.text(l10n.updatesPagePercent(32)), findsOneWidget);
@@ -389,7 +414,10 @@ void main() {
       await tester.pumpAndSettle();
       verify(
         () => power.restart(
-          const PowerSnapshot(currentSessionName: 'set'),
+          const PowerSnapshot(
+            currentSessionName: 'set',
+            sessionHasContent: false,
+          ),
           save: any(named: 'save'),
         ),
       ).called(1);
@@ -468,7 +496,10 @@ void main() {
       await tester.pumpAndSettle();
       verify(
         () => power.restart(
-          const PowerSnapshot(currentSessionName: 'set'),
+          const PowerSnapshot(
+            currentSessionName: 'set',
+            sessionHasContent: false,
+          ),
           save: any(named: 'save'),
         ),
       ).called(1);
@@ -556,6 +587,163 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       verify(update.startDownload).called(1);
+    });
+  });
+
+  group('a finished download restarts by itself (SEG-271)', () {
+    final downloading = _running.copyWith(
+      phase: UpdatePhase.downloading,
+      available: _offer,
+      progress: 0.99,
+    );
+    final staged = _running.copyWith(
+      phase: UpdatePhase.staged,
+      available: _offer,
+    );
+    const playing = LooperState(
+      tracks: [Track(state: TrackState.playing, lengthFrames: 1)],
+    );
+
+    /// Ends the download, without waiting for the countdown to run out.
+    Future<void> finish(WidgetTester tester) async {
+      when(() => update.state).thenReturn(staged);
+      states.add(staged);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    void verifyRestarts(int times) =>
+        verify(() => power.restart(any(), save: any(named: 'save')))
+            .called(times);
+
+    void verifyNoRestart() =>
+        verifyNever(() => power.restart(any(), save: any(named: 'save')));
+
+    testWidgets('after ten seconds, counted down', (tester) async {
+      await pump(tester, downloading);
+      final l10n = l10nOf(tester);
+      await finish(tester);
+      expect(find.text(l10n.updatesRestartCountdown(10)), findsOneWidget);
+      expect(find.text(l10n.updatesRestartBusySubtitle), findsOneWidget);
+      expect(focused(tester, 'updates_install_restart'), isTrue);
+
+      await tester.pump(const Duration(milliseconds: 4500));
+      expect(find.text(l10n.updatesRestartCountdown(6)), findsOneWidget);
+      verifyNoRestart();
+
+      await tester.pump(const Duration(milliseconds: 5600));
+      await tester.pumpAndSettle();
+      verifyRestarts(1);
+      // Refused or failed, it waits for a press.
+      expect(title(l10n.updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_cancel_restart')), findsNothing);
+    });
+
+    testWidgets('unless Cancel is pressed', (tester) async {
+      await pump(tester, downloading);
+      final l10n = l10nOf(tester);
+      await finish(tester);
+      await tester.tap(find.byKey(const Key('updates_cancel_restart')));
+      await tester.pumpAndSettle();
+      expect(title(l10n.updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+      await tester.pump(const Duration(seconds: 20));
+      verifyNoRestart();
+    });
+
+    testWidgets('once when Install and restart is pressed first', (
+      tester,
+    ) async {
+      await pump(tester, downloading);
+      await finish(tester);
+      await tester.tap(find.byKey(const Key('updates_install_restart')));
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      verifyRestarts(1);
+    });
+
+    testWidgets('not while a loop plays', (tester) async {
+      await pump(tester, downloading, looperState: playing);
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('not while the backing plays', (tester) async {
+      await pump(
+        tester,
+        downloading,
+        backingState: const BackingState(
+          player: BackingPlayerState(transport: BackingTransport.playing),
+        ),
+      );
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('and stops when a loop starts', (tester) async {
+      await pump(tester, downloading);
+      await finish(tester);
+      expect(find.byKey(const Key('updates_restart_bar')), findsOneWidget);
+      when(() => looper.state).thenReturn(playing);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+      verifyNoRestart();
+    });
+
+    testWidgets('not over an unnamed session, which it would have to ask '
+        'about', (tester) async {
+      await pump(
+        tester,
+        downloading,
+        sessionName: null,
+        looperState: const LooperState(
+          tracks: [Track(state: TrackState.stopped, lengthFrames: 1)],
+        ),
+      );
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('not when another page opens over it', (tester) async {
+      await pump(tester, downloading);
+      await finish(tester);
+      NavigatorState navigator() => tester.state(find.byType(Navigator));
+      navigator().push(
+        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 20));
+      navigator().pop();
+      await tester.pumpAndSettle();
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      verifyNoRestart();
+    });
+
+    testWidgets('not for an update that was ready before', (tester) async {
+      await pump(tester, _running.copyWith(phase: UpdatePhase.checking));
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('and waits as long with animations off', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester, downloading);
+      await finish(tester);
+      await tester.pump(const Duration(seconds: 9));
+      verifyNoRestart();
+      await tester.pump(const Duration(milliseconds: 1100));
+      await tester.pumpAndSettle();
+      verifyRestarts(1);
     });
   });
 

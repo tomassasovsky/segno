@@ -434,7 +434,9 @@ class _TrimBlock extends StatelessWidget {
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontSize: 20,
-                    color: clipping ? SetupPalette.red : SetupPalette.muted,
+                    color: clipping
+                        ? context.setupPalette.red
+                        : context.setupPalette.muted,
                     height: 1.2,
                   ),
                 ),
@@ -445,8 +447,10 @@ class _TrimBlock extends StatelessWidget {
         Text(
           clipping ? l10n.routingClipNote : l10n.routingGainNote,
           key: const Key('routing_gain_note'),
-          style: SetupText.help.copyWith(
-            color: clipping ? SetupPalette.red : SetupPalette.muted,
+          style: SetupText.help(context).copyWith(
+            color: clipping
+                ? context.setupPalette.red
+                : context.setupPalette.muted,
           ),
         ),
       ],
@@ -510,7 +514,8 @@ class _InterfaceBlock extends StatelessWidget {
       title: l10n.routingInterface,
       help: locked && controls ? l10n.routingLockedInterface : null,
       children: [
-        if (note != null) Text(note, key: noteKey, style: SetupText.help),
+        if (note != null)
+          Text(note, key: noteKey, style: SetupText.help(context)),
         if (state.loaded && inputs.status == InterfaceInputsStatus.setupMode)
           Align(
             alignment: Alignment.centerLeft,
@@ -621,7 +626,7 @@ class _SwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(child: Text(label, style: SetupText.rowLabel)),
+      Expanded(child: Text(label, style: SetupText.rowLabel(context))),
       child,
     ],
   );

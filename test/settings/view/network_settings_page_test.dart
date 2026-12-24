@@ -17,6 +17,8 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
+import '../../helpers/standard_palettes.dart';
+
 /// A radio with just enough behaviour to drive the page through pen 29's
 /// eight screens.
 class _PageWifiClient implements WifiClient {
@@ -159,6 +161,7 @@ class _PageWifiClient implements WifiClient {
 ThemeData _theme() => ThemeData(
   brightness: Brightness.dark,
   extensions: [
+    ...standardPalettes,
     SurfaceTheme.dark,
     routingGraphThemeFromSurface(SurfaceTheme.dark),
     SpacingTheme.standard,

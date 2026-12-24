@@ -47,7 +47,12 @@ class TrackNoticeRing extends StatelessWidget {
               opacity: up ? 1 : 0,
               duration: up ? stageNoticeIn : stageNoticeOut,
               curve: Curves.easeOut,
-              child: CustomPaint(painter: _DashedRing(radius: radius)),
+              child: CustomPaint(
+                painter: _DashedRing(
+                  radius: radius,
+                  stagePalette: context.stagePalette,
+                ),
+              ),
             ),
           ),
         ),
@@ -59,7 +64,9 @@ class TrackNoticeRing extends StatelessWidget {
 /// The board's `3px dashed` edge: dashes three times the width, with gaps
 /// as long, evened out round each corner-to-corner run.
 class _DashedRing extends CustomPainter {
-  const new({required this.radius});
+  const new({required this.radius, required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double radius;
 
@@ -72,7 +79,7 @@ class _DashedRing extends CustomPainter {
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final paint = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = _width;
     for (final metric in path.computeMetrics()) {
@@ -86,7 +93,8 @@ class _DashedRing extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedRing oldDelegate) => oldDelegate.radius != radius;
+  bool shouldRepaint(_DashedRing oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.stagePalette != stagePalette;
 }
 
 /// What one track's meter area says (SEG-230, `Stage notices`):
@@ -243,8 +251,8 @@ class _TrackMessage extends StatelessWidget {
     final overline = notice.overline?.call(l10n);
     final body = notice.body?.call(l10n);
     final mark = switch (notice.tone) {
-      NoticeTone.success || NoticeTone.warning => StagePalette.ink,
-      NoticeTone.neutral || NoticeTone.critical => StagePalette.muted,
+      NoticeTone.success || NoticeTone.warning => context.stagePalette.ink,
+      NoticeTone.neutral || NoticeTone.critical => context.stagePalette.muted,
     };
     return Semantics(
       liveRegion: true,
@@ -287,7 +295,7 @@ class _TrackMessage extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: _titleLines,
                       overflow: TextOverflow.ellipsis,
-                      style: _title,
+                      style: _title(context),
                     ),
                     if (body != null)
                       AppText(
@@ -296,7 +304,7 @@ class _TrackMessage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: _bodyLines,
                         overflow: TextOverflow.ellipsis,
-                        style: _body,
+                        style: _body(context),
                       ),
                   ],
                 ),
@@ -318,17 +326,14 @@ class _TrackMessage extends StatelessWidget {
     fontWeight: FontWeight.w700,
     letterSpacing: 1.6,
   );
-  static const TextStyle _title = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _title(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 30,
     fontWeight: FontWeight.w600,
     height: 1.2,
   );
-  static const TextStyle _body = TextStyle(
-    color: StagePalette.muted,
-    fontSize: 22,
-    height: 1.35,
-  );
+  static TextStyle _body(BuildContext context) =>
+      TextStyle(color: context.stagePalette.muted, fontSize: 22, height: 1.35);
 
   /// How tall the words lay out at [constraints]' width.
   double _wordsHeight(BuildContext context, BoxConstraints constraints) {
@@ -353,8 +358,8 @@ class _TrackMessage extends StatelessWidget {
     return [
       if (overline != null)
         heightOf(overline.toUpperCase(), _overline, 1) + _gap,
-      heightOf(notice.title(l10n), _title, _titleLines),
-      if (body != null) heightOf(body, _body, _bodyLines) + _gap,
+      heightOf(notice.title(l10n), _title(context), _titleLines),
+      if (body != null) heightOf(body, _body(context), _bodyLines) + _gap,
     ].fold(0, (sum, height) => sum + height);
   }
 }
@@ -368,12 +373,12 @@ class _TrackValues extends StatelessWidget {
   final int channel;
   final List<NoticeDetailRow> rows;
 
-  static const TextStyle _value = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _value(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 56,
     fontWeight: FontWeight.w700,
     height: 1,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
 
   @override
@@ -402,8 +407,8 @@ class _TrackValues extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.6,
@@ -413,7 +418,7 @@ class _TrackValues extends StatelessWidget {
                         row.value(l10n),
                         textAlign: TextAlign.center,
                         maxLines: 1,
-                        style: _value,
+                        style: _value(context),
                       ),
                     ],
                   ),

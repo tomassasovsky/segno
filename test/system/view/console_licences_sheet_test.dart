@@ -6,6 +6,8 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/system/view/console_licences_sheet.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../../helpers/standard_palettes.dart';
+
 void main() {
   setUp(
     // The registry is a global and licences ADD to it, so without this each
@@ -27,6 +29,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

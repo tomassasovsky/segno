@@ -32,6 +32,7 @@ import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
@@ -68,6 +69,7 @@ void main() {
     registerFallbackValue(<FxControlReach>[]);
     when(() => looper.fxReachFits(any())).thenReturn(true);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(0);
     when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
     when(() => looper.laneCount(any())).thenReturn(1);
@@ -191,6 +193,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

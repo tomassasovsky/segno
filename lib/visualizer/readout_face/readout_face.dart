@@ -166,7 +166,7 @@ class _ReadoutFaceState extends State<ReadoutFace> {
         takeover == ReadoutTakeover.none &&
         _shown.length > 1;
     return ColoredBox(
-      color: ReadoutPalette.ground,
+      color: context.readoutPalette.ground,
       child: FittedBox(
         child: SizedBox.fromSize(
           size: kReadoutBoardSize,
@@ -258,17 +258,17 @@ class _TakeoverFader extends StatelessWidget {
       ReadoutTakeover.none => const SizedBox.shrink(key: ValueKey('none')),
       ReadoutTakeover.countdown => ColoredBox(
         key: const ValueKey(ReadoutTakeover.countdown),
-        color: ReadoutPalette.ground,
+        color: context.readoutPalette.ground,
         child: ReadoutCountdown(readout: readout),
       ),
       ReadoutTakeover.tuner => ColoredBox(
         key: const ValueKey(ReadoutTakeover.tuner),
-        color: ReadoutPalette.ground,
+        color: context.readoutPalette.ground,
         child: ReadoutTunerFace(tuner: readout.tuner),
       ),
       ReadoutTakeover.footMode => ColoredBox(
         key: const ValueKey(ReadoutTakeover.footMode),
-        color: ReadoutPalette.ground,
+        color: context.readoutPalette.ground,
         child: ReadoutFootModeFace(pedals: readout.pedals),
       ),
     },

@@ -11,17 +11,21 @@ class MidiControllerDrawing extends StatelessWidget {
   static const double height = 270;
 
   @override
-  Widget build(BuildContext context) => const ExcludeSemantics(
+  Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox(
       height: height,
       width: double.infinity,
-      child: CustomPaint(painter: _ControllerPainter()),
+      child: CustomPaint(
+        painter: _ControllerPainter(setupPalette: context.setupPalette),
+      ),
     ),
   );
 }
 
 class _ControllerPainter extends CustomPainter {
-  const new();
+  const new({required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   /// The board's drawing box.
   static const Size _box = Size(520, 230);
@@ -40,10 +44,10 @@ class _ControllerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
       ..strokeCap = StrokeCap.round;
-    final quiet = line(SetupPalette.outline, 3);
-    final quietHand = line(SetupPalette.muted, 4);
-    final lit = line(SetupPalette.ink, 3);
-    final litHand = line(SetupPalette.ink, 4);
+    final quiet = line(setupPalette.outline, 3);
+    final quietHand = line(setupPalette.muted, 4);
+    final lit = line(setupPalette.ink, 3);
+    final litHand = line(setupPalette.ink, 4);
 
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -73,7 +77,7 @@ class _ControllerPainter extends CustomPainter {
           ),
         litHand,
       )
-      ..drawCircle(knob, 30, Paint()..color = SetupPalette.artFaint)
+      ..drawCircle(knob, 30, Paint()..color = setupPalette.artFaint)
       ..drawCircle(knob, 30, lit)
       ..drawLine(knob, const Offset(221.8, 59.9), litHand);
     for (var pad = 0; pad < 8; pad++) {
@@ -101,14 +105,15 @@ class _ControllerPainter extends CustomPainter {
       ..drawRect(
         const Rect.fromLTRB(-1, -1, 1, 1),
         Paint()
-          ..shader = const RadialGradient(
-            colors: [SetupPalette.optionChosen, SetupPalette.block],
-            stops: [0, 0.7],
+          ..shader = RadialGradient(
+            colors: [setupPalette.optionChosen, setupPalette.block],
+            stops: const [0, 0.7],
           ).createShader(const Rect.fromLTRB(-1, -1, 1, 1)),
       )
       ..restore();
   }
 
   @override
-  bool shouldRepaint(_ControllerPainter oldDelegate) => false;
+  bool shouldRepaint(_ControllerPainter oldDelegate) =>
+      oldDelegate.setupPalette != setupPalette;
 }

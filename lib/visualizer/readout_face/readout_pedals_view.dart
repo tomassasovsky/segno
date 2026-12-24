@@ -6,12 +6,16 @@ import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 
 /// The colour [tone] is drawn in: the stage's mode chip colour, and ink for
 /// the Tracks mode, which has none.
-Color readoutModeColour(ReadoutModeTone tone) => switch (tone) {
-  ReadoutModeTone.tracks => StagePalette.ink,
-  ReadoutModeTone.fx => ReadoutPalette.modeFx,
-  ReadoutModeTone.custom => ReadoutPalette.modeCustom,
-  ReadoutModeTone.mixer => ReadoutPalette.modeMixer,
-  ReadoutModeTone.tool => ReadoutPalette.modeTool,
+Color readoutModeColour(
+  StagePalette stage,
+  ReadoutPalette readout,
+  ReadoutModeTone tone,
+) => switch (tone) {
+  ReadoutModeTone.tracks => stage.ink,
+  ReadoutModeTone.fx => readout.modeFx,
+  ReadoutModeTone.custom => readout.modeCustom,
+  ReadoutModeTone.mixer => readout.modeMixer,
+  ReadoutModeTone.tool => readout.modeTool,
 };
 
 /// The Pedals view (SEG-237, `Readout views`): the foot mode's name, what
@@ -46,15 +50,25 @@ class ReadoutPedalsView extends StatelessWidget {
             pedals.title,
             key: const Key('readout_pedals_title'),
             style: readoutText(
+              context,
               56,
               weight: FontWeight.w700,
-              color: readoutModeColour(pedals.tone),
+              color: readoutModeColour(
+                context.stagePalette,
+                context.readoutPalette,
+                pedals.tone,
+              ),
               height: 1.2,
             ),
           ),
           AppText(
             pedals.help,
-            style: readoutText(28, color: StagePalette.muted, height: 1.2),
+            style: readoutText(
+              context,
+              28,
+              color: context.stagePalette.muted,
+              height: 1.2,
+            ),
           ),
           const Spacer(),
           for (final row in const [
@@ -71,7 +85,11 @@ class ReadoutPedalsView extends StatelessWidget {
                       child: switch (button == null ? null : pedal(button)) {
                         final ReadoutPedal pedal => _PedalCard(
                           pedal: pedal,
-                          modeColour: readoutModeColour(pedals.tone),
+                          modeColour: readoutModeColour(
+                            context.stagePalette,
+                            context.readoutPalette,
+                            pedals.tone,
+                          ),
                         ),
                         null => const SizedBox.shrink(),
                       },
@@ -105,7 +123,10 @@ class _PedalCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colour ?? StagePalette.edge, width: 2),
+          border: Border.all(
+            color: colour ?? context.stagePalette.edge,
+            width: 2,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,14 +136,20 @@ class _PedalCard extends StatelessWidget {
               pedal.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: readoutText(22, color: StagePalette.muted, height: 1.2),
+              style: readoutText(
+                context,
+                22,
+                color: context.stagePalette.muted,
+                height: 1.2,
+              ),
             ),
             _WholeWords(
               text: pedal.job.isEmpty ? '—' : pedal.job,
               style: readoutText(
+                context,
                 32,
                 weight: FontWeight.w700,
-                color: colour ?? StagePalette.ink,
+                color: colour ?? context.stagePalette.ink,
                 height: 1.1,
               ),
             ),
@@ -202,9 +229,14 @@ class ReadoutFootModeFace extends StatelessWidget {
           AppText(
             pedals.title,
             style: readoutText(
+              context,
               56,
               weight: FontWeight.w800,
-              color: readoutModeColour(pedals.tone),
+              color: readoutModeColour(
+                context.stagePalette,
+                context.readoutPalette,
+                pedals.tone,
+              ),
               letterSpacing: 1,
               height: 1.2,
             ),
@@ -212,7 +244,11 @@ class ReadoutFootModeFace extends StatelessWidget {
           _ChangedRow(
             buttons: const [null, null, 'clear', 'bank'],
             height: 74,
-            modeColour: readoutModeColour(pedals.tone),
+            modeColour: readoutModeColour(
+              context.stagePalette,
+              context.readoutPalette,
+              pedals.tone,
+            ),
             pedalOf: changed,
           ),
           // The front eight are one grid of two rows 12 apart.
@@ -226,7 +262,11 @@ class ReadoutFootModeFace extends StatelessWidget {
                 _ChangedRow(
                   buttons: row,
                   height: 110,
-                  modeColour: readoutModeColour(pedals.tone),
+                  modeColour: readoutModeColour(
+                    context.stagePalette,
+                    context.readoutPalette,
+                    pedals.tone,
+                  ),
                   pedalOf: changed,
                 ),
             ],
@@ -301,7 +341,10 @@ class _ChangedPedal extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: rear ? 8 : 10),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colour ?? StagePalette.edge, width: 2),
+        border: Border.all(
+          color: colour ?? context.stagePalette.edge,
+          width: 2,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -311,7 +354,12 @@ class _ChangedPedal extends StatelessWidget {
             pedal.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: readoutText(18, color: ReadoutPalette.muted, height: 1.2),
+            style: readoutText(
+              context,
+              18,
+              color: context.readoutPalette.muted,
+              height: 1.2,
+            ),
           ),
           // One line, as drawn: a long job shrinks to fit the pedal
           // rather than lose its end.
@@ -322,9 +370,10 @@ class _ChangedPedal extends StatelessWidget {
               pedal.job.isEmpty ? '—' : pedal.job,
               maxLines: 1,
               style: readoutText(
+                context,
                 rear ? 26 : 30,
                 weight: FontWeight.w700,
-                color: colour ?? StagePalette.ink,
+                color: colour ?? context.stagePalette.ink,
                 height: 1.2,
               ),
             ),

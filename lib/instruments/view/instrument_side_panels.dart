@@ -205,18 +205,20 @@ class _TrackChip extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on
-            ? StagePalette.ink
+            ? context.stagePalette.ink
             : pressed
-            ? StagePalette.buttonPressed
+            ? context.stagePalette.buttonPressed
             : null,
         borderRadius: BorderRadius.circular(12),
-        border: on ? null : Border.all(color: StagePalette.edge, width: 2),
+        border: on
+            ? null
+            : Border.all(color: context.stagePalette.edge, width: 2),
       ),
       child: BoardText(
         '$number',
         size: 26,
         weight: FontWeight.w800,
-        color: on ? StagePalette.band : StagePalette.muted,
+        color: on ? context.stagePalette.band : context.stagePalette.muted,
       ),
     ),
   );

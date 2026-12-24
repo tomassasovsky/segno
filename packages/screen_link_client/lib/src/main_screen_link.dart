@@ -58,6 +58,10 @@ abstract interface class MainScreenLink {
   /// second screen holds stale facts for the rest of the set.
   Future<void> pushReadout(Map<String, Object?> readout);
 
+  /// Draws the Track display in the high-contrast colours while [on]. It
+  /// holds whether or not the display is open, and through its restarts.
+  void setHighContrast({required bool on});
+
   /// Each time the readout announces it is up — and therefore that it is
   /// holding NOTHING.
   ///
@@ -106,6 +110,9 @@ abstract interface class MainScreenLink {
 /// A link to no readout: tests, and the macOS dev host, which has no Track
 /// display.
 class NoopMainScreenLink implements MainScreenLink {
+  @override
+  void setHighContrast({required bool on}) {}
+
   @override
   Stream<void> get windowReady => const Stream.empty();
 

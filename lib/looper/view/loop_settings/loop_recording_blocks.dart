@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/loop_settings_feedback_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -175,12 +176,16 @@ class _TakeStartPicture extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 100,
     height: 32,
-    child: CustomPaint(painter: _TakeStartPainter(at: at)),
+    child: CustomPaint(
+      painter: _TakeStartPainter(at: at, setupPalette: context.setupPalette),
+    ),
   );
 }
 
 class _TakeStartPainter extends CustomPainter {
-  const new({required this.at});
+  const new({required this.at, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final double at;
 
@@ -191,28 +196,29 @@ class _TakeStartPainter extends CustomPainter {
         const Rect.fromLTWH(0, 22, 100, 3),
         const Radius.circular(1.5),
       ),
-      Paint()..color = SetupPalette.trackFill,
+      Paint()..color = setupPalette.trackFill,
     );
-    final tick = Paint()..color = SetupPalette.muted;
+    final tick = Paint()..color = setupPalette.muted;
     for (final x in const [1.0, 34.0, 67.0, 98.0]) {
       canvas.drawRect(Rect.fromLTWH(x - 1, 14, 2, 16), tick);
     }
     canvas
       ..drawRect(
         const Rect.fromLTWH(44, 4, 3, 26),
-        Paint()..color = SetupPalette.ink,
+        Paint()..color = setupPalette.ink,
       )
       ..drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(at, 18, 100 - at, 11),
           const Radius.circular(3),
         ),
-        Paint()..color = SetupPalette.red.withValues(alpha: 0.85),
+        Paint()..color = setupPalette.red.withValues(alpha: 0.85),
       );
   }
 
   @override
-  bool shouldRepaint(_TakeStartPainter oldDelegate) => oldDelegate.at != at;
+  bool shouldRepaint(_TakeStartPainter oldDelegate) =>
+      oldDelegate.at != at || oldDelegate.setupPalette != setupPalette;
 }
 
 /// Recording starts on: the pedal press, or the first sound after the track
@@ -413,7 +419,8 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
     final capturing = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.tracks.any((track) => track.isCapturing),
     );
-    final record = context.watch<RecordOptionsCubit>().state.options;
+    final view = context.watch<RecordOptionsCubit>().state;
+    final record = view.options;
     final sessionRevision = context.select<LoopSettingsFeedbackCubit, int>(
       (cubit) => cubit.state.sessionRevision,
     );
@@ -432,10 +439,16 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
       _discardCandidate();
     }
     _sessionRevision = sessionRevision;
+    // While the last request waits for its answer, a change of the saved
+    // count is an earlier step of the same hold landing.
+    final pending =
+        view.lengthAttempt?.id == _lengthAttemptId &&
+        view.lengthAttempt?.phase == LengthEditPhase.pending;
     if (capturing ||
         shared ||
         (_candidateBars != null &&
-            (bars == _candidateBars || bars != _confirmedBarsAtAttempt))) {
+            (bars == _candidateBars ||
+                (!pending && bars != _confirmedBarsAtAttempt)))) {
       _discardCandidate();
     }
     if (bars > 0 && !shared) widget.lastBars[scope] = bars;
@@ -467,6 +480,8 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
             }
             setState(() {
               _candidateRefused = attempt.phase == LengthEditPhase.refused;
+              // Earlier steps may have been applied since it was asked for.
+              _confirmedBarsAtAttempt = _confirmedBars();
               _candidateCapacityFailure =
                   _candidateRefused && attempt.capacityFailure;
             });
@@ -484,7 +499,9 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
       child: SetupBlock(
         title: l10n.setupLoopLengthTitle,
         help: help,
-        helpColor: _candidateRefused ? SetupPalette.amber : SetupPalette.muted,
+        helpColor: _candidateRefused
+            ? context.setupPalette.amber
+            : context.setupPalette.muted,
         headRight: custom && !locked
             ? LoopUseDefaultButton(
                 key: const Key('loop_length_use_default'),
@@ -521,6 +538,7 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
                   child: _BarsStepper(
                     bars: setBars,
                     enabled: enabled && shownBars > 0,
+                    refusal: _candidateRefused ? _lengthAttemptId : null,
                     onStep: _setBars,
                   ),
                 ),
@@ -536,10 +554,18 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
 /// The board's bars stepper: minus, the count in words, plus, in one
 /// outlined box. It moves a set length; with Auto chosen it is dimmed.
 class _BarsStepper extends StatelessWidget {
-  const new({required this.bars, required this.enabled, required this.onStep});
+  const new({
+    required this.bars,
+    required this.enabled,
+    required this.refusal,
+    required this.onStep,
+  });
 
   final int bars;
   final bool enabled;
+
+  /// The refused request, or null: a held button stops on it.
+  final Object? refusal;
   final ValueChanged<int> onStep;
 
   @override
@@ -551,7 +577,7 @@ class _BarsStepper extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: SetupPalette.line, width: 2),
+          border: Border.all(color: context.setupPalette.line, width: 2),
         ),
         child: Row(
           children: [
@@ -559,7 +585,8 @@ class _BarsStepper extends StatelessWidget {
               key: const Key('loop_stepper_minus'),
               glyph: SetupGlyph.minus,
               label: l10n.loopLengthShorter,
-              onTap: enabled && bars > 1 ? () => onStep(bars - 1) : null,
+              refusal: refusal,
+              onStep: enabled && bars > 1 ? () => onStep(bars - 1) : null,
             ),
             Expanded(
               child: FittedBox(
@@ -568,10 +595,10 @@ class _BarsStepper extends StatelessWidget {
                   l10n.stageBarsFigure(bars),
                   key: const Key('loop_stepper_value'),
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                     height: 1.2,
                   ),
                 ),
@@ -581,7 +608,8 @@ class _BarsStepper extends StatelessWidget {
               key: const Key('loop_stepper_plus'),
               glyph: SetupGlyph.plus,
               label: l10n.loopLengthLonger,
-              onTap: enabled && bars < kMaxLengthPresetBars
+              refusal: refusal,
+              onStep: enabled && bars < kMaxLengthPresetBars
                   ? () => onStep(bars + 1)
                   : null,
             ),
@@ -592,36 +620,42 @@ class _BarsStepper extends StatelessWidget {
   }
 }
 
-/// One of the stepper's 52 px squares.
+/// One of the stepper's 52 px squares, which repeats while held.
 class _StepButton extends StatelessWidget {
   const new({
     required this.glyph,
     required this.label,
-    required this.onTap,
+    required this.refusal,
+    required this.onStep,
     super.key,
   });
 
   final SetupGlyph glyph;
   final String label;
-  final VoidCallback? onTap;
+  final Object? refusal;
+  final VoidCallback? onStep;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    enabled: onTap != null,
+    enabled: onStep != null,
     label: label,
     excludeSemantics: true,
-    child: SetupFocusable(
-      onActivate: onTap,
-      child: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          color: SetupPalette.track,
-          borderRadius: BorderRadius.circular(10),
+    child: HoldToRepeat(
+      onStep: onStep,
+      refusal: refusal,
+      builder: (context, onTap) => SetupFocusable(
+        onActivate: onTap,
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: context.setupPalette.track,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: SetupGlyphIcon(glyph, size: 26, stroke: 2.6),
         ),
-        alignment: Alignment.center,
-        child: SetupGlyphIcon(glyph, size: 26, stroke: 2.6),
       ),
     ),
   );

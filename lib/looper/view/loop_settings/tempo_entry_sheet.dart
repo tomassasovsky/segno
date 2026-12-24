@@ -134,7 +134,9 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
                 max.toStringAsFixed(2),
               )
             : '$now · $range',
-        noteColor: _rejected ? SetupPalette.red : SetupPalette.faint,
+        noteColor: _rejected
+            ? context.setupPalette.red
+            : context.setupPalette.faint,
         noteKey: _rejected ? const Key('tempo_entry_error') : null,
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.numeric,

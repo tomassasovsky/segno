@@ -49,6 +49,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
@@ -184,6 +185,7 @@ void main() {
       ),
     );
     when(() => looper.sessionRevision).thenReturn(1);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(1);
     when(() => looper.laneCount(any())).thenReturn(1);
     when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -447,6 +449,7 @@ void main() {
               fontFamily: SurfaceTheme.displayFont,
               brightness: Brightness.dark,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,

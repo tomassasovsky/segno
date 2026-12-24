@@ -10,6 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
 import 'package:segno/settings/touch_calibration/view/main_calibration_view.dart';
+import 'package:segno/settings/touch_calibration/view/touch_calibration_failure_label.dart';
 import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -196,12 +197,15 @@ class _Instruction extends StatelessWidget {
     final l10n = context.l10n;
     final state = context.watch<TouchCalibrationCubit>().state;
     final testing = state.phase == .test;
+    final failure = state.failure;
     final heading = switch (state.phase) {
-      .failed => l10n.touchCalibrationFailed,
+      _ when failure != null => touchCalibrationFailureLabel(l10n, failure),
       .refused => l10n.operationBusy(state.busyKind?.name ?? 'other'),
       .test when state.target == null => l10n.touchCalibrationTestDone,
+      .test when state.missed => l10n.touchCalibrationMissed,
       .test => l10n.touchCalibrationTestInstruction,
       .loading || .area => l10n.visibleAreaTrackQuestion,
+      .capture when state.fitFailed => l10n.touchCalibrationFitFailed,
       _ => l10n.touchCalibrationTrackInstruction,
     };
     final showStep =
@@ -212,9 +216,13 @@ class _Instruction extends StatelessWidget {
           child: AppText(
             heading,
             key: const Key('touch_calibration_heading'),
-            style: SetupText.blockTitle.copyWith(
-              color: state.phase == .failed || state.phase == .refused
-                  ? SetupPalette.amber
+            style: SetupText.blockTitle(context).copyWith(
+              color:
+                  failure != null ||
+                      state.phase == .refused ||
+                      state.missed ||
+                      state.fitFailed
+                  ? context.setupPalette.amber
                   : null,
             ),
           ),
@@ -223,7 +231,7 @@ class _Instruction extends StatelessWidget {
           AppText(
             _stepLabel(l10n, state),
             key: const Key('touch_calibration_step'),
-            style: SetupText.rowValue,
+            style: SetupText.rowValue(context),
           ),
       ],
     );
@@ -285,9 +293,9 @@ class _AreaBox extends StatelessWidget {
       size: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: SetupPalette.ground,
+          color: context.setupPalette.ground,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: SetupPalette.line),
+          border: Border.all(color: context.setupPalette.line),
         ),
         child: Stack(
           children: [
@@ -300,7 +308,11 @@ class _AreaBox extends StatelessWidget {
                     child: CustomPaint(
                       key: const Key('touch_calibration_track_line'),
                       size: VisibleAreaMetrics.readout.panel,
-                      painter: VisibleAreaLinePainter(area),
+                      painter: VisibleAreaLinePainter(
+                        area,
+                        systemPalette: context.systemPalette,
+                        stagePalette: context.stagePalette,
+                      ),
                     ),
                   ),
                 ),
@@ -323,12 +335,21 @@ class _Footer extends StatelessWidget {
     final cubit = context.read<TouchCalibrationCubit>();
     final state = context.watch<TouchCalibrationCubit>().state;
     final testing = state.phase == .test;
-    const note = SetupText.rowValue;
+    final note = SetupText.rowValue(context);
     return SizedBox(
       height: 64,
       child: Row(
         children: [
-          Expanded(child: AppText(l10n.touchCalibrationPrevious, style: note)),
+          Expanded(
+            child: AppText(
+              // Beside a Keep that is off, what turns it on.
+              testing && !state.canKeep
+                  ? l10n.touchCalibrationKeepNeeds(state.steps)
+                  : l10n.touchCalibrationPrevious,
+              key: const Key('touch_calibration_note'),
+              style: note,
+            ),
+          ),
           // Also here, for a panel whose touch is too far off to press it
           // there.
           if (state.phase == .area)
@@ -337,6 +358,13 @@ class _Footer extends StatelessWidget {
               primary: true,
               label: l10n.visibleAreaNext,
               onTap: cubit.areaSeen,
+            ),
+          if (state.phase == .failed)
+            SetupButton(
+              key: const Key('touch_calibration_restart'),
+              primary: true,
+              label: l10n.touchCalibrationRestart,
+              onTap: cubit.restart,
             ),
           if (testing) ...[
             AppText(
@@ -355,7 +383,7 @@ class _Footer extends StatelessWidget {
               key: const Key('touch_calibration_keep'),
               primary: true,
               label: l10n.touchCalibrationKeep,
-              onTap: cubit.keep,
+              onTap: state.canKeep ? cubit.keep : null,
             ),
           ],
         ],

@@ -223,7 +223,7 @@ void main() {
     await tester.pump();
 
     // The readout draws the wave in its state colour (SEG-237 boards).
-    expect(paintedColor(tester), ReadoutPalette.recording);
+    expect(paintedColor(tester), ReadoutPalette.standard.recording);
 
     // The colour is live, not a one-shot at first build: a state change pushed
     // over the channel has to reach the stroke.
@@ -231,7 +231,7 @@ void main() {
       selected: ReadoutTrack(channel: 0, name: 'T', state: 'playing'),
     );
     await tester.pump();
-    expect(paintedColor(tester), ReadoutPalette.playing);
+    expect(paintedColor(tester), ReadoutPalette.standard.playing);
   });
 
   group('WaveformPainter.shouldRepaint', () {

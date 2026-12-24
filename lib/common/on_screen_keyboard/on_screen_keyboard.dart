@@ -91,7 +91,8 @@ class OnScreenKeyboard extends StatefulWidget {
   /// read.
   final String? doneLabel;
 
-  /// Whether to draw a digit row above the letters: a password's.
+  /// Whether to draw a digit row above the letters: a password's. The symbols
+  /// have one either way.
   final bool showNumberRow;
 
   /// Whether the keys open with caps locked, as a track name does.
@@ -158,11 +159,13 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
   static const _row1 = 'qwertyuiop';
   static const _row2 = 'asdfghjkl';
   static const _row3 = 'zxcvbnm';
-  static const _symRow1 = '1234567890';
-  static const _symRow2 = r'-/:;()$&@"';
-  static const _symRow3 = ".,?!'";
-  static const _symRow3Wide = ".,?!'+=_";
-  static const _symRow4 = r'#%*[]{}\|';
+  static const _digits = '1234567890';
+
+  // With the digits, the letters and the space, these three rows are every
+  // printable ASCII character: a Wi-Fi password may hold any of them.
+  static const _symRow1 = r'-/:;()$&@"';
+  static const _symRow2 = ".,?!'+=_<>";
+  static const _symRow3 = r'#%*[]{}\|^~`';
 
   void _tap(String key) {
     unawaited(HapticFeedback.selectionClick());
@@ -193,17 +196,8 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
         onDone: widget.onDone,
       );
     }
-    // With the digit row drawn above the letters, the symbols layer no longer
-    // has to spend its first row on digits, and gains a punctuation row
-    // instead.
-    final upper = _symbols
-        ? (widget.showNumberRow
-              ? [_symRow2, _symRow3Wide]
-              : [_symRow1, _symRow2])
-        : [_row1, _row2];
-    final third = _symbols
-        ? (widget.showNumberRow ? _symRow4 : _symRow3)
-        : _row3;
+    final upper = _symbols ? [_symRow1, _symRow2] : [_row1, _row2];
+    final third = _symbols ? _symRow3 : _row3;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = OnScreenKeyboard.keyGap;
@@ -214,8 +208,10 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
           mainAxisSize: MainAxisSize.min,
           spacing: gap,
           children: [
-            if (widget.showNumberRow)
-              _KeyRow(keys: _symRow1, uppercase: false, indent: 0, onTap: _tap),
+            // The symbols always have the digits over them, so every keyboard
+            // types the same characters.
+            if (widget.showNumberRow || _symbols)
+              _KeyRow(keys: _digits, uppercase: false, indent: 0, onTap: _tap),
             for (final row in upper)
               _KeyRow(
                 keys: row,
@@ -476,23 +472,23 @@ class _KeyCapState extends State<_KeyCap> {
   Widget build(BuildContext context) {
     final (ground, ink, weight) = switch (widget.kind) {
       _KeyKind.char => (
-        SetupPalette.keyChar,
-        SetupPalette.ink,
+        context.setupPalette.keyChar,
+        context.setupPalette.ink,
         FontWeight.w500,
       ),
       _KeyKind.modifier => (
-        SetupPalette.keyMod,
-        SetupPalette.muted,
+        context.setupPalette.keyMod,
+        context.setupPalette.muted,
         FontWeight.w600,
       ),
       _KeyKind.on => (
-        SetupPalette.trackFill,
-        SetupPalette.ink,
+        context.setupPalette.trackFill,
+        context.setupPalette.ink,
         FontWeight.w600,
       ),
       _KeyKind.action => (
-        SetupPalette.ink,
-        SetupPalette.ground,
+        context.setupPalette.ink,
+        context.setupPalette.ground,
         FontWeight.w700,
       ),
     };
@@ -577,7 +573,7 @@ class _Glyph extends StatelessWidget {
     painter: _GlyphPainter(
       d: d,
       filled: filled,
-      color: IconTheme.of(context).color ?? SetupPalette.ink,
+      color: IconTheme.of(context).color ?? context.setupPalette.ink,
     ),
   );
 }

@@ -9,12 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
@@ -24,6 +26,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/double_tap.dart';
 import '../../../helpers/helpers.dart';
+import '../../../helpers/standard_palettes.dart';
 import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -569,6 +572,8 @@ void main() {
     int? savedCountIn,
     bool loadRecordStart = true,
     ValueNotifier<Key>? pageIdentity,
+    Locale? locale,
+    TextScaler textScaler = TextScaler.noScaling,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -675,14 +680,18 @@ void main() {
             BlocProvider.value(value: tracks),
           ],
           child: MaterialApp(
-            builder: (context, child) =>
-                BlocProvider.value(value: notices, child: child),
+            locale: locale,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: BlocProvider.value(value: notices, child: child),
+            ),
             navigatorKey: segnoNavigatorKey,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 SpacingTheme.standard,
                 NoticeTheme.standard,
@@ -865,6 +874,7 @@ void main() {
       MaterialApp(
         theme: ThemeData(
           extensions: const [
+            ...standardPalettes,
             SurfaceTheme.dark,
             SpacingTheme.standard,
             NoticeTheme.standard,
@@ -914,6 +924,7 @@ void main() {
       MaterialApp(
         theme: ThemeData(
           extensions: const [
+            ...standardPalettes,
             SurfaceTheme.dark,
             SpacingTheme.standard,
             NoticeTheme.standard,
@@ -967,6 +978,7 @@ void main() {
       MaterialApp(
         theme: ThemeData(
           extensions: const [
+            ...standardPalettes,
             SurfaceTheme.dark,
             SpacingTheme.standard,
             NoticeTheme.standard,
@@ -1607,6 +1619,22 @@ void main() {
       expect(tester.widget<SetupOption>(off).enabled, isFalse);
     });
 
+    testWidgets('a set count-in says First sound turns it off', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.recording);
+      final note = find.text(l10nOf(tester).setupLoopCountInOff);
+      // The rig starts with a 1-bar count-in and Pedal press.
+      expect(note, findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_count_in_0')));
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      await tapIn(tester, find.byKey(const Key('loop_count_in_2')));
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_recording_sound')));
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+    });
+
     testWidgets('an unknown start has no choice made', (tester) async {
       await pump(tester, loadRecordStart: false);
       for (final key in const [
@@ -1684,6 +1712,187 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_length_bars')));
       await tester.pumpAndSettle();
       expect(options.state.defaultLengthBars, 4);
+    });
+
+    group('a held stepper button', () {
+      Finder button(String name) => find.byKey(Key('loop_stepper_$name'));
+
+      Future<TestGesture> hold(WidgetTester tester, String name) async {
+        await tester.ensureVisible(button(name));
+        await tester.pump();
+        return await tester.startGesture(tester.getCenter(button(name)));
+      }
+
+      /// The hold's wait, then [repeats] of its repeats after the first.
+      Future<void> wait(WidgetTester tester, {int repeats = 0}) async {
+        await tester.pump(HoldToRepeat.repeatDelay);
+        for (var i = 0; i < repeats; i++) {
+          await tester.pump(HoldToRepeat.repeatEvery);
+        }
+      }
+
+      Future<void> pumpAt(WidgetTester tester, int bars) async {
+        await pump(tester, initial: LoopSettingsTab.recording);
+        await options.setDefaultLengthBars(bars);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('repeats, and its release adds no step', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 8);
+        // The encoder's press after a hold is one step again.
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: button('plus'),
+              matching: find.byType(SetupGlyphIcon),
+            ),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 9);
+      });
+
+      for (final (name, from, limit) in [
+        ('minus', 3, 1),
+        ('plus', kMaxLengthPresetBars - 2, kMaxLengthPresetBars),
+      ]) {
+        testWidgets('$name stops at $limit', (tester) async {
+          await pumpAt(tester, from);
+          final gesture = await hold(tester, name);
+          await wait(tester, repeats: 5);
+          expect(options.state.defaultLengthBars, limit);
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(options.state.defaultLengthBars, limit);
+          // The button that ran out under the finger is not left pressed.
+          expect(
+            tester
+                .widget<FadeTransition>(
+                  find.descendant(
+                    of: button(name),
+                    matching: find.byType(FadeTransition),
+                  ),
+                )
+                .opacity
+                .value,
+            1,
+          );
+        });
+      }
+
+      String shown(WidgetTester tester) => tester
+          .widget<Text>(find.byKey(const Key('loop_stepper_value')))
+          .data!;
+
+      testWidgets('counts on while an earlier step is still being answered', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        final answers = <Completer<EngineResult>>[];
+        when(() => repository.settleLengthSettings()).thenAnswer((_) {
+          answers.add(Completer<EngineResult>());
+          return answers.last.future;
+        });
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 1);
+        final l10n = l10nOf(tester);
+        expect(shown(tester), l10n.stageBarsFigure(6));
+        // Each answer that lands lets a step through; the count never goes
+        // back to it.
+        for (var i = 0; i < answers.length && i < 20; i++) {
+          answers[i].complete(EngineResult.ok);
+          await tester.pump();
+          await tester.pump();
+          expect(shown(tester), l10n.stageBarsFigure(6));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
+
+      testWidgets('stops at the first length the engine refuses', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
+          final bars = call.positionalArguments.single as int;
+          if (bars > 6) return EngineResult.capacity;
+          confirmedLength = bars;
+          return EngineResult.ok;
+        });
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 6);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        final l10n = l10nOf(tester);
+        expect(shown(tester), l10n.stageBarsFigure(7));
+        expect(
+          find.text(l10n.loopLengthCapacityNotApplied(l10n.stageBarsFigure(6))),
+          findsOneWidget,
+        );
+        expect(options.state.defaultLengthBars, 6);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('does nothing for a finger that scrolls the page', (
+        tester,
+      ) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await tester.pump(const Duration(milliseconds: 50));
+        // Past the touch slop, still inside where the button was.
+        await gesture.moveBy(const Offset(0, -20));
+        await gesture.moveBy(const Offset(0, -4));
+        await tester.pump();
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 4);
+      });
+
+      testWidgets('keeps to its first finger', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester);
+        final other = await tester.startGesture(
+          tester.getCenter(button('plus')),
+          pointer: 9,
+        );
+        await other.up();
+        await tester.pump(HoldToRepeat.repeatEvery);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
+
+      testWidgets('stops when a take starts', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 1);
+        expect(options.state.defaultLengthBars, 6);
+        states.add(
+          const LooperState(
+            tracks: [Track(state: TrackState.recording, lengthFrames: 1)],
+            transport: TransportState(
+              deviceRunning: true,
+              defaultLengthPresetBars: 6,
+              looperMode: LooperMode.song,
+            ),
+          ),
+        );
+        await tester.pump();
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
     });
 
     testWidgets('a track of its own says so, and Use default clears it', (
@@ -1897,6 +2106,336 @@ void main() {
       await tester.pumpAndSettle();
       verify(() => repository.scaleLoopBars(double: false)).called(1);
       verify(() => repository.scaleLoopBars(double: true)).called(1);
+    });
+
+    group('the tempo lock', () {
+      LooperState rig(
+        TempoFollowState follow, {
+        TempoSource source = TempoSource.manual,
+      }) => LooperState(
+        tracks: _rig.tracks,
+        tempoFollow: follow,
+        transport: TransportState(
+          deviceRunning: true,
+          tempoBpm: 120,
+          tempoSource: source,
+          masterLengthFrames: 96000,
+          looperMode: LooperMode.song,
+        ),
+      );
+
+      Finder entry() => find.byKey(const Key('loop_tempo_entry'));
+      Finder signature() => find.byKey(const Key('loop_tempo_signature'));
+      Finder signatureSheet() => find.byKey(const Key('loop_signature_7_8'));
+      Finder slider() => find.byKey(const Key('loop_tempo_slider'));
+
+      Future<void> showSlider(WidgetTester tester) async {
+        await tester.ensureVisible(slider());
+        await tester.pumpAndSettle();
+      }
+
+      Offset sliderAt(WidgetTester tester, double x) {
+        final box = tester.getRect(slider());
+        return Offset(box.left + x, box.top + 20);
+      }
+
+      /// Touches every control that changes the tempo or the signature.
+      Future<void> touchAll(WidgetTester tester) async {
+        await tapIn(tester, find.byKey(const Key('loop_tempo_tap')));
+        await tapIn(tester, entry());
+        await tester.pumpAndSettle();
+        if (sheet().evaluate().isNotEmpty) {
+          await type(tester, '98');
+          await set(tester);
+        }
+        await tapIn(tester, signature());
+        await tester.pumpAndSettle();
+        if (signatureSheet().evaluate().isNotEmpty) {
+          await tester.tap(signatureSheet());
+          await tester.pumpAndSettle();
+        }
+        await showSlider(tester);
+        await tester.tapAt(sliderAt(tester, 40));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.dragFrom(sliderAt(tester, 40), const Offset(200, 0));
+        await tester.pumpAndSettle();
+        await tester.tapAt(sliderAt(tester, 40));
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(sliderAt(tester, 40));
+        await tester.pumpAndSettle();
+      }
+
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      for (final (name, state, line, tempoLive, signatureLive) in [
+        (
+          'free',
+          rig(TempoFollowState.free),
+          l10n.setupLoopTempoHelp,
+          true,
+          true,
+        ),
+        (
+          'retimes',
+          rig(TempoFollowState.retimes),
+          l10n.readoutPanelRetimes,
+          true,
+          false,
+        ),
+        (
+          'no bar grid',
+          rig(TempoFollowState.noGrid),
+          l10n.readoutPanelNoGrid,
+          false,
+          false,
+        ),
+        (
+          'no follower',
+          rig(TempoFollowState.noFollower),
+          l10n.readoutPanelNoFollower,
+          false,
+          false,
+        ),
+        (
+          'busy',
+          rig(TempoFollowState.busy),
+          l10n.readoutPanelBusy,
+          false,
+          false,
+        ),
+        (
+          'MIDI clock',
+          rig(TempoFollowState.free, source: TempoSource.external),
+          l10n.readoutPanelClock,
+          false,
+          true,
+        ),
+        (
+          'MIDI clock over loops that follow',
+          rig(TempoFollowState.retimes, source: TempoSource.external),
+          l10n.readoutPanelClock,
+          false,
+          false,
+        ),
+      ]) {
+        testWidgets('$name: says so, and a dimmed control reaches neither the '
+            'engine nor the store', (tester) async {
+          await pump(tester, initial: LoopSettingsTab.tempo, state: state);
+          await settings.saveTempoBpm(120);
+          await settings.saveTimeSignature(4, 4);
+          // The rig holds loops, so a locked signature says how to free it.
+          final help = tester.widget<Text>(
+            find.text(
+              signatureLive ? line : '$line ${l10n.setupLoopSignatureLocked}',
+            ),
+          );
+          expect(
+            help.style?.color,
+            tempoLive && !signatureLive
+                ? SetupPalette.standard.amber
+                : SetupPalette.standard.muted,
+          );
+          expect(
+            tester
+                .widget<SetupButton>(find.byKey(const Key('loop_tempo_tap')))
+                .onTap,
+            tempoLive ? isNotNull : isNull,
+          );
+          expect(
+            tester.widget<SetupButton>(signature()).onTap,
+            signatureLive ? isNotNull : isNull,
+          );
+
+          await touchAll(tester);
+
+          if (tempoLive) {
+            verify(repository.tapTempo).called(1);
+            verify(() => repository.setTempo(98)).called(1);
+            // The double tap went back to the tempo the page opened with.
+            expect(await settings.loadTempoBpm(), 120);
+          } else {
+            verifyNever(repository.tapTempo);
+            verifyNever(() => repository.setTempo(any()));
+            expect(await settings.loadTempoBpm(), 120);
+            expect(tempo.state.bpm, isNot(98));
+          }
+          if (signatureLive) {
+            verify(() => repository.setTimeSignature(7, 8)).called(1);
+          } else {
+            verifyNever(() => repository.setTimeSignature(any(), any()));
+            expect(await settings.loadTimeSignature(), (4, 4));
+          }
+        });
+      }
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        testWidgets('every line fits at the Large text size $locale', (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            initial: LoopSettingsTab.tempo,
+            locale: locale,
+            textScaler: const SmallTextScaler(),
+          );
+          for (final follow in TempoFollowState.values) {
+            states.add(rig(follow));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: '$follow');
+            final help = tester.getRect(
+              find.textContaining(
+                follow == TempoFollowState.free
+                    ? l10nOf(tester).setupLoopTempoHelp
+                    : l10nOf(tester).setupLoopSignatureLocked,
+              ),
+            );
+            for (final control in [
+              entry(),
+              find.byKey(const Key('loop_tempo_tap')),
+              signature(),
+            ]) {
+              expect(
+                tester.getRect(control).top,
+                greaterThanOrEqualTo(help.bottom),
+                reason: '$follow',
+              );
+            }
+          }
+        });
+      }
+
+      testWidgets('a count-in over empty tracks asks for no Clear', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          initial: LoopSettingsTab.tempo,
+          state: const LooperState(
+            tracks: [Track()],
+            tempoFollow: TempoFollowState.busy,
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+            ),
+          ),
+        );
+        expect(tester.widget<SetupButton>(signature()).onTap, isNull);
+        expect(find.text(l10n.readoutPanelBusy), findsOneWidget);
+      });
+
+      testWidgets('a lock that lands under the keypad or the signature sheet '
+          'drops the answer', (tester) async {
+        final free = rig(TempoFollowState.free);
+        final busy = rig(TempoFollowState.busy);
+        await pump(tester, initial: LoopSettingsTab.tempo, state: free);
+        await tapIn(tester, entry());
+        await tester.pumpAndSettle();
+        await type(tester, '98');
+        when(() => bloc.state).thenReturn(busy);
+        states.add(busy);
+        await tester.pump();
+        await set(tester);
+        verifyNever(() => repository.setTempo(any()));
+
+        when(() => bloc.state).thenReturn(free);
+        states.add(free);
+        await tester.pumpAndSettle();
+        await tapIn(tester, signature());
+        await tester.pumpAndSettle();
+        when(() => bloc.state).thenReturn(busy);
+        states.add(busy);
+        await tester.pump();
+        await tester.tap(signatureSheet());
+        await tester.pumpAndSettle();
+        verifyNever(() => repository.setTimeSignature(any(), any()));
+      });
+
+      for (final liftedFirst in [true, false]) {
+        testWidgets(
+          'a lock that lands under a drag drops it, the finger lifted '
+          '${liftedFirst ? 'before' : 'after'} the lock goes',
+          (tester) async {
+            await pump(
+              tester,
+              initial: LoopSettingsTab.tempo,
+              state: rig(TempoFollowState.free),
+            );
+            await showSlider(tester);
+            final gesture = await tester.startGesture(sliderAt(tester, 40));
+            await gesture.moveBy(const Offset(60, 0));
+            await gesture.moveBy(const Offset(60, 0));
+            await tester.pump();
+            expect(
+              tester.widget<SetupSlider>(slider()).label,
+              isNot('120 BPM'),
+            );
+            final busy = rig(TempoFollowState.busy);
+            when(() => bloc.state).thenReturn(busy);
+            states.add(busy);
+            await tester.pump();
+            await tester.pump();
+            expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
+            if (liftedFirst) await gesture.up();
+            await tester.pumpAndSettle();
+            // The dropped drag does not come back when the lock goes.
+            final free = rig(TempoFollowState.free);
+            when(() => bloc.state).thenReturn(free);
+            states.add(free);
+            await tester.pumpAndSettle();
+            expect(tester.widget<SetupSlider>(slider()).label, '120 BPM');
+            if (!liftedFirst) await gesture.up();
+            await tester.pumpAndSettle();
+            verifyNever(() => repository.setTempo(any()));
+          },
+        );
+      }
+
+      testWidgets('loops recorded with no tempo hold neither the tempo nor '
+          'the signature', (tester) async {
+        final state = rig(TempoFollowState.noGrid, source: TempoSource.none);
+        await pump(tester, initial: LoopSettingsTab.tempo, state: state);
+        expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
+        await touchAll(tester);
+        verify(repository.tapTempo).called(1);
+        // The typed one only: the slider can't fix a tempo in passing.
+        verify(() => repository.setTempo(98)).called(1);
+        verifyNever(() => repository.setTempo(any()));
+        verify(() => repository.setTimeSignature(7, 8)).called(1);
+
+        // During the take itself the line names the take.
+        final take = LooperState(
+          tracks: const [Track(state: TrackState.recording, lengthFrames: 1)],
+          tempoFollow: TempoFollowState.noGrid,
+          transport: state.transport,
+        );
+        states.add(take);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<SetupButton>(find.byKey(const Key('loop_tempo_tap')))
+              .onTap,
+          isNull,
+        );
+        expect(find.textContaining(l10n.readoutPanelBusy), findsOneWidget);
+      });
+
+      testWidgets('asked for the tempo while it is locked, the encoder starts '
+          'on the loop mode', (tester) async {
+        await pump(
+          tester,
+          initial: LoopSettingsTab.tempo,
+          state: rig(TempoFollowState.noFollower),
+        );
+        await tester.pumpAndSettle();
+        final focused = FocusManager.instance.primaryFocus!.context!;
+        expect(
+          find.ancestor(
+            of: find.byElementPredicate((element) => element == focused),
+            matching: find.byKey(const Key('loop_mode_song')),
+          ),
+          findsOneWidget,
+        );
+      });
     });
 
     testWidgets('the tempo slider sets the tempo on release', (tester) async {

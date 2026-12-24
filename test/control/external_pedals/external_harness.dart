@@ -41,6 +41,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/mock_click_tempo_settings.dart';
 import '../../helpers/mock_decay_playback_settings.dart';
+import '../../helpers/standard_palettes.dart';
 import '../../helpers/test_log.dart';
 import '../../instruments/helpers/instruments_rig.dart';
 
@@ -69,6 +70,7 @@ class ExternalHarness {
       confirmedTiming = RecordTiming.immediately;
       rememberedDivision = GridDivision.off;
       when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.bounceRevision).thenReturn(0);
       when(() => looper.mixGeneration).thenReturn(0);
       when(() => looper.laneCount(any())).thenReturn(1);
       when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -350,6 +352,7 @@ class ExternalHarness {
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
                 SpacingTheme.standard,

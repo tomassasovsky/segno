@@ -92,7 +92,7 @@ class _FxAddLayerState extends State<FxAddLayer>
               },
               child: FadeTransition(
                 opacity: _eased,
-                child: const ColoredBox(color: StagePalette.sheetScrim),
+                child: ColoredBox(color: context.stagePalette.sheetScrim),
               ),
             ),
           ),

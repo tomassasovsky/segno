@@ -126,7 +126,9 @@ class _PasswordSheetState extends State<_PasswordSheet> {
           ),
         ),
         note: message ?? l10n.keyboardPasswordHint(kWpa2PassphraseMinLength),
-        noteColor: message == null ? SetupPalette.faint : SetupPalette.red,
+        noteColor: message == null
+            ? context.setupPalette.faint
+            : context.setupPalette.red,
         noteKey: message == null ? null : const Key('network_password_message'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,

@@ -179,10 +179,13 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
           onClear: () => setState(() => _name = ''),
         ),
         note: error ?? widget.hint,
-        noteColor: error == null ? SetupPalette.faint : SetupPalette.red,
+        noteColor: error == null
+            ? context.setupPalette.faint
+            : context.setupPalette.red,
         noteKey: error == null ? null : const Key('console_rename_error'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,
+          showNumberRow: true,
           capsLock: widget.capsLock,
           doneLabel: widget.actionLabel ?? l10n.save,
           onKey: _type,

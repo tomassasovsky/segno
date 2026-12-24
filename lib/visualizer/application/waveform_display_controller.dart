@@ -24,6 +24,7 @@ class WaveformDisplayContext extends Equatable {
     this.brightness = 1,
     this.dimmed = false,
     this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
+    this.highContrast = false,
     this.names = const [],
     this.defaultNames = const [],
     this.views = const ReadoutViews(),
@@ -66,6 +67,9 @@ class WaveformDisplayContext extends Equatable {
   /// What the metal covers of the second screen's panel.
   final ReadoutVisibleArea visibleArea;
 
+  /// Whether the high-contrast colours are on.
+  final bool highContrast;
+
   /// Every track's stored name, by channel (SEG-237).
   final List<String> names;
 
@@ -100,6 +104,7 @@ class WaveformDisplayContext extends Equatable {
     brightness,
     dimmed,
     visibleArea,
+    highContrast,
     names,
     defaultNames,
     views,
@@ -171,6 +176,7 @@ class WaveformDisplayController {
   void start({required bool enabled}) {
     if (_closed || _started) return;
     _started = true;
+    _window.setHighContrast(on: _context.highContrast);
     setEnabled(enabled: enabled);
     _ready = true;
     _requestTransition();
@@ -253,6 +259,10 @@ class WaveformDisplayController {
     if (_closed || context == _context) return;
     final selectionChanged =
         context.cursor != _context.cursor || context.name != _context.name;
+    // Sent while the readout is off too: calibration is drawn there.
+    if (_started && context.highContrast != _context.highContrast) {
+      _window.setHighContrast(on: context.highContrast);
+    }
     _context = context;
     if (_running && selectionChanged) _requestFrame();
   }

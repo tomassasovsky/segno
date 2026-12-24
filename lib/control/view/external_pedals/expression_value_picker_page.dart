@@ -49,7 +49,7 @@ class _ExpressionValuePickerPageState extends State<ExpressionValuePickerPage> {
     final l10n = context.l10n;
     final destination = _destination;
     return ColoredBox(
-      color: StagePalette.band,
+      color: context.stagePalette.band,
       child: Material(
         type: MaterialType.transparency,
         child: Column(

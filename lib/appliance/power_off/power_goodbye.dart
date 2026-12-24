@@ -113,7 +113,7 @@ class PowerGoodbye extends StatelessWidget {
     return AbsorbPointer(
       child: ColoredBox(
         key: const Key('power_goodbye'),
-        color: SystemPalette.ground,
+        color: context.systemPalette.ground,
         // Drawn over the app, outside its routes: the Material gives the
         // faces the theme's text style in place of the app's error style.
         child: Material(
@@ -146,8 +146,8 @@ class _SavingFace extends StatelessWidget {
         AppText(
           session == null ? l10n.powerSaving : l10n.powerSavingSession(session),
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 56,
             fontWeight: FontWeight.w700,
           ),
@@ -170,7 +170,7 @@ class _SavingFace extends StatelessWidget {
               ? l10n.powerSavingThenRestart
               : l10n.powerSavingThenOff,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: SystemPalette.faint, fontSize: 26),
+          style: TextStyle(color: context.systemPalette.faint, fontSize: 26),
         ),
       ],
     );
@@ -201,19 +201,19 @@ class _SafeToSwitchOffFace extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: SystemPalette.green, width: 6),
+            border: Border.all(color: context.systemPalette.green, width: 6),
           ),
-          child: const SystemGlyphIcon(
+          child: SystemGlyphIcon(
             SystemGlyph.check,
             size: 96,
-            color: SystemPalette.green,
+            color: context.systemPalette.green,
             stroke: 2.4,
           ),
         ),
         AppText(
           l10n.powerSafeToSwitchOff,
           textAlign: TextAlign.center,
-          style: _faceTitle,
+          style: _faceTitle(context),
         ),
         if (saved != null || unplugToApply)
           _FaceLines(
@@ -247,7 +247,7 @@ class _RestartingFace extends StatelessWidget {
         AppText(
           l10n.powerRestarting,
           textAlign: TextAlign.center,
-          style: _faceTitle,
+          style: _faceTitle(context),
         ),
         _FaceLines(
           lines: [
@@ -263,8 +263,8 @@ class _RestartingFace extends StatelessWidget {
   }
 }
 
-const TextStyle _faceTitle = TextStyle(
-  color: StagePalette.ink,
+TextStyle _faceTitle(BuildContext context) => TextStyle(
+  color: context.stagePalette.ink,
   fontSize: 64,
   // Inter's normal line height, as the boards' browser lays it out.
   height: 1.21,
@@ -288,7 +288,7 @@ class _FaceLines extends StatelessWidget {
             line,
             key: key,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: StagePalette.muted, fontSize: 30),
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 30),
           ),
       ],
     );

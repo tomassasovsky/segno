@@ -214,7 +214,7 @@ class FootHoldCard extends StatefulWidget {
     required this.text,
     required this.colour,
     required this.size,
-    this.textColour = StagePalette.ink,
+    this.textColour,
     this.pause = Duration.zero,
     super.key,
   });
@@ -231,8 +231,8 @@ class FootHoldCard extends StatefulWidget {
   /// The card's sizes.
   final FootHoldSize size;
 
-  /// The action's colour before the fill reaches it.
-  final Color textColour;
+  /// The action's colour before the fill reaches it, or null for the usual one.
+  final Color? textColour;
 
   /// How long a held pedal waits before the fill starts, so the fill ends
   /// when the hold fires.
@@ -339,7 +339,7 @@ class _FootHoldCardState extends State<FootHoldCard>
           height: size.height,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: StagePalette.holdRow,
+              color: context.stagePalette.holdRow,
               borderRadius: BorderRadius.circular(size.radius),
               border: Border.all(width: 2, color: colour),
             ),
@@ -353,8 +353,8 @@ class _FootHoldCardState extends State<FootHoldCard>
                     tag: tag,
                     text: widget.text,
                     tagColour: colour,
-                    tagText: StagePalette.onCard,
-                    textColour: widget.textColour,
+                    tagText: context.stagePalette.onCard,
+                    textColour: widget.textColour ?? context.stagePalette.ink,
                   ),
                   if (frame.progress > 0)
                     Opacity(
@@ -368,9 +368,9 @@ class _FootHoldCardState extends State<FootHoldCard>
                             size: size,
                             tag: tag,
                             text: widget.text,
-                            tagColour: StagePalette.onCard,
+                            tagColour: context.stagePalette.onCard,
                             tagText: colour,
-                            textColour: StagePalette.onCard,
+                            textColour: context.stagePalette.onCard,
                           ),
                         ),
                       ),
@@ -386,7 +386,9 @@ class _FootHoldCardState extends State<FootHoldCard>
                   if (frame.flash > 0)
                     IgnorePointer(
                       child: ColoredBox(
-                        color: StagePalette.ink.withValues(alpha: frame.flash),
+                        color: context.stagePalette.ink.withValues(
+                          alpha: frame.flash,
+                        ),
                       ),
                     ),
                 ],
@@ -438,7 +440,7 @@ class _LeadingEdge extends StatelessWidget {
             opacity: 0.85 * strength,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: StagePalette.ink,
+                color: context.stagePalette.ink,
                 boxShadow: [
                   BoxShadow(color: colour, blurRadius: 14, spreadRadius: 4),
                 ],

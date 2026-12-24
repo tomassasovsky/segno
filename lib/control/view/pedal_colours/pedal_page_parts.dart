@@ -23,9 +23,9 @@ class PedalPageHeader extends StatelessWidget {
     return Container(
       height: 112,
       padding: const EdgeInsetsDirectional.only(start: 12, end: 24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: StagePalette.sectionEdge, width: 2),
+          bottom: BorderSide(color: context.stagePalette.sectionEdge, width: 2),
         ),
       ),
       child: Row(
@@ -35,14 +35,16 @@ class PedalPageHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: const Key('pedal_page_back'),
               semanticLabel: l10n.pedalColoursBack,
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               onTap: () => Navigator.maybePop(context),
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 64,
                 child: Center(
                   child: SizedBox.square(
                     dimension: 32,
-                    child: CustomPaint(painter: _BackChevron()),
+                    child: CustomPaint(
+                      painter: _BackChevron(stagePalette: context.stagePalette),
+                    ),
                   ),
                 ),
               ),
@@ -60,7 +62,9 @@ class PedalPageHeader extends StatelessWidget {
 }
 
 class _BackChevron extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -72,7 +76,7 @@ class _BackChevron extends CustomPainter {
           ..lineTo(8, 12)
           ..lineTo(15, 19),
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.6
           ..strokeCap = StrokeCap.round
@@ -81,7 +85,8 @@ class _BackChevron extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BackChevron oldDelegate) => false;
+  bool shouldRepaint(_BackChevron oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// One of a pedal colour page's cards: a title, a note, then [child].
@@ -113,16 +118,18 @@ class PedalPageSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: StagePalette.well,
+        color: context.stagePalette.well,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: highlighted ? StagePalette.focus : StagePalette.sectionEdge,
+          color: highlighted
+              ? context.stagePalette.focus
+              : context.stagePalette.sectionEdge,
           width: highlighted ? 3 : 2,
         ),
         boxShadow: highlighted
             ? [
                 BoxShadow(
-                  color: StagePalette.focus.withValues(alpha: 0.25),
+                  color: context.stagePalette.focus.withValues(alpha: 0.25),
                   spreadRadius: 3,
                 ),
               ]
@@ -150,10 +157,10 @@ class PedalPageSection extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 2),
                   child: AppText(
                     note,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 19,
                       height: 1.3,
-                      color: StagePalette.muted,
+                      color: context.stagePalette.muted,
                     ),
                   ),
                 ),
@@ -228,16 +235,16 @@ class PedalBoardFace extends StatelessWidget {
             alignment: Alignment.topCenter,
             padding: const EdgeInsets.only(top: 11),
             decoration: BoxDecoration(
-              color: StagePalette.tile,
+              color: context.stagePalette.tile,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: StagePalette.tickOn, width: 2),
+              border: Border.all(color: context.stagePalette.tickOn, width: 2),
             ),
             child: Container(
               width: 80,
               height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: StagePalette.previewTile,
+                color: context.stagePalette.previewTile,
                 borderRadius: BorderRadius.circular(6),
               ),
               // REC/PLAY runs past its plate, as the board draws it.
@@ -302,7 +309,7 @@ class PedalSwatch extends StatelessWidget {
             child: FocusableTapTarget(
               semanticLabel: context.l10n.a11yPedalColourSwatch(number),
               selected: chosen,
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               borderRadius: 14,
               onTap: onTap,
               child: Container(
@@ -311,21 +318,26 @@ class PedalSwatch extends StatelessWidget {
                   color: pedalColorDisplay(colour.r, colour.g, colour.b),
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: chosen
-                      ? const [
+                      ? [
                           // The first is painted lowest.
-                          BoxShadow(color: StagePalette.ink, spreadRadius: 7),
                           BoxShadow(
-                            color: StagePalette.ground,
+                            color: context.stagePalette.ink,
+                            spreadRadius: 7,
+                          ),
+                          BoxShadow(
+                            color: context.stagePalette.ground,
                             spreadRadius: 4,
                           ),
                         ]
                       : null,
                 ),
                 child: chosen
-                    ? const SizedBox.square(
+                    ? SizedBox.square(
                         dimension: 20,
                         child: CustomPaint(
-                          painter: PedalPageCheck(colour: StagePalette.ground),
+                          painter: PedalPageCheck(
+                            colour: context.stagePalette.ground,
+                          ),
                         ),
                       )
                     : null,
@@ -343,7 +355,7 @@ class PedalSwatch extends StatelessWidget {
               child: AppText(
                 usedBy,
                 maxLines: 1,
-                style: const TextStyle(fontSize: 16, color: StagePalette.dim),
+                style: TextStyle(fontSize: 16, color: context.stagePalette.dim),
               ),
             ),
           ),
@@ -397,7 +409,7 @@ class PedalDefaultButton extends StatelessWidget {
     return PressDim(
       child: FocusableTapTarget(
         semanticLabel: label,
-        focusColor: StagePalette.focus,
+        focusColor: context.stagePalette.focus,
         borderRadius: 12,
         onTap: onTap,
         child: Container(
@@ -405,17 +417,17 @@ class PedalDefaultButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: StagePalette.edge, width: 2),
+            border: Border.all(color: context.stagePalette.edge, width: 2),
           ),
           child: Center(
             widthFactor: 1,
             child: AppText(
               label,
               maxLines: 1,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 23,
                 fontWeight: FontWeight.w700,
-                color: StagePalette.soft,
+                color: context.stagePalette.soft,
               ),
             ),
           ),

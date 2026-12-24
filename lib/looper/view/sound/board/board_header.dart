@@ -39,13 +39,17 @@ class BoardButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final glyph = this.glyph;
-    final ink = on ? SoundBoardPalette.onInk : SoundBoardPalette.label;
+    final ink = on
+        ? context.soundBoardPalette.onInk
+        : context.soundBoardPalette.label;
     return BoardTap(
       semanticLabel: label,
       selected: on ? true : null,
       borderRadius: 40,
-      color: on ? SoundBoardPalette.ink : SoundBoardPalette.rimClear,
-      pressedColor: on ? null : SoundBoardPalette.pressed,
+      color: on
+          ? context.soundBoardPalette.ink
+          : context.soundBoardPalette.rimClear,
+      pressedColor: on ? null : context.soundBoardPalette.pressed,
       onTap: onTap,
       child: Container(
         height: 80,
@@ -139,8 +143,8 @@ class BoardHeader extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: SoundBoardPalette.ink,
+                      style: TextStyle(
+                        color: context.soundBoardPalette.ink,
                         fontSize: 44,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
@@ -222,7 +226,7 @@ class BoardSoundPill extends StatelessWidget {
     final onStep = this.onStep;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: SoundBoardPalette.raised,
+        color: context.soundBoardPalette.raised,
         borderRadius: BorderRadius.circular(40),
       ),
       child: Row(
@@ -240,7 +244,7 @@ class BoardSoundPill extends StatelessWidget {
               key: const Key('board_sound'),
               semanticLabel: name,
               borderRadius: 40,
-              pressedColor: SoundBoardPalette.pressed,
+              pressedColor: context.soundBoardPalette.pressed,
               back: Duration.zero,
               onTap: onChoose,
               child: Container(
@@ -255,8 +259,8 @@ class BoardSoundPill extends StatelessWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: SoundBoardPalette.label,
+                    style: TextStyle(
+                      color: context.soundBoardPalette.label,
                       fontSize: 28,
                       fontWeight: FontWeight.w600,
                     ),
@@ -294,7 +298,7 @@ class _StepButton extends StatelessWidget {
   Widget build(BuildContext context) => BoardTap(
     semanticLabel: label,
     borderRadius: 40,
-    pressedColor: SoundBoardPalette.pressed,
+    pressedColor: context.soundBoardPalette.pressed,
     back: Duration.zero,
     onTap: onTap,
     child: SizedBox(
@@ -303,7 +307,7 @@ class _StepButton extends StatelessWidget {
       child: Center(
         child: BoardGlyphView(
           glyph: glyph,
-          color: SoundBoardPalette.label,
+          color: context.soundBoardPalette.label,
           size: 34,
         ),
       ),

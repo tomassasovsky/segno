@@ -58,7 +58,7 @@ class SetupGlyphIcon extends StatelessWidget {
     this.glyph, {
     required this.size,
     required this.stroke,
-    this.color = SetupPalette.ink,
+    this.color,
     super.key,
   });
 
@@ -71,13 +71,17 @@ class SetupGlyphIcon extends StatelessWidget {
   /// The stroke width in the 24-unit box.
   final double stroke;
 
-  /// The stroke colour.
-  final Color color;
+  /// The stroke colour, or null for the usual one.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size.square(size),
-    painter: SvgStrokePainter(d: glyph.d, stroke: stroke, color: color),
+    painter: SvgStrokePainter(
+      d: glyph.d,
+      stroke: stroke,
+      color: color ?? context.setupPalette.ink,
+    ),
   );
 }
 
@@ -129,49 +133,40 @@ class SvgStrokePainter extends CustomPainter {
 /// The text styles the Setup boards use, in Inter.
 abstract final class SetupText {
   /// A page's title in the band: 36/800.
-  static const TextStyle title = TextStyle(
+  static TextStyle title(BuildContext context) => TextStyle(
     fontSize: 36,
     fontWeight: FontWeight.w800,
-    color: SetupPalette.ink,
+    color: context.setupPalette.ink,
     height: 1.2,
   );
 
   /// A block's title: 26 bold.
-  static const TextStyle blockTitle = TextStyle(
+  static TextStyle blockTitle(BuildContext context) => TextStyle(
     fontSize: 26,
     fontWeight: FontWeight.w700,
-    color: SetupPalette.ink,
+    color: context.setupPalette.ink,
     height: 1.2,
   );
 
   /// A block's help: 19, muted, line height 1.3.
-  static const TextStyle help = TextStyle(
-    fontSize: 19,
-    color: SetupPalette.muted,
-    height: 1.3,
-  );
+  static TextStyle help(BuildContext context) =>
+      TextStyle(fontSize: 19, color: context.setupPalette.muted, height: 1.3);
 
   /// A row's label: 23 bold.
-  static const TextStyle rowLabel = TextStyle(
+  static TextStyle rowLabel(BuildContext context) => TextStyle(
     fontSize: 23,
     fontWeight: FontWeight.w700,
-    color: SetupPalette.ink,
+    color: context.setupPalette.ink,
     height: 1.2,
   );
 
   /// A row's sub line: 18, muted.
-  static const TextStyle rowSub = TextStyle(
-    fontSize: 18,
-    color: SetupPalette.muted,
-    height: 1.2,
-  );
+  static TextStyle rowSub(BuildContext context) =>
+      TextStyle(fontSize: 18, color: context.setupPalette.muted, height: 1.2);
 
   /// A row's value: 22, muted.
-  static const TextStyle rowValue = TextStyle(
-    fontSize: 22,
-    color: SetupPalette.muted,
-    height: 1.2,
-  );
+  static TextStyle rowValue(BuildContext context) =>
+      TextStyle(fontSize: 22, color: context.setupPalette.muted, height: 1.2);
 }
 
 /// What the band's leading button does: the home closes Setup, a page goes
@@ -232,11 +227,11 @@ class SetupFrame extends StatelessWidget {
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): lead},
       child: Scaffold(
-        backgroundColor: SetupPalette.ground,
+        backgroundColor: context.setupPalette.ground,
         body: DefaultTextStyle.merge(
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,9 +239,12 @@ class SetupFrame extends StatelessWidget {
               Container(
                 height: bandHeight,
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                    bottom: BorderSide(
+                      color: context.setupPalette.rule,
+                      width: 2,
+                    ),
                   ),
                 ),
                 child: Row(
@@ -257,7 +255,7 @@ class SetupFrame extends StatelessWidget {
                     ),
                     // The button's -12 margin pulls the title with it.
                     const SizedBox(width: 12 - 12),
-                    Text(title, style: SetupText.title),
+                    Text(title, style: SetupText.title(context)),
                     const SizedBox(width: 24),
                     Expanded(
                       child: Align(
@@ -450,7 +448,7 @@ class SetupBlock extends StatefulWidget {
   const new({
     required this.title,
     this.help,
-    this.helpColor = SetupPalette.muted,
+    this.helpColor,
     this.headRight,
     this.children = const [],
     this.gap = 14,
@@ -463,8 +461,9 @@ class SetupBlock extends StatefulWidget {
   /// The line under the title.
   final String? help;
 
-  /// The line's colour: muted, or amber or red when it reports an outcome.
-  final Color helpColor;
+  /// The line's colour when it reports an outcome (amber or red), or null for
+  /// the muted one.
+  final Color? helpColor;
 
   /// At the head's far end (a switch, a button, a status).
   final Widget? headRight;
@@ -502,14 +501,13 @@ class _SetupBlockState extends State<SetupBlock> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.title, style: SetupText.blockTitle),
+                      Text(widget.title, style: SetupText.blockTitle(context)),
                       if (help != null) ...[
                         const SizedBox(height: 4),
                         Text(
                           help,
-                          style: SetupText.help.copyWith(
-                            color: widget.helpColor,
-                          ),
+                          style: SetupText.help(context)
+                              .copyWith(color: widget.helpColor),
                         ),
                       ],
                     ],
@@ -542,7 +540,7 @@ class SetupCard extends StatelessWidget {
     required this.focused,
     this.padding = EdgeInsets.zero,
     this.ground,
-    this.edge = SetupPalette.rule,
+    this.edge,
     super.key,
   });
 
@@ -558,8 +556,8 @@ class SetupCard extends StatelessWidget {
   /// A gradient ground instead of the block ground.
   final Gradient? ground;
 
-  /// The edge colour when not focused.
-  final Color edge;
+  /// The edge colour when not focused, or null for the usual one.
+  final Color? edge;
 
   @override
   Widget build(BuildContext context) => AnimatedContainer(
@@ -567,14 +565,14 @@ class SetupCard extends StatelessWidget {
     curve: Curves.easeOut,
     padding: padding,
     decoration: BoxDecoration(
-      color: ground == null ? SetupPalette.block : null,
+      color: ground == null ? context.setupPalette.block : null,
       gradient: ground,
       borderRadius: BorderRadius.circular(18),
       border: focused
-          ? Border.all(color: SetupPalette.focus, width: 3)
-          : Border.all(color: edge, width: 2),
+          ? Border.all(color: context.setupPalette.focus, width: 3)
+          : Border.all(color: edge ?? context.setupPalette.rule, width: 2),
       boxShadow: focused
-          ? const [BoxShadow(color: SetupPalette.focusRing, spreadRadius: 3)]
+          ? [BoxShadow(color: context.setupPalette.focusRing, spreadRadius: 3)]
           : null,
     ),
     child: child,
@@ -660,10 +658,14 @@ class SetupOption extends StatelessWidget {
             curve: Curves.easeOut,
             constraints: BoxConstraints(minHeight: minHeight),
             decoration: BoxDecoration(
-              color: selected ? SetupPalette.optionChosen : SetupPalette.option,
+              color: selected
+                  ? context.setupPalette.optionChosen
+                  : context.setupPalette.option,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected ? SetupPalette.ink : SetupPalette.line,
+                color: selected
+                    ? context.setupPalette.ink
+                    : context.setupPalette.line,
                 width: edge,
               ),
             ),
@@ -699,14 +701,14 @@ class SetupOption extends StatelessWidget {
                           style: TextStyle(
                             fontSize: size,
                             fontWeight: FontWeight.w700,
-                            color: SetupPalette.ink,
+                            color: context.setupPalette.ink,
                             height: 1.2,
                           ),
                         ),
                       ),
                       if (sub != null) ...[
                         const SizedBox(height: 6),
-                        Text(sub, style: SetupText.rowSub),
+                        Text(sub, style: SetupText.rowSub(context)),
                       ],
                     ],
                   ),
@@ -742,16 +744,16 @@ class SetupTickBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: size,
     height: size,
-    decoration: const BoxDecoration(
-      color: SetupPalette.ink,
+    decoration: BoxDecoration(
+      color: context.setupPalette.ink,
       shape: BoxShape.circle,
     ),
     alignment: Alignment.center,
-    child: const SetupGlyphIcon(
+    child: SetupGlyphIcon(
       SetupGlyph.tick,
       size: 20,
       stroke: 3,
-      color: SetupPalette.ground,
+      color: context.setupPalette.ground,
     ),
   );
 }
@@ -893,11 +895,11 @@ class SetupButton extends StatelessWidget {
           // edge outlined.
           padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 24),
           decoration: BoxDecoration(
-            color: primary ? SetupPalette.ink : null,
+            color: primary ? context.setupPalette.ink : null,
             borderRadius: BorderRadius.circular(12),
             border: primary
                 ? null
-                : Border.all(color: SetupPalette.line, width: 2),
+                : Border.all(color: context.setupPalette.line, width: 2),
           ),
           // As wide as its words, wherever it sits.
           child: Center(
@@ -908,7 +910,9 @@ class SetupButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: 23,
                 fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
-                color: primary ? SetupPalette.ground : SetupPalette.buttonText,
+                color: primary
+                    ? context.setupPalette.ground
+                    : context.setupPalette.buttonText,
                 height: 1.2,
               ),
             ),
@@ -1054,12 +1058,14 @@ class _SetupMorphButtonState extends State<SetupMorphButton>
             builder: (context, _) {
               final t = Curves.easeOut.transform(_controller.value);
               Color fill(_MorphLook look) => look.primary
-                  ? SetupPalette.ink
-                  : SetupPalette.ink.withValues(alpha: 0);
-              Color edge(_MorphLook look) =>
-                  look.primary ? SetupPalette.ink : SetupPalette.line;
-              Color ink(_MorphLook look) =>
-                  look.primary ? SetupPalette.ground : SetupPalette.buttonText;
+                  ? context.setupPalette.ink
+                  : context.setupPalette.ink.withValues(alpha: 0);
+              Color edge(_MorphLook look) => look.primary
+                  ? context.setupPalette.ink
+                  : context.setupPalette.line;
+              Color ink(_MorphLook look) => look.primary
+                  ? context.setupPalette.ground
+                  : context.setupPalette.buttonText;
               double opacity(_MorphLook look) => look.enabled ? 1 : 0.4;
               // The old words over the first half, the new over the second.
               final showsNew = _controller.value >= 0.5;
@@ -1167,9 +1173,12 @@ class SetupLinkRow extends StatelessWidget {
           constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
           decoration: last
               ? null
-              : const BoxDecoration(
+              : BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                    bottom: BorderSide(
+                      color: context.setupPalette.rule,
+                      width: 2,
+                    ),
                   ),
                 ),
           child: Row(
@@ -1185,11 +1194,12 @@ class SetupLinkRow extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: SetupText.rowLabel.copyWith(fontSize: labelSize),
+                      style: SetupText.rowLabel(context)
+                          .copyWith(fontSize: labelSize),
                     ),
                     if (sub != null) ...[
                       const SizedBox(height: 3),
-                      Text(sub, style: SetupText.rowSub),
+                      Text(sub, style: SetupText.rowSub(context)),
                     ],
                   ],
                 ),
@@ -1204,7 +1214,7 @@ class SetupLinkRow extends StatelessWidget {
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: SetupText.rowValue,
+                    style: SetupText.rowValue(context),
                   ),
                 ),
               ],
@@ -1213,11 +1223,11 @@ class SetupLinkRow extends StatelessWidget {
                 trailing,
               ],
               const SizedBox(width: 14),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -1269,23 +1279,23 @@ class SetupFactRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 78),
       decoration: last
           ? null
-          : const BoxDecoration(
+          : BoxDecoration(
               border: Border(
-                bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                bottom: BorderSide(color: context.setupPalette.rule, width: 2),
               ),
             ),
       child: Row(
         children: [
           if (sub == null)
-            Text(label, style: SetupText.rowLabel)
+            Text(label, style: SetupText.rowLabel(context))
           else
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: SetupText.rowLabel),
+                Text(label, style: SetupText.rowLabel(context)),
                 const SizedBox(height: 3),
-                Text(sub, style: SetupText.rowSub),
+                Text(sub, style: SetupText.rowSub(context)),
               ],
             ),
           const SizedBox(width: 18),
@@ -1297,7 +1307,7 @@ class SetupFactRow extends StatelessWidget {
                     textAlign: TextAlign.end,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: SetupText.rowValue,
+                    style: SetupText.rowValue(context),
                   ),
           ),
           if (trailing case final trailing?) ...[
@@ -1390,10 +1400,12 @@ class SetupPickRow extends StatelessWidget {
             constraints: BoxConstraints(minHeight: minHeight),
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
             decoration: BoxDecoration(
-              color: selected ? SetupPalette.optionChosen : null,
+              color: selected ? context.setupPalette.optionChosen : null,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected ? SetupPalette.ink : SetupPalette.pickEdge,
+                color: selected
+                    ? context.setupPalette.ink
+                    : context.setupPalette.pickEdge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -1412,7 +1424,8 @@ class SetupPickRow extends StatelessWidget {
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: SetupText.rowLabel.copyWith(fontSize: labelSize),
+                        style: SetupText.rowLabel(context)
+                            .copyWith(fontSize: labelSize),
                       ),
                       if (sub != null) ...[
                         const SizedBox(height: 4),
@@ -1420,7 +1433,8 @@ class SetupPickRow extends StatelessWidget {
                           sub,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: SetupText.rowSub.copyWith(fontSize: 21),
+                          style: SetupText.rowSub(context)
+                              .copyWith(fontSize: 21),
                         ),
                       ],
                     ],
@@ -1451,15 +1465,15 @@ class SetupTag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
-      color: SetupPalette.tag,
+      color: context.setupPalette.tag,
       borderRadius: BorderRadius.circular(6),
     ),
     child: Text(
       label,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w800,
-        color: SetupPalette.muted,
+        color: context.setupPalette.muted,
         letterSpacing: 0.5,
         height: 1.2,
       ),
@@ -1640,12 +1654,12 @@ class _SetupSliderState extends State<SetupSlider> {
                     label,
                     textAlign: TextAlign.right,
                     maxLines: 1,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
-                      color: SetupPalette.ink,
+                      color: context.setupPalette.ink,
                       height: 1.2,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -1657,8 +1671,8 @@ class _SetupSliderState extends State<SetupSlider> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(low ?? '', style: SetupText.rowSub),
-                Text(high ?? '', style: SetupText.rowSub),
+                Text(low ?? '', style: SetupText.rowSub(context)),
+                Text(high ?? '', style: SetupText.rowSub(context)),
               ],
             ),
           ],
@@ -1680,12 +1694,19 @@ class SetupSliderTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 56,
-    child: CustomPaint(painter: _SliderTrackPainter(value: value)),
+    child: CustomPaint(
+      painter: _SliderTrackPainter(
+        value: value,
+        setupPalette: context.setupPalette,
+      ),
+    ),
   );
 }
 
 class _SliderTrackPainter extends CustomPainter {
-  const new({required this.value});
+  const new({required this.value, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final double value;
 
@@ -1696,20 +1717,20 @@ class _SliderTrackPainter extends CustomPainter {
       ..clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)),
       )
-      ..drawRect(Offset.zero & size, Paint()..color = SetupPalette.track)
+      ..drawRect(Offset.zero & size, Paint()..color = setupPalette.track)
       ..drawRect(
         Rect.fromLTWH(0, 0, at, size.height),
-        Paint()..color = SetupPalette.trackFill,
+        Paint()..color = setupPalette.trackFill,
       )
       ..drawRect(
         Rect.fromLTWH(at - 2, 0, 4, size.height),
-        Paint()..color = SetupPalette.ink,
+        Paint()..color = setupPalette.ink,
       );
   }
 
   @override
   bool shouldRepaint(_SliderTrackPainter oldDelegate) =>
-      oldDelegate.value != value;
+      oldDelegate.value != value || oldDelegate.setupPalette != setupPalette;
 }
 
 /// A Setup switch: 96 by 52, white with a dark knob on the right when on,
@@ -1752,7 +1773,9 @@ class SetupSwitch extends StatelessWidget {
           width: 96,
           height: 52,
           decoration: BoxDecoration(
-            color: on ? SetupPalette.ink : SetupPalette.switchOff,
+            color: on
+                ? context.setupPalette.ink
+                : context.setupPalette.switchOff,
             borderRadius: BorderRadius.circular(26),
           ),
           child: AnimatedAlign(
@@ -1767,7 +1790,9 @@ class SetupSwitch extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: on ? SetupPalette.ground : SetupPalette.knobOff,
+                  color: on
+                      ? context.setupPalette.ground
+                      : context.setupPalette.knobOff,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -1798,16 +1823,16 @@ class SetupStatus extends StatelessWidget {
         width: 12,
         height: 12,
         decoration: BoxDecoration(
-          color: ok ? SetupPalette.green : SetupPalette.knobOff,
+          color: ok ? context.setupPalette.green : context.setupPalette.knobOff,
           shape: BoxShape.circle,
         ),
       ),
       const SizedBox(width: 10),
       Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 21,
-          color: SetupPalette.muted,
+          color: context.setupPalette.muted,
           height: 1.2,
         ),
       ),
@@ -1863,7 +1888,7 @@ class _SetupSheetOverlay extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => Navigator.of(context).maybePop(),
-              child: const ColoredBox(color: SetupPalette.scrim),
+              child: ColoredBox(color: context.setupPalette.scrim),
             ),
           ),
           Padding(
@@ -1924,21 +1949,21 @@ class SetupSheet extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     type: MaterialType.transparency,
     child: DefaultTextStyle.merge(
-      style: const TextStyle(
+      style: TextStyle(
         fontFamily: SurfaceTheme.displayFont,
-        color: SetupPalette.ink,
+        color: context.setupPalette.ink,
       ),
       child: Container(
         width: width,
         padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
         decoration: BoxDecoration(
-          color: SetupPalette.sheet,
+          color: context.setupPalette.sheet,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: SetupPalette.sheetEdge, width: 2),
-          boxShadow: const [
+          border: Border.all(color: context.setupPalette.sheetEdge, width: 2),
+          boxShadow: [
             BoxShadow(
-              color: SetupPalette.sheetShadow,
-              offset: Offset(0, 30),
+              color: context.setupPalette.sheetShadow,
+              offset: const Offset(0, 30),
               blurRadius: 80,
             ),
           ],
@@ -1949,10 +1974,10 @@ class SetupSheet extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 44,
                 fontWeight: FontWeight.w700,
-                color: SetupPalette.ink,
+                color: context.setupPalette.ink,
                 height: 1.1,
               ),
             ),
@@ -1993,18 +2018,18 @@ class SetupChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
-      color: SetupPalette.optionChosen,
+      color: context.setupPalette.optionChosen,
       borderRadius: BorderRadius.circular(8),
     ),
     child: Text(
       label,
       maxLines: 1,
       softWrap: false,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w800,
         letterSpacing: 1,
-        color: SetupPalette.ink,
+        color: context.setupPalette.ink,
         height: 1.2,
       ),
     ),

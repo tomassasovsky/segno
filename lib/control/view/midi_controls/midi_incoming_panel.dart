@@ -46,7 +46,7 @@ class MidiIncomingPanel extends StatelessWidget {
                   child: Text(
                     l10n.midiComingInEmpty,
                     key: const Key('midi_incoming_empty'),
-                    style: SetupText.rowValue,
+                    style: SetupText.rowValue(context),
                   ),
                 ),
               for (final (i, message) in shown.indexed)
@@ -65,9 +65,9 @@ class MidiIncomingPanel extends StatelessWidget {
                         child: Text(
                           l10n.midiComingInTempo(clockBpm),
                           key: const Key('midi_incoming_clock'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 20,
-                            color: SetupPalette.caption,
+                            color: context.setupPalette.caption,
                             height: 1.2,
                           ),
                         ),
@@ -96,8 +96,8 @@ class _IncomingRow extends StatelessWidget {
     child: Container(
       height: MidiIncomingPanel._rowHeight,
       alignment: Alignment.centerLeft,
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: SetupPalette.rule)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.setupPalette.rule)),
       ),
       child: child,
     ),
@@ -116,17 +116,17 @@ class _Name extends StatelessWidget {
     child: FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
-      child: Text(text, maxLines: 1, style: _figures),
+      child: Text(text, maxLines: 1, style: _figures(context)),
     ),
   );
 }
 
-const TextStyle _figures = TextStyle(
+TextStyle _figures(BuildContext context) => TextStyle(
   fontSize: 22,
   fontWeight: FontWeight.w700,
-  color: SetupPalette.ink,
+  color: context.setupPalette.ink,
   height: 1.2,
-  fontFeatures: [FontFeature.tabularFigures()],
+  fontFeatures: const [FontFeature.tabularFigures()],
 );
 
 class _Message extends StatelessWidget {
@@ -151,9 +151,9 @@ class _Message extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Text(
               l10n.midiComingInChannel((source.channel ?? 0) + 1),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
-                color: SetupPalette.muted,
+                color: context.setupPalette.muted,
                 height: 1.2,
               ),
             ),
@@ -174,7 +174,7 @@ class _Message extends StatelessWidget {
                   '${message.value}',
                   textAlign: TextAlign.right,
                   maxLines: 1,
-                  style: _figures,
+                  style: _figures(context),
                 ),
         ),
       ],
@@ -194,7 +194,7 @@ class _Bar extends StatelessWidget {
     alignment: Alignment.centerLeft,
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: SetupPalette.artFaint,
+      color: context.setupPalette.artFaint,
       borderRadius: BorderRadius.circular(5),
     ),
     child: MidiEasedPosition(
@@ -204,7 +204,7 @@ class _Bar extends StatelessWidget {
         heightFactor: 1,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             borderRadius: BorderRadius.circular(5),
           ),
         ),

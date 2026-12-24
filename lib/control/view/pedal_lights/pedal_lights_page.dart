@@ -41,12 +41,12 @@ class _PedalLightsPageState extends State<PedalLightsPage> {
     }
 
     return Material(
-      color: StagePalette.ground,
+      color: context.stagePalette.ground,
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
           letterSpacing: 0,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -154,7 +154,7 @@ class _ExampleBoard extends StatelessWidget {
                 child: PedalBoardFace(
                   label: pedalFaceLabel(pedal),
                   colour: switch (light) {
-                    null => StagePalette.line,
+                    null => context.stagePalette.line,
                     final light => _displayOf(lights.of(light)),
                   },
                 ),
@@ -169,9 +169,9 @@ class _ExampleBoard extends StatelessWidget {
                     child: AppText(
                       pedalLightLabel(l10n, light),
                       maxLines: 1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
-                        color: StagePalette.muted,
+                        color: context.stagePalette.muted,
                       ),
                     ),
                   ),
@@ -210,7 +210,7 @@ class _LightRow extends StatelessWidget {
       child: FocusableTapTarget(
         semanticLabel: label,
         selected: chosen,
-        focusColor: StagePalette.focus,
+        focusColor: context.stagePalette.focus,
         borderRadius: 14,
         onTap: onTap,
         child: AnimatedContainer(
@@ -219,10 +219,14 @@ class _LightRow extends StatelessWidget {
           height: 92,
           padding: const EdgeInsets.symmetric(horizontal: 24),
           decoration: BoxDecoration(
-            color: chosen ? StagePalette.rowChosen : StagePalette.sheet,
+            color: chosen
+                ? context.stagePalette.rowChosen
+                : context.stagePalette.sheet,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: chosen ? StagePalette.focus : StagePalette.sectionEdge,
+              color: chosen
+                  ? context.stagePalette.focus
+                  : context.stagePalette.sectionEdge,
               width: 2,
             ),
           ),
@@ -264,9 +268,9 @@ class _LightRow extends StatelessWidget {
                     PedalLight.pressed => l10n.pedalLightsPressedWhen,
                   },
                   maxLines: 2,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
-                    color: StagePalette.muted,
+                    color: context.stagePalette.muted,
                   ),
                 ),
               ),

@@ -221,10 +221,10 @@ void main() {
     Future<BuildContext> ground(WidgetTester tester) async {
       await pumpScreen(
         tester,
-        const ColoredBox(
-          key: Key('audio_ground'),
-          color: SystemPalette.ground,
-          child: SizedBox.expand(),
+        ColoredBox(
+          key: const Key('audio_ground'),
+          color: SystemPalette.standard.ground,
+          child: const SizedBox.expand(),
         ),
       );
       return tester.element(find.byKey(const Key('audio_ground')));
@@ -255,10 +255,10 @@ void main() {
         tester,
         BlocProvider<AudioSetupCubit>.value(
           value: audio,
-          child: const ColoredBox(
-            key: Key('audio_ground'),
-            color: SystemPalette.ground,
-            child: SizedBox.expand(),
+          child: ColoredBox(
+            key: const Key('audio_ground'),
+            color: SystemPalette.standard.ground,
+            child: const SizedBox.expand(),
           ),
         ),
       );
@@ -309,10 +309,10 @@ void main() {
         tester,
         BlocProvider<AudioSetupCubit>.value(
           value: audio,
-          child: const ColoredBox(
-            key: Key('audio_ground'),
-            color: SystemPalette.ground,
-            child: SizedBox.expand(),
+          child: ColoredBox(
+            key: const Key('audio_ground'),
+            color: SystemPalette.standard.ground,
+            child: const SizedBox.expand(),
           ),
         ),
       );

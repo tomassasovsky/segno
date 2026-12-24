@@ -10,6 +10,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_mode_block.dart';
 import 'package:segno/looper/view/loop_settings/loop_playback_blocks.dart';
@@ -27,7 +28,7 @@ enum LoopSettingsTab {
   /// The current mode's card.
   mode,
 
-  /// Tap tempo.
+  /// Tap tempo, or the current mode's card while the tempo is locked.
   tempo,
 
   /// How takes start and end (the page's first stop).
@@ -210,7 +211,8 @@ class _LockLine extends StatelessWidget {
       key: const Key('loop_recording_locked'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: SetupText.rowValue.copyWith(color: SetupPalette.amber),
+      style: SetupText.rowValue(context)
+          .copyWith(color: context.setupPalette.amber),
     );
   }
 }
@@ -229,99 +231,114 @@ class _LoopBoard extends StatelessWidget {
   final ValueChanged<int> onTrack;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The board: Loop mode, then three rows of three sharing the
-          // screen's height.
-          SizedBox(
-            height: constraints.maxHeight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LoopModeBlock(autofocus: initial == LoopSettingsTab.mode),
-                const SizedBox(height: kLoopBlockGap),
-                Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(
-                        child: LoopTempoBlock(
-                          autofocus: initial == LoopSettingsTab.tempo,
+  Widget build(BuildContext context) {
+    // Tap tempo takes no focus while the tempo is locked: the encoder starts
+    // on the loop mode above it.
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) => tempoLocked(bloc.state),
+    );
+    final onTempo = initial == LoopSettingsTab.tempo && !locked;
+    final onMode =
+        initial == LoopSettingsTab.mode ||
+        (initial == LoopSettingsTab.tempo && locked);
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The board: Loop mode, then three rows of three sharing the
+            // screen's height.
+            SizedBox(
+              height: constraints.maxHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LoopModeBlock(autofocus: onMode),
+                  const SizedBox(height: kLoopBlockGap),
+                  Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(
+                          child: LoopTempoBlock(autofocus: onTempo),
                         ),
-                      ),
-                      const LoopBlockSpan(child: LoopClickBlock()),
-                      const LoopBlockSpan(child: LoopCountInBlock()),
-                    ],
+                        const LoopBlockSpan(child: LoopClickBlock()),
+                        const LoopBlockSpan(child: LoopCountInBlock()),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: kLoopBlockGap),
-                const Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(child: LoopTakesBlock()),
-                      LoopBlockSpan(child: LoopStartsBlock()),
-                      LoopBlockSpan(child: LoopSecondPressBlock()),
-                    ],
+                  const SizedBox(height: kLoopBlockGap),
+                  const Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(child: LoopTakesBlock()),
+                        LoopBlockSpan(child: LoopStartsBlock()),
+                        LoopBlockSpan(child: LoopSecondPressBlock()),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: kLoopBlockGap),
-                Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(child: LoopLengthBlock(lastBars: lastBars)),
-                      const LoopBlockSpan(child: LoopPlaysBlock()),
-                      const LoopBlockSpan(child: LoopLayersBlock()),
-                    ],
+                  const SizedBox(height: kLoopBlockGap),
+                  Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(
+                          child: LoopLengthBlock(lastBars: lastBars),
+                        ),
+                        const LoopBlockSpan(child: LoopPlaysBlock()),
+                        const LoopBlockSpan(child: LoopLayersBlock()),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          // What the board does not draw, in the same blocks.
-          const SizedBox(height: kLoopBlockGap),
-          const SizedBox(
-            height: kLoopBlockRowHeight,
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(span: 2, child: LoopTempoMoveBlock()),
-                LoopBlockSpan(child: LoopTempoToolsBlock()),
-              ],
+            // What the board does not draw, in the same blocks.
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(span: 2, child: LoopTempoMoveBlock()),
+                  LoopBlockSpan(child: LoopTempoToolsBlock()),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: kLoopBlockGap),
-          const SizedBox(
-            height: kLoopBlockRowHeight,
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(child: LoopTakesNoteBlock()),
-                LoopBlockSpan(child: LoopFollowBlock()),
-                LoopBlockSpan(child: LoopPitchBlock()),
-              ],
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(child: LoopTakesNoteBlock()),
+                  LoopBlockSpan(child: LoopFollowBlock()),
+                  LoopBlockSpan(child: LoopPitchBlock()),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: kLoopBlockGap),
-          // Two lines of help and two in a track's button: the row grows with
-          // them at the Large text size, and is the board's at the normal one.
-          SizedBox(
-            height:
-                kLoopBlockRowHeight +
-                4 *
-                    (MediaQuery.textScalerOf(context)
-                            .scale(SetupText.help.fontSize!) -
-                        SetupText.help.fontSize!),
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(span: 2, child: LoopTracksBlock(onOpen: onTrack)),
-                const LoopBlockSpan(child: LoopDetectionBlock()),
-              ],
+            const SizedBox(height: kLoopBlockGap),
+            // Two lines of help and two in a track's button: the row grows
+            // with them at the Large text size, and is the board's at the
+            // normal one.
+            SizedBox(
+              height:
+                  kLoopBlockRowHeight +
+                  4 *
+                      (MediaQuery.textScalerOf(context)
+                              .scale(SetupText.help(context).fontSize!) -
+                          SetupText.help(context).fontSize!),
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(
+                    span: 2,
+                    child: LoopTracksBlock(onOpen: onTrack),
+                  ),
+                  const LoopBlockSpan(child: LoopDetectionBlock()),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// One track's own settings: the scoped blocks, each saying whether it is

@@ -25,6 +25,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -390,6 +391,7 @@ void main() {
               fontFamily: SurfaceTheme.displayFont,
               splashFactory: NoSplash.splashFactory,
               extensions: [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 SpacingTheme.standard,
                 NoticeTheme.standard,
@@ -763,6 +765,44 @@ void main() {
       matchesGoldenFile('goldens/recording_sound_recovery.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-144: the Tempo block and the slider while the tempo is locked, and
+  // while a new tempo retimes the loops.
+  for (final (name, follow) in const [
+    ('locked', TempoFollowState.noGrid),
+    ('retimes', TempoFollowState.retimes),
+  ]) {
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      final suffix = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('the tempo lock, $name $locale', (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.tempo,
+          locale: locale,
+          state: LooperState(
+            tracks: _rig.tracks,
+            transport: _rig.transport,
+            tempoFollow: follow,
+          ),
+        );
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_tempo_$name$suffix.png'),
+        );
+        await tester.drag(
+          find.byKey(const Key('loop_length_auto')),
+          const Offset(0, -700),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile(
+            'goldens/loop_settings_tempo_${name}_slider$suffix.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   testWidgets('the time signature sheet', (tester) async {
     await pump(tester, page: LoopSettingsTab.tempo);
