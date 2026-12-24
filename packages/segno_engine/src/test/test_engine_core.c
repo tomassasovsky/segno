@@ -34412,24 +34412,26 @@ static void test_primary_re_record_from_mid_loop_keeps_the_take(void) {
   }
 }
 
-/* A crown that comes to a take already longer than one loop leaves it running,
- * with no end to show, and all of it is kept. */
-static void test_crown_on_a_longer_take_keeps_it(void) {
-  printf("test_crown_on_a_longer_take_keeps_it\n");
+/* The timing track cannot change under a take: the crown is refused, also one
+ * that reaches the callback, and the take ends as any other. */
+static void test_crown_is_refused_during_a_take(void) {
+  printf("test_crown_is_refused_during_a_take\n");
   le_engine* e = fold_make_engine(3000, 20000);
   fold_arm_at(e, 0);
   feed_const(e, 2.0f, 4500, NULL, NULL);
-  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  CHECK(le_engine_timing_track_gate(e, 1) == LE_MODE_GATE_CAPTURING);
+  CHECK(le_engine_crown_primary(e, 1) == LE_ERR_INVALID);
+  CHECK(le_push(e, LE_CMD_CROWN_PRIMARY, 1, 0.0f) == LE_OK);
   feed_const(e, 2.0f, 500, NULL, NULL);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.primary_track == 1);
+  CHECK(s.primary_track == 0);
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
-  CHECK(s.tracks[1].capture_target_frames == 0);
   CHECK(le_engine_record(e, 1) == LE_OK);
+  feed_const(e, 0.0f, 6000, NULL, NULL);
   drain(e);
-  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 6000);
-  CHECK(fold_kept_frames(e, 6000) >= 5000 - 40);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 3000);
+  CHECK(fold_kept_frames(e, 3000) >= 3000 - 40);
   le_engine_destroy(e);
 }
 
@@ -43146,7 +43148,7 @@ int main(void) {
   SHARD(test_sync_auto_take_ends_where_it_fits);
   SHARD(test_sync_take_without_its_primary_keeps_its_end);
   SHARD(test_primary_re_record_from_mid_loop_keeps_the_take);
-  SHARD(test_crown_on_a_longer_take_keeps_it);
+  SHARD(test_crown_is_refused_during_a_take);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_becomes_the_shared_loop);
