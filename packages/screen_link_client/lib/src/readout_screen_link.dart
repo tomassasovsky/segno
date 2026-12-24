@@ -19,6 +19,7 @@ class ReadoutScreenLink {
   var _rastered = false;
 
   final _visibility = StreamController<bool>.broadcast(sync: true);
+  final _highContrasts = StreamController<bool>.broadcast(sync: true);
   final _waveforms = StreamController<Map<Object?, Object?>>.broadcast(
     sync: true,
   );
@@ -38,6 +39,9 @@ class ReadoutScreenLink {
   /// `true` each time the main screen wants the readout drawn, `false` each
   /// time it wants nothing drawn.
   Stream<bool> get visibility => _visibility.stream;
+
+  /// Whether the high-contrast colours are on, each time the main screen says.
+  Stream<bool> get highContrasts => _highContrasts.stream;
 
   /// Each waveform frame: `progress` and `selectedTrack`, and `samples` as a
   /// `Float32List` only when the peaks changed.
@@ -109,6 +113,7 @@ class ReadoutScreenLink {
   void dispose() {
     _inbox?.close();
     unawaited(_visibility.close());
+    unawaited(_highContrasts.close());
     unawaited(_waveforms.close());
     unawaited(_readouts.close());
     unawaited(_calibrations.close());
@@ -133,6 +138,8 @@ class ReadoutScreenLink {
         _visibility.add(true);
       case ScreenLinkOp.hide:
         _visibility.add(false);
+      case ScreenLinkOp.highContrast:
+        _highContrasts.add(message['on'] == true);
       case ScreenLinkOp.waveform:
         final samples = unpackSamples(message['samples']);
         _waveforms.add({

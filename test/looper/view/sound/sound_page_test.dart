@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -44,17 +45,15 @@ void main() {
       Future<void> Function(WidgetTester tester, SoundHarness sound) body,
     ) => testWidgets(name, (tester) => body(tester, SoundHarness()));
 
-    testSound('every input, track, player and output has a tile', (
+    testSound('every input, track and output has a tile', (
       tester,
       sound,
     ) async {
       await sound.pump(tester, rig: soundBoardRig());
-      for (final spot in [
+      for (final spot in <SoundSpot>[
         for (var i = 0; i < 3; i++) ChainSpot(FxDestination.liveInput(i)),
         for (var i = 0; i < 8; i++) ChainSpot(FxDestination.recordedTrack(i)),
         const ChainSpot(FxDestination.allTracks()),
-        const PlayerSpot(SoundPlayer.backing),
-        const PlayerSpot(SoundPlayer.click),
         for (var i = 0; i < 2; i++) ChainSpot(FxDestination.output(i)),
       ]) {
         expect(
@@ -63,6 +62,42 @@ void main() {
           reason: '$spot',
         );
       }
+    });
+
+    testSound('only the levels have the backing and the click', (
+      tester,
+      sound,
+    ) async {
+      Finder player(SoundPlayer player) =>
+          find.byKey(ValueKey(('board_tile', PlayerSpot(player) as SoundSpot)));
+      await sound.pump(tester, rig: soundBoardRig());
+      expect(player(SoundPlayer.backing), findsNothing);
+      expect(player(SoundPlayer.click), findsNothing);
+      await tap(tester, key('board_levels'));
+      for (final each in SoundPlayer.values) {
+        expect(tester.getSize(player(each)).height, greaterThan(800));
+      }
+      await tester.drag(player(SoundPlayer.backing), const Offset(0, 80));
+      await tester.pumpAndSettle();
+      verify(() => sound.backing.setLevel(any())).called(greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(player(SoundPlayer.backing), findsNothing);
+    });
+
+    testSound("a track's tile shows its name, once it has one", (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      Finder text(int channel, String words) =>
+          find.descendant(of: trackTile(channel), matching: find.text(words));
+      expect(text(1, 'BOOM'), findsOneWidget);
+      expect(text(1, '2'), findsOneWidget);
+      expect(text(6, '7'), findsOneWidget);
+      expect(text(6, 'Track 7'), findsNothing);
+      // Seven inputs: the first, and how many more.
+      expect(text(3, '+6'), findsOneWidget);
     });
 
     testSound('it opens on the selected track, and a tile shows its board', (
@@ -74,7 +109,8 @@ void main() {
       await tap(tester, trackTile(2));
       expect(pedal('t0-0 0 Compressor'), findsNothing);
       expect(pedal('t2-1 0 Compressor'), findsOneWidget);
-      expect(find.text('RC20'), findsOneWidget);
+      // Its tile, and the board's heading.
+      expect(find.text('RC20'), findsNWidgets(2));
     });
 
     testSound('an input records into the tracks tapped, unless one records '
@@ -172,7 +208,7 @@ void main() {
       sound.changes.add(next);
       await tester.pumpAndSettle();
       expect(tile(const FxDestination.output(1)), findsNothing);
-      expect(find.text('GUITAR'), findsOneWidget);
+      expect(find.text('GUITAR'), findsNWidgets(2));
     });
 
     for (final locale in const [Locale('en'), Locale('es')]) {
@@ -238,6 +274,7 @@ void main() {
             inputs: [
               (0, ['Compressor', 'Overdrive', 'Chorus', 'Delay']),
               (1, ['Overdrive', 'Chorus', 'Delay']),
+              (2, []),
             ],
             shared: ['Reverb'],
           ),
@@ -377,6 +414,36 @@ void main() {
       expect(pedal('t0-0 Compressor'), findsOneWidget);
     });
 
+    testLive('a tile under the pedal in the hand shows its drop edge alone, '
+        'with no tile edge over it', (tester, sound) async {
+      BoxDecoration over() =>
+          tester
+                  .widget<AnimatedContainer>(
+                    find.descendant(
+                      of: trackTile(1),
+                      matching: find.byWidgetPredicate(
+                        (w) =>
+                            w is AnimatedContainer &&
+                            w.foregroundDecoration != null,
+                      ),
+                    ),
+                  )
+                  .foregroundDecoration!
+              as BoxDecoration;
+      expect(over().border, isNotNull);
+      final finger = await tester.startGesture(
+        faceOf(tester, 't0-0 Compressor'),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.moveTo(tester.getCenter(trackTile(1)));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(over().border, isNull);
+      await finger.up();
+      await sound.settle(tester);
+      expect(over().border, isNotNull);
+    });
+
     testLive('dropped past the join, it is everyone’s; undo makes it the '
         'input’s again', (tester, sound) async {
       await tap(tester, trackTile(1));
@@ -413,6 +480,101 @@ void main() {
       );
     });
 
+    Finder boardCase({required bool shared}) =>
+        find.byKey(ValueKey(('board_case', shared)));
+
+    testLive('a tap on the case opens the shared pedals and folds the own '
+        'ones, and a tap on the input goes back', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+      expect(boardCase(shared: false).hitTestable(), findsNothing);
+      final folded = tester.getRect(soundPedalArt('t3 Reverb')).size;
+      await tap(tester, boardCase(shared: true));
+      expect(boardCase(shared: true).hitTestable(), findsNothing);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(soundPedalArt('t3 Reverb')).size.height,
+        greaterThan(folded.height * 2),
+      );
+      await tap(tester, key('board_input_0'));
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+      expect(tester.getRect(soundPedalArt('t3 Reverb')).size, folded);
+    });
+
+    testLive('a pedal dropped on the case goes to the end of what is in it, '
+        'and undo brings it back', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      final (own, shared) = (sound.own(3, 0), sound.shared(3));
+      await carry(
+        tester,
+        sound,
+        't3-0 Compressor',
+        tester.getCenter(boardCase(shared: true)),
+      );
+      expect(sound.own(3, 0), hasLength(own.length - 1));
+      expect(sound.shared(3), hasLength(shared.length + 1));
+      expect(sound.shared(3).take(shared.length), shared);
+      await undo(tester, sound);
+      expect(sound.own(3, 0), own);
+      expect(sound.shared(3), shared);
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+    });
+
+    testLive('an undo leaves a shared pedal seen close up open', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, trackTile(3));
+      await tap(tester, boardCase(shared: true));
+      await tester.tapAt(faceOf(tester, 't3 Reverb'));
+      await tester.pumpAndSettle();
+      final before = sound.repository.trackEffects(3);
+      final knob = await tester.startGesture(
+        tester.getCenter(key('board_control_0')),
+      );
+      await knob.moveBy(const Offset(40, 0));
+      await knob.moveBy(const Offset(40, 0));
+      await knob.up();
+      await sound.settle(tester);
+      expect(sound.repository.trackEffects(3), isNot(before));
+      await undo(tester, sound);
+      expect(sound.repository.trackEffects(3), before);
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+    });
+
+    testLive('a pedal added to an empty group stands on the board', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, trackTile(3));
+      sound.repository.setTrackEffects(channel: 3, effects: const []);
+      await sound.settle(tester);
+      expect(sound.shared(3), isEmpty);
+      await tester.tap(find.byType(BoardAddButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(sound.shared(3), hasLength(1));
+      expect(boardCase(shared: true).hitTestable(), findsNothing);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+    });
+
+    testLive('an undo opens the pedals it is about', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      await tap(tester, boardCase(shared: true));
+      final shared = sound.shared(3);
+      await tester.tap(find.byType(BoardAddButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(sound.shared(3), hasLength(shared.length + 1));
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+      await tap(tester, boardCase(shared: false));
+      await undo(tester, sound);
+      expect(sound.shared(3), shared);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+    });
+
     testLive('the shelf adds a pedal at the end, and undo takes it off', (
       tester,
       sound,
@@ -424,6 +586,102 @@ void main() {
       expect(sound.shared(0), hasLength(2));
       await undo(tester, sound);
       expect(sound.shared(0), hasLength(1));
+    });
+
+    group('with as many pedals as a chain holds', () {
+      const names = ['Compressor', 'Overdrive', 'Chorus', 'Delay'];
+
+      /// Fills the chain of the first track, whose own pedals come before it.
+      Future<List<String>> fill(
+        WidgetTester tester,
+        LiveSound sound, [
+        int count = kTrackEffectMax,
+      ]) async {
+        final effects = [
+          for (var i = 0; i < count; i++) soundPedal('many $i', names[i % 4]),
+        ];
+        sound.repository.setTrackEffects(channel: 0, effects: effects);
+        await sound.settle(tester);
+        return [for (final fx in effects) fx.slotId!];
+      }
+
+      List<String> ids(LiveSound sound) => [
+        for (final fx in sound.repository.trackEffects(0)) fx.slotId!,
+      ];
+      double high(WidgetTester tester, String id) =>
+          tester.getRect(soundPedalArt(id)).height;
+
+      testLive('a tap on a pedal in any row opens it', (tester, sound) async {
+        await fill(tester, sound);
+        const id = 'many 40';
+        await tester.tapAt(
+          tester.getRect(soundPedalArt(id)).topCenter + const Offset(0, 20),
+        );
+        await sound.settle(tester);
+        expect(key('board_swap').hitTestable(), findsOneWidget);
+        // Its small picture, far along the row, is on the page.
+        final thumb = find.byKey(const ValueKey(('board_thumb', id)));
+        expect(tester.getCenter(thumb).dx, inInclusiveRange(0, 1920));
+        expect(tester.takeException(), isNull);
+      });
+
+      testLive('a pedal goes from one row into another; undo puts it back', (
+        tester,
+        sound,
+      ) async {
+        final before = await fill(tester, sound);
+        final to = tester.getCenter(soundPedalArt('many 50'));
+        await carry(tester, sound, 'many 1', to);
+        final after = ids(sound);
+        expect(after, unorderedEquals(before));
+        expect(after.indexOf('many 1'), inInclusiveRange(48, 51));
+        await undo(tester, sound);
+        expect(ids(sound), before);
+      });
+
+      testLive('a small pedal grows round the finger', (tester, sound) async {
+        await fill(tester, sound);
+        final small = high(tester, 'many 40');
+        final at = tester.getCenter(soundPedalArt('many 40'));
+        final finger = await tester.startGesture(at);
+        await tester.pump(const Duration(milliseconds: 300));
+        await finger.moveTo(at + const Offset(20, 0));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final held = tester.getRect(soundPedalArt('many 40'));
+        expect(held.height, greaterThan(small * 1.5));
+        expect(held.contains(at + const Offset(20, 0)), isTrue);
+        await finger.cancel();
+        await sound.settle(tester);
+        expect(high(tester, 'many 40'), moreOrLessEquals(small, epsilon: 1));
+      });
+
+      testLive('the shelf says the chain is full, and offers a swap', (
+        tester,
+        sound,
+      ) async {
+        await fill(tester, sound);
+        final shelf = find.byKey(const ValueKey(('board_pedal', 'Delay')));
+        await tap(tester, find.byKey(const ValueKey(('board_add', 0))));
+        expect(find.text('This chain is full'), findsOneWidget);
+        await tester.tap(shelf, warnIfMissed: false);
+        await sound.settle(tester);
+        expect(ids(sound), hasLength(kTrackEffectMax));
+        await tap(tester, key('board_shelf_close'));
+        await tester.tapAt(faceOf(tester, 't0-0 Overdrive'));
+        await sound.settle(tester);
+        await tap(
+          tester,
+          find.byKey(const ValueKey(('board_thumb', 'many 0'))),
+        );
+        await tap(tester, key('board_swap'));
+        expect(find.text('This chain is full'), findsNothing);
+        await tester.tap(shelf);
+        await sound.settle(tester);
+        expect(sound.shared(0).first, isNot('compressor'));
+        expect(ids(sound), hasLength(kTrackEffectMax));
+      });
     });
 
     testLive('a sound just picked is of its own board, whatever is tapped '
@@ -455,15 +713,49 @@ void main() {
 
     testLive('an undo that puts the inputs back in their box leaves a pedal '
         'seen close up that is not on show there', (tester, sound) async {
-      await tap(tester, trackTile(3));
-      await carry(tester, sound, 't3-0 Compressor', const Offset(960, 60));
-      await tester.tapAt(faceOf(tester, 't3-1 Overdrive'));
+      // One more than fits a row beside another input's.
+      sound.repository
+        ..setLaneEffects(
+          channel: 1,
+          lane: 0,
+          effects: [for (var i = 0; i < 8; i++) soundPedal('long $i', 'Delay')],
+        )
+        ..setLaneEffects(
+          channel: 1,
+          lane: 1,
+          effects: [soundPedal('other', 'Delay')],
+        );
+      await tap(tester, trackTile(1));
+      await sound.settle(tester);
+      expect(key('board_input_0'), findsOneWidget);
+      await carry(tester, sound, 'long 0', const Offset(960, 60));
+      expect(key('board_input_0'), findsNothing);
+      await tester.tapAt(
+        tester.getRect(soundPedalArt('other')).topCenter + const Offset(0, 20),
+      );
       await tester.pumpAndSettle();
       expect(key('board_swap').hitTestable(), findsOneWidget);
       await undo(tester, sound);
       expect(tester.takeException(), isNull);
-      expect(pedal('t3-0 Compressor'), findsOneWidget);
+      expect(pedal('long 0'), findsOneWidget);
       expect(key('board_swap'), findsNothing);
+    });
+
+    testLive('the inputs not picked say how many pedals they have', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, trackTile(3));
+      Finder count(int input, String text) => find.descendant(
+        of: key('board_input_$input'),
+        matching: find.text(text),
+      );
+      expect(count(0, ' · 4'), findsNothing);
+      expect(count(1, ' · 3'), findsOneWidget);
+      expect(count(2, ' · 0'), findsNothing);
+      await tap(tester, key('board_input_1'));
+      expect(count(0, ' · 4'), findsOneWidget);
+      expect(count(1, ' · 3'), findsNothing);
     });
 
     for (final (at, name) in [(0, 'Compressor'), (3, 'Delay')]) {
@@ -541,6 +833,35 @@ void main() {
       expect(params(0), first);
     });
 
+    testLive("the backing's level held as the levels close is one step", (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, key('board_levels'));
+      final finger = await tester.startGesture(
+        tester.getCenter(
+          find.byKey(
+            const ValueKey((
+              'board_tile',
+              PlayerSpot(SoundPlayer.backing) as SoundSpot,
+            )),
+          ),
+        ),
+        pointer: 5,
+      );
+      await finger.moveBy(const Offset(0, 40));
+      await finger.moveBy(const Offset(0, 40));
+      await sound.settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await sound.settle(tester);
+      await finger.up();
+      await sound.settle(tester);
+      final before = sound.backing.state.mix.level;
+      clearInteractions(sound.backing);
+      await undo(tester, sound);
+      verify(() => sound.backing.setLevel(before)).called(1);
+    });
+
     testLive('a level held as the levels close can be undone', (
       tester,
       sound,
@@ -613,16 +934,24 @@ void main() {
 
     testLive('a pedal added to the second of two inputs is on show when they '
         'go into a box', (tester, sound) async {
-      await tap(tester, trackTile(3));
-      await carry(tester, sound, 't3-0 Compressor', const Offset(960, 60));
+      // As many as fit a row beside another input's.
+      sound.repository.setLaneEffects(
+        channel: 1,
+        lane: 1,
+        effects: [for (var i = 0; i < 7; i++) soundPedal('long $i', 'Delay')],
+      );
+      await tap(tester, trackTile(1));
+      await sound.settle(tester);
+      expect(key('board_input_1'), findsNothing);
       await tap(tester, find.byKey(const ValueKey(('board_add', 1))));
       await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Echo'))));
       await sound.settle(tester);
-      expect(sound.own(3, 1), hasLength(4));
-      expect(pedal('t3-1 Overdrive'), findsOneWidget);
+      expect(sound.own(1, 1), hasLength(8));
+      expect(key('board_input_1'), findsOneWidget);
+      expect(pedal('long 0'), findsOneWidget);
       await undo(tester, sound);
-      expect(sound.own(3, 1), hasLength(3));
-      expect(pedal('t3-1 Overdrive'), findsOneWidget);
+      expect(sound.own(1, 1), hasLength(7));
+      expect(pedal('long 0'), findsOneWidget);
     });
 
     testLive('a swap keeps the place, and stays close up', (
