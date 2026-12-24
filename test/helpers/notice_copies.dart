@@ -1,9 +1,11 @@
+import 'package:backing_repository/backing_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
@@ -262,6 +264,14 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.sessionSavedBounceNotKept,
     tone: NoticeTone.success,
   ),
+  for (final reason in BackingFailureReason.values)
+    _copy(
+      'backing ${reason.name}',
+      (l) => footBackingFailureText(
+        l,
+        BackingFailure(reason, name: 'Evening lights.wav'),
+      ),
+    ),
   for (final notice in FootBounceNotice.values)
     if (notice != FootBounceNotice.landed)
       _copy('bounce ${notice.name}', (l) => footBounceNoticeText(l, notice)),

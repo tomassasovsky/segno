@@ -392,6 +392,27 @@ void main() {
     expect(repo.state.position, 0);
   });
 
+  test('a command the engine applies in its next block is followed, playing '
+      'or not', () async {
+    final a = await asset('a.wav', frames: 48000);
+    engine
+      ..late = true
+      ..nextBlock();
+    await repo.load(a.digest, play: true);
+    expect(repo.state.playing, isFalse);
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect((repo.state.loaded, repo.state.playing), (a.digest, true));
+    repo.pause();
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(repo.state.transport, BackingTransport.paused);
+    repo.seek(const Duration(milliseconds: 500));
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(repo.state.position, 24000);
+  });
+
   test('many loads keep mapping the current token to its asset', () async {
     final a = await asset('a.wav');
     final b = await asset('b.wav');

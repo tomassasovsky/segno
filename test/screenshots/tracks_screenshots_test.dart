@@ -2236,6 +2236,80 @@ void main() {
       Track(channel: 3),
     ],
   );
+  // SEG-60: the Backing foot mode, with six files on two pages.
+  for (final scene in const [
+    'playing',
+    'paused',
+    'page',
+    'loading',
+    'nothing',
+    'empty',
+    'spanish',
+  ]) {
+    testWidgets('the foot Backing mode: $scene', (tester) async {
+      seed(stageWithFour);
+      const empty = BackingState();
+      final files = backingFiles.copyWith(
+        prepared: const [
+          groove,
+          BackingItem(digest: 'b', name: 'Slow blues in E'),
+          BackingItem(digest: 'c', name: 'Old take'),
+          BackingItem(digest: 'd', name: 'Evening lights, long version.wav'),
+          BackingItem(digest: 'e', name: 'Encore'),
+          BackingItem(digest: 'f', name: 'Walk-out music'),
+        ],
+        lengths: const {
+          'a': Duration(minutes: 3, seconds: 40),
+          'b': Duration(minutes: 4, seconds: 5),
+          'd': Duration(minutes: 12, seconds: 31),
+          'e': Duration(minutes: 2, seconds: 58),
+          'f': Duration(seconds: 45),
+        },
+        player: backingFiles.player.copyWith(loaded: 'a'),
+      );
+      final state = switch (scene) {
+        'paused' => files.copyWith(
+          selected: 'a',
+          player: files.player.copyWith(transport: BackingTransport.paused),
+        ),
+        'loading' => files.copyWith(
+          player: files.player.copyWith(loading: 'b'),
+        ),
+        'nothing' => files.copyWith(
+          selected: 'a',
+          clearLoaded: true,
+          player: const BackingPlayerState(sampleRate: 48000),
+        ),
+        'empty' => empty,
+        _ => files,
+      };
+      backing = stageBacking(BackingCubitState(backing: state));
+      backingMix = stageBackingMix(
+        const BackingMixState(
+          mix: BackingMix(end: BackingEnd.repeat),
+          mixReady: true,
+          clickPanReady: true,
+        ),
+      );
+      control.emit(
+        ControlState(
+          mode: InteractionMode.backing,
+          footBackingPage: scene == 'page' ? 1 : 0,
+        ),
+      );
+      await pump(
+        tester,
+        locale: scene == 'spanish' ? const Locale('es') : null,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_backing_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in const [
     'backing',
     'backing_panel',

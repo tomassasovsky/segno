@@ -194,6 +194,7 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.bounce ||
+      InteractionMode.backing ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||

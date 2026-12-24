@@ -144,6 +144,7 @@ class TracksCommands {
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.bounce => l10n.actionModeBounce,
+      InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -298,6 +299,7 @@ class TracksCommands {
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
         mode == InteractionMode.bounce ||
+        mode == InteractionMode.backing ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -404,6 +406,7 @@ class TracksCommands {
           case InteractionMode.reverse:
           case InteractionMode.speed:
           case InteractionMode.bounce:
+          case InteractionMode.backing:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:

@@ -76,6 +76,12 @@ class BackingRepository {
   int _loadGeneration = 0;
   int _stageGeneration = 0;
   Timer? _poll;
+
+  /// Polls still owed to the latest command. The engine applies a command in
+  /// its next block, after the read made here, so the state is read on for a
+  /// while even when nothing plays: long enough for the largest block.
+  int _settling = 0;
+  static const int _settlePolls = 6;
   bool _disposed = false;
 
   // The desired settings, replayed after the engine restarts.
@@ -143,6 +149,7 @@ class BackingRepository {
       (audio, token) =>
           _engine.backingLoad(audio, item: token, play: play).toRepo,
     );
+    _settling = _settlePolls;
     // The engine's answer and the end of the load in one state: a state
     // with neither the file loaded nor loading would read as "nothing
     // loaded" (review of P5, M1).
@@ -305,6 +312,7 @@ class BackingRepository {
 
   void _transport(BackingTransportOp op) {
     _engine.backingTransport(op);
+    _settling = _settlePolls;
     refresh();
   }
 
@@ -315,6 +323,7 @@ class BackingRepository {
     _stageGeneration++;
     _emit(_state.copyWith(clearLoading: true));
     _engine.backingClear();
+    _settling = _settlePolls;
     refresh();
   }
 
@@ -324,6 +333,7 @@ class BackingRepository {
     _engine.backingSeek(
       position.inMicroseconds * rate ~/ Duration.microsecondsPerSecond,
     );
+    _settling = _settlePolls;
     refresh();
   }
 
@@ -363,7 +373,7 @@ class BackingRepository {
 
   /// Reads the engine's voice now: maps its tokens back to digests, replays
   /// the settings and reloads after an engine restart, and keeps polling
-  /// while anything is playing or loading.
+  /// while anything is playing or loading, or a command is on its way.
   void refresh() => _refresh();
 
   void _refresh({bool clearLoading = false}) {
@@ -436,9 +446,12 @@ class BackingRepository {
   }
 
   void _schedulePoll() {
-    final busy = _state.playing || _state.loading != null;
+    final busy = _state.playing || _state.loading != null || _settling > 0;
     if (busy && _poll == null) {
-      _poll = Timer.periodic(_pollInterval, (_) => refresh());
+      _poll = Timer.periodic(_pollInterval, (_) {
+        if (_settling > 0) _settling--;
+        refresh();
+      });
     } else if (!busy && _poll != null) {
       _poll!.cancel();
       _poll = null;

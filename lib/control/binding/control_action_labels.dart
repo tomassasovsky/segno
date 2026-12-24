@@ -133,6 +133,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.bounce => l10n.actionModeBounce,
+      InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -160,6 +161,13 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
       ControlCommand.speedDouble => l10n.footSpeedDouble,
       ControlCommand.speedFourfold => l10n.footSpeedFourfold,
       ControlCommand.speedEightfold => l10n.footSpeedEightfold,
+      ControlCommand.backingPlay => l10n.actionBackingPlay,
+      ControlCommand.backingStop => l10n.actionBackingStop,
+      ControlCommand.backingPrevious => l10n.actionBackingPrevious,
+      ControlCommand.backingNext => l10n.actionBackingNext,
+      ControlCommand.backingRewind => l10n.actionBackingRewind,
+      ControlCommand.backingForward => l10n.actionBackingForward,
+      ControlCommand.backingEnd => l10n.actionBackingEnd,
     };
 
 String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>

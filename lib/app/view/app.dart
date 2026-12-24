@@ -2191,13 +2191,16 @@ WaveformDisplayContext _readoutDisplayContext(
     name: name,
     defaultName: name == storedDefaultTrackName(control.cursor),
     mode: control.mode.token,
-    // The Sessions face pages its own list, so the readout shows its page.
-    bank: control.mode == InteractionMode.sessions
-        ? projectFootSessions(
-            control.sessionCatalogue,
-            control.footSessions,
-          ).page
-        : control.activeBank,
+    // The Sessions and Backing faces page their own lists, so the readout
+    // shows their page.
+    bank: switch (control.mode) {
+      InteractionMode.sessions => projectFootSessions(
+        control.sessionCatalogue,
+        control.footSessions,
+      ).page,
+      InteractionMode.backing => control.footBackingPage,
+      _ => control.activeBank,
+    },
     goodbye: readoutGoodbyeOf(
       power,
       installsUpdate:
