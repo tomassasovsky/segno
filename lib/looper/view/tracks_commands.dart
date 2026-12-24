@@ -286,7 +286,7 @@ class TracksCommands {
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
