@@ -1071,6 +1071,123 @@ static void test_live_latency_counts_both_chains(void) {
   lt_free(x);
 }
 
+/* A capture part's frames, [ch] channels each; the count read. */
+static int32_t lt_part(const char* name, int32_t ch, float* out, int32_t cap) {
+  char path[700];
+  snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), name);
+  FILE* f = perf_fopen_payload(path);
+  CHECK(f != NULL);
+  if (f == NULL) return 0;
+  const size_t n = fread(out, sizeof(float) * (size_t)ch, (size_t)cap, f);
+  fclose(f);
+  return (int32_t)n;
+}
+
+/* A capture (events.log 28): the live track and its inputs at the arm, and at
+ * every change at its exact frame, a selection with no take among them. The
+ * master is what came out, and the input's own two files are the same with
+ * the setting on and off. */
+static void test_live_is_logged(void) {
+  printf("test_live_is_logged\n");
+  enum { TAKE = 2400, N = 7 * TAKE };
+  static float heard[2][2 * N], raw[2][N], master[2 * N];
+  for (int on = 0; on < 2; ++on) {
+    lt* x = lt_new(64, 0);
+    x->signal = lt_signal();
+    if (on) lt_mode(x, 0, LE_MONITOR_THROUGH_ARMED);
+    if (on) lt_mode(x, 1, LE_MONITOR_THROUGH_RECORDING);
+    lt_arm(x, 0);
+    lt_run(x, TAKE);
+    CHECK(perf_arm_dir(x->e, perf_test_dir()) == LE_OK);
+    const int32_t from = x->n; /* frame 0: the block that applies the arm */
+    lt_run(x, TAKE);
+    lt_arm(x, -1); /* no track selected, no take */
+    lt_run(x, TAKE);
+    lt_arm(x, 0);
+    lt_run(x, TAKE);
+    lt_take(x, 1, TAKE); /* a take on the other track, by its own setting */
+    lt_run(x, TAKE);
+    CHECK(le_engine_set_lane_input(x->e, 0, 0, 1) == LE_OK);
+    lt_run(x, TAKE);
+    lt_mode(x, 0, LE_MONITOR_THROUGH_OFF); /* nothing is on from here */
+    lt_mode(x, 1, LE_MONITOR_THROUGH_OFF);
+    lt_run(x, TAKE);
+    CHECK(x->n - from == N);
+    CHECK(le_perf_disarm(x->e) == LE_OK);
+
+    static unsigned char buf[1 << 16];
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
+    const size_t entries =
+        log_entry_count(read_binary_file_for_test(path, buf, sizeof(buf)));
+    /* The take records its seam's 10 ms past the press that ends it. */
+    static const struct { int32_t frame, track; uint32_t inputs; } want[] = {
+        {0, 0, 1u},        {TAKE, -1, 0u},    {2 * TAKE, 0, 1u},
+        {3 * TAKE, 1, 1u}, {4 * TAKE + LT_FADE, 0, 1u},
+        {5 * TAKE, 0, 2u}, {6 * TAKE, -1, 0u}};
+    const int wanted = on ? (int)(sizeof(want) / sizeof(want[0])) : 0;
+    int seen = 0;
+    le_perf_log_entry entry;
+    for (int at = find_log_entry(buf, entries, 0, LE_PLOG_LIVE_TRACK, &entry);
+         at >= 0; at = find_log_entry(buf, entries, at + 1, LE_PLOG_LIVE_TRACK,
+                                      &entry)) {
+      if (seen < wanted) {
+        CHECK(entry.frame == (uint64_t)want[seen].frame);
+        CHECK(entry.cmd.live_log.track == want[seen].track);
+        CHECK(entry.cmd.live_log.inputs_lo == want[seen].inputs);
+        CHECK(entry.cmd.live_log.inputs_hi == 0u);
+      }
+      ++seen;
+    }
+    CHECK(seen == wanted);
+
+    CHECK(lt_part("master-001.wav", 2, master, N) == N);
+    CHECK(memcmp(master, x->out + 2 * from, sizeof(master)) == 0);
+    CHECK(lt_part("input-0-001.wav", 2, heard[on], N) == N);
+    CHECK(lt_part("input-raw-0-001.wav", 1, raw[on], N) == N);
+    lt_free(x);
+  }
+  CHECK(memcmp(heard[0], heard[1], sizeof(heard[0])) == 0);
+  CHECK(memcmp(raw[0], raw[1], sizeof(raw[0])) == 0);
+}
+
+/* A full log ring drops the change; it is logged once the ring has room. */
+static void test_live_log_waits_for_room(void) {
+  printf("test_live_log_waits_for_room\n");
+  lt* x = lt_new(64, 0);
+  lt_mode(x, 0, LE_MONITOR_THROUGH_ARMED);
+  lt_arm(x, 0);
+  CHECK(perf_arm_dir(x->e, perf_test_dir()) == LE_OK);
+  lt_run(x, 64);
+  CHECK(x->e->live.logged_track == 0);
+  lt_arm(x, -1);
+  /* The drain may empty it before the block below: then nothing is dropped,
+   * and the change is logged all the same. */
+  const le_perf_log_entry other = {.cmd = {.code = LE_CMD_SET_VOLUME}};
+  while (le_perf_log_ring_push(&x->e->perf.log_ring, other)) {
+  }
+  lt_run(x, 64);
+  printf("  %u dropped\n", atomic_load(&x->e->a_perf_log_overruns));
+  for (int i = 0; i < 1000 && x->e->live.logged_track != -1; ++i) {
+    test_sleep_ms(5);
+    lt_run(x, 64);
+  }
+  CHECK(x->e->live.logged_track == -1);
+  CHECK(le_perf_disarm(x->e) == LE_OK);
+
+  static unsigned char buf[2 << 20];
+  char path[700];
+  snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
+  const size_t entries =
+      log_entry_count(read_binary_file_for_test(path, buf, sizeof(buf)));
+  le_perf_log_entry entry;
+  int at = find_log_entry(buf, entries, 0, LE_PLOG_LIVE_TRACK, &entry);
+  CHECK(at >= 0 && entry.cmd.live_log.track == 0);
+  at = find_log_entry(buf, entries, at + 1, LE_PLOG_LIVE_TRACK, &entry);
+  CHECK(at >= 0 && entry.cmd.live_log.track == -1);
+  lt_free(x);
+}
+
 static void test_live_api_guards(void) {
   printf("test_live_api_guards\n");
   lt* x = lt_new(64, 0);
@@ -1117,5 +1234,7 @@ static void run_live_track_tests(void) {
   test_live_and_prints();
   test_live_sources();
   test_live_latency_counts_both_chains();
+  test_live_is_logged();
+  test_live_log_waits_for_room();
   test_live_api_guards();
 }
