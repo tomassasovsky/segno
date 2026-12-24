@@ -47,7 +47,7 @@ extension _FootMixerControl on ControlCubit {
   bool _dispatchMixerAction(FootMixerAction action, int? slot) {
     switch (action) {
       case FootMixerAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootMixerAction.recordPlay:
         return _recAdvance(state.cursor);
       case FootMixerAction.stop:
