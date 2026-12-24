@@ -16,7 +16,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
-import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:segno_engine/segno_engine.dart' as native;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -34,7 +34,7 @@ class _Rig {
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
       bootId: () => '',
-      storageIo: NativeStorageIo.new,
+      storageIo: native.NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
@@ -358,5 +358,74 @@ void main() {
     expect(rig.inPlayer, ('b', BackingTransport.stopped));
     expect(rig.control.state.assignedActionFailure, 1);
     expect(rig.control.state.mode, InteractionMode.custom);
+  });
+
+  test('while a session opens no pedal or assigned command touches the '
+      'player', () async {
+    await prepare();
+    await rig.stomp(PedalButton.recPlay);
+    rig.persistence.reserveSessionLoad();
+    await rig.stomp(PedalButton.stop);
+    await rig.stomp(PedalButton.track2);
+    expect(rig.inPlayer, ('a', BackingTransport.playing));
+    expect(rig.selected, 'a');
+  });
+
+  test('Play pressed while the file is read again after an interface change '
+      'plays it', () async {
+    await prepare();
+    await rig.stomp(PedalButton.recPlay);
+    await rig.stomp(PedalButton.stop);
+    final read = Completer<void>();
+    rig.backing.decoder.beforeDecode = () => read.future;
+    rig.backing.engine
+      ..stop()
+      ..start(const native.EngineConfig(sampleRate: 44100, outputChannels: 2));
+    rig.backing.repository.refresh();
+    await _pump();
+    expect(rig.state.player.loading, isNotNull);
+    await rig.stomp(PedalButton.recPlay);
+    read.complete();
+    await _pump(const Duration(milliseconds: 50));
+    expect(rig.inPlayer, ('a', BackingTransport.playing));
+  });
+
+  test('the page in view follows a list that gets shorter', () async {
+    await prepare();
+    await rig.stomp(PedalButton.bank);
+    for (final item in [...rig.state.prepared.skip(2)]) {
+      await rig.backing.player.remove(item.digest);
+    }
+    await _pump();
+    expect(rig.control.state.footBackingPage, 0);
+  });
+
+  test('a failed Play is told before the file after it is read', () async {
+    await prepare(names: ['a', 'b', 'c']);
+    await rig.backing.settings.setEnd(BackingEnd.next);
+    await rig.stomp(PedalButton.recPlay);
+    await rig.stomp(PedalButton.track3);
+    final id = BackingAsset.idOf(rig.state.selectedItem!.digest);
+    for (final file in Directory(
+      '${rig.backing.temp.path}/exports',
+    ).listSync(recursive: true).whereType<File>()) {
+      if (file.path.contains(id)) file.deleteSync();
+    }
+    final read = Completer<void>();
+    rig.backing.decoder.beforeDecode = () => read.future;
+    await rig.stomp(PedalButton.recPlay);
+    expect(rig.control.state.footBackingFailures, 1);
+    read.complete();
+    await _pump(const Duration(milliseconds: 50));
+    expect(rig.control.state.footBackingFailures, 1);
+  });
+
+  test('two quick presses of Backing at the end take two steps', () async {
+    await prepare();
+    unawaited(rig.backing.settings.cycleEnd());
+    await rig.backing.settings.cycleEnd();
+    expect(rig.backing.settings.mixOwner.live.end, BackingEnd.next);
+    await rig.backing.settings.cycleEnd();
+    expect(rig.backing.settings.mixOwner.live.end, BackingEnd.stop);
   });
 }

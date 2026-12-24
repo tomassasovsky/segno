@@ -17,6 +17,9 @@ class FootBackingProjection extends Equatable {
       selected = backing.selectedItem?.digest,
       loaded = backing.player.loaded,
       loading = backing.player.loading,
+      reloading =
+          backing.player.loading != null &&
+          backing.player.loading == backing.loaded?.digest,
       transport = backing.player.transport,
       missing = backing.missing,
       page = page.clamp(0, pagesOf(backing.prepared.length) - 1);
@@ -50,6 +53,10 @@ class FootBackingProjection extends Equatable {
 
   /// The digest of the file being read, or null.
   final String? loading;
+
+  /// Whether [loading] is the player's own file, read again after the audio
+  /// interface changed: a Play then waits for it.
+  final bool reloading;
 
   /// Stopped, playing or paused.
   final BackingTransport transport;
@@ -120,7 +127,8 @@ class FootBackingProjection extends Equatable {
     ControlCommand.backingPlay =>
       selected != null &&
           (selected == loaded ||
-              loading != selected && !missing.contains(selected)),
+              (loading != selected || reloading) &&
+                  !missing.contains(selected)),
     ControlCommand.backingStop => loaded != null || loading != null,
     ControlCommand.backingPrevious => neighbour(-1) != null,
     ControlCommand.backingNext => neighbour(1) != null,
@@ -165,6 +173,7 @@ class FootBackingProjection extends Equatable {
     selected,
     loaded,
     loading,
+    reloading,
     transport,
     missing,
     page,

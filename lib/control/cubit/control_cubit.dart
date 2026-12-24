@@ -434,9 +434,7 @@ class ControlCubit({
     _backingSub = _backing?.states
         .map((_) => _projectBacking())
         .distinct()
-        .listen((_) {
-          if (state.mode == InteractionMode.backing) _pushProjected();
-        });
+        .listen(_onBackingProjection);
     _looper.setFxReach(fxReachOf(state));
     _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
@@ -1516,6 +1514,9 @@ class ControlCubit({
   );
   late final StreamSubscription<TunerPreferences> _tunerSub;
   StreamSubscription<Object?>? _backingSub;
+
+  // The player's failure count last told on the stage.
+  int _toldBackingFailures = 0;
 
   // What the tuner was last armed with, so a re-projection only re-arms on a
   // real change. Null while the mode is down.

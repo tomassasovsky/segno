@@ -13,7 +13,8 @@ extension _FootBackingControl on ControlCubit {
       !isClosed &&
       !_inputRetired &&
       !_takeLocked() &&
-      state.mode == InteractionMode.backing;
+      state.mode == InteractionMode.backing &&
+      !_fxPersistence.sessionTransitionActive;
 
   void _enterBacking() {
     final backing = _backing?.state;
@@ -72,7 +73,12 @@ extension _FootBackingControl on ControlCubit {
   /// False when there is nothing for it to act on.
   bool _runBacking(ControlCommand command) {
     final backing = _backing;
-    if (backing == null || _takeLocked()) return false;
+    if (backing == null ||
+        _takeLocked() ||
+        // A press would cut off the file the session is loading.
+        _fxPersistence.sessionTransitionActive) {
+      return false;
+    }
     final projection = _projectBacking();
     if (!projection.can(command)) return false;
     switch (command) {
@@ -95,13 +101,7 @@ extension _FootBackingControl on ControlCubit {
       case ControlCommand.backingEnd:
         final settings = _backingSettings;
         if (settings == null || !settings.mixOwner.ready) return false;
-        unawaited(
-          settings.setEnd(switch (settings.mixOwner.live.end) {
-            BackingEnd.stop => BackingEnd.repeat,
-            BackingEnd.repeat => BackingEnd.next,
-            BackingEnd.next => BackingEnd.stop,
-          }),
-        );
+        unawaited(settings.cycleEnd());
       case _:
         return false;
     }
@@ -118,16 +118,34 @@ extension _FootBackingControl on ControlCubit {
     );
   }
 
-  /// Plays or pauses, and says why when the file could not be loaded.
+  /// Plays or pauses, and says why when the file could not be loaded: as soon
+  /// as it fails, since the player may go on to read the file after it.
   Future<void> _playBacking(BackingPlayer backing) async {
-    final failures = backing.state.failureCount;
+    _toldBackingFailures = backing.state.failureCount;
+    final failed = backing.states.listen(_tellBackingFailure);
     await backing.play();
-    if (isClosed || _closing || backing.state.failureCount == failures) return;
+    await failed.cancel();
+    _tellBackingFailure(backing.state);
+  }
+
+  void _tellBackingFailure(BackingState backing) {
+    if (isClosed || _closing || backing.failureCount <= _toldBackingFailures) {
+      return;
+    }
+    _toldBackingFailures = backing.failureCount;
     emit(
       state.copyWith(
         footBackingFailures: state.footBackingFailures + 1,
-        footBackingFailure: backing.state.failure,
+        footBackingFailure: backing.failure,
       ),
     );
+  }
+
+  /// The list can get shorter under the page in view.
+  void _onBackingProjection(FootBackingProjection projection) {
+    if (projection.page != state.footBackingPage) {
+      emit(state.copyWith(footBackingPage: projection.page));
+    }
+    if (state.mode == InteractionMode.backing) _pushProjected();
   }
 }
