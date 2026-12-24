@@ -59,8 +59,8 @@ class BoardPedalView extends StatelessWidget {
     this.pressed = false,
     this.close = false,
     this.lifted = false,
-    this.slides = false,
     this.folded = false,
+    this.onDeck = false,
     super.key,
   });
 
@@ -88,24 +88,11 @@ class BoardPedalView extends StatelessWidget {
   /// Whether it is in the player's hand.
   final bool lifted;
 
-  /// Whether its row slides, and it fades under the row's ends.
-  final bool slides;
-
   /// Whether it is a small picture in a case, which a tap opens.
   final bool folded;
 
-  double get _opacity {
-    var opacity = mote.opacity;
-    if (slides && !close && !lifted) {
-      final left = (mote.x - 262) / 60;
-      final right = (1580 - mote.rect.right) / 60;
-      opacity *= (1 + [left, right, 0.0].reduce((a, b) => a < b ? a : b)).clamp(
-        0.0,
-        1.0,
-      );
-    }
-    return opacity.clamp(0.0, 1.0);
-  }
+  /// Whether it is on a deck, where plugs go straight into its sides.
+  final bool onDeck;
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +109,7 @@ class BoardPedalView extends StatelessWidget {
         animation: motion,
         builder: (context, child) => Transform(
           transform: boardTransform(mote.x, mote.y, mote.scale),
-          child: Opacity(opacity: _opacity, child: child),
+          child: Opacity(opacity: mote.opacity.clamp(0.0, 1.0), child: child),
         ),
         child: IgnorePointer(
           ignoring: mote.leaving || folded,
@@ -174,12 +161,18 @@ class BoardPedalView extends StatelessWidget {
                         Positioned(
                           left: body - 28,
                           top: jack,
-                          child: _Socket(right: false, folded: folded),
+                          child: _Socket(
+                            right: false,
+                            shown: !folded && !onDeck,
+                          ),
                         ),
                         Positioned(
                           left: size.width - body - 2,
                           top: jack,
-                          child: _Socket(right: true, folded: folded),
+                          child: _Socket(
+                            right: true,
+                            shown: !folded && !onDeck,
+                          ),
                         ),
                       ],
                     ),
@@ -194,16 +187,16 @@ class BoardPedalView extends StatelessWidget {
   }
 }
 
-/// One of a pedal's two sockets, which a small picture in a case has not.
+/// One of a pedal's two sockets, which only a pedal on the floor has.
 class _Socket extends StatelessWidget {
-  const new({required this.right, required this.folded});
+  const new({required this.right, required this.shown});
 
   final bool right;
-  final bool folded;
+  final bool shown;
 
   @override
   Widget build(BuildContext context) => AnimatedOpacity(
-    opacity: folded ? 0 : 1,
+    opacity: shown ? 1 : 0,
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : boardBack,
