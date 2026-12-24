@@ -39,8 +39,13 @@ void main() {
 
   String copyFixture(String name) {
     final to = Directory('${tempDir.path}/$name')..createSync();
-    for (final file in Directory('$_fixtures/$name').listSync()) {
-      (file as File).copySync('${to.path}/${file.uri.pathSegments.last}');
+    final from = '$_fixtures/$name';
+    for (final entry in Directory(from).listSync(recursive: true)) {
+      final copy = '${to.path}${entry.path.substring(from.length)}';
+      if (entry is File) {
+        File(copy).parent.createSync(recursive: true);
+        entry.copySync(copy);
+      }
     }
     return to.path;
   }
@@ -108,6 +113,7 @@ void main() {
     'v24_track_names',
     'v25_monitor_through',
     'v26_speed_transpose',
+    'v27_rhythm_tracks',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -119,7 +125,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v26') ? isNull : isNotNull,
+        name.startsWith('v27') ? isNull : isNotNull,
       );
     });
   }

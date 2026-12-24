@@ -301,28 +301,13 @@ class LooperState extends Equatable {
   }
 
   /// Whether [channel] is a section that plays one at a time (#1077, #1323):
-  /// any Song track, or a Band track other than an established primary (the
-  /// designated one, holding a single-loop take: the engine's
-  /// `le_band_section`).
-  bool isSection(int channel) {
-    switch (transport.looperMode) {
-      case LooperMode.song:
-        return true;
-      case LooperMode.band:
-        final primary = transport.primaryDesignation;
-        if (primary < 0 || primary >= tracks.length || channel == primary) {
-          return false;
-        }
-        final crown = tracks[primary];
-        return crown.lengthFrames > 0 &&
-            crown.multiple == 1 &&
-            crown.syncDivisor == 0;
-      case LooperMode.multi:
-      case LooperMode.sync:
-      case LooperMode.free:
-        return false;
-    }
-  }
+  /// any Song track, or a Band track that is not a rhythm track (the
+  /// engine's `le_section`).
+  bool isSection(int channel) => switch (transport.looperMode) {
+    LooperMode.song => true,
+    LooperMode.band => !transport.rhythmTracks.contains(channel),
+    LooperMode.multi || LooperMode.sync || LooperMode.free => false,
+  };
 
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no

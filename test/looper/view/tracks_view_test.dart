@@ -4197,8 +4197,7 @@ void main() {
     });
 
     testWidgets('names the beats left to the loop start', (tester) async {
-      when(() => repository.playhead)
-          .thenReturn(const Playhead(tracks: [0.75]));
+      when(() => repository.playhead).thenReturn(const Playhead(loop: 0.75));
       seed(counting(quantize: GridDivision.off));
       await pump(tester);
       expect(find.text('starts in 2 beats'), findsOneWidget);

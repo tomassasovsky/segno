@@ -318,6 +318,9 @@ class LooperRepository {
     // A session import keeps the public tracks empty until it commits.
     final importing = _importTracks;
     return Playhead(
+      loop: importing == null && s.masterLengthFrames > 0
+          ? s.masterPositionFrames / s.masterLengthFrames
+          : 0,
       tracks: [
         if (importing != null)
           for (final _ in importing) 0
@@ -890,6 +893,8 @@ class LooperRepository {
   /// [_looperMode] nothing is re-applied on a later restart: a restart empties
   /// the rig, and an empty rig has no crown.
   int? _pendingCrown;
+
+  Set<int> _rhythmTracks = const {0};
 
   /// Future-recording length: absent track overrides inherit the default;
   /// explicit zero is Custom Auto. Multi shares the default while retaining
@@ -2190,6 +2195,7 @@ class LooperRepository {
       defaultLengthPresetBars: _defaultLengthPreset,
       looperMode: _looperMode,
       primaryTrack: live?.primaryTrack ?? _pendingCrown ?? -1,
+      rhythmTracks: _rhythmTracks,
     );
   }
 
@@ -3191,6 +3197,7 @@ class LooperRepository {
       // its re-record re-establishes it), and none for an empty session.
       primaryTrack: resolvedPrimaryTrack(s.primaryTrack, s.tracks),
       primaryDesignation: s.primaryTrack,
+      rhythmTracks: _rhythmTracks,
       songQueuedTrack: s.songQueuedTrack,
       songQueueProgress: s.songQueueProgress,
       songLastSection: s.songLastSection,
@@ -3831,6 +3838,7 @@ class LooperRepository {
         stopEngine();
         return lengthResult;
       }
+      _pushRhythmTracks();
       // A crown requested while stopped lands now, once. The engine owns the
       // crown from here (see [_pendingCrown]).
       final pendingCrown = _pendingCrown;
@@ -6185,6 +6193,10 @@ class LooperRepository {
     // a manifest saved on a build with more physical tracks than this engine
     // must not push an out-of-range channel, nor hold one as a pending crown
     // this engine can never actually apply.
+    setRhythmTracks({
+      for (final channel in rig.rhythmTracks)
+        if (channel >= 0 && channel < 8) channel,
+    });
     if (rig.primaryTrack >= 0 && rig.primaryTrack < trackCount) {
       crownPrimary(channel: rig.primaryTrack);
     }
@@ -12289,6 +12301,23 @@ class LooperRepository {
     _pendingCrown = null;
     return _engine.crownPrimary(channel: channel).toRepo;
   }
+
+  /// Marks [channels] as Band's rhythm tracks (SEG-203): they play together,
+  /// and every other track is a section, one at a time. It moves no take and
+  /// starts or stops nothing: a playing track that becomes a section stops at
+  /// the next section change. Kept across a restart and saved with the
+  /// session.
+  EngineResult setRhythmTracks(Set<int> channels) {
+    if (channels.any((c) => c < 0 || c >= 8)) return EngineResult.invalid;
+    _rhythmTracks = Set.unmodifiable(channels);
+    final result = _pushRhythmTracks();
+    _reproject();
+    return result;
+  }
+
+  EngineResult _pushRhythmTracks() => _engine
+      .setRhythmTracks(mask: _rhythmTracks.fold(0, (mask, c) => mask | 1 << c))
+      .toRepo;
 
   /// Stages a stopped vector or requests one callback-confirmed vector, with
   /// an optional Released vector for restart. Every request sends the whole

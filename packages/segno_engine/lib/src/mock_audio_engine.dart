@@ -170,6 +170,7 @@ class MockAudioEngine
   /// `configure()` never resets. There is no "un-crown" call, matching
   /// native.
   int _primaryTrack = -1;
+  int _rhythmMask = 1;
 
   /// Wall-clock timestamp of the previous [tapTempo] call, `null` before the
   /// first tap or after a fresh [start]. The mock has no audio-thread frame
@@ -487,6 +488,7 @@ class MockAudioEngine
       recordStartRevision: _recordStartRevision,
       looperMode: _looperMode,
       primaryTrack: _primaryTrack,
+      rhythmMask: _rhythmMask,
       // One entry per negotiated channel, like the native projection; all
       // zero because the mock processes no audio.
       inputPeaks: List<double>.filled(inputs, 0),
@@ -1553,6 +1555,12 @@ class MockAudioEngine
     if (!result.isOk) return result;
     if (channel < 0 || channel >= LE_MAX_TRACKS) return EngineResult.invalid;
     _primaryTrack = channel;
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    _rhythmMask = mask;
     return EngineResult.ok;
   }
 

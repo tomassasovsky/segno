@@ -32,6 +32,7 @@ class TransportState extends Equatable {
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.primaryDesignation = -1,
+    this.rhythmTracks = const {0},
     this.songQueuedTrack = -1,
     this.songQueueProgress = 0,
     this.songLastSection = -1,
@@ -128,9 +129,12 @@ class TransportState extends Equatable {
 
   /// The engine's own primary designation (`primaryTrack`),
   /// or `-1`. Unlike [primaryTrack] it can name an empty track: the
-  /// designation survives the primary's clear while a sibling holds audio,
-  /// and the engine then treats no track as a Band section (#1323).
+  /// designation survives the primary's clear while a sibling holds audio.
   final int primaryDesignation;
+
+  /// Band's rhythm tracks (SEG-203): they play together, and every other
+  /// track is a section, one at a time. Track 1 by default.
+  final Set<int> rhythmTracks;
 
   /// The Song or Band section waiting for the sounding section's end
   /// (#1077, #1323), or `-1` with none (`songQueuedTrack`).
@@ -238,6 +242,7 @@ class TransportState extends Equatable {
     looperMode,
     primaryTrack,
     primaryDesignation,
+    rhythmTracks,
     songQueuedTrack,
     songQueueProgress,
     songLastSection,
