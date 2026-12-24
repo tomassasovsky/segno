@@ -728,6 +728,14 @@ class _SaveTo extends StatelessWidget {
 class _FreeUpBlock extends StatelessWidget {
   const new();
 
+  /// Opens the Library, and reads the disk again after it: what was deleted
+  /// there changes the figures here.
+  Future<void> _openLibrary(BuildContext context) async {
+    final facts = context.read<ConsoleFactsCubit>();
+    await openLibrary();
+    if (!facts.isClosed) await facts.load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -755,7 +763,7 @@ class _FreeUpBlock extends StatelessWidget {
           label: l10n.storageSessionsTitle,
           sub: l10n.setupStorageSessionsSub,
           last: true,
-          onTap: () => unawaited(openLibrary()),
+          onTap: () => unawaited(_openLibrary(context)),
         ),
       ],
     );

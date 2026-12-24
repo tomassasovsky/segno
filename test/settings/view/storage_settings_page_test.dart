@@ -28,6 +28,24 @@ class _MockRecorder extends MockCubit<PerformanceRecorderState>
 
 class _MockLooper extends Mock implements LooperRepository;
 
+/// The fake, whose captures can shrink as a delete in the Library makes them.
+class _ShrinkingFactsClient extends FakeConsoleFactsClient {
+  new() : super(latency: Duration.zero);
+
+  int captureBytes = 6200000000;
+
+  @override
+  Future<StorageReading> storage() async => (
+    known: true,
+    sessionBytes: 41600000000,
+    captureBytes: captureBytes,
+    pluginBytes: 1100000000,
+    systemBytes: 4700000000,
+    freeBytes: 12400000000,
+    pluginCount: 103,
+  );
+}
+
 /// A client whose reads hang until [release] is called.
 class _SlowFactsClient implements ConsoleFactsClient {
   final _gate = Completer<void>();
@@ -756,6 +774,28 @@ void main() {
         expect(row.label, l10n.storageSessionsTitle);
         expect(row.sub, l10n.setupStorageSessionsSub);
         expect(row.onTap, isNotNull);
+      });
+
+      testWidgets('back from the Library, the figures are read again', (
+        tester,
+      ) async {
+        final client = _ShrinkingFactsClient();
+        final l10n = await pump(tester, client: client);
+        expect(
+          find.text(l10n.setupStorageCaptures(l10n.storageGigabytes(6.2))),
+          findsOneWidget,
+        );
+
+        // No navigator is mounted under the app's key here, so the Library
+        // closes as soon as it is opened.
+        client.captureBytes = 2100000000;
+        await tester.tap(find.byKey(const Key('storage_open_library')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(l10n.setupStorageCaptures(l10n.storageGigabytes(2.1))),
+          findsOneWidget,
+        );
       });
     });
   });
