@@ -5,6 +5,7 @@ import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
@@ -181,6 +182,45 @@ final noticeCopies = <NoticeCopy>[
     'device back, a track dropped',
     (l) => l.deviceReconnectedSnackbar('Scarlett 4i4'),
     body: (l) => l.deviceRestoredPartialToastBody(2, '3, 7'),
+  ),
+  _copy(
+    'MIDI clock not saved',
+    (l) => l.midiSyncSaveFailedTitle,
+    body: (l) => l.midiSyncSaveFailedBody,
+  ),
+  _copy(
+    'MIDI clock unreadable',
+    (l) => l.midiSyncUnreadableTitle,
+    body: (l) => l.midiSyncUnreadableBody,
+  ),
+  for (final (name, body) in <(String, String Function(AppLocalizations))>[
+    ('cut', (l) => l.midiClockLostCut),
+    ('ended', (l) => l.midiClockLostEnded),
+    ('cancelled', (l) => l.midiClockLostCancelled),
+    ('not played', (l) => l.midiClockLostNotPlayed),
+    ('playing', (l) => l.midiClockLostPlaying),
+    ('stopped', (l) => l.midiClockLostStopped),
+  ])
+    _copy('MIDI clock lost, $name', (l) => l.midiClockLostTitle, body: body),
+  _copy(
+    'tempo source locked',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceLockedBody,
+  ),
+  _copy(
+    'tempo source refused',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceRefusedBody,
+  ),
+  _copy(
+    'session tempo skipped',
+    (l) => l.midiSyncSessionTempoTitle,
+    body: (l) => l.midiSyncSessionTempoBody('119.97'),
+  ),
+  _copy(
+    'track off the MIDI clock',
+    (l) => l.midiClockDetachedTitle,
+    body: (l) => l.midiClockDetachedBody,
   ),
   _copy(
     'midi lost',

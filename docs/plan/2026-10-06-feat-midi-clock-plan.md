@@ -1652,6 +1652,26 @@ Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
   otherwise be listed as an input, and as a clock source.
 - `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.
 
+#### As built, Part 8b (settings, ports, outputs and the cubit)
+
+- `InstrumentRepository` stays the owner of the engine's MIDI input ports.
+  `keepMidiInputs` keeps one for the source, also while it is away, and for the
+  DIN input while Thru is on; `midiPortOf` names it. A capture can be on one
+  port only, so a second owner would take it from the instruments.
+- A new synth epoch no longer attaches the captures again. The engine keeps
+  them through a reconfigure, and a rebind of the source is a lost clock (M9).
+- `MidiDeviceRepository` lists the outputs in its poll and opens those in use.
+  `ClockOutputs` in `looper_repository` gives each open one an engine slot.
+- `MidiSyncCubit` saves first and then applies. A source the engine refuses
+  puts the saved settings back. At launch it asks again until the looper takes
+  the source: an engine start or a Session load may be in the way.
+- The notices are in the cubit's state (`MidiSyncNoticeKind`). Their toasts are
+  drawn with the pages, 9a and 9b, as their text has not been seen yet.
+- An offset is a draft until it is committed, and is not heard before.
+- The source is applied after the saved tempo at launch, as the engine refuses
+  a tempo under it. The tempo panel is locked from when a source is selected,
+  not from its first pulse.
+
 ### Part 9a. Clock & sync page, Internal source: Send sync, offsets, Thru and the tabs (about 450 production lines)
 
 Ships after Parts 6, 7 and 8, without waiting on any receive part or 4a
@@ -1685,6 +1705,22 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
+#### As built, Part 9a
+
+- The page follows the redesign's Setup boards, which replaced the pen's
+  screens: two columns of blocks, no tabs and no Stage button. Setup > MIDI
+  leads to it from a MIDI clock block, where the SetupMidi board draws Tempo
+  from MIDI clock. Part 9b puts that choice there or on the page.
+- There is no tempo source row yet: with one choice it would say nothing.
+- MIDI Thru shows only where the DIN sockets are.
+- In Song and Free modes, which send no clock, the page says so.
+- An output that is away keeps its card while its Clock is on. Turned off
+  while away, it leaves the list; its settings are kept for its return.
+- An output that is plugged in but would not open says that nothing is sent.
+- A change made while another is being saved is made after it.
+- Text is there for `saveFailed` and `settingsUnreadable`. The other kinds
+  need a source, and come with Part 9b.
+
 ### Part 9b. External sources on the Clock & sync page (about 350 production lines)
 
 Ships after Parts 2, 3a, 4 and 5 (not 3b). The source row with devices,
@@ -1710,6 +1746,38 @@ NON-GOALS:
 - Main view and Loop settings (9c).
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
+
+#### As built, Part 9b
+
+It follows the redesign, not the pen frames named above, and takes in what
+Part 9c still needed.
+
+- The source is chosen on Clock & sync. Setup > MIDI, where the board draws
+  it, names the source on the row that opens the page.
+- Segno is one of the choices, so there is no separate "Use internal tempo".
+- The title says who sets the tempo, and one line below it what the device's
+  clock does: followed, waited for, unplugged, lost, outside 30 to 300 BPM,
+  or not taken yet by the loops. The figure is always the loops' tempo. There
+  is no beat pulse.
+- The choice is locked while a track records or is armed, or a count-in runs.
+- The clock is passed on without offsets, in every loop mode. The source's
+  own output says that nothing is sent to it.
+- The stage band says "MIDI" over "Sets the tempo", "Waiting for clock" or
+  "Clock lost", and a tap opens the page. It makes way for a message, which
+  has no room for its detail beside it.
+- The stage's tempo panel and Setup > Loop say why the tempo is locked. In
+  Setup > Loop the entry, Tap, the slider, ÷2, ×2 and Clear are off.
+- A Record that waits says "Waiting for clock", or "Waiting for Play" once
+  the clock is there.
+- A lost clock is a notice that says what became of a take: its end was cut,
+  it was kept, or it did not start. With none, it says what the loops did.
+  This stands for the cue "Clock lost · Captured / audio kept".
+- A track that keeps its speed and is now off the tempo is told once for each
+  source selected.
+- An ignored Song Position is not told: nothing is lost, and a DAW that loops
+  sends one on every pass.
+- The Follow tempo note stays "Recorded audio follows the session tempo.",
+  which holds under a clock too.
 
 ### Part 9c. Main-view sync status, Loop settings under MIDI clock and track cues (about 400 production lines)
 

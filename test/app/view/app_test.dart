@@ -2166,6 +2166,68 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets("the stage's MIDI clock readout leads to Clock & sync, and a "
+        'lost clock is said', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      await pumpApp(tester, NoopMainScreenLink());
+      await tester.pumpAndSettle();
+      void clock(le.ClockState state, {int losses = 0}) {
+        engine.simulatedClock = le.ClockSyncSnapshot(
+          state: state,
+          applied: engine.simulatedClock.applied,
+          receipt: engine.simulatedClock.receipt,
+          losses: losses,
+        );
+        ticks.add(null);
+      }
+
+      // This rig has a message up, which the readout makes way for.
+      final notices = tester
+          .element(find.byType(TracksView))
+          .read<NoticesCubit>();
+      if (notices.state.banner case final banner?) {
+        notices.clear(banner.notice.id);
+      }
+      clock(le.ClockState.synced);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_band_clock_state')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      clock(le.ClockState.lost, losses: 1);
+      await tester.pump();
+      expect(noticeSaid(AppNoticeId.midiClockLost), isTrue);
+      for (var frame = 0; frame < 30; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // The readout has made way, for the encoder too.
+      expect(
+        tester
+            .widget<ExcludeFocus>(
+              find
+                  .ancestor(
+                    of: find.byKey(const Key('stage_band_clock')),
+                    matching: find.byType(ExcludeFocus),
+                  )
+                  .first,
+            )
+            .excluding,
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
     for (final blockedKey in ['tempo.count_in_bars', 'looper.auto_record']) {
       testWidgets('power off waits for complete start pair: $blockedKey', (
         tester,
@@ -5477,6 +5539,61 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       },
     );
+
+    testWidgets('damaged MIDI clock settings are said, and Setup > MIDI leads '
+        'to Clock & sync', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final damaged = SettingsRepository(
+        store: FakeKeyValueStore()..values['midi.sync'] = '{bad',
+      );
+      final midi = MidiDeviceRepository(
+        captures: FakeMidiCapture.new,
+        loadSavedDevice: damaged.loadMidiDevice,
+        saveSavedDevice: damaged.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: damaged),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midi,
+          settings: damaged,
+          readout: ReadoutRepository(link: _RecordingWindowService()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.midiSyncSettings), isTrue);
+
+      unawaited(openMidiControls());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('midi_open_sync')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsNothing);
+      expect(find.byKey(const Key('midi_controls_page')), findsOneWidget);
+    });
 
     testWidgets(
       'the loss warning stays up until every lost device in use is back',

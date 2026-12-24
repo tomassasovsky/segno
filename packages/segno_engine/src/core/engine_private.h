@@ -646,6 +646,9 @@ typedef struct le_live {
   float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
   float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
                                                     * ordinary path */
+  /* What the capture's log last said (LE_PLOG_LIVE_TRACK): -1 for none. */
+  int32_t logged_track;
+  uint64_t logged_inputs;
 } le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_

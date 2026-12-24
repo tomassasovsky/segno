@@ -139,8 +139,12 @@ class InstrumentRepository {
   /// The engine input port each device holds (device id to port).
   final _ports = <String, int>{};
 
-  /// The capture generation each port was last attached with; emptied by a
-  /// new synth epoch so every port is attached again.
+  /// The devices [keepMidiInputs] keeps on a port.
+  Set<String> _kept = const {};
+
+  /// The capture generation each port was last attached with. The engine keeps
+  /// its captures through a reconfigure, so a new synth epoch attaches nothing
+  /// again: that would end the MIDI clock one of them carries.
   final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
 
@@ -595,7 +599,6 @@ class InstrumentRepository {
         places.clear();
       }
       _publishedRoutes = null;
-      _attached.clear();
       _limitSent = false;
       _lastLate = null;
       notes.reset();
@@ -718,11 +721,23 @@ class InstrumentRepository {
 
   InstrumentsState? _lastEmitted;
 
-  /// Gives each open device an instrument plays from an engine port and
-  /// attaches its capture there; detaches the ports of devices that closed
-  /// or that no instrument plays from any more. Returns the ports attached
-  /// now (device id to port). Attaching waits for the first epoch, as every
-  /// other send does.
+  /// Keeps an engine input port for each of [devices], whether or not an
+  /// instrument plays from it, and also while it is away: the MIDI clock's
+  /// source and the input MIDI Thru repeats. They share the ports with the
+  /// instruments, as a capture can be on one port only.
+  void keepMidiInputs(Set<String> devices) {
+    _kept = {...devices};
+    _reconcile();
+  }
+
+  /// The engine port [device] holds; null when it has none.
+  int? midiPortOf(String device) => _ports[device];
+
+  /// Gives each device of [_kept] and each open one an instrument plays from
+  /// an engine port, and attaches its capture there; detaches the captures of
+  /// devices that closed, and frees the ports nothing needs any more. Returns
+  /// the ports attached now (device id to port). Attaching waits for the first
+  /// epoch, as every other send does.
   ///
   /// A port the engine's current table still routes is not given to another
   /// device: until a table without it is taken, the new device's notes
@@ -731,15 +746,19 @@ class InstrumentRepository {
   Map<String, int> _attachPorts() {
     final open = _captures.byDevice;
     final wanted = <String>{
+      ..._kept,
       for (final i in workingCopy.instruments)
         if (i.midi.enabled && open.containsKey(i.midi.deviceId))
           i.midi.deviceId!,
     };
     for (final id in [..._ports.keys]) {
-      if (wanted.contains(id)) continue;
       // A closing capture is told here before its client closes it.
-      _engine.detachMidiInput(_ports.remove(id)!);
-      _attached.remove(id);
+      if (_attached.containsKey(id) &&
+          !(wanted.contains(id) && open.containsKey(id))) {
+        _engine.detachMidiInput(_ports[id]!);
+        _attached.remove(id);
+      }
+      if (!wanted.contains(id)) _ports.remove(id);
     }
     final busy = {
       ..._ports.values,
@@ -761,15 +780,17 @@ class InstrumentRepository {
     }
     if (_epoch == 0) return const {};
     for (final MapEntry(key: id, value: port) in _ports.entries) {
-      final capture = open[id]!;
-      if (_attached[id] == capture.generation) continue;
+      final capture = open[id];
+      if (capture == null || _attached[id] == capture.generation) continue;
       if (_engine.attachMidiInput(capture.handle, port: port).isOk) {
         _attached[id] = capture.generation;
       }
     }
     return {
       for (final MapEntry(key: id, value: port) in _ports.entries)
-        if (_attached[id] == open[id]!.generation) id: port,
+        if (open[id] case final capture?
+            when _attached[id] == capture.generation)
+          id: port,
     };
   }
 

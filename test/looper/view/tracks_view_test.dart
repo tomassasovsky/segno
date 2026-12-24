@@ -3233,22 +3233,25 @@ void main() {
       });
     }
 
-    testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
-      seed(
-        const LooperState(
-          transport: TransportState(
-            tempoBpm: 84,
-            tempoSource: TempoSource.external,
-          ),
-          tracks: [Track()],
+    testWidgets('a tempo a MIDI clock sets is locked, also before the clock '
+        'arrives', (tester) async {
+      for (final transport in const [
+        TransportState(tempoBpm: 84, tempoSource: TempoSource.external),
+        TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+          clock: ClockStatus(state: ClockState.waiting),
         ),
-      );
-      await pump(tester);
-      await open(tester);
+      ]) {
+        seed(LooperState(transport: transport, tracks: const [Track()]));
+        await pump(tester);
+        await open(tester);
 
-      expect(button(tester, 'stage_tempo_plus').onTap, isNull);
-      await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
-      verifyNever(() => tempo.setTempo(any()));
+        expect(button(tester, 'stage_tempo_plus').onTap, isNull);
+        await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
+        verifyNever(() => tempo.setTempo(any()));
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('while recorded loops follow, the tempo stays live under '
@@ -4381,6 +4384,33 @@ void main() {
       expect(find.text('Next bar'), findsNothing);
     });
 
+    testWidgets('a Record waiting for the MIDI clock says so, and then waits '
+        'for its Play', (tester) async {
+      for (final (state, words) in const [
+        (ClockState.waiting, 'Waiting for clock'),
+        (ClockState.lost, 'Waiting for clock'),
+        (ClockState.synced, 'Waiting for Play'),
+      ]) {
+        seed(
+          LooperState(
+            transport: TransportState(clock: ClockStatus(state: state)),
+            tracks: const [
+              Track(pending: true, pendingTrigger: ArmTrigger.clock),
+            ],
+          ),
+        );
+        await pump(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tracks_queued_0')),
+            matching: find.text(words),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets("an overdub's punch-out reads Play at the loop start, whatever "
         'the grid', (tester) async {
       seed(
@@ -4767,6 +4797,46 @@ void main() {
       expect(bar.top, stageTop);
       expect(bar.height, StageTopBar.height);
       expect(run.top, greaterThan(bar.bottom));
+    });
+
+    testWidgets("the band says what another device's clock does, and keeps its "
+        'width', (tester) async {
+      Finder clock() => find.byKey(const Key('stage_band_clock'));
+      var width = 0.0;
+      for (final (state, words) in const [
+        (ClockState.internal, null),
+        (ClockState.waiting, 'Waiting for clock'),
+        (ClockState.synced, 'Sets the tempo'),
+        (ClockState.lost, 'Clock lost'),
+      ]) {
+        seed(
+          LooperState(
+            transport: TransportState(
+              tempoBpm: 84,
+              clock: ClockStatus(state: state),
+            ),
+            tracks: const [Track()],
+          ),
+        );
+        await pump(tester);
+        await tester.pumpAndSettle();
+        if (words == null) {
+          expect(clock(), findsNothing);
+        } else {
+          expect(
+            tester
+                .widget<AppText>(
+                  find.byKey(const Key('stage_band_clock_state')),
+                )
+                .data,
+            words,
+          );
+          final now = tester.getSize(clock()).width;
+          expect(now, width == 0 ? now : width);
+          width = now;
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('the band shows no Loop speed at 1x', (tester) async {

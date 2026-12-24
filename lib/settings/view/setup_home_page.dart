@@ -11,6 +11,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
@@ -291,7 +292,9 @@ String _summary(BuildContext context, SetupDestination destination) {
       );
     case SetupDestination.midi:
       final source = context.select<LooperBloc, TempoSource>(
-        (bloc) => bloc.state.transport.tempoSource,
+        (bloc) => clockOwnsTempo(bloc.state)
+            ? TempoSource.external
+            : bloc.state.transport.tempoSource,
       );
       return switch (source) {
         TempoSource.external => l10n.setupTempoFromClock,

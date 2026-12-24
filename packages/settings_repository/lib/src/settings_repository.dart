@@ -7,6 +7,7 @@ import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/midi_sync_settings.dart';
 import 'package:settings_repository/src/pedal_hold_time.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
 import 'package:settings_repository/src/visible_area.dart';
@@ -529,47 +530,68 @@ class SettingsRepository {
 
   /// Confirms exact saved bytes; on refusal restores and verifies the
   /// checkpoint.
-  Future<void> saveMidiConfiguration(String encoded) => _serialize(() async {
-    final String? checkpoint;
-    try {
-      checkpoint = await _store.getString(_midiConfigurationKey);
-    } on Object catch (error, trace) {
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: false),
-        trace,
-      );
-    }
-    try {
-      await _store.setString(_midiConfigurationKey, encoded);
-      if (await _store.getString(_midiConfigurationKey) != encoded) {
-        throw StateError('MIDI configuration write was not retained');
-      }
-    } on Object catch (error, trace) {
-      try {
-        if (checkpoint == null) {
-          await _store.remove(_midiConfigurationKey);
-        } else {
-          await _store.setString(_midiConfigurationKey, checkpoint);
+  Future<void> saveMidiConfiguration(String encoded) =>
+      _saveConfirmed(_midiConfigurationKey, encoded);
+
+  static const String _midiSyncKey = 'midi.sync';
+
+  /// The MIDI clock settings; the defaults when none were saved. Throws a
+  /// [FormatException] when the saved ones cannot be read.
+  Future<MidiSyncSettings> loadMidiSync() async {
+    await _serializedWrite;
+    final raw = await _store.getString(_midiSyncKey);
+    return raw == null
+        ? const MidiSyncSettings()
+        : MidiSyncSettings.decode(raw);
+  }
+
+  /// Saves the MIDI clock settings, confirmed as [saveMidiConfiguration]'s
+  /// are.
+  Future<void> saveMidiSync(MidiSyncSettings settings) =>
+      _saveConfirmed(_midiSyncKey, settings.encode());
+
+  Future<void> _saveConfirmed(String key, String encoded) =>
+      _serialize(() async {
+        final String? checkpoint;
+        try {
+          checkpoint = await _store.getString(key);
+        } on Object catch (error, trace) {
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: false),
+            trace,
+          );
         }
-        if (await _store.getString(_midiConfigurationKey) != checkpoint) {
-          throw StateError('MIDI configuration checkpoint was not restored');
+        try {
+          await _store.setString(key, encoded);
+          if (await _store.getString(key) != encoded) {
+            throw StateError('$key write was not retained');
+          }
+        } on Object catch (error, trace) {
+          try {
+            if (checkpoint == null) {
+              await _store.remove(key);
+            } else {
+              await _store.setString(key, checkpoint);
+            }
+            if (await _store.getString(key) != checkpoint) {
+              throw StateError('$key checkpoint was not restored');
+            }
+          } on Object catch (restoreError, restoreTrace) {
+            Error.throwWithStackTrace(
+              MidiSettingsSaveException(
+                cause: error,
+                checkpointRestored: false,
+                restoreFailure: restoreError,
+              ),
+              restoreTrace,
+            );
+          }
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: true),
+            trace,
+          );
         }
-      } on Object catch (restoreError, restoreTrace) {
-        Error.throwWithStackTrace(
-          MidiSettingsSaveException(
-            cause: error,
-            checkpointRestored: false,
-            restoreFailure: restoreError,
-          ),
-          restoreTrace,
-        );
-      }
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: true),
-        trace,
-      );
-    }
-  });
+      });
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
