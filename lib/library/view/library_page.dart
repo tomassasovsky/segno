@@ -125,7 +125,10 @@ class _LibraryViewState extends State<LibraryView> {
     final selected = library.state.selectedId;
     final current = session.currentSessionId;
     final SessionId? next;
-    if (session.outcome == SessionOutcome.savedAs) {
+    // A session saved apart (SEG-138) is not what the player asked for: the
+    // one being backed up stays selected.
+    if (session.outcome == SessionOutcome.savedAs &&
+        session.savedApart == null) {
       next = current;
     } else if (selected != null &&
         session.sessions.any((s) => s.id == selected)) {
@@ -273,6 +276,7 @@ class _LibraryViewState extends State<LibraryView> {
                             // The app's messages (#1562), in the band.
                             const Expanded(
                               child: NoticeBarMessage(
+                                twoLines: true,
                                 leaves: {AppNoticeId.backup},
                               ),
                             ),

@@ -752,17 +752,19 @@ void main() {
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
   // strings.
-  for (final scene in ['default', 'bank', 'empty', 'spanish']) {
+  for (final scene in ['default', 'bank', 'empty', 'spanish', 'peeled']) {
     testWidgets('Foot Peel $scene scene', (tester) async {
       Track track(
         int channel, {
         int layers = 0,
         TrackState state = TrackState.playing,
+        int historySeq = 0,
       }) => Track(
         channel: channel,
         state: state,
         lengthFrames: 48000,
         peelDepth: layers,
+        historySeq: historySeq,
       );
       seed(
         LooperState(
@@ -780,7 +782,7 @@ void main() {
                 ]
               : [
                   track(0, layers: 3),
-                  track(1),
+                  track(1, historySeq: 7),
                   track(2, layers: 1, state: TrackState.overdubbing),
                   const Track(channel: 3),
                   track(4, layers: 2),
@@ -792,6 +794,12 @@ void main() {
       );
       control.setMode(InteractionMode.peel);
       if (scene == 'bank') control.browseBank(1);
+      if (scene == 'peeled') {
+        // Track 2's only overdub was just peeled: Undo brings it back.
+        control.emit(
+          control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -3506,6 +3514,26 @@ void main() {
       await shoot(tester, 'undo');
     }, skip: !rendersScreenshots);
 
+    testWidgets('an update ready to install (SEG-180)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'updateReady',
+          icon: NoticeIcon.download,
+          title: (l10n) => l10n.updateReadyTitle('0.1.1'),
+          action: NoticeAction(
+            label: (l10n) => l10n.updateReadyOpen,
+            onPressed: () {},
+          ),
+          secondary: NoticeAction(
+            label: (l10n) => l10n.updatesPageDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'update_ready');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(
@@ -3549,6 +3577,20 @@ void main() {
         }, skip: !rendersScreenshots);
       }
     }
+
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
+    }, skip: !rendersScreenshots);
 
     testWidgets('warning in the top bar', (tester) async {
       await stage(tester);
