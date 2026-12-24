@@ -366,8 +366,15 @@ class _PicturePainter extends CustomPainter {
           ..strokeWidth = 4,
       );
     final y = 378 * g.size.height / 388;
-    _text(canvas, low, Offset(g.fx0, y), stagePalette.keyLabel, 18);
-    _text(canvas, high, Offset(g.fx1, y), stagePalette.keyLabel, 18, end: true);
+    _text(canvas, low, Offset(g.fx0, y), stagePalette.faintText, 18);
+    _text(
+      canvas,
+      high,
+      Offset(g.fx1, y),
+      stagePalette.faintText,
+      18,
+      end: true,
+    );
   }
 
   void _envelope(Canvas canvas, _Geometry g) {

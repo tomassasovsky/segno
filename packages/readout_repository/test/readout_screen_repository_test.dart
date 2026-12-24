@@ -98,6 +98,19 @@ void main() {
     expect(frames.single.samples, isEmpty);
   });
 
+  test('High contrast arrives while nothing is drawn, and a hide '
+      'leaves it on', () async {
+    final heard = <bool>[];
+    repository.highContrasts.listen(heard.add);
+    expect(repository.highContrast, isFalse);
+    await send({'op': ScreenLinkOp.highContrast, 'on': true});
+    await send({'op': ScreenLinkOp.hide});
+    expect(repository.highContrast, isTrue);
+    await send({'op': ScreenLinkOp.highContrast, 'on': false});
+    expect(repository.highContrast, isFalse);
+    expect(heard, [true, false]);
+  });
+
   test('a calibration step shows, and a garbled one ends it', () async {
     final steps = <ReadoutCalibration?>[];
     repository.calibrations.listen(steps.add);

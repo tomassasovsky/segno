@@ -426,7 +426,7 @@ class _SourceRowState extends State<_SourceRow> {
                       color: focused
                           ? context.stagePalette.accent
                           : value == 0
-                          ? context.stagePalette.keyLabel
+                          ? context.stagePalette.faintText
                           : context.stagePalette.ink,
                     ),
                   ),

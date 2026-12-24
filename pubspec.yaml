@@ -67,7 +67,6 @@ dependencies:
     path: packages/touch_calibration_repository
   update_repository:
     path: packages/update_repository
-  url_launcher: ^6.3.3
   wifi_repository:
     path: packages/wifi_repository
 
