@@ -203,7 +203,8 @@ class MonitorThroughStatus extends Equatable {
       state == MonitorThroughState.activeStopped;
 
   /// Whether it is on and does nothing until the player changes something
-  /// else. One that waits its turn does what it was asked.
+  /// else. One that waits its turn, or for the take that opens its input,
+  /// does what it was asked.
   bool get doesNothing => switch (state) {
     MonitorThroughState.off ||
     MonitorThroughState.active ||
@@ -211,7 +212,8 @@ class MonitorThroughStatus extends Equatable {
     MonitorThroughState.untilRecording ||
     MonitorThroughState.untilSelected ||
     MonitorThroughState.otherTrack ||
-    MonitorThroughState.otherRecords => false,
+    MonitorThroughState.otherRecords ||
+    MonitorThroughState.needsAlways => false,
     MonitorThroughState.noRoom ||
     MonitorThroughState.noEffects ||
     MonitorThroughState.effectsOff ||
@@ -221,8 +223,7 @@ class MonitorThroughStatus extends Equatable {
     MonitorThroughState.fadedOut ||
     MonitorThroughState.noOutput ||
     MonitorThroughState.neverHeard ||
-    MonitorThroughState.inputMuted ||
-    MonitorThroughState.needsAlways => true,
+    MonitorThroughState.inputMuted => true,
   };
 
   static Track? _trackAt(LooperState rig, int channel) =>

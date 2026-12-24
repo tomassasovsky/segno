@@ -16,47 +16,48 @@ import 'package:segno_engine/segno_engine.dart'
 
 import 'helpers/fake_audio_engine.dart';
 
-/// Eight tracks, those in [playing] holding a take.
-EngineSnapshot _rig(Set<int> playing) => EngineSnapshot(
-  isRunning: true,
-  devicePresent: true,
-  sampleRate: 48000,
-  bufferFrames: 128,
-  inputChannels: 2,
-  outputChannels: 2,
-  framesProcessed: 0,
-  xrunCount: 0,
-  inputRms: 0,
-  inputPeak: 0,
-  outputRms: 0,
-  latencyState: le.LatencyState.idle,
-  measuredLatencyMs: -1,
-  tracks: [
-    for (var i = 0; i < 8; i++)
-      TrackSnapshot(
-        state: playing.contains(i)
-            ? le.TrackState.playing
-            : le.TrackState.empty,
-        volume: 1,
-        muted: false,
-        lengthFrames: playing.contains(i) ? 48000 : 0,
-        undoDepth: 0,
-        rms: 0,
-        peak: 0,
-        lanes: const [
-          LaneSnapshot(
-            inputChannel: 0,
-            outputMask: 3,
+/// Eight tracks, those in [playing] holding a take, those in [muted] muted.
+EngineSnapshot _rig(Set<int> playing, {Set<int> muted = const {}}) =>
+    EngineSnapshot(
+      isRunning: true,
+      devicePresent: true,
+      sampleRate: 48000,
+      bufferFrames: 128,
+      inputChannels: 2,
+      outputChannels: 2,
+      framesProcessed: 0,
+      xrunCount: 0,
+      inputRms: 0,
+      inputPeak: 0,
+      outputRms: 0,
+      latencyState: le.LatencyState.idle,
+      measuredLatencyMs: -1,
+      tracks: [
+        for (var i = 0; i < 8; i++)
+          TrackSnapshot(
+            state: playing.contains(i)
+                ? le.TrackState.playing
+                : le.TrackState.empty,
             volume: 1,
-            muted: false,
-            lengthFrames: 0,
+            muted: muted.contains(i),
+            lengthFrames: playing.contains(i) ? 48000 : 0,
+            undoDepth: 0,
             rms: 0,
             peak: 0,
+            lanes: [
+              LaneSnapshot(
+                inputChannel: 0,
+                outputMask: 3,
+                volume: 1,
+                muted: muted.contains(i),
+                lengthFrames: 0,
+                rms: 0,
+                peak: 0,
+              ),
+            ],
           ),
-        ],
-      ),
-  ],
-);
+      ],
+    );
 
 /// A Bounce's transaction in the repository (#1202, Part 5): what it sends,
 /// what it remembers when the engine answers, and what it holds until then.
@@ -323,6 +324,23 @@ void main() {
     expect(repo.laneMuted(0, 0), isTrue);
     expect(repo.laneCount(2), 1);
     expect(repo.bounceRevision, 0);
+  });
+
+  test("Stop's mute under it comes back from its Undo as an ordinary one, as "
+      'the engine has it', () async {
+    engine.nextSnapshot = _rig({0, 1, 2}, muted: {2});
+    expect(repo.setMute(muted: true, channel: 2, byStop: true).isOk, isTrue);
+    Lane lane() => repo.state.tracks[2].lanes.first;
+    ticker.add(null);
+    expect((await bounce()).landed, isTrue);
+    const group = BounceGroup(destination: 2, sources: {0, 1}, whole: true);
+    for (final track in [0, 1, 2]) {
+      engine.bounceGroups[(track, redo: false)] = group;
+    }
+    expect(await repo.undoBounce(channel: 2), EngineResult.ok);
+    ticker.add(null);
+    expect(lane().muted, isTrue);
+    expect(lane().mutedByStop, isFalse);
   });
 
   test("Stop's mute on one of its tracks is still Stop's", () async {

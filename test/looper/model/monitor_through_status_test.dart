@@ -79,6 +79,12 @@ void main() {
     ]) {
       expect(of(rig).doesNothing, isFalse);
     }
+    final needsAlways = of(
+      soundThroughRig(armedTrack: 0),
+      monitors: const {0: InputMonitor(input: 0, mode: MonitorMode.auto)},
+    );
+    expect(needsAlways.state, MonitorThroughState.needsAlways);
+    expect(needsAlways.doesNothing, isFalse);
     expect(of(soundThroughRig(armedTrack: 0, held: true)).doesNothing, isTrue);
     expect(
       of(
