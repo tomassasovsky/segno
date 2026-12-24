@@ -6,8 +6,8 @@ import 'package:segno/notices/notice_types.dart';
 /// The shrinking share of a notice's countdown, from 1 to 0.
 ///
 /// Reads [ShownNotice.left] once when the countdown starts, so a bar built
-/// while the message is already going by picks the line up where it is. A
-/// brief confirmation holds at 1 until [Notice.settle] has passed. Give it a
+/// while the message is already going by picks the line up where it is. It
+/// holds at 1 until [Notice.lineHold] has passed. Give it a
 /// new key when the notice is shown again: that hold starts over, which is
 /// what keeps an expression pedal's bar still while the value is moving.
 class NoticeCountdown extends StatefulWidget {
@@ -32,7 +32,7 @@ class _NoticeCountdownState extends State<NoticeCountdown> {
   @override
   void initState() {
     super.initState();
-    final hold = widget.shown.notice.settle - widget.shown.age.elapsed;
+    final hold = widget.shown.notice.lineHold - widget.shown.age.elapsed;
     if (hold <= Duration.zero) {
       _running = true;
     } else {
@@ -55,7 +55,7 @@ class _NoticeCountdownState extends State<NoticeCountdown> {
     final from = _hold == null ? _from : 1.0;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: from, end: 0),
-      duration: widget.shown.notice.duration * from,
+      duration: widget.shown.notice.lineRun * from,
       builder: (context, left, _) => widget.builder(context, left),
     );
   }
