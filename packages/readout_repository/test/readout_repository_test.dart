@@ -58,6 +58,9 @@ class _Link implements MainScreenLink {
   Stream<bool> get calibrationAnswers => answers.stream;
 
   @override
+  void setHighContrast({required bool on}) => calls.add('high contrast $on');
+
+  @override
   Future<bool> showCalibrationArea(PanelInsets area) async {
     calls.add('area $area');
     return true;
@@ -179,6 +182,7 @@ void main() {
   });
 
   test('forwards every call to the link, with its answer', () async {
+    repository.setHighContrast(on: true);
     expect(await repository.open(), isTrue);
     await repository.pushWaveform(Float32List(2), .5, 'Track 1');
     await repository.pushReadout(const PerformanceReadout(tsNum: 7));
@@ -199,6 +203,7 @@ void main() {
     expect(await repository.ping(), isTrue);
     await repository.close();
     expect(link.calls, [
+      'high contrast true',
       'open',
       'waveform 2 0.5 Track 1',
       'readout 7',

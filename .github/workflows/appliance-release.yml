@@ -585,8 +585,12 @@ jobs:
             release-artifacts/manifest.json
 
       # Devices read from segno.aquiles.dev, not GitHub. Nudge the mirror now so
-      # Check Now does not wait for the poll interval (default 300s). Soft-fail:
-      # a missed trigger still gets picked up by the next poll.
+      # Check Now does not wait for the poll interval (default 300s).
+      #
+      # Fails the run when the mirror never serves the new version: consoles
+      # cannot install a release the mirror does not have, and a green run hid
+      # that (SEG-29). Keep this the last step of the last job, so failing it
+      # skips nothing: the GitHub Release is already published and stays.
       #
       # Important: a 200 from /hooks/sync is not enough — GitHub's Releases API
       # can lag a few seconds after publish, so the mirror may honestly report
@@ -600,6 +604,11 @@ jobs:
       # quick tries gave up after two minutes, before that, so .299 waited for
       # the next poll. Six minutes also covers the host's nightly backup, which
       # stops the mirror's VM for about a minute.
+      #
+      # Without SEGNO_SYNC_TOKEN nothing can be triggered, so the step waits for
+      # the mirror's own poll and still fails when the version never arrives.
+      # Fifteen minutes covers a lock left behind (three), the next poll (five)
+      # and the download (a triggered sync has taken up to about two).
       - name: Trigger segno mirror sync
         if: github.event.inputs.publish != 'no'
         env:
@@ -610,19 +619,23 @@ jobs:
         run: |
           set -eu
           if [ -z "${SEGNO_SYNC_TOKEN:-}" ]; then
-            echo "::warning::SEGNO_SYNC_TOKEN unset; segno will catch up on next poll"
-            exit 0
+            echo "::warning::SEGNO_SYNC_TOKEN unset; waiting for the mirror's own poll"
+            minutes=15
+          else
+            minutes=6
           fi
-          deadline=$(( $(date +%s) + 360 ))
+          deadline=$(( $(date +%s) + minutes * 60 ))
           i=0
           while [ "$(date +%s)" -lt "$deadline" ]; do
             i=$((i + 1))
-            echo "segno sync attempt $i…"
-            out=$(curl -fsS -X POST \
-                -H "Authorization: Bearer ${SEGNO_SYNC_TOKEN}" \
-                --max-time 300 \
-                "$SEGNO_SYNC_URL" || true)
-            printf '%s\n' "$out"
+            echo "segno sync attempt $i"
+            if [ -n "${SEGNO_SYNC_TOKEN:-}" ]; then
+              out=$(curl -fsS -X POST \
+                  -H "Authorization: Bearer ${SEGNO_SYNC_TOKEN}" \
+                  --max-time 300 \
+                  "$SEGNO_SYNC_URL" || true)
+              printf '%s\n' "$out"
+            fi
             base="https://segno.aquiles.dev/updates/appliance/${CHANNEL}"
             manifest=$(curl -fsS --max-time 30 "$base/manifest.json" || true)
             mirrored=$(printf '%s' "$manifest" | jq -r '.version // empty' || true)
@@ -659,4 +672,14 @@ jobs:
             echo "segno still at '${mirrored:-unknown}', want $EXPECTED_VERSION"
             sleep 10
           done
-          echo "::warning::segno did not reach $EXPECTED_VERSION after six minutes; poll will catch up"
+          # A later run on this channel can publish first. The mirror is then
+          # already past this version, and that run checks what it serves.
+          # `sort -V` puts X.Y.Z-rc.1 after X.Y.Z, but X.Y.Z~rc.1 before it.
+          newest=$(printf '%s\n' "${mirrored:-}" "$EXPECTED_VERSION" \
+              | tr '-' '~' | sort -V | tail -n 1 | tr '~' '-')
+          if [ "$newest" != "$EXPECTED_VERSION" ]; then
+            echo "::notice::segno serves $mirrored, which is newer than $EXPECTED_VERSION"
+            exit 0
+          fi
+          echo "::error title=Update mirror did not reach the new version::The GitHub Release for $EXPECTED_VERSION is published, but after $minutes minutes segno.aquiles.dev does not serve it with its bundle (manifest version: '${mirrored:-unknown}'). Consoles cannot install it until the mirror does. Check the segno-mirror container. Do not re-run this job: it builds the image again."
+          exit 1
