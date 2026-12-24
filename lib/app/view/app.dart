@@ -1847,6 +1847,17 @@ class _AppViewState extends State<_AppView> {
               !sameTrackChains(previous, current),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // In Custom mode Undo and Redo name the selected track, or no track
+        // while they would change others (SEG-167).
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) {
+            final control = context.read<ControlCubit>().state;
+            return control.mode == InteractionMode.custom &&
+                selectedTrackOf(previous, control.cursor) !=
+                    selectedTrackOf(current, control.cursor);
+          },
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -2104,6 +2115,7 @@ WaveformDisplayContext _readoutDisplayContext(
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,
+      selected: selectedTrackOf(looper, control.cursor),
       pedalSetup: control.pedalSetup,
       mixer: control.footMixer,
       mixerInput: (slot) =>

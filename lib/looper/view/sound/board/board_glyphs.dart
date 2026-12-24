@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/svg_path.dart';
+import 'package:segno/looper/model/input_kind.dart';
 
 /// The line pictures of the Sound page's pedalboard, each in a box of 24.
 enum BoardGlyph {
@@ -200,21 +201,13 @@ class _GlyphPainter extends CustomPainter {
 
 /// The picture for an input called [name]: what the name says is plugged in,
 /// in English or Spanish. [instrument] says it is one of the console's own.
-BoardGlyph boardInputGlyph(String name, {bool instrument = false}) {
-  final words = name.toLowerCase();
-  bool says(List<String> any) => any.any(words.contains);
-  // The drums first: a drum mic is a drum.
-  if (says(const ['drum kit', 'pads', 'sampler'])) return BoardGlyph.pads;
-  if (says(const ['drum', 'kick', 'snare', 'bater', 'bombo', 'cajón'])) {
-    return BoardGlyph.drum;
-  }
-  if (says(const ['guitar', 'bass', 'bajo', 'gtr'])) return BoardGlyph.guitar;
-  if (says(const ['synth', 'sinte'])) return BoardGlyph.synth;
-  if (says(const ['piano', 'keys', 'keyboard', 'organ', 'teclado', 'órgano'])) {
-    return BoardGlyph.keys;
-  }
-  if (says(const ['mic', 'voc', 'voz', 'voice', 'vox', 'micr'])) {
-    return BoardGlyph.mic;
-  }
-  return instrument ? BoardGlyph.synth : BoardGlyph.jack;
-}
+BoardGlyph boardInputGlyph(String name, {bool instrument = false}) =>
+    switch (inputKindOf(name)) {
+      InputKind.pads => BoardGlyph.pads,
+      InputKind.drum => BoardGlyph.drum,
+      InputKind.guitar => BoardGlyph.guitar,
+      InputKind.synth => BoardGlyph.synth,
+      InputKind.keys => BoardGlyph.keys,
+      InputKind.mic => BoardGlyph.mic,
+      InputKind.unknown => instrument ? BoardGlyph.synth : BoardGlyph.jack,
+    };

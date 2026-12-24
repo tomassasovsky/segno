@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -160,6 +163,72 @@ void main() {
     expect(within(PedalButton.bank, 'Bank B'), findsOneWidget);
     // Unassigned track pedals have no card.
     expect(find.byKey(const Key('foot_card_track2')), findsNothing);
+  });
+
+  testWidgets('Stop, Undo, Redo and Rec/Play name the selected track, and '
+      'follow it (SEG-167)', (tester) async {
+    final first = ControlState(
+      mode: InteractionMode.custom,
+      pedalSetup: PedalSetup.fresh,
+    );
+    final states = StreamController<ControlState>();
+    addTearDown(states.close);
+    whenListen(control, states.stream, initialState: first);
+    await pump(tester);
+    expect(within(PedalButton.recPlay, 'Rec/Play Drums'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Stop Drums'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Undo Drums'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Redo Drums'), findsOneWidget);
+    // Clear all still names every track, not the selected one.
+    expect(within(PedalButton.clear, 'Clear all'), findsOneWidget);
+    expect(find.textContaining('Stop all'), findsNothing);
+    states.add(first.copyWith(cursor: 1));
+    await tester.pumpAndSettle();
+    expect(within(PedalButton.stop, 'Stop TRACK 2'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Redo TRACK 2'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Stop Drums'), findsNothing);
+  });
+
+  testWidgets('Undo and Redo name no track while they would change others '
+      '(SEG-167)', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(
+        tracks: [Track(clearRestore: true), Track(channel: 1)],
+        undoableClear: UndoableClear.all,
+        undoableClearTracks: {0, 1},
+        redoableClearAll: {0, 1},
+      ),
+    );
+    given(
+      ControlState(mode: InteractionMode.custom, pedalSetup: PedalSetup.fresh),
+    );
+    await pump(tester);
+    expect(within(PedalButton.undo, 'Undo Drums'), findsNothing);
+    expect(within(PedalButton.undo, 'Redo Drums'), findsNothing);
+    expect(within(PedalButton.undo, 'Redo'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Stop Drums'), findsOneWidget);
+  });
+
+  testWidgets('a long track name shrinks on the Hold card, and keeps its end', (
+    tester,
+  ) async {
+    whenListen(
+      tracks,
+      const Stream<TracksState>.empty(),
+      initialState: const TracksState(names: ['LEAD GUITAR NUMBER 2']),
+    );
+    given(
+      ControlState(mode: InteractionMode.custom, pedalSetup: PedalSetup.fresh),
+    );
+    await pump(tester);
+    final redo = find.text('Redo LEAD GUITAR NUMBER 2', findRichText: true);
+    expect(redo, findsOneWidget);
+    expect(
+      tester.renderObject<RenderParagraph>(redo).didExceedMaxLines,
+      isFalse,
+    );
   });
 
   testWidgets('Bank flips the bank-keyed cards', (tester) async {

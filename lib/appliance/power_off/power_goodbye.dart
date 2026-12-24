@@ -12,7 +12,7 @@ import 'package:segno/theme/theme.dart';
 const Color kPowerGoodbyeFill = Color(0xFF08080A);
 
 /// What the Track display shows for [state] (pen 32). It keeps the track
-/// display through Power options, Save As, a refusal and a fast save, and
+/// display through Power options, a refusal and a fast save, and
 /// takes over only once a save is slow or the goodbye comes (owner, #1553).
 /// Restarting shows only while [installsUpdate]; a plain restart is the bare
 /// Plymouth field on its way to the boot splash.
@@ -29,7 +29,6 @@ ReadoutGoodbye readoutGoodbyeOf(
   PowerPhase.idle ||
   PowerPhase.refuse ||
   PowerPhase.options ||
-  PowerPhase.saveAs ||
   PowerPhase.saveFailed ||
   PowerPhase.resetFailed => ReadoutGoodbye.none,
 };
@@ -107,7 +106,6 @@ class PowerGoodbye extends StatelessWidget {
       case PowerPhase.idle:
       case PowerPhase.refuse:
       case PowerPhase.options:
-      case PowerPhase.saveAs:
       case PowerPhase.saveFailed:
       case PowerPhase.resetFailed:
         return const SizedBox.shrink();
