@@ -75,6 +75,9 @@ void main() {
     async.flushMicrotasks();
   }
 
+  /// Hits every test target.
+  void passTest(TouchCalibrationCubit c) => _test.forEach(c.tap);
+
   setUp(() {
     client = FakeTouchCalibrationClient();
     guards = GuardRegistry();
@@ -124,6 +127,7 @@ void main() {
         client.writeGate = Completer<void>();
         final c = cubit();
         capture(async, c);
+        passTest(c);
         c.keep();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.saving);
@@ -142,6 +146,7 @@ void main() {
         c.cancel();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.reverted);
+        expect(c.state.timedOut, isFalse);
         expect(client.calls.last, 'restore readout');
         expect(calibrating(), isEmpty);
       });
@@ -401,6 +406,50 @@ void main() {
       expect(client.calls, ['read readout']);
       expect(c.state.phase, TouchCalibrationPhase.capture);
       expect(c.state.step, 0);
+      expect(c.state.fitFailed, isTrue);
+      // Told until the new round starts.
+      c.tap(_capture.first);
+      expect(c.state.step, 1);
+      expect(c.state.fitFailed, isFalse);
+    });
+  });
+
+  test('Keep does nothing until every test target has been hit', () {
+    fakeAsync((async) {
+      final c = cubit();
+      capture(async, c);
+      for (final target in _test) {
+        expect(c.state.canKeep, isFalse);
+        c.keep();
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.test);
+        c.tap(target);
+      }
+      expect(client.calls, isNot(contains('write readout')));
+      expect(c.state.canKeep, isTrue);
+      c.keep();
+      async.flushMicrotasks();
+      expect(c.state.phase, TouchCalibrationPhase.kept);
+    });
+  });
+
+  test('without test targets, Keep stores it at once', () {
+    fakeAsync((async) {
+      final c = TouchCalibrationCubit(
+        calibration: TouchCalibrationRepository(client: client),
+        guards: guards,
+        screen: TouchScreen.main,
+        panel: _panel,
+        keptArea: kept,
+        keepArea: (area) async => kept = area,
+        captureTargets: _capture,
+        testTargets: const [],
+      );
+      capture(async, c);
+      expect(c.state.canKeep, isTrue);
+      c.keep();
+      async.flushMicrotasks();
+      expect(c.state.phase, TouchCalibrationPhase.kept);
     });
   });
 
@@ -410,8 +459,14 @@ void main() {
       capture(async, c);
       c.tap((x: 0.5, y: 0.5));
       expect(c.state.step, 0);
+      expect(c.state.missed, isTrue);
+      // The countdown runs on without dropping the message.
+      async.elapse(const Duration(seconds: 1));
+      expect(c.state.secondsLeft, 29);
+      expect(c.state.missed, isTrue);
       c.tap((x: 0.31, y: 0.29));
       expect(c.state.step, 1);
+      expect(c.state.missed, isFalse);
       expect(c.state.target, _test[1]);
       c.tap((x: 0.7, y: 0.7));
       expect(c.state.target, isNull);
@@ -427,6 +482,7 @@ void main() {
       expect(c.state.secondsLeft, 20);
       async.elapse(const Duration(seconds: 20));
       expect(c.state.phase, TouchCalibrationPhase.reverted);
+      expect(c.state.timedOut, isTrue);
       expect(client.calls.last, 'restore readout');
       expect(client.inForce, isNull);
     });
@@ -449,6 +505,7 @@ void main() {
       final c = cubit();
       capture(async, c);
       final applied = client.inForce;
+      passTest(c);
       c.keep();
       expect(c.state.phase, TouchCalibrationPhase.saving);
       async.elapse(const Duration(seconds: 60));
@@ -564,9 +621,95 @@ void main() {
       client.failWrite = true;
       final c = cubit();
       capture(async, c);
+      passTest(c);
       c.keep();
       async.flushMicrotasks();
       expect(c.state.phase, TouchCalibrationPhase.failed);
+    });
+  });
+
+  final failures =
+      <
+        TouchCalibrationFailure,
+        (
+          void Function({required bool fail}),
+          void Function(TouchCalibrationCubit c),
+        )
+      >{
+        .apply: (({required fail}) => client.failApply = fail, (_) {}),
+        .save: (({required fail}) => client.failWrite = fail, (c) => c.keep()),
+        .undo: (
+          ({required fail}) => client.failRestore = fail,
+          (c) => c.cancel(),
+        ),
+      };
+  for (final MapEntry(key: failure, value: (arrange, end))
+      in failures.entries) {
+    test('a failed ${failure.name} is named, and Start over undoes it and '
+        'captures again', () {
+      fakeAsync((async) {
+        arrange(fail: true);
+        final c = cubit();
+        capture(async, c);
+        passTest(c);
+        end(c);
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.failed);
+        expect(c.state.failure, failure);
+
+        arrange(fail: false);
+        c.restart();
+        // Still told while the old calibration is put back.
+        expect(c.state.phase, TouchCalibrationPhase.reverting);
+        expect(c.state.failure, failure);
+        async.flushMicrotasks();
+        expect(client.inForce, isNull);
+        expect(c.state.phase, TouchCalibrationPhase.capture);
+        expect(c.state.failure, isNull);
+        expect(calibrating(), hasLength(1));
+      });
+    });
+  }
+
+  test('Start over after a failed save measures from the calibration that '
+      'save left behind', () {
+    fakeAsync((async) {
+      client.failWrite = true;
+      final c = cubit();
+      capture(async, c);
+      passTest(c);
+      c.keep();
+      async.flushMicrotasks();
+      // The helper stored it before it failed.
+      client
+        ..stored = _skew
+        ..failWrite = false;
+      c.restart();
+      async.flushMicrotasks();
+      expect(client.inForce, _skew);
+
+      // Dead-on taps through the matrix in force leave it as it is.
+      _capture.forEach(c.tap);
+      async.flushMicrotasks();
+      final tried = client.inForce!;
+      expect(tried.c, closeTo(_skew.c, 1e-6));
+      expect(tried.f, closeTo(_skew.f, 1e-6));
+    });
+  });
+
+  test('a failed read is named, and Start over reads again', () {
+    fakeAsync((async) {
+      client.failRead = true;
+      final c = cubit()..start();
+      async.flushMicrotasks();
+      expect(c.state.failure, TouchCalibrationFailure.read);
+
+      client.failRead = false;
+      c.restart();
+      async.flushMicrotasks();
+      expect(c.state.phase, TouchCalibrationPhase.area);
+      expect(c.state.failure, isNull);
+      expect(calibrating(), hasLength(1));
     });
   });
 
@@ -599,6 +742,13 @@ void main() {
         c.tap(c.state.target!);
       }
       async.flushMicrotasks();
+    }
+
+    /// Hits every test target where it is drawn.
+    void passInside(TouchCalibrationCubit c) {
+      while (c.state.target != null) {
+        c.tap(c.state.target!);
+      }
     }
 
     test('comes first, from the area last kept', () {
@@ -654,6 +804,7 @@ void main() {
         captureInside(async, c);
         expect(c.state.phase, TouchCalibrationPhase.test);
         expect(kept, kWholePanel);
+        passInside(c);
         c.keep();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.kept);
@@ -685,6 +836,7 @@ void main() {
         client.failWrite = true;
         final c = cubit();
         captureInside(async, c);
+        passInside(c);
         c.keep();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.failed);
@@ -697,6 +849,7 @@ void main() {
         failKeepArea = true;
         final c = cubit();
         captureInside(async, c);
+        passInside(c);
         c.keep();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.failed);

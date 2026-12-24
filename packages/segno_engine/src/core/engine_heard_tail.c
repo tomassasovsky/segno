@@ -253,8 +253,14 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
     return; /* nothing due yet */
   }
   /* Done, or dropped: what was added is content (the wet cache and the
-   * Transpose renders re-key); control frees the tail. */
-  if (j->added) le_audio_rev_bump(tr);
+   * Transpose renders re-key), and the end of the same take; control frees
+   * the tail. An Undo may have put another image live, which is unchanged
+   * and keeps its key. */
+  if (j->added && live == j->slot) {
+    le_audio_rev_bump_finished(tr);
+  } else if (j->added) {
+    atomic_fetch_add_explicit(&tr->a_audio_rev, 1u, memory_order_release);
+  }
   atomic_store_explicit(&e->heard_tail[t], NULL, memory_order_relaxed);
   atomic_store_explicit(&j->a_state, LE_HEARD_TAIL_DONE, memory_order_release);
 }

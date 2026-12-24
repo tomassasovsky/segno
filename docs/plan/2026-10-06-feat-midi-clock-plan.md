@@ -8,8 +8,10 @@ Status: revision 2, after the plan review of PR #1236
 (`claude-published-review/1228-plan-review/review.md`, request changes:
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
-(`69e18c403`). Parts 1 and 2 are on master (#1246, #1295); Part 3a is on
-`feat/midi-clock-phase-lock-p3a` (SEG-66).
+(`69e18c403`). Parts 1, 2 and 3a are on master (#1246, #1295, #2120); Part 3b
+is on `feat/midi-clock-tempo-retime` (#2242, SEG-66) and Part 4 on
+`feat/midi-clock-follow-transport`, stacked on it. Pitch/time Part 4a, which
+3b needs, is on master too.
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -516,9 +518,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
     across a gap.
 - **Receive latency (review M10).** Segno's audio leaves the converter
   `L_out` after the block that renders it (`L_out` = negotiated playback
-  period × periods / rate, the same value D7 uses). A Start whose downbeat
+  period × periods / rate, or on ALSA the start threshold, as Part 4 found; the
+  same value D7 uses). A Start whose downbeat
   pulse is `d` frames in the past at block start sets the shared clock to
-  position `d + L_out` (Continue: the resume position plus that), so
+  position `d + L_out` (Continue: see Part 4, as built), so
   Segno's output, not its block, lands on the master's downbeat. What
   remains is the MIDI transport and the codec delay the driver does not
   report; Part 3's hardware run reports it as a constant offset.
@@ -564,10 +567,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
   (`pitch-time-core-plan.md:391-394`, `:603-604`): the request then waits,
   the session keeps its tempo and click until the capture ends, and the page
   shows "Tempo change waits for the take to finish." With no content the
-  follower writes the tempo directly (`LE_TEMPO_SOURCE_EXTERNAL`). Before 4a
-  exists (Part 3b not built) a real change with content holds the session
-  tempo and the page says "Loops keep 120 BPM; the clock is at 124." (rule 3:
-  no silent divergence).
+  follower writes the tempo directly (`LE_TEMPO_SOURCE_EXTERNAL`). A loop
+  that cannot be retimed (no whole-bar grid, or a new length the buffers
+  cannot hold) keeps the session tempo and the page says "Loops keep 120
+  BPM; the clock is at 124." (rule 3: no silent divergence).
 - **Defining take under an external clock.** A loop that is not a whole
   number of bars at the master's tempo cannot stay in time with it; a
   human-timed take is typically 0.5 % off, far more than slips correct. So
@@ -584,8 +587,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
   tempo change, the song tempo (shared clock, click, quantize grid) follows
   the master, and each track's Follow tempo decides: a following track is
   retimed; a track with Follow tempo Off keeps its recorded speed (AB 2.6)
-  and detaches from the shared position until its next Stop/Play,
-  pitch/time 4a's rule (`pitch-time-core-plan.md:606-613`). Nothing is
+  and detaches from the shared position until the rig is next stopped and
+  played (a track stopped and played alone while others run stays detached:
+  4a re-parks heads only when the whole transport stops), pitch/time 4a's
+  rule (`pitch-time-core-plan.md:606-613`). Nothing is
   refused. The 07/07 page under Follow tempo Off says "Keeps its recorded
   speed. The MIDI clock changed the song tempo." once that has happened.
 - **The global Follow tempo value under a clock (delta review DM1.2).** 4a
@@ -781,8 +786,8 @@ source is external:
   (UX doc), recorded as decision 9.
 - **Stop**: every capture ends as a Stop would; every playing track stops;
   the set that was playing becomes the resume set; the shared clock and
-  Free/Song private clocks keep their positions (the idle park at
-  `engine_process.c:4834-4841` is skipped while a resume position is held).
+  Free/Song private clocks keep their positions (the idle park,
+  `le_transport_park`, is put off while a resume position is held).
   Pending starts are cancelled (UX doc `:22-23`). A repeated Stop leaves the
   set as it is.
 - **Continue**: captures end first, as for Start; the resume set plays from
@@ -893,8 +898,8 @@ code 48.
 - Snapshot (appended): `clock_source_port`, `clock_state` (0 internal,
   1 waiting, 2 synced, 3 lost), `clock_bpm_display`, `clock_beat`,
   `clock_follow`, `clock_loss_policy`, `clock_receipt`, `clock_resume_mask`,
-  `clock_spp_refused`, `clock_losses`, `clock_tempo_held` (D4's waiting or
-  pre-4a held state), `clock_detaches` (tracks detached by a real master
+  `clock_spp_refused`, `clock_losses`, `clock_tempo_held` (D4's waiting state,
+  or a loop that cannot be retimed), `clock_detaches` (tracks detached by a real master
   tempo change since the source was selected, D4), `clock_send_late_ticks`, `midi_thru_overruns`.
 - Outputs: `le_engine_attach_midi_out(engine, slot, le_midi_out*, id)` and
   `detach`, with the same enter/leave quiescence as inputs (the scheduler is
@@ -1084,8 +1089,9 @@ As built, with these departures from the text below:
 
 - The anchor is taken at the first tempo-ready block with the transport
   running on a shared clock, and again after anything that moves the clock
-  other than its own frames (a stop, a relaunch, a retime, a new length, a
-  re-fit or a real tempo change). It pairs the shared clock's song frame
+  other than its own frames (a stop, a relaunch, a retime, a new length).
+  Part 3b keeps it through a re-fit and a real tempo change, which 3a
+  dropped it at. It pairs the shared clock's song frame
   with the master's pulse phase there, so a loop keeps whatever offset it
   had to the master's bar line. A loop defined under the clock is anchored
   just after its lock rather than at its take's start; the two differ by
@@ -1098,9 +1104,8 @@ As built, with these departures from the text below:
   callback's wake jitter does not reach the slips.
 - The slip is applied at the first block after the loop top, not on the
   wrap frame itself, and waits a block if moving back would cross the top.
-  A real tempo change (0.05 BPM for a beat) drops the anchor and sets the
-  held state; the held state is engine-internal (`clock_tempo_held`). The
-  snapshot fields and the page line come with Part 3b and Part 8.
+  A real tempo change (0.05 BPM for a beat) sets the held state until Part
+  3b, which replaces it.
 - The fact carries the tracks it turned: `LE_PLOG_CLOCK_SLIP` (349)
   `{slip, turn_frames, position, length, turned}`, events.log version 20.
 - The whole-bar end is the Auto defining take's press under a Synced clock,
@@ -1146,6 +1151,57 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 ### Part 3b. Real master tempo changes through pitch/time 4a (about 150 production lines; needs pitch/time Part 4a)
 
+As built (SEG-66, on master `18ef0bb53`):
+
+- The follower calls 4a's `le_tempo_retime` directly, which gained the lap
+  fraction to put the shared clock at. Following tracks move there under the
+  turn crossfade, also when their rate stands. A Once take was launched, not
+  placed, and a move could step over its end: it reads on at the new rate.
+- **The anchor survives a tempo change and the re-fit over it.** The pulses
+  are counted through both, so a retime makes up all the time the follower
+  took. The place is the nearest one by whole laps. A move that would cross
+  the loop top waits until it does not.
+- **A change lasts a beat**, counted through the re-fit over a step, or from
+  the first ready block after Synced. During a re-fit there is no retime.
+- **An estimate younger than eight beats needs 0.2 BPM, not 0.05.** The seed
+  is only good to 0.15 BPM (D3). On pulses stamped on 512-frame block edges a
+  loop already at 120 was retimed to 119.91 and back in the first four
+  seconds, and a take off its recorded tempo refuses overdub.
+- **A re-fit ends after two beats** (`LE_CF_REFIT_CUT_PULSES`), even if its
+  newest half runs at another tempo. On a ramp from a clean source every half
+  does, and the cut-back line held the re-fit for the whole 8 s.
+- **Laps are counted by their unrounded length.** The clock's length is
+  rounded to whole frames. At a tempo whose bar is not whole frames, 3a's
+  count by the rounded length drifted from the master by the rounding each
+  lap.
+- **The drift of a lap refines the tempo.** A retime lands a few hundredths
+  of a BPM off on coarse pulses. On a long loop that drifts more per lap than
+  the 2 ms slip takes back, so at the loop top the loop is retimed to the
+  tempo that the lap measured (at most 0.1 BPM of change). Within 0.05 BPM of
+  the recorded tempo 4a snaps back to it, so there the loops keep it, Overdub
+  stays available, and one slip takes the whole error of the lap back.
+- Stopped loops are retimed too, without a placement, so Play starts at the
+  master's tempo. After a wait, a master back at the session tempo only moves
+  the loop to its place, with every track on it, Follow tempo Off included.
+- A re-place waits for open turn windows: moving the head that a window fades
+  in would click.
+- A Once take counts the frames it read, each at the rate of its moment, so a
+  retime in the middle of its lap does not make it play a second one.
+- How far re-places leave a Once take from its place on the clock is kept
+  (`once_lag`). A take whose Once is turned off before its lap ends goes back
+  there through a turn window (`le_once_rejoin`). A relaunched Once take keeps
+  the place it was launched at.
+- A Session saved under a clock stores its tempo as manual; the reader refuses
+  an external one.
+- Slips leave a detached track reading on.
+- `le_snapshot` gains `clock_tempo_held` and `clock_detaches`. No Dart code
+  reads the clock fields yet (Parts 8 and 9c).
+- Measured on the ramp oracle, one-bar loop: seven retimes, at most one per
+  bar, error after it about 1 ms or less on every jitter model. Each re-place moves
+  the loop by up to about 48 ms, not the 20 ms expected below, so the
+  listening test (PDL4) matters more. A 120 → 124 step lands within three
+  beats.
+
 D4's real-change rule: the 0.05 BPM for one beat threshold, the request to
 4a's retime, waiting while a track captures, is armed or counts in, the
 "Tempo change waits for the take to finish." state, removal of the held
@@ -1179,8 +1235,8 @@ continue at the new tempo; with an overdub running the retime waits and
 lands at the overdub's end; a 0.01 BPM change is left to slips (no retime).
 The owner decision (delta review DM1.3): a Follow-Off track on a 120 → 124
 change keeps `rate = speed_global` and its `len_src` lap on its private
-counter while a following track is retimed; it re-attaches at its next
-Stop/Play; with the global Follow tempo Off, every inheriting track
+counter while a following track is retimed; it re-attaches when the rig is
+next stopped and played; with the global Follow tempo Off, every inheriting track
 detaches, the shared clock still retimes and `clock_detaches` moves once
 per track.
 
@@ -1198,7 +1254,58 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 D9 complete, with the units of D3 and the latency of D4.
 
-Tests (`test_clock_follow.h`): Multi, 8 bars at 120 BPM, sr 48000
+As built (SEG-66, stacked on #2242):
+
+- The transport is in `core/engine_clock_transport.inc`, which
+  `engine_process.c` includes; its tests are in `test_engine_clock.h`, beside
+  the other tests that run the engine under a clock.
+- Stop acts at the block that drains it. Start and Continue end the captures
+  in the block that drains them, and move the loops on their downbeat, the
+  first pulse after them. A capture that takes longer to close (a punch-out's
+  fade; a first take, which runs to its bar line as it does on a Stop press)
+  delays the loops, not their phase: they land at `d + L_out` whenever they
+  start.
+- A take the clock ends in Sync or Band already rounds up here (D5 step 3
+  planned it for Part 5), because a received Stop ends takes too. Part 5
+  reuses it, and `le_cancel_pending_gesture`, which Cut now shares.
+- The resume set holds the tracks that were playing or overdubbing. A track
+  that was recording its first take is kept, stopped and not in the set, as in
+  the loss oracle of Part 5. The rig holds its place while the set is not
+  empty, so there is no separate held flag: Song Position with nothing to
+  resume is ignored without being counted.
+- A count-in take begins at the Start's downbeat in place of its own count.
+  It is not dropped. What is pressed, armed or counted to its end between the
+  byte and the downbeat begins on the downbeat too, so that no take is ended
+  as it starts; without a pulse for 250 ms it begins without one.
+- Song plays one section on Start, and Band its primary and one: a section
+  waiting to record, else one waiting to play, sounding, in the resume set or
+  heard last, else the first with content.
+- A Start whose downbeat comes while the follower still acquires (a master
+  that sends no clock while stopped) places the loops by arrival times. The
+  follower keeps the downbeat's place in its count (`le_clock_follow.mark`)
+  when it corrects the count, so the phase lock holds to it once Synced.
+- A crowned primary recorded again and ended by the clock after more than one
+  loop becomes 2 or 4 loops long, so that nothing is cut. Sync's own lengths
+  and Band's handoff are then off until it is one loop again, as with any
+  crown on a longer track.
+- A Continue while the loops run moves nothing; it only closes captures.
+- A Continue adds `L_out` only after a Song Position. The place a Stop keeps
+  already has it, so there it adds the time from the Stop to the pulse the
+  master goes on with, plus `d`. Repeated Stops and Continues do not add up.
+- A first take a Start begins is written the record offset earlier, as later
+  takes are; with an offset longer than `d + L_out` it begins that much after
+  the downbeat's block. When it closes, its loop moves to where it would be
+  had it run since the Start, in one turn. It stays where it is when it goes
+  on into an overdub, or another track is recorded by then.
+- `L_out` is what the playback buffer holds ahead of the output: the period
+  times the periods, or on ALSA the start threshold the duplex loop keeps it
+  at (two periods, or half the ring). A retime (Part 3b) keeps it
+  as a time: it is another part of a lap at another tempo.
+- `events.log` version 25 (23 is #2196's and 24 is #2244's). The tracks a Start, Stop or Continue moves log
+  their own Play, Stop or 329; the renderer reads 348 for the shared clock's
+  place.
+
+Tests (`test_engine_clock.h`): Multi, 8 bars at 120 BPM, sr 48000
 (`clock.length = 768000`). Tracks 1 and 3 playing, 2 stopped by hand. Stop at
 position 300000: 1 and 3 STOPPED, resume mask `0b101`, held 300000 for any
 number of blocks; a second Stop keeps `0b101`. Continue: 1 and 3 play from
@@ -1227,6 +1334,58 @@ D5 and D10: the detection sequence, the Sync/Band round-up finalize,
 `le_cancel_pending_gestures` shared with Cut, Keep and Stop policies,
 `LE_PLOG_CLOCK_LOST` (350), reconnect that starts nothing, the `CLOCK` arm
 that Sound cannot fire, `clock_losses`.
+
+As built (SEG-66, stacked on #2246):
+
+- A loss does what a received Stop does (`le_clock_halt` is shared), but with
+  Keep playing it leaves the tracks that play alone. The tests are in
+  `test_engine_clock.h`.
+- An overdubbed track stops with Keep playing too: its pass ends as a Stop
+  would end it.
+- A first take runs on to its bar line at the last tempo, as on a Stop press,
+  and stops there. Nothing is cut at the detection.
+- With Keep playing, a take or overdub the player had ended before the loss,
+  and that was still running to its bar line or the loop's top, plays from
+  there as that press asked. In rec/dub mode that press asked for an overdub,
+  so the take stops instead.
+- A loss acts at its place in the stream, before the bytes behind it. A Start
+  or Continue after a pause of more than three pulses puts the follower back to
+  Waiting without a loss: the master began its clock again.
+- Silence after a Stop is not a loss, as Part 2 has it, also with Follow
+  Play/Stop off: what plays or records then goes on.
+- With Stop loops the resume set is kept only with Follow Play/Stop on, for the
+  master's Continue. With it off this is an ordinary Stop.
+- A take waiting for a Start's downbeat is cancelled when the clock is lost
+  before it, as arms are.
+- In Sync and Band a take closes by itself at four loops, so it cannot be 4.6
+  times the timing track. Frames are cut only where the loop buffer has no room
+  for the next length. They are counted in fact 350 and in
+  `clock_cut_frames` of the snapshot; the notice is Part 9c's.
+- A `CLOCK` arm (trigger 2) goes ahead of the Song/Band handoff, Quantize, a
+  Sound start and the count-in. It is prepared as a Sound start is. A second
+  press takes it back; a press on another empty track takes its place, since
+  one track records at a time.
+- With Follow Play/Stop on it also begins on a Continue's downbeat: a master
+  that continues sends no Start, and the take would never begin. A press while
+  a Start's pulses are already being counted begins at once.
+- A first take can begin before the master's tempo is known: at the Synced
+  edge, or at a Start before it. The first tempo written after the acquisition
+  reaches it while it records, so that it ends on the master's bars and not on
+  those of the tempo the session had.
+- With loops playing (Keep playing, then Record), the Synced edge hands the arm
+  to the loop's top in Sync or with Quantize on, and to the section's end in
+  Song and Band. Else it begins at once.
+- A `CLOCK` arm does not hold back the loops' tempo or their phase lock, as
+  other arms do: with Follow Play/Stop on it may wait for minutes. It does lock
+  the clock source, as every arm does; a second press frees it.
+- Several tracks armed for one Start: the last armed records and the others are
+  cancelled. Before, each ended the take of the one before it, which on an
+  empty rig left a loop of one frame.
+- Arms that the callback drops or fires are forgotten on the control side once
+  its commands are applied (`le_arms_collect`). A Stop or loss that cancelled
+  one used to leave Speed, Reverse and the clock source refused until the next
+  press on that track.
+- `events.log` version 26.
 
 Tests (`test_clock_follow.h`): Multi, master 4 bars at 120 BPM (384000).
 Track 2 records from position 0; pulses stop at frame 48000; loss is

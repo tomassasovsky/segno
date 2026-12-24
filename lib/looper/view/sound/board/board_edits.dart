@@ -17,7 +17,7 @@ import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
-typedef BoardPlaceShown = ({SoundSpot spot, int open});
+typedef BoardPlaceShown = ({ChainSpot spot, int open, bool? shared});
 
 /// Everything the Sound page changes, and the way back from each change.
 ///
@@ -216,10 +216,14 @@ class BoardEdits extends ChangeNotifier {
     }
 
     if (!_chainOn(address)) {
-      on(
-        _fx.setChainEnabled(address, enabled: true),
-        () => _fx.setChainEnabled(address, enabled: false),
-      );
+      final saved = _chainSwitch(address);
+      final result = _fx.setChainEnabled(address, enabled: true);
+      _say(result);
+      // A chain with no room stays silent, so the pedal's own switches stay
+      // as the player left them.
+      if (!result.committed) return;
+      // One that was only held off was on already: undo leaves it on.
+      if (!saved) back.add(() => _fx.setChainEnabled(address, enabled: false));
     }
     if (entry.rack case FxRack(:final id, bypassed: true)) {
       on(
@@ -241,19 +245,28 @@ class BoardEdits extends ChangeNotifier {
   static bool _all(List<bool Function()> undos) =>
       undos.fold(true, (all, undo) => undo() && all);
 
-  bool _chainOn(FxAddress address) => address.stage == FxStage.input
-      ? _monitors.state.forInput(address.index).chainEnabled
-      : fxChainOnAt(_looper.state, address);
+  bool _chainOn(FxAddress address) =>
+      !_looper.state.fxHeld.contains(address) && _chainSwitch(address);
+
+  /// The chain's saved switch, whether or not it is held off for room.
+  bool _chainSwitch(FxAddress address) =>
+      fxChainSwitchAt(_looper.state, address) &&
+      (address.stage != FxStage.input ||
+          _monitors.state.forInput(address.index).chainEnabled);
 
   /// Switches every chain of [homes] on or off together.
   void allEffects(Iterable<FxDestination> homes, {required bool on}) {
     final changed = <FxAddress>[];
     for (final home in homes) {
       final address = home.address!;
-      if (_chainOn(address) == on) continue;
+      // Off is for good: a chain held off for room is switched off too, so
+      // it does not come back when there is room.
+      final saved = _chainSwitch(address);
+      if ((on ? _chainOn(address) : saved) == on) continue;
       final result = _fx.setChainEnabled(address, enabled: on);
       _say(result);
-      if (result.committed) changed.add(address);
+      // Undo leaves one that was only held off switched on, as it was.
+      if (result.committed && saved != on) changed.add(address);
     }
     if (changed.isEmpty) return;
     _push(
@@ -372,9 +385,9 @@ class BoardEdits extends ChangeNotifier {
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
   /// An input that was never heard is heard from then on, once one is added.
-  void setOutputs(SoundSpot spot, int mask, {required int before}) {
-    if (spot case ChainSpot(:final destination)
-        when destination.kind == FxDestinationKind.liveInput) {
+  void setOutputs(ChainSpot spot, int mask, {required int before}) {
+    final destination = spot.destination;
+    if (destination.kind == FxDestinationKind.liveInput) {
       final input = destination.index;
       final shown = _membersOf(input).first;
       final heard = shown.mode == MonitorMode.off ? 0 : shown.outputMask;
@@ -383,26 +396,19 @@ class BoardEdits extends ChangeNotifier {
       _hear(input, () => _monitors.setOutputMask(input, mask, hear: hear));
       return;
     }
-    _outputs(spot, mask);
+    _outputs(destination, mask);
     _push(() {
-      _outputs(spot, before);
+      _outputs(destination, before);
       return true;
     });
   }
 
-  void _outputs(SoundSpot spot, int mask) {
-    switch (spot) {
-      case PlayerSpot(player: SoundPlayer.backing):
-        _backing.setOutput(mask);
-      case PlayerSpot(player: SoundPlayer.click):
-        unawaited(_tempo.setClickOutput(mask));
-      case ChainSpot(:final destination):
-        switch (destination.kind) {
-          case FxDestinationKind.recordedTrack:
-            _looper.add(LooperTrackOutputChanged(destination.index, mask));
-          case FxDestinationKind.liveInput || FxDestinationKind.output:
-            break;
-        }
+  void _outputs(FxDestination home, int mask) {
+    switch (home.kind) {
+      case FxDestinationKind.recordedTrack:
+        _looper.add(LooperTrackOutputChanged(home.index, mask));
+      case FxDestinationKind.liveInput || FxDestinationKind.output:
+        break;
     }
   }
 
@@ -430,13 +436,17 @@ class BoardEdits extends ChangeNotifier {
     });
   }
 
-  /// Records [input] into [channel], or no longer.
+  /// Records [input] into [channel], or no longer. One the rig does not have
+  /// cannot be put back until it is there again, and the undo says so.
   void setRecords(int channel, int input, {required bool on}) {
     if (!TrackRoute.of(_looper.state, channel).canSwitch(input)) return;
     void set({required bool to}) =>
         _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
     set(to: on);
     _push(() {
+      if (!on && !SoundRig.of(_looper.state).has(input)) {
+        return _say(const FxEditResult(FxEditStatus.refused));
+      }
       set(to: !on);
       return true;
     });
