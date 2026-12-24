@@ -405,17 +405,15 @@ class _TempoControlsState extends State<_TempoControls> {
                   ? () => _set(bpm * 2)
                   : null,
             ),
-            // Live under a tempo lock: the engine says why it keeps the
-            // tempo.
+            // Live while the loops follow the tempo: the engine keeps it for
+            // them and says why.
             StagePanelButton(
               key: const Key('stage_tempo_clear'),
               label: l10n.stageTempoClear,
               semanticLabel: l10n.loopTempoClear,
               width: 156,
               height: 96,
-              onTap: bpm > 0 && !tempo.clockOwns
-                  ? () => unawaited(_clear())
-                  : null,
+              onTap: live && bpm > 0 ? () => unawaited(_clear()) : null,
             ),
           ],
         ),
