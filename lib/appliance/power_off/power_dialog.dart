@@ -15,8 +15,8 @@ import 'package:segno/theme/theme.dart';
 /// turn.
 const String powerDialogRoute = 'power_dialog';
 
-/// Navigator name for the Save As sheet opened by a restart or shutdown.
-const String powerSaveAsRoute = 'power_save_as';
+/// An update install in progress, as the refusal shows it.
+typedef UpdateInstall = ({String version, int percent});
 
 /// Opens the power sheet on the root navigator. A tap outside it returns
 /// null (Cancel). Committed phases must not call this.
@@ -24,7 +24,8 @@ Future<bool?> showPowerDialog(
   BuildContext context, {
   required PowerSnapshot Function() snapshot,
   required Future<void> Function() save,
-  String? stagedUpdate,
+  String? Function()? stagedUpdate,
+  UpdateInstall? Function()? updateInstall,
   List<Stream<Object?>> changes = const [],
 }) {
   return showSystemSheet<bool>(
@@ -40,6 +41,7 @@ Future<bool?> showPowerDialog(
         snapshot: snapshot,
         save: save,
         stagedUpdate: stagedUpdate,
+        updateInstall: updateInstall,
         changes: changes,
       ),
     ),
@@ -56,6 +58,7 @@ class PowerDialog extends StatelessWidget {
     required this.snapshot,
     required this.save,
     this.stagedUpdate,
+    this.updateInstall,
     this.changes = const [],
     super.key,
   });
@@ -63,16 +66,21 @@ class PowerDialog extends StatelessWidget {
   /// Fresh gate input at every commit.
   final PowerSnapshot Function() snapshot;
 
-  /// Writes the open named session.
+  /// Writes the open session.
   final Future<void> Function() save;
 
   /// The staged update's version, which installs during a restart; null
   /// when nothing is staged.
-  final String? stagedUpdate;
+  final String? Function()? stagedUpdate;
 
-  /// Changes to what [snapshot] reads (the looper, the backing). Each event
-  /// rebuilds the dialog so its lines follow the rig while it is open: the
-  /// empty-session line must not outlive a take that just finished.
+  /// The install the update refusal shows; null when its version and
+  /// progress are not known.
+  final UpdateInstall? Function()? updateInstall;
+
+  /// Changes to what [snapshot], [stagedUpdate] and [updateInstall] read (the
+  /// looper, the session, the backing, the update). Each event rebuilds the
+  /// dialog so its lines follow the rig while it is open: the empty-session
+  /// line must not outlive a take that just finished.
   final List<Stream<Object?>> changes;
 
   @override
@@ -81,9 +89,9 @@ class PowerDialog extends StatelessWidget {
     return _RebuildOn(
       changes: changes,
       builder: (context) => BlocBuilder<PowerCubit, PowerState>(
-        // On a phase the sheet does not show, it keeps the contents it had:
-        // under the Save As sheet, and for the whole close on idle, the save
-        // and the goodbye, instead of turning into Power (SEG-100).
+        // On a phase the sheet does not show, it keeps the contents it had
+        // for the whole close on idle, the save and the goodbye, instead of
+        // turning into Power (SEG-100).
         buildWhen: (_, current) => current.shownInPanel,
         builder: (context, state) {
           final cubit = context.read<PowerCubit>();
@@ -101,6 +109,9 @@ class PowerDialog extends StatelessWidget {
                 PowerRefusal.take ||
                 null => (l10n.powerRefuseTitle, l10n.powerRefuseBody),
               };
+              final install = state.refusal == PowerRefusal.update
+                  ? updateInstall?.call()
+                  : null;
               return SystemSheet(
                 key: const Key('power_dialog'),
                 title: title,
@@ -113,7 +124,13 @@ class PowerDialog extends StatelessWidget {
                     onPressed: cubit.dismiss,
                   ),
                 ],
-                child: _Lines(lines: [line]),
+                child: _Lines(
+                  lines: [
+                    line,
+                    if (install case (:final version, :final percent))
+                      l10n.powerUpdateProgress(version, percent),
+                  ],
+                ),
               );
             case PowerPhase.saveFailed:
               return _StayingOnSheet(
@@ -138,11 +155,11 @@ class PowerDialog extends StatelessWidget {
             // built after the phase has moved on.
             case PowerPhase.idle:
             case PowerPhase.options:
-            case PowerPhase.saveAs:
             case PowerPhase.saving:
             case PowerPhase.goodbye:
               final reading = snapshot();
               final name = reading.currentSessionName;
+              final staged = stagedUpdate?.call();
               return SystemSheet(
                 key: const Key('power_dialog'),
                 title: l10n.powerOptionsTitle,
@@ -166,17 +183,15 @@ class PowerDialog extends StatelessWidget {
                   ),
                 ],
                 child: _PowerOptionsBody(
-                  session: name,
+                  session: name ?? reading.automaticName,
                   // An unnamed session with nothing in it is not saved, so
-                  // the save promise and the naming line would be untrue.
+                  // the save promise would be untrue.
                   line: name != null
                       ? l10n.powerOptionsBodyNamed(_nameMark)
                       : reading.sessionHasContent
-                      ? l10n.powerOptionsBodyUnnamed
+                      ? l10n.powerOptionsBodyUnnamed(_nameMark)
                       : l10n.powerOptionsBodyEmpty,
-                  note: stagedUpdate == null
-                      ? null
-                      : l10n.powerStagedUpdate(stagedUpdate!),
+                  note: staged == null ? null : l10n.powerStagedUpdate(staged),
                 ),
               );
           }
@@ -190,7 +205,9 @@ class PowerDialog extends StatelessWidget {
 /// in bold wherever the translation puts it.
 const String _nameMark = '\u0000';
 
-/// Calls [builder] again on every event of [changes].
+/// Calls [builder] again on every event of [changes], while the panel shows
+/// the power flow's phase: as it closes over the save, its line must not
+/// change to what the save just wrote.
 class _RebuildOn extends StatefulWidget {
   const new({required this.changes, required this.builder});
 
@@ -210,7 +227,8 @@ class _RebuildOnState extends State<_RebuildOn> {
     for (final stream in widget.changes) {
       _subscriptions.add(
         stream.listen((_) {
-          if (mounted) setState(() {});
+          if (!mounted) return;
+          if (context.read<PowerCubit>().state.shownInPanel) setState(() {});
         }),
       );
     }
@@ -231,10 +249,10 @@ class _RebuildOnState extends State<_RebuildOn> {
 /// The power ring and the line under it; the session's name, where
 /// [line] has [_nameMark], in bold ink.
 class _PowerOptionsBody extends StatelessWidget {
-  const new({required this.line, this.session, this.note});
+  const new({required this.line, required this.session, this.note});
 
   final String line;
-  final String? session;
+  final String session;
   final String? note;
 
   @override

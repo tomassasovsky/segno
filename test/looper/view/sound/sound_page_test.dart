@@ -10,6 +10,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
+import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -62,6 +63,207 @@ void main() {
           reason: '$spot',
         );
       }
+    });
+
+    for (final (what, address, page, id) in [
+      (
+        'an input',
+        const FxAddress(stage: FxStage.input),
+        const SoundPage(initial: FxDestination.liveInput(0)),
+        'm1',
+      ),
+      (
+        'a track',
+        const FxAddress(stage: FxStage.track),
+        const SoundPage(),
+        't0 Reverb',
+      ),
+      (
+        'a take',
+        const FxAddress(stage: FxStage.loop, lane: 0),
+        const SoundPage(),
+        't0-0 1 Overdrive',
+      ),
+    ]) {
+      testSound('the pedals of $what held off for room are off, and a tap on '
+          'one stores nothing', (tester, sound) async {
+        final rig = soundPedalRig();
+        when(sound.repository.allMonitors).thenReturn({
+          0: InputMonitor(
+            input: 0,
+            effects: [soundPedal('m1', 'Overdrive', enabled: false)],
+          ),
+        });
+        when(() => sound.repository.fxChainHeld(address)).thenReturn(true);
+        final chain = fxChainAt(rig, address);
+        when(() => sound.repository.trackEffects(address.index))
+            .thenReturn(chain);
+        when(() => sound.repository.laneEffects(address.index, 0))
+            .thenReturn(chain);
+        when(() => sound.repository.fxHeldChainFits(address)).thenReturn(false);
+        await sound.pump(
+          tester,
+          rig: LooperState(
+            tracks: rig.tracks,
+            status: rig.status,
+            outputBusCount: rig.outputBusCount,
+            fxHeld: {address},
+          ),
+          page: page,
+          cursor: 0,
+        );
+        final shown = tester
+            .widgetList<BoardPedalView>(find.byType(BoardPedalView))
+            .map((view) => view.pedal)
+            .where((pedal) => pedal.home.address == address);
+        expect(shown, isNotEmpty);
+        expect(shown.map((pedal) => pedal.chainOn), everyElement(isFalse));
+
+        final art = tester.getRect(soundPedalArt(id));
+        await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+        await tester.pump();
+        verify(() => sound.repository.fxHeldChainFits(address)).called(1);
+        verifyNever(
+          () => sound.repository.setMonitorChainEnabled(
+            input: any(named: 'input'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => sound.repository.setTrackChainEnabled(
+            channel: any(named: 'channel'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => sound.repository.setLaneChainEnabled(
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        // Nor the pedal's own switch, off in the take and the input here.
+        verifyNever(
+          () => sound.repository.setMonitorEffectEnabled(
+            input: any(named: 'input'),
+            index: any(named: 'index'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => sound.repository.setLaneEffectEnabled(
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+            index: any(named: 'index'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+    }
+
+    testSound('undoing the tap that brought a held take back leaves its switch '
+        'on', (tester, sound) async {
+      const take = FxAddress(stage: FxStage.loop, lane: 0);
+      final rig = soundPedalRig();
+      when(() => sound.repository.fxChainHeld(take)).thenReturn(true);
+      when(() => sound.repository.fxHeldChainFits(take)).thenReturn(true);
+      when(() => sound.repository.laneEffects(0, 0))
+          .thenReturn(fxChainAt(rig, take));
+      when(
+        () => sound.repository.setLaneChainEnabled(
+          channel: 0,
+          lane: 0,
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(
+        () => sound.repository.setLaneEffectEnabled(
+          channel: 0,
+          lane: 0,
+          index: any(named: 'index'),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(
+        () => sound.repository.settleFxRecipes(
+          waitForCallback: any(named: 'waitForCallback'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) async => EngineResult.ok);
+      await sound.pump(
+        tester,
+        rig: LooperState(
+          tracks: rig.tracks,
+          status: rig.status,
+          outputBusCount: rig.outputBusCount,
+          fxHeld: {take},
+        ),
+        cursor: 0,
+      );
+      final art = tester.getRect(soundPedalArt('t0-0 1 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await tester.pump();
+      verify(
+        () => sound.repository.setLaneChainEnabled(
+          channel: 0,
+          lane: 0,
+          enabled: true,
+        ),
+      ).called(1);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await tap(tester, key('board_undo'));
+      verifyNever(
+        () => sound.repository.setLaneChainEnabled(
+          channel: 0,
+          lane: 0,
+          enabled: false,
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+
+    testSound('switching all effects off also switches off a take held off for '
+        'room, so it does not come back', (tester, sound) async {
+      const take = FxAddress(stage: FxStage.loop, lane: 0);
+      final rig = soundPedalRig();
+      when(() => sound.repository.fxChainHeld(take)).thenReturn(true);
+      when(() => sound.repository.trackEffects(0))
+          .thenReturn(fxChainAt(rig, const FxAddress(stage: FxStage.track)));
+      when(() => sound.repository.laneEffects(0, 0))
+          .thenReturn(fxChainAt(rig, take));
+      when(
+        () => sound.repository.setTrackChainEnabled(channel: 0, enabled: false),
+      ).thenReturn(EngineResult.unsupported);
+      when(
+        () => sound.repository.setLaneChainEnabled(
+          channel: 0,
+          lane: 0,
+          enabled: false,
+        ),
+      ).thenReturn(EngineResult.unsupported);
+      await sound.pump(
+        tester,
+        rig: LooperState(
+          tracks: rig.tracks,
+          status: rig.status,
+          outputBusCount: rig.outputBusCount,
+          fxHeld: {take},
+        ),
+        cursor: 0,
+      );
+      await tap(tester, key('board_effects'));
+      verify(
+        () => sound.repository.setTrackChainEnabled(channel: 0, enabled: false),
+      ).called(1);
+      verify(
+        () => sound.repository.setLaneChainEnabled(
+          channel: 0,
+          lane: 0,
+          enabled: false,
+        ),
+      ).called(1);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
     });
 
     testSound('only the levels have the backing and the click', (
@@ -152,6 +354,69 @@ void main() {
       expect(key('board_output_1').hitTestable(), findsOneWidget);
       await tap(tester, key('board_outputs'));
       expect(key('board_output_1').hitTestable(), findsNothing);
+    });
+
+    testSound('an input the interface lacks is named where a track records '
+        'it, and can be switched off', (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(4)),
+      );
+      await tap(tester, find.byType(BoardSource));
+      final row = key('board_from_1');
+      expect(
+        find.descendant(of: row, matching: find.text('Not on this interface')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('board_from_0'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsNothing,
+      );
+      await tap(tester, row);
+      verify(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(4, 1, selected: false),
+        ),
+      ).called(1);
+    });
+
+    testSound('a recording from an input the interface lacks says so under '
+        "the input's name", (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(inputChannels: 1),
+        page: const SoundPage(initial: FxDestination.recordedTrack(2)),
+      );
+      Finder source(String name) => find.ancestor(
+        of: find.text(name),
+        matching: find.byType(BoardSource),
+      );
+      final note = find.text('Not on this interface');
+      expect(
+        find.descendant(of: source('Vocal mic'), matching: note),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: source('Guitar'), matching: note),
+        findsNothing,
+      );
+    });
+
+    testSound('an output the interface lacks is named where a track plays '
+        'through it', (tester, sound) async {
+      await sound.pump(tester, rig: soundBoardRig(outputChannels: 2));
+      await tap(tester, key('board_outputs'));
+      expect(
+        find.descendant(
+          of: key('board_output_1'),
+          matching: find.text('Not on this interface'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testSound('the encoder turns the level, and one undo takes the turn '

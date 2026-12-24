@@ -57,6 +57,7 @@ class Track extends Equatable {
     this.clearRestore = false,
     this.redoDepth = 0,
     this.peelDepth = 0,
+    this.historySeq = 0,
     this.multiple = 1,
     this.syncDivisor = 0,
     this.inputMask = 0x1,
@@ -150,6 +151,10 @@ class Track extends Equatable {
   /// history entry that is neither an overdub nor a peel. 0 on an empty or
   /// cleared track. The original take is never counted: Peel stops at it.
   final int peelDepth;
+
+  /// The number of the edit the next [undoDepth] step takes back, 0 with none.
+  /// The engine numbers every edit on every track in one order.
+  final int historySeq;
 
   /// Whether an overdub undo layer is still being captured or drained (the
   /// punch-tail window). Session capture waits this out before exporting.
@@ -330,6 +335,7 @@ class Track extends Equatable {
     clearRestore,
     redoDepth,
     peelDepth,
+    historySeq,
     multiple,
     syncDivisor,
     inputMask,
