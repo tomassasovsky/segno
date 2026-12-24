@@ -10,7 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Navigator name for the Power options / refuse / save-failed dialog. The
+/// Navigator name for the Power options / refuse / staying-on dialog. The
 /// host pops by name so a sheet sitting on top can be dismissed in the same
 /// turn.
 const String powerDialogRoute = 'power_dialog';
@@ -47,7 +47,8 @@ Future<bool?> showPowerDialog(
 }
 
 /// Power (the SysPower board), the take, update and transfer refusals and
-/// "Segno is staying on" (SysSaveFailed): the system sheet over the dimmed
+/// "Segno is staying on" (SysSaveFailed) after a failed save or a failed
+/// reset: the system sheet over the dimmed
 /// stage, with the band above it.
 class PowerDialog extends StatelessWidget {
   /// Creates a [PowerDialog].
@@ -115,24 +116,23 @@ class PowerDialog extends StatelessWidget {
                 child: _Lines(lines: [line]),
               );
             case PowerPhase.saveFailed:
-              return SystemSheet(
-                key: const Key('power_dialog'),
-                title: l10n.powerSaveFailedTitle,
-                actions: [
-                  const Spacer(),
-                  SystemButton(
-                    key: const Key('power_retry'),
-                    label: l10n.powerRetry,
-                    onPressed: () => cubit.retry(snapshot(), save: save),
-                  ),
-                  SystemButton(
-                    key: const Key('power_stay_on'),
-                    label: l10n.powerStayOn,
-                    primary: true,
-                    onPressed: cubit.dismiss,
-                  ),
-                ],
+              return _StayingOnSheet(
+                snapshot: snapshot,
+                save: save,
                 child: const _SaveFailedLines(),
+              );
+            case PowerPhase.resetFailed:
+              return _StayingOnSheet(
+                snapshot: snapshot,
+                save: save,
+                child: _Lines(
+                  lines: [
+                    if (state.action == PowerAction.restart)
+                      l10n.powerRestartFailedBody
+                    else
+                      l10n.powerShutDownFailedBody,
+                  ],
+                ),
               );
             // The other phases reach the body only when the sheet is first
             // built after the phase has moved on.
@@ -289,6 +289,41 @@ class _PowerOptionsBody extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// "Segno is staying on", over what failed: Retry, and Stay on filled (the
+/// SysSaveFailed board).
+class _StayingOnSheet extends StatelessWidget {
+  const new({required this.snapshot, required this.save, required this.child});
+
+  final PowerSnapshot Function() snapshot;
+  final Future<void> Function() save;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<PowerCubit>();
+    return SystemSheet(
+      key: const Key('power_dialog'),
+      title: l10n.powerSaveFailedTitle,
+      actions: [
+        const Spacer(),
+        SystemButton(
+          key: const Key('power_retry'),
+          label: l10n.powerRetry,
+          onPressed: () => cubit.retry(snapshot(), save: save),
+        ),
+        SystemButton(
+          key: const Key('power_stay_on'),
+          label: l10n.powerStayOn,
+          primary: true,
+          onPressed: cubit.dismiss,
+        ),
+      ],
+      child: child,
     );
   }
 }
