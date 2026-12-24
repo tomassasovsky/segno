@@ -2474,9 +2474,10 @@ class ControlCubit({
   /// the grid end when Record timing quantizes it. Until then the pass runs
   /// on and the mute waits for the park. A track already stopped (after a
   /// Once end or a second Stop) only gets the spare
-  /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode the
-  /// mute is marked as Stop's, which leaves live playing heard through the
-  /// track's effects (SEG-125); an assigned Stop's elsewhere is ordinary.
+  /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode, and in
+  /// Custom reached from it, the mute is marked as Stop's, which leaves live
+  /// playing heard through the track's effects (SEG-125); an assigned Stop's
+  /// elsewhere is ordinary.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2506,7 +2507,9 @@ class ControlCubit({
     return _setTrackMute(
       muted: true,
       channel: channel,
-      byStop: state.mode == InteractionMode.record,
+      byStop:
+          state.mode == InteractionMode.record ||
+          (state.mode == InteractionMode.custom && _reachedFromRecord),
     ).isOk;
   }
 
