@@ -73,6 +73,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+import 'foot_alignment.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -4414,6 +4415,15 @@ void main() {
       );
       final mode = tester.getRect(find.byKey(const Key('stage_band_mode')));
       expect(tester.getRect(marker).right, lessThan(mode.left));
+      // Both blocks have two lines, on the same two baselines.
+      expectLevel(tester, [
+        find.descendant(of: marker, matching: find.text('2×')),
+        find.byKey(const Key('stage_band_mode_name')),
+      ]);
+      expectLevel(tester, [
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        find.byKey(const Key('stage_band_start_rule')),
+      ]);
     });
 
     testWidgets('the band reads the tempo, the loop mode and its start rule', (
