@@ -17984,6 +17984,7 @@ static void test_shared_count_in_sections_and_capture_authority(void) {
   for (int m = 0; m < 2; ++m) {
     le_engine* e = shared_stopped_fixture();
     CHECK(le_engine_crown_primary(e, 4) == LE_OK);
+    CHECK(le_engine_set_rhythm_tracks(e, 1u << 4) == LE_OK);
     le_engine_process(e, NULL, NULL, 0);
     CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
     le_engine_process(e, NULL, NULL, 0);
@@ -42166,6 +42167,8 @@ static int shard_init(void) {
   return 0;
 }
 
+#include "test_engine_band_rhythm.h"
+
 int main(void) {
   if (shard_init() != 0) return 2;
   /* #1729: the whole suite with every track chain run as a job (a local
@@ -42257,6 +42260,7 @@ int main(void) {
   SHARD(run_engine_clock_tests);
   SHARD(run_engine_clock_send_tests);
   SHARD(run_tempo_follow_tests);
+  SHARD(run_band_rhythm_tests);
   if (getenv("SEGNO_FOLLOW_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_pitch_keep_tests);
   if (getenv("SEGNO_PITCH_TESTS_ONLY")) return g_failures ? 1 : 0;

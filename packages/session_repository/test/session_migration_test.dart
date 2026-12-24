@@ -12,6 +12,9 @@ import 'helpers/fake_session_engine.dart';
 /// `fixtures/generators/` for the code and commit that wrote each one.
 const _fixtures = 'test/fixtures/sessions';
 
+/// Schema 27's note, last in every conversion (SEG-203).
+const _rhythmNote = 'rhythmTracks: the tracks that played under the others';
+
 /// The player's settings at open time: what a conversion keeps for the
 /// settings master held as global preferences.
 const _live = SessionSettings(
@@ -43,21 +46,37 @@ void main() {
   /// Copies fixture [name] into a fresh bundle directory.
   String copyFixture(String name) {
     final to = Directory('${tempDir.path}/$name')..createSync();
-    for (final file in Directory('$_fixtures/$name').listSync()) {
-      (file as File).copySync('${to.path}/${file.uri.pathSegments.last}');
+    final from = '$_fixtures/$name';
+    for (final entry in Directory(from).listSync(recursive: true)) {
+      final copy = '${to.path}${entry.path.substring(from.length)}';
+      if (entry is File) {
+        File(copy).parent.createSync(recursive: true);
+        entry.copySync(copy);
+      }
     }
     return to.path;
   }
 
   /// Every file of [dir] by name, byte for byte.
   Map<String, List<int>> snapshotOf(String dir) => {
-    for (final file in Directory(dir).listSync().whereType<File>())
-      file.uri.pathSegments.last: file.readAsBytesSync(),
+    for (final file in Directory(
+      dir,
+    ).listSync(recursive: true).whereType<File>())
+      file.path.substring(dir.length + 1): file.readAsBytesSync(),
   };
 
   Map<String, dynamic> manifestOf(String dir) =>
       jsonDecode(File('$dir/${Session.manifestName}').readAsStringSync())
           as Map<String, dynamic>;
+
+  /// [manifest] with track 1 as the rhythm track (SEG-203), where the current
+  /// schema writes it.
+  Map<String, dynamic> withRhythmTrack(Map<String, dynamic> manifest) => {
+    for (final MapEntry(:key, :value) in manifest.entries) ...{
+      key: value,
+      if (key == 'primaryTrack') 'rhythmTracks': [0],
+    },
+  };
 
   /// [manifest] at the recorded speed and pitch, as every schema before 26
   /// opens (#1179).
@@ -90,7 +109,7 @@ void main() {
     for (final definition in instruments['definitions'] as List) {
       (definition as Map)['buttonNotes'] = [60];
     }
-    return atRecordedPitch(converted);
+    return withRhythmTrack(atRecordedPitch(converted));
   }
 
   test('every schema from the oldest convertible one has exactly one step '
@@ -527,6 +546,7 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
@@ -551,6 +571,7 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       expect(bundle.session.instruments, const SessionInstruments());
       expect(conversion.manifest['instruments'], {
@@ -565,8 +586,9 @@ void main() {
           ..remove('instruments')
           ..remove('trackNames')
           ..remove('trackMonitorThrough'),
-        atRecordedPitch({...original, 'version': Session.formatVersion})
-          ..remove('pedalBindings'),
+        withRhythmTrack(
+          atRecordedPitch({...original, 'version': Session.formatVersion}),
+        )..remove('pedalBindings'),
       );
       // And the session writes back byte for byte what schema 19 wrote,
       // apart from the version, the new fields, Later
@@ -578,14 +600,16 @@ void main() {
             ..remove('trackMonitorThrough'),
         ),
         jsonEncode(
-          atRecordedPitch({
-              ...original,
-              'version': Session.formatVersion,
-              'instruments': {
-                'definitions': <Object>[],
-                'tombstones': <Object>[],
-              },
-            })
+          withRhythmTrack(
+              atRecordedPitch({
+                ...original,
+                'version': Session.formatVersion,
+                'instruments': {
+                  'definitions': <Object>[],
+                  'tombstones': <Object>[],
+                },
+              }),
+            )
             ..remove('defaultMultiple')
             ..remove('pedalBindings'),
         ),
@@ -626,6 +650,7 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
@@ -697,6 +722,7 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -714,7 +740,7 @@ void main() {
       expect(conversion!.fromVersion, 22);
       expect(
         conversion.manifest,
-        atRecordedPitch(original)
+        withRhythmTrack(atRecordedPitch(original))
           ..remove('pedalBindings')
           ..['trackNames'] = <String, dynamic>{}
           ..['trackMonitorThrough'] = <String, dynamic>{}
@@ -726,6 +752,7 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
     });
@@ -741,7 +768,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 23);
       expect(conversion.manifest, <String, dynamic>{
-        ...atRecordedPitch(original),
+        ...withRhythmTrack(atRecordedPitch(original)),
         'trackNames': {'0': 'Guitar', '4': 'Coro 2'},
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
@@ -751,10 +778,71 @@ void main() {
         'trackNames: taken from the live setting',
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
+        _rhythmNote,
       ]);
       expect(bundle.session.trackNames, names);
       final current = await repo().read(copyFixture('v24_track_names'));
       expect(bundle.session, current.session);
+    });
+
+    test('schema 26 opens with the rhythm track it played with, and nothing '
+        'else changes (SEG-203)', () async {
+      final dir = copyFixture('v26_speed_transpose');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 26);
+      expect(conversion.manifest, <String, dynamic>{
+        ...original,
+        'version': Session.formatVersion,
+        'rhythmTracks': [0],
+      });
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, [_rhythmNote]);
+      expect(bundle.session.rhythmTracks, {0});
+    });
+
+    test('an older session keeps the tracks that played under the others as '
+        'its rhythm tracks (SEG-203)', () {
+      Set<int> opened(void Function(Map<String, dynamic>) edit) {
+        final manifest = manifestOf(copyFixture('v23_console_pedals'));
+        edit(manifest);
+        return decodeSessionManifest(jsonEncode(manifest)).session.rhythmTracks;
+      }
+
+      Map<String, dynamic> band(Map<String, dynamic> m, int primary) => m
+        ..['looperMode'] = 'band'
+        ..['primaryTrack'] = primary;
+      // Recorded on a loop of 1200 and retimed to 2400: track 4's take is one
+      // of the later loops, and track 1's is two of the earlier ones.
+      expect(opened((m) => band(m, 3)), {3});
+      expect(opened((m) => band(m, 0)), {0, 1, 2, 3, 4});
+      // The same takes on one loop of 2400, never retimed.
+      Map<String, dynamic> steady(Map<String, dynamic> m, int primary) {
+        for (final track in m['tracks'] as List) {
+          (track as Map)['spanFrames'] = 0;
+        }
+        return band(m, primary)
+          ..['recordedTempoBpm'] = 0
+          ..['recordedLengthFrames'] = 0;
+      }
+
+      // The crowned track, one loop long.
+      expect(opened((m) => steady(m, 2)), {2});
+      // No crown saved: the engine crowns the lowest recorded track.
+      expect(opened((m) => steady(m, -1)), {0});
+      // Two loops long, or empty: every take played together.
+      expect(opened((m) => steady(m, 1)), {0, 1, 2, 3, 4});
+      expect(opened((m) => steady(m, 6)), {0, 1, 2, 3, 4, 6});
+      // Outside Band no track waits for another.
+      expect(opened((m) => m['primaryTrack'] = 1), {1});
+      expect(
+        opened(
+          (m) => band(m, -1)
+            ..['tracks'] = <Object>[]
+            ..['baseLengthFrames'] = 0,
+        ),
+        {0},
+      );
     });
 
     test("schema 24 opens with its own names, and no track's effects heard on "
@@ -767,7 +855,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 24);
       expect(conversion.manifest, <String, dynamic>{
-        ...atRecordedPitch(original),
+        ...withRhythmTrack(atRecordedPitch(original)),
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
       });
@@ -775,13 +863,14 @@ void main() {
       expect(conversion.notes, [
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(5),
+        _rhythmNote,
       ]);
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
       // Everything else is what the same rig saved with the setting reads as.
       final current = manifestOf(copyFixture('v25_monitor_through'));
       expect(bundle.session.toJson(), {
-        ...atRecordedPitch(current),
+        ...withRhythmTrack(atRecordedPitch(current)),
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
       });
@@ -795,10 +884,12 @@ void main() {
       expect(conversion!.fromVersion, 25);
       expect(
         conversion.manifest,
-        atRecordedPitch({...original, 'version': Session.formatVersion}),
+        withRhythmTrack(
+          atRecordedPitch({...original, 'version': Session.formatVersion}),
+        ),
       );
       expect(conversion.changes, isEmpty);
-      expect(conversion.notes, recordedPitchNotes(5));
+      expect(conversion.notes, [...recordedPitchNotes(5), _rhythmNote]);
       expect(bundle.session.speed, SpeedFactor.normal);
       expect(bundle.session.transposeBypass, isFalse);
       expect(
@@ -808,11 +899,12 @@ void main() {
     });
 
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v26_speed_transpose');
+      final dir = copyFixture('v27_rhythm_tracks');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
       expect(bundle.session, Session.fromJson(manifestOf(dir)));
+      expect(bundle.session.rhythmTracks, {0, 2});
       expect(bundle.session.tracks.map((t) => t.reversed), [
         false,
         true,
@@ -937,9 +1029,10 @@ void main() {
         (m) => m.remove('trackMonitorThrough'),
         (m) => m.remove('speed'),
         (m) => m.remove('transposeBypass'),
+        (m) => m.remove('rhythmTracks'),
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v26_speed_transpose'));
+        final manifest = manifestOf(copyFixture('v27_rhythm_tracks'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
