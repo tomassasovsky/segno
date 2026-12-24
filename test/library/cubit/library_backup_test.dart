@@ -72,11 +72,11 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<LibraryCubit> selected() async {
+  Future<LibraryCubit> selected({StorageRepository? storage}) async {
     final cubit = LibraryCubit(
       log: silentLog,
       sessions: sessions,
-      storage: drive,
+      storage: storage ?? drive,
       pedal: pedal,
       guards: guards,
       onRestoreEndedAway: ({required restored}) => endedAway.add(restored),
@@ -294,6 +294,256 @@ void main() {
       expect(drive.copies, hasLength(2));
       expect(drive.files, isEmpty);
       expect(cubit.state.backup, isNull);
+    });
+
+    group('with two drives (SEG-185)', () {
+      late FakeDrive other;
+      late FakeDrives both;
+      late LibraryCubit cubit;
+
+      setUp(() async {
+        Directory('${temp.path}/usb2').createSync();
+        other = FakeDrive(
+          '${temp.path}/usb2',
+          storageIo: FakeStorageIo(),
+          generation: 4,
+        );
+        both = FakeDrives([drive, other]);
+        cubit = await selected(storage: both);
+      });
+
+      tearDown(() => other.close());
+
+      const asking = LibraryBackupChoosingDrive(id: id, name: 'Evening loop');
+
+      test('the drive is asked for, and the backup goes there', () async {
+        await backUp(cubit);
+        expect(cubit.state.backup, asking);
+        expect([...drive.copies, ...other.copies], isEmpty);
+
+        await cubit.chooseBackupDrive(4);
+        expect(cubit.state.backup, isA<LibraryBackupDone>());
+        expect(other.files, hasLength(files.length));
+        expect(drive.files, isEmpty);
+      });
+
+      test('Cancel backs nothing up', () async {
+        await backUp(cubit);
+        cubit.cancelBackup();
+        expect(cubit.state.backup, isNull);
+        expect([...drive.copies, ...other.copies], isEmpty);
+      });
+
+      test('a chosen drive that is gone is an interruption, and the other '
+          'one gets nothing unasked', () async {
+        await backUp(cubit);
+        other.present = false;
+        await cubit.chooseBackupDrive(4);
+
+        expect(
+          cubit.state.backup,
+          isA<LibraryBackupInterrupted>().having(
+            (b) => b.problem,
+            'problem',
+            LibraryBackupProblem.driveLost,
+          ),
+        );
+        expect(drive.copies, isEmpty);
+
+        await cubit.retryBackup();
+        expect(cubit.state.backup, asking);
+        expect(drive.copies, isEmpty);
+      });
+
+      test('the Backups page reads the drive the backup went to', () async {
+        both.announce();
+        await pumpEventQueue();
+        expect(cubit.state.backupsVolume?.generation, drive.generation);
+
+        await backUp(cubit);
+        await cubit.chooseBackupDrive(4);
+        cubit.setLocation(LibraryLocation.usb);
+
+        expect(cubit.state.backupsVolume?.generation, 4);
+        verify(() => sessions.listBackups('${other.mount}/Segno/Sessions'));
+      });
+
+      test('the Backups page keeps its drive while a backup ends, and a '
+          'selection does not follow to another drive', () async {
+        both.announce();
+        await pumpEventQueue();
+        when(() => sessions.listBackups(any()))
+            .thenReturn(const [SessionSummary(id: id, name: 'Evening loop')]);
+        await backUp(cubit);
+        cubit
+          ..setLocation(LibraryLocation.usb)
+          ..selectBackup(id);
+        await cubit.chooseBackupDrive(4);
+        expect(cubit.state.backup, isA<LibraryBackupDone>());
+        expect(cubit.state.backupsVolume?.generation, drive.generation);
+        expect(cubit.state.selectedBackup, id);
+
+        cubit.showBackupsOn(4);
+        expect(cubit.state.backupsVolume?.generation, 4);
+        expect(cubit.state.selectedBackup, isNull);
+      });
+
+      test('a restore reads and holds the drive whose backups show', () async {
+        both.announce();
+        await pumpEventQueue();
+        when(() => sessions.listBackups(any()))
+            .thenReturn(const [SessionSummary(id: id, name: 'Evening loop')]);
+        final hold = Completer<String>();
+        when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+        cubit
+          ..setLocation(LibraryLocation.usb)
+          ..showBackupsOn(4)
+          ..selectBackup(id);
+
+        final running = cubit.restore();
+        expect(other.held, [WritePurpose.restore]);
+        expect(drive.held, isEmpty);
+        hold.complete('s-restored');
+        await running;
+
+        expect(other.held, isEmpty);
+        verify(() => sessions.restoreFrom('${other.mount}/Segno/Sessions/$id'))
+            .called(1);
+      });
+
+      test('a retry asks when the only drive in is not the one the backup '
+          'began on', () async {
+        other.present = false;
+        drive
+          ..failOnCopy = 1
+          ..failure = const StorageVolumeLost(3);
+        await backUp(cubit);
+        expect(cubit.state.backup, isA<LibraryBackupInterrupted>());
+
+        drive.present = false;
+        other.present = true;
+        await cubit.retryBackup();
+        expect(cubit.state.backup, asking);
+        expect(other.copies, isEmpty);
+      });
+
+      group('of the open session', () {
+        late List<String> order;
+        late Future<bool> Function() save;
+
+        setUp(() {
+          order = [];
+          save = () async {
+            order.add('save');
+            return true;
+          };
+          drive.beforeCopy = (_) => order.add('copy to 3');
+          other.beforeCopy = (_) => order.add('copy to 4');
+        });
+
+        Future<void> backUpOpen() => cubit.backUp(
+          id: id,
+          name: 'Evening loop',
+          purpose: 'Backing up',
+          saveFirst: () => save(),
+        );
+
+        test('asks which drive, then saves once, then copies', () async {
+          await backUpOpen();
+          expect(cubit.state.backup, asking);
+          expect(order, isEmpty);
+
+          await cubit.chooseBackupDrive(4);
+          expect(order, ['save', for (final _ in files) 'copy to 4']);
+          expect(cubit.state.backup, isA<LibraryBackupDone>());
+        });
+
+        test('Cancel at the drives saves nothing', () async {
+          await backUpOpen();
+          cubit.cancelBackup();
+          expect(order, isEmpty);
+        });
+
+        test('is not saved again by the name question, nor by a retry that '
+            'asks for the drive again', () async {
+          File('${other.mount}/Segno/Sessions/$id/session.json')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync([9]);
+          await backUpOpen();
+          await cubit.chooseBackupDrive(4);
+          expect(cubit.state.backup, isA<LibraryBackupConflict>());
+          expect(order, ['save']);
+
+          other
+            ..failOnCopy = 1
+            ..failure = const StorageFailure.full();
+          await cubit.resolveBackupConflict(ConflictPolicy.replace);
+          expect(cubit.state.backup, isA<LibraryBackupInterrupted>());
+
+          await cubit.retryBackup();
+          expect(cubit.state.backup, asking);
+          await cubit.chooseBackupDrive(drive.generation);
+          expect(cubit.state.backup, isA<LibraryBackupDone>());
+          expect(order.where((o) => o == 'save'), hasLength(1));
+          expect(order.first, 'save');
+        });
+
+        test('a second press or answer while it saves starts '
+            'nothing', () async {
+          final hold = Completer<bool>();
+          save = () {
+            order.add('save');
+            return hold.future;
+          };
+          await backUpOpen();
+          final running = cubit.chooseBackupDrive(4);
+          await cubit.chooseBackupDrive(3);
+          await backUpOpen();
+          expect(order, ['save']);
+
+          hold.complete(true);
+          await running;
+          expect(order, ['save', for (final _ in files) 'copy to 4']);
+        });
+
+        test('a save that fails copies nothing, and the next backup asks '
+            'which drive again', () async {
+          save = () async => false;
+          await backUpOpen();
+          await cubit.chooseBackupDrive(4);
+          expect(order, isEmpty);
+          expect(cubit.state.backup, isNull);
+
+          await backUpOpen();
+          expect(cubit.state.backup, asking);
+        });
+      });
+
+      test('Replace answered about one drive never replaces on '
+          'another', () async {
+        existingBackup(id);
+        File('${other.mount}/Segno/Sessions/$id/session.json')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([9]);
+        await backUp(cubit);
+        await cubit.chooseBackupDrive(4);
+        other
+          ..failOnCopy = 1
+          ..failure = const StorageFailure.full();
+        await cubit.resolveBackupConflict(ConflictPolicy.replace);
+        expect(cubit.state.backup, isA<LibraryBackupInterrupted>());
+
+        await cubit.retryBackup();
+        expect(cubit.state.backup, asking);
+        await cubit.chooseBackupDrive(drive.generation);
+
+        expect(cubit.state.backup, isA<LibraryBackupConflict>());
+        expect(
+          File('${drive.mount}/Segno/Sessions/$id/session.json')
+              .readAsBytesSync(),
+          [9],
+        );
+      });
     });
 
     test('without a drive it asks for one, and Retry backs up once one is '

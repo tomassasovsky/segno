@@ -2971,6 +2971,8 @@ class LooperRepository {
         )
         ? _clearRedoGroup
         : const {},
+    undoableBounceTracks: _groupedBounceTracks(s, redo: false),
+    redoableBounceTracks: _groupedBounceTracks(s, redo: true),
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -5335,6 +5337,15 @@ class LooperRepository {
       ),
     );
   }
+
+  /// The tracks whose next Undo step, or Redo step with [redo], is a Bounce
+  /// that cleared its sources.
+  Set<int> _groupedBounceTracks(EngineSnapshot s, {required bool redo}) => {
+    for (var channel = 0; channel < s.tracks.length; channel++)
+      if (_engine.bounceGroup(channel: channel, redo: redo)
+          case BounceGroup(:final sources) when sources.isNotEmpty)
+        channel,
+  };
 
   /// The newest Bounce in place, for Undo, or with [redo] the one undone
   /// last; `null` when there is none. It is `ready` unless a newer edit on one
