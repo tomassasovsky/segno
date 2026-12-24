@@ -376,13 +376,17 @@ class BoardEdits extends ChangeNotifier {
     });
   }
 
-  /// Records [input] into [channel], or no longer.
+  /// Records [input] into [channel], or no longer. One the rig does not have
+  /// cannot be put back until it is there again, and the undo says so.
   void setRecords(int channel, int input, {required bool on}) {
     if (!TrackRoute.of(_looper.state, channel).canSwitch(input)) return;
     void set({required bool to}) =>
         _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
     set(to: on);
     _push(() {
+      if (!on && !SoundRig.of(_looper.state).has(input)) {
+        return _say(const FxEditResult(FxEditStatus.refused));
+      }
       set(to: !on);
       return true;
     });
