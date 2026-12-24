@@ -49,15 +49,18 @@ PowerSnapshot powerSnapshotOf({
       backing == null ||
       backing.prepared.isNotEmpty ||
       backing.loaded != null;
+  final ending =
+      recorder is PerformanceRecorderFinalizing ||
+      recorder is PerformanceRecorderRendering;
   return PowerSnapshot(
+    recording: recorder is PerformanceRecorderArmed,
+    recordingEnding: ending,
     takeInFlight:
         looper.tracks.any(
           (track) => track.isCapturing || track.pending || track.layerInFlight,
         ) ||
         looper.transport.countingIn ||
-        recorder is PerformanceRecorderArmed ||
-        recorder is PerformanceRecorderFinalizing ||
-        recorder is PerformanceRecorderRendering ||
+        ending ||
         (recorder is PerformanceRecorderIdle && recorder.recovering),
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
@@ -87,6 +90,16 @@ Future<void> Function() saveOpenSession(BuildContext context) {
       power.sessionSavedAs(name);
     }
   };
+}
+
+/// Finishes the performance being recorded through
+/// [PerformanceRecorderCubit], for a commit that chose to.
+PowerRecording finishOpenRecording(BuildContext context) {
+  final recorder = context.read<PerformanceRecorderCubit>();
+  return PowerRecording(
+    finish: recorder.finishTake,
+    deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
+  );
 }
 
 /// Restarts through the one guarded path (save first, unless the session is
@@ -222,6 +235,10 @@ class _PowerHostState extends State<PowerHost> {
         }
       case PowerPhase.options:
         unawaited(_openOptions());
+      case PowerPhase.confirmRecording:
+        // For the name an unnamed session is saved under.
+        unawaited(_readSession());
+        unawaited(_openDialog());
       // Asked in the open panel.
       case PowerPhase.confirmDiscard:
         break;
@@ -298,6 +315,7 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
+      recording: finishOpenRecording(context),
       stagedUpdate: () => _stagedUpdate(context),
       updateInstall: () => _updateInstall(context),
       changes: [

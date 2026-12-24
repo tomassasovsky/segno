@@ -8,6 +8,8 @@ class PowerSnapshot extends Equatable {
   /// Creates a [PowerSnapshot].
   const new({
     this.takeInFlight = false,
+    this.recording = false,
+    this.recordingEnding = false,
     this.transferInFlight = false,
     this.updateInFlight = false,
     this.currentSessionName,
@@ -18,8 +20,18 @@ class PowerSnapshot extends Equatable {
   });
 
   /// A take that must not be discarded: capture, punch-tail, count-in, or
-  /// an in-flight / recovering performance write.
+  /// an in-flight / recovering performance write. Not a performance being
+  /// recorded: [recording].
   final bool takeInFlight;
+
+  /// A performance is being recorded. It does not refuse: power off asks,
+  /// then finishes and saves it first (SEG-275).
+  final bool recording;
+
+  /// A performance that just stopped is being saved, or its stems written.
+  /// It counts in [takeInFlight]; a commit that has chosen to finish the
+  /// recording waits for it instead.
+  final bool recordingEnding;
 
   /// A write to a storage destination (export, backup, copy) or a USB eject
   /// is in progress: halting mid-write or mid-unmount is what the guard is
@@ -58,6 +70,8 @@ class PowerSnapshot extends Equatable {
   @override
   List<Object?> get props => [
     takeInFlight,
+    recording,
+    recordingEnding,
     transferInFlight,
     updateInFlight,
     currentSessionName,

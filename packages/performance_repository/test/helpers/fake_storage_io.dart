@@ -38,7 +38,7 @@ class FakeStorageIo with DartIoEntries implements StorageIo {
   }
 
   @override
-  void syncVolume(String path) => throw UnimplementedError();
+  void syncVolume(String path) {}
 
   @override
   RenameOutcome renameWithoutReplacing(String from, String to) =>
@@ -51,6 +51,16 @@ class UnreadableStorageIo extends FakeStorageIo {
   FileDigest digestFile(String path, {int offset = 0, int? length}) =>
       const FileUnreadable();
 }
+
+/// [FakeStorageIo] on a drive that cannot write back.
+class UnsyncableStorageIo extends FakeStorageIo {
+  @override
+  void syncVolume(String path) =>
+      throw FileSystemException('could not sync the volume', path);
+}
+
+/// Constructs an [UnsyncableStorageIo].
+StorageIo unsyncableStorageIo() => UnsyncableStorageIo();
 
 /// Constructs a [FakeStorageIo]: a top-level function, so a background
 /// isolate can call it.

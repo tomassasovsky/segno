@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/logging/log_sink.dart';
@@ -12,6 +14,14 @@ import 'package:update_repository/update_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+
+/// The steps of a save with a session and no recording.
+const List<PowerStep> sessionSteps = [
+  PowerStep.stopPlayback,
+  PowerStep.saveSettings,
+  PowerStep.writeSession,
+  PowerStep.finishOnDisk,
+];
 
 void main() {
   const named = PowerSnapshot(currentSessionName: 'set');
@@ -433,7 +443,7 @@ void main() {
           ..press(named)
           ..restart(named, save: save);
         await pumpEventQueue();
-        expect(steps, PowerStep.values);
+        expect(steps, sessionSteps);
         await sub.cancel();
         await cubit.close();
       });
@@ -454,7 +464,7 @@ void main() {
               },
             );
           expect(cubit.state.session, 'New session 5');
-          expect(cubit.state.steps, PowerStep.values);
+          expect(cubit.state.steps, sessionSteps);
           await pumpEventQueue();
           expect(cubit.state.phase, PowerPhase.goodbye);
           expect(cubit.state.session, shown);
@@ -491,7 +501,7 @@ void main() {
         fail = false;
         cubit.retry(named, save: save);
         await pumpEventQueue();
-        expect(steps, PowerStep.values);
+        expect(steps, sessionSteps);
         expect(cubit.state.phase, PowerPhase.goodbye);
         await sub.cancel();
         await cubit.close();
@@ -869,6 +879,231 @@ void main() {
           ),
         );
         expect(log, isEmpty);
+        await cubit.close();
+      });
+    });
+
+    group('while a performance is recorded (SEG-275)', () {
+      const recording = PowerSnapshot(
+        recording: true,
+        currentSessionName: 'set',
+      );
+      const ending = PowerSnapshot(
+        takeInFlight: true,
+        recordingEnding: true,
+        currentSessionName: 'set',
+      );
+
+      PowerRecording performance({
+        Future<void> Function()? finish,
+        Future<void> Function(void Function(int) onProgress)? deliver,
+      }) => PowerRecording(
+        finish: () async {
+          log.add('finish');
+          await finish?.call();
+        },
+        deliver: (onProgress) async {
+          log.add('stems');
+          await deliver?.call(onProgress);
+        },
+      );
+
+      test('a press asks; no leaves everything as it was', () async {
+        final cubit = build()..press(recording);
+        expect(
+          cubit.state,
+          const PowerState(
+            phase: PowerPhase.confirmRecording,
+            action: PowerAction.shutDown,
+          ),
+        );
+        cubit
+          ..press(recording) // A second press does nothing.
+          ..dismiss();
+        expect(cubit.state, const PowerState());
+        await pumpEventQueue();
+        expect(log, isEmpty);
+        await cubit.close();
+      });
+
+      for (final action in PowerAction.values) {
+        test('yes, ${action.name}: the recording first, then the session, the '
+            'stems and the goodbye, once', () async {
+          final cubit = build();
+          if (action == PowerAction.shutDown) {
+            cubit.press(recording);
+          } else {
+            cubit.restart(recording, save: save);
+          }
+          expect(cubit.state.phase, PowerPhase.confirmRecording);
+          expect(cubit.state.action, action);
+          final states = <PowerState>[];
+          final sub = cubit.stream.listen(states.add);
+          for (var i = 0; i < 2; i++) {
+            cubit.saveRecording(
+              recording,
+              save: save,
+              recording: performance(
+                deliver: (onProgress) async => onProgress(40),
+              ),
+            );
+          }
+          await pumpEventQueue();
+          expect(log, [
+            'finish',
+            'stop',
+            'flush',
+            'save',
+            'stems',
+            'storage',
+            'installer',
+            'pedal',
+            if (action == PowerAction.restart) 'reboot' else 'powerOff',
+          ]);
+          expect(
+            [
+              for (final s in states)
+                if (s.phase == PowerPhase.saving) (s.step, s.stemsPercent),
+            ],
+            [
+              (PowerStep.finishRecording, null),
+              (PowerStep.stopPlayback, null),
+              (PowerStep.saveSettings, null),
+              (PowerStep.writeSession, null),
+              (PowerStep.renderStems, null),
+              (PowerStep.renderStems, 40),
+              (PowerStep.finishOnDisk, null),
+            ],
+          );
+          await sub.cancel();
+          await cubit.close();
+        });
+      }
+
+      for (final (name, error, failure) in [
+        (
+          'fails',
+          const FileSystemException('stuck') as Exception,
+          PowerFailure.recording,
+        ),
+        (
+          'loses its USB drive',
+          const PerformanceTakeNotSaved('/usb/take', driveLost: true),
+          PowerFailure.recordingDrive,
+        ),
+      ]) {
+        test('a recording that $name keeps Segno on, nothing else touched; '
+            'Retry tries it again', () async {
+          var broken = true;
+          final cubit = build()
+            ..press(recording)
+            ..saveRecording(
+              recording,
+              save: save,
+              recording: performance(
+                finish: () async {
+                  if (broken) throw error;
+                },
+              ),
+            );
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.saveFailed);
+          expect(cubit.state.failure, failure);
+          expect(log, ['finish']);
+
+          broken = false;
+          cubit.retry(recording, save: save);
+          await pumpEventQueue();
+          expect(log.where((e) => e == 'finish'), hasLength(2));
+          expect(log.last, 'powerOff');
+          await cubit.close();
+        });
+      }
+
+      test('a recording that never finishes gives up after its limit', () {
+        fakeAsync((async) {
+          final cubit = build()
+            ..press(recording)
+            ..saveRecording(
+              recording,
+              save: save,
+              recording: performance(finish: () => Completer<void>().future),
+            );
+          async.elapse(PowerCubit.recordingLimit);
+          expect(cubit.state.phase, PowerPhase.saveFailed);
+          expect(cubit.state.failure, PowerFailure.recording);
+          expect(log, ['finish']);
+          unawaited(cubit.close());
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a session that is not saved keeps Segno on; Retry goes on while '
+          'the stems still render', () async {
+        final cubit = build()
+          ..press(recording)
+          ..saveRecording(
+            recording,
+            save: failingSave,
+            recording: performance(),
+          );
+        await pumpEventQueue();
+        expect(cubit.state.phase, PowerPhase.saveFailed);
+        expect(cubit.state.failure, PowerFailure.session);
+        expect(log, ['finish', 'stop', 'flush', 'save']);
+        cubit.retry(ending, save: save);
+        expect(cubit.state.phase, PowerPhase.saving);
+        await pumpEventQueue();
+        expect(log, isNot(contains('powerOff')));
+        await cubit.close();
+      });
+
+      test('a recording that ended by itself under the question is waited '
+          'for, not refused', () async {
+        final cubit = build()
+          ..press(recording)
+          ..saveRecording(ending, save: save, recording: performance());
+        await pumpEventQueue();
+        expect(log.first, 'finish');
+        expect(log.last, 'powerOff');
+        await cubit.close();
+      });
+
+      test('stems that fail do not keep Segno on', () async {
+        final cubit = build()
+          ..press(recording)
+          ..saveRecording(
+            recording,
+            save: save,
+            recording: performance(
+              deliver: (_) async => throw StateError('render'),
+            ),
+          );
+        await pumpEventQueue();
+        expect(log.last, 'powerOff');
+        await cubit.close();
+      });
+
+      test('a loop take, an update and a transfer still refuse', () async {
+        final cubit = build();
+        for (final (snapshot, refusal) in const [
+          (
+            PowerSnapshot(recording: true, takeInFlight: true),
+            PowerRefusal.take,
+          ),
+          (
+            PowerSnapshot(recording: true, updateInFlight: true),
+            PowerRefusal.update,
+          ),
+          (
+            PowerSnapshot(recording: true, transferInFlight: true),
+            PowerRefusal.transfer,
+          ),
+        ]) {
+          cubit.press(snapshot);
+          expect(cubit.state.refusal, refusal);
+          cubit.dismiss();
+        }
         await cubit.close();
       });
     });

@@ -1513,6 +1513,71 @@ void main() {
       expect(statuses.last, PerformanceCaptureStatus.done);
     });
 
+    test('two stops at once stop the engine once and finalize once '
+        '(SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final results = await Future.wait([
+        repo.disarmAndFinalize(),
+        repo.disarmAndFinalize(),
+      ]);
+      await pumpEventQueue();
+
+      expect(results, [EngineResult.ok, EngineResult.ok]);
+      expect(engine.perfDisarmCalls, 1);
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
+    });
+
+    group('confirmTake (SEG-275)', () {
+      final notSaved = throwsA(isA<PerformanceTakeNotSaved>());
+
+      test('passes a finished take, and only a finished one', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await expectLater(repo.confirmTake(dir), notSaved);
+        await repo.disarmAndFinalize();
+        await repo.confirmTake(dir);
+      });
+
+      test('refuses a take with a part missing or short, or gone', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await repo.disarmAndFinalize();
+        final part = File('$dir/master-001.wav');
+        final bytes = part.readAsBytesSync();
+
+        part.writeAsBytesSync(bytes.sublist(0, bytes.length - 4));
+        await expectLater(repo.confirmTake(dir), notSaved);
+        part.deleteSync();
+        await expectLater(repo.confirmTake(dir), notSaved);
+        Directory(dir).deleteSync(recursive: true);
+        await expectLater(repo.confirmTake(dir), notSaved);
+      });
+
+      test('refuses a take whose drive cannot write back', () async {
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: unsyncableStorageIo,
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await armAndSeedNative(engine, broken);
+        final dir = broken.armedDirectory!;
+        await broken.disarmAndFinalize();
+        await expectLater(broken.confirmTake(dir), notSaved);
+      });
+    });
+
     test('an arm while the take is still finalizing is refused as a take '
         'being saved, not taken for the same press twice (#1638)', () async {
       await armAndSeedNative(engine, repo);

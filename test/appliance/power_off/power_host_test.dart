@@ -576,6 +576,78 @@ void main() {
       expect(log, isEmpty);
     });
 
+    group('while a performance is recorded (SEG-275)', () {
+      setUp(() {
+        named();
+        whenListen(
+          recorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: const PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3),
+            overrun: false,
+          ),
+        );
+        when(recorder.finishTake).thenAnswer((_) async => log.add('finish'));
+        when(() => recorder.takeDelivered(onProgress: any(named: 'onProgress')))
+            .thenAnswer((_) async => log.add('stems'));
+      });
+
+      testWidgets('press asks one question; Keep recording touches nothing', (
+        tester,
+      ) async {
+        await openOptions(tester);
+        expect(find.text('A performance is recording'), findsOneWidget);
+        expect(
+          find.text('Finish and save it, then switch off?'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+        await tester.tap(find.byKey(const Key('power_keep_recording')));
+        await settle(tester);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+        expect(log, isEmpty);
+        verifyNever(recorder.finishTake);
+      });
+
+      testWidgets('Save and shut down finishes it, then halts', (tester) async {
+        await openOptions(tester);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
+        verify(() => session.save()).called(1);
+      });
+
+      testWidgets('Install and restart asks too, and restarts', (tester) async {
+        await pumpHost(tester);
+        requestRestart(
+          tester.element(find.byKey(const Key('power_host_child'))),
+        );
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('Finish and save it, then restart?'), findsOneWidget);
+        await tester.tap(find.text('Save and restart'));
+        await settle(tester);
+        expect(log.last, 'reboot');
+      });
+
+      testWidgets('a recording that is not saved says so and stays on', (
+        tester,
+      ) async {
+        when(recorder.finishTake).thenAnswer((_) async => throw StateError(''));
+        await openOptions(tester);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(
+          find.text(
+            'The recording could not be saved, so nothing was switched off.',
+          ),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
+    });
+
     testWidgets('Keep playing closes the refusal showing the refusal, never '
         'Power options (SEG-100)', (tester) async {
       whenListen(

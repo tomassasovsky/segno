@@ -837,9 +837,22 @@ class PerformanceRepository {
         ),
       );
 
+  /// The stop in flight. A second one that comes meanwhile (the drive pulled
+  /// while the player stops the take) shares it: the engine stops once and
+  /// one finalize writes the bundle.
+  Future<EngineResult>? _stopping;
+
   Future<EngineResult> _finalizeArmed(
     String dir, {
     bool sessionChange = false,
+  }) => _stopping ??= _stopArmed(
+    dir,
+    sessionChange: sessionChange,
+  ).whenComplete(() => _stopping = null);
+
+  Future<EngineResult> _stopArmed(
+    String dir, {
+    required bool sessionChange,
   }) async {
     // Set before the status is published: the recorder reads it there.
     _endedBySessionChange = sessionChange;
@@ -894,6 +907,37 @@ class PerformanceRepository {
     _armedAt = null;
     _setStatus(PerformanceCaptureStatus.done);
     return EngineResult.ok;
+  }
+
+  /// Completes once the finished take in [dir] is whole on its drive: its
+  /// sidecar reads as finalized, every part it lists is there at its size,
+  /// and the volume has written everything back. A restart or a shutdown asks
+  /// this before it goes on, as a stop alone does not say so: a finalize that
+  /// cannot tell what the take holds leaves it for the next start, and one
+  /// whose last sync failed still ends (#1801). Throws
+  /// [PerformanceTakeNotSaved] otherwise.
+  Future<void> confirmTake(String dir) async {
+    final manifest = readManifest(dir);
+    if (manifest == null || !manifest.finalized) {
+      throw PerformanceTakeNotSaved(dir);
+    }
+    final parts = _partsOf(dir, manifest);
+    // A take the drain wrote always holds its main output.
+    final whole =
+        (manifest.native['take_id'] == null || parts.any((p) => p.isMaster)) &&
+        parts.every((part) {
+          final file = File('$dir/${part.file}');
+          return file.existsSync() && file.lengthSync() == part.bytes;
+        });
+    if (!whole) throw PerformanceTakeNotSaved(dir);
+    final storageIo = _storageIo;
+    try {
+      // Off the UI isolate: a slow stick takes seconds.
+      await Isolate.run(() => storageIo().syncVolume(dir));
+    } on Object catch (error) {
+      _warn(dir, 'not confirmed on its drive: $error');
+      throw PerformanceTakeNotSaved(dir);
+    }
   }
 
   /// Exports every currently-settled (non-capturing) lane's PCM into the

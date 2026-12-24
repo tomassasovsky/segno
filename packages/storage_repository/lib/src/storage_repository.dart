@@ -306,6 +306,14 @@ class StorageRepository implements ActiveOperationSource {
       _quieting != null ||
       _unanswered.isNotEmpty;
 
+  /// [transferInFlight], leaving out the drive a take is being recorded to:
+  /// power off finishes that take first (SEG-275).
+  bool get transferBesidesRecording =>
+      _leases.any((held) => held.purpose != WritePurpose.recording) ||
+      _eject != null ||
+      _quieting != null ||
+      _unanswered.isNotEmpty;
+
   /// Completes once no lease is held and no eject is in flight; at once when
   /// none is. Restart and shutdown wait on it before they halt (§7.8).
   Future<void> settled() {

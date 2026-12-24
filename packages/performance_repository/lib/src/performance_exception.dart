@@ -30,6 +30,24 @@ class PerformanceCaptureBusy extends PerformanceException {
   String toString() => 'a take is being recorded or rendered';
 }
 
+/// The take in [dir] is not whole on its drive, so nothing may switch off
+/// over it (`PerformanceRepository.confirmTake`). What was written of it is
+/// kept.
+class PerformanceTakeNotSaved extends PerformanceException {
+  /// Creates a [PerformanceTakeNotSaved] for the take in [dir].
+  const new(this.dir, {this.driveLost = false});
+
+  /// The take's directory.
+  final String dir;
+
+  /// Whether the USB drive it was being recorded to went away.
+  final bool driveLost;
+
+  @override
+  String toString() =>
+      'the take in $dir is not saved${driveLost ? ': its drive is gone' : ''}';
+}
+
 /// The take in [dir] has no rendered stems, so
 /// `PerformanceRepository.writeDawProject` did not replace its project with
 /// one that has none.

@@ -8,7 +8,7 @@ class PowerStorage extends Mock implements StorageRepository {
   /// Creates a [PowerStorage].
   new({Future<void> Function()? settled, this.transfer = false}) {
     when(this.settled).thenAnswer((_) => settled?.call() ?? Future.value());
-    when(() => transferInFlight).thenAnswer((_) => transfer);
+    when(() => transferBesidesRecording).thenAnswer((_) => transfer);
   }
 
   /// Whether a write or an eject holds a lease right now.

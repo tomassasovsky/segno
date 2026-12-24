@@ -25,6 +25,11 @@ enum PowerPhase {
   /// down without saving.
   confirmDiscard,
 
+  /// A performance is being recorded, and Segno asks whether to finish and
+  /// save it first ([PowerState.action] says before what): Keep recording /
+  /// Save and shut down.
+  confirmRecording,
+
   /// Transport stopping, settings flushing, session writing, storage
   /// settling. Non-cancellable.
   saving,
@@ -51,6 +56,9 @@ class PowerState extends Equatable {
     this.session,
     this.savedAt,
     this.slow = false,
+    this.recording = false,
+    this.stemsPercent,
+    this.failure = PowerFailure.session,
   }) : assert(
          (phase == PowerPhase.refuse) == (refusal != null),
          'a refusal names its reason, and only a refusal has one',
@@ -90,6 +98,17 @@ class PowerState extends Equatable {
   /// A faster save shows no face before the goodbye.
   final bool slow;
 
+  /// The commit finishes a performance being recorded first, so its save has
+  /// steps for it.
+  final bool recording;
+
+  /// How far the recording's stems are, in [PowerStep.renderStems]; null
+  /// until it is known.
+  final int? stemsPercent;
+
+  /// What failed, in [PowerPhase.saveFailed].
+  final PowerFailure failure;
+
   /// Any power UI is up — extra `KEY_POWER` is ignored.
   bool get isUiUp => phase != PowerPhase.idle;
 
@@ -98,6 +117,7 @@ class PowerState extends Equatable {
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
       phase == PowerPhase.confirmDiscard ||
+      phase == PowerPhase.confirmRecording ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
@@ -108,15 +128,18 @@ class PowerState extends Equatable {
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
       phase == PowerPhase.confirmDiscard ||
+      phase == PowerPhase.confirmRecording ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
   /// The stages this save runs, in order: the session write only when there
-  /// is a session to write.
+  /// is a session to write, the recording's only when one was finished.
   List<PowerStep> get steps => [
+    if (recording) PowerStep.finishRecording,
     PowerStep.stopPlayback,
     PowerStep.saveSettings,
     if (session != null) PowerStep.writeSession,
+    if (recording) PowerStep.renderStems,
     PowerStep.finishOnDisk,
   ];
 
@@ -125,7 +148,7 @@ class PowerState extends Equatable {
     final current = step;
     if (current == null) return 0;
     final all = steps;
-    return all.indexOf(current) / all.length;
+    return (all.indexOf(current) + (stemsPercent ?? 0) / 100) / all.length;
   }
 
   @override
@@ -137,5 +160,8 @@ class PowerState extends Equatable {
     session,
     savedAt,
     slow,
+    recording,
+    stemsPercent,
+    failure,
   ];
 }

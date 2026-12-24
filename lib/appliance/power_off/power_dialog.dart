@@ -24,6 +24,7 @@ Future<bool?> showPowerDialog(
   BuildContext context, {
   required PowerSnapshot Function() snapshot,
   required Future<void> Function() save,
+  required PowerRecording recording,
   String? Function()? stagedUpdate,
   UpdateInstall? Function()? updateInstall,
   List<Stream<Object?>> changes = const [],
@@ -40,6 +41,7 @@ Future<bool?> showPowerDialog(
       child: PowerDialog(
         snapshot: snapshot,
         save: save,
+        recording: recording,
         stagedUpdate: stagedUpdate,
         updateInstall: updateInstall,
         changes: changes,
@@ -57,6 +59,7 @@ class PowerDialog extends StatelessWidget {
   const new({
     required this.snapshot,
     required this.save,
+    required this.recording,
     this.stagedUpdate,
     this.updateInstall,
     this.changes = const [],
@@ -68,6 +71,9 @@ class PowerDialog extends StatelessWidget {
 
   /// Writes the open session.
   final Future<void> Function() save;
+
+  /// Finishes the performance being recorded.
+  final PowerRecording recording;
 
   /// The staged update's version, which installs during a restart; null
   /// when nothing is staged.
@@ -136,7 +142,10 @@ class PowerDialog extends StatelessWidget {
               return _StayingOnSheet(
                 snapshot: snapshot,
                 save: save,
-                child: _SaveFailedLines(session: state.session),
+                child: _SaveFailedLines(
+                  session: state.session,
+                  failure: state.failure,
+                ),
               );
             case PowerPhase.resetFailed:
               return _StayingOnSheet(
@@ -158,6 +167,44 @@ class PowerDialog extends StatelessWidget {
                   l10n,
                   snapshot(),
                   stagedUpdate: stagedUpdate?.call(),
+                ),
+              );
+            case PowerPhase.confirmRecording:
+              final restart = state.action == PowerAction.restart;
+              return SystemSheet(
+                key: const Key('power_dialog'),
+                title: l10n.powerRecordingTitle,
+                actions: [
+                  SystemButton(
+                    key: const Key('power_keep_recording'),
+                    label: l10n.powerRecordingKeep,
+                    autofocus: true,
+                    onPressed: cubit.dismiss,
+                  ),
+                  const Spacer(),
+                  SystemButton(
+                    key: const Key('power_save_recording'),
+                    label: restart
+                        ? l10n.powerRecordingSaveRestart
+                        : l10n.powerRecordingSaveShutDown,
+                    primary: true,
+                    onPressed: () => cubit.saveRecording(
+                      snapshot(),
+                      save: save,
+                      recording: recording,
+                    ),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: _Lines(
+                    lines: [
+                      if (restart)
+                        l10n.powerRecordingBodyRestart
+                      else
+                        l10n.powerRecordingBody,
+                    ],
+                  ),
                 ),
               );
             // The other phases reach the body only when the sheet is first
@@ -435,11 +482,13 @@ class _ConfirmDiscardSheet extends StatelessWidget {
 
 /// What a failed save left: nothing switched off, the loops still there, and
 /// that Internal is nearly full while Storage reads it so (SEG-174). With no
-/// [session] to write, it was the rest of the save that did not finish.
+/// [session] to write, it was the rest of the save that did not finish. A
+/// performance that could not be finished says so instead ([failure]).
 class _SaveFailedLines extends StatelessWidget {
-  const new({required this.session});
+  const new({required this.session, required this.failure});
 
   final String? session;
+  final PowerFailure failure;
 
   @override
   Widget build(BuildContext context) {
@@ -447,9 +496,12 @@ class _SaveFailedLines extends StatelessWidget {
     final lowSpace = context.select<StorageCubit, bool>(
       (c) => c.state.lowInternalSpace,
     );
-    final body = session == null
-        ? l10n.powerSettingsFailedBody
-        : l10n.powerSaveFailedBody;
+    final body = switch (failure) {
+      PowerFailure.recording => l10n.powerRecordingFailedBody,
+      PowerFailure.recordingDrive => l10n.powerRecordingDriveLostBody,
+      PowerFailure.session when session == null => l10n.powerSettingsFailedBody,
+      PowerFailure.session => l10n.powerSaveFailedBody,
+    };
     return _Lines(
       lines: [
         if (lowSpace) '$body ${l10n.storageLowInternal}' else body,

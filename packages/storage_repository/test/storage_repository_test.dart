@@ -157,10 +157,13 @@ void main() {
       expect(b.purpose, WritePurpose.export);
       expect(a.isHeld, isTrue);
 
+      expect(repo.transferBesidesRecording, isTrue);
+      b.release();
+      expect(repo.transferInFlight, isTrue);
+      expect(repo.transferBesidesRecording, isFalse);
       a
         ..release()
         ..release();
-      b.release();
       expect(repo.leases, isEmpty);
       expect(repo.transferInFlight, isFalse);
       expect(a.isHeld, isFalse);

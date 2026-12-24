@@ -105,7 +105,8 @@ void main() {
       );
     });
 
-    test('Armed / Finalizing / Rendering / recovering are in-flight', () {
+    test('Finalizing / Rendering / recovering are in-flight; a recording '
+        'asks instead (SEG-275)', () {
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
@@ -115,18 +116,17 @@ void main() {
         ).takeInFlight,
         isTrue,
       );
-      expect(
-        powerSnapshotOf(
-          looper: const LooperState(),
-          recorder: const PerformanceRecorderArmed(
-            elapsed: Duration.zero,
-            overrun: false,
-          ),
-          session: const SessionState(),
-          backing: const BackingState(),
-        ).takeInFlight,
-        isTrue,
+      final recording = powerSnapshotOf(
+        looper: const LooperState(),
+        recorder: const PerformanceRecorderArmed(
+          elapsed: Duration.zero,
+          overrun: false,
+        ),
+        session: const SessionState(),
+        backing: const BackingState(),
       );
+      expect(recording.recording, isTrue);
+      expect(recording.takeInFlight, isFalse);
       expect(
         powerSnapshotOf(
           looper: const LooperState(),

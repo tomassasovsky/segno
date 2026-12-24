@@ -34,6 +34,9 @@ class PerformanceRecorderCubit({
   /// How often [PerformanceRepository.renderProgress] is polled after
   /// disarm.
   final Duration _renderPollInterval = const Duration(milliseconds: 200),
+
+  /// How long [takeDelivered] waits for a render that makes no progress.
+  final Duration _renderStallLimit = const Duration(minutes: 2),
   final DateTime Function() _now = DateTime.now,
   // The editor's bloc parser reads this nullable parameter as a method.
   // ignore: prefer_void_public_cubit_methods
@@ -156,6 +159,14 @@ class PerformanceRecorderCubit({
   /// The last path segment — captures live in a folder named after the take.
   static String _basename(String path) =>
       path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
+
+  /// The last take armed, kept after it is delivered or fails, and the lease
+  /// it held on its USB drive: what [finishTake] answers for.
+  String? _takeDir;
+  HeldLease? _takeLease;
+
+  /// Whether [finishTake] is ending the take: it is then kept however short.
+  bool _keepTake = false;
 
   /// Why this capture stopped, when the cubit itself stopped it. Preferred
   /// over the manifest's marker, which only the engine's own self-stop writes.
@@ -407,6 +418,64 @@ class PerformanceRecorderCubit({
     }
   }
 
+  /// Ends the take being recorded and completes once it is whole on its
+  /// drive, for a restart or a shutdown (SEG-275). Unlike [toggleArm] it has
+  /// no double-press guard, and a short take is kept too. A take that is
+  /// already ending is waited for. Throws when the take could not be stopped
+  /// or saved, with every file of it kept; calling it again then tries again.
+  /// Its stems may still be rendering: [takeDelivered].
+  Future<void> finishTake() async {
+    final dir = _takeDir;
+    final current = state;
+    if (dir == null ||
+        (current is PerformanceRecorderCompleted && current.discarded)) {
+      return;
+    }
+    _keepTake = true;
+    bool driveLost() => _takeLease?.isLost ?? false;
+    try {
+      if (_performance.armedDirectory != null) {
+        final result = await _performance.disarmAndFinalize();
+        if (!result.isOk) throw PerformanceTakeNotSaved(dir);
+      } else if (!(_performance.readManifest(dir)?.finalized ?? false)) {
+        // An earlier try stopped the engine but could not finalize the take.
+        await _performance.recoverCapture(dir);
+      }
+      await _performance.confirmTake(dir);
+      // Whatever still reads there, it is not on the drive that went.
+      if (driveLost()) throw PerformanceTakeNotSaved(dir);
+    } on Object catch (_, stackTrace) {
+      if (!driveLost()) rethrow;
+      Error.throwWithStackTrace(
+        PerformanceTakeNotSaved(dir, driveLost: true),
+        stackTrace,
+      );
+    }
+  }
+
+  /// Completes once the take [finishTake] ended has its stems and its DAW
+  /// project, or none are coming: a start finishes neither for a take that
+  /// was saved, only the Library does, when asked for its DAW project.
+  /// [onProgress] is told the render's percent. A render that stands still
+  /// for the stall limit is not waited for: the take is safe without it.
+  Future<void> takeDelivered({void Function(int percent)? onProgress}) async {
+    var percent = -1;
+    var still = Duration.zero;
+    while (!isClosed) {
+      final progress = _performance.renderProgress;
+      if (_deliveryHold == null && progress.done) return;
+      if (progress.progressPercent != percent) {
+        percent = progress.progressPercent;
+        still = Duration.zero;
+        onProgress?.call(percent);
+      } else if (still >= _renderStallLimit) {
+        return;
+      }
+      await Future<void>.delayed(_renderPollInterval);
+      still += _renderPollInterval;
+    }
+  }
+
   /// Where this arm records, resolved from [_destination]: Internal, or a
   /// mounted USB drive under a `recording` lease. Null when the chosen drive
   /// cannot take a recording now (the lease is refused).
@@ -532,6 +601,9 @@ class PerformanceRecorderCubit({
         // A disarm the engine refused leaves the take armed: no delivery.
         _releaseDeliveryHold();
         _captureDir = _performance.armedDirectory;
+        _takeDir = _captureDir;
+        _takeLease = _lease;
+        _keepTake = false;
         _armedAt = _now();
         _sawOverrun = false;
         _lowDiskAtArm = false;
@@ -761,7 +833,7 @@ class PerformanceRecorderCubit({
     // recovered boot capture): the dialog drops the figure instead of
     // printing 0:00 for a take that plainly ran longer.
     _completedDuration = armedAt == null ? null : elapsed;
-    if (_isShortEmptyCapture(dir, elapsed)) {
+    if (!_keepTake && _isShortEmptyCapture(dir, elapsed)) {
       // The offline render already started in the background (disarm's own
       // fire-and-forget); the discard cancels it, so the render slot is free
       // for the next take (#1638).
