@@ -1807,16 +1807,6 @@
     "@storageUnknown": {
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
-    "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Delete them",
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
@@ -10177,7 +10167,7 @@
     "@setupStorageFreeUp": {
         "description": "The Storage page's housekeeping block."
     },
-    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "setupStorageCaptures": "Captures are performance recordings and backing tracks. They take {size} in all.",
     "@setupStorageCaptures": {
         "description": "What captures are, and their size, already worded (\"6.2 GB\").",
         "placeholders": {
@@ -10186,20 +10176,11 @@
             }
         }
     },
-    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "setupStorageCapturesPlain": "Captures are performance recordings and backing tracks.",
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageDeleteCaptures": "Delete captures over {days} days",
-    "@setupStorageDeleteCaptures": {
-        "description": "The housekeeping button.",
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },
