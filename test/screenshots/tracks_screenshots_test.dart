@@ -684,6 +684,7 @@ void main() {
     ('eightfold', SpeedFactor.eightfold, 'en'),
     ('empty', SpeedFactor.normal, 'en'),
     ('loop_colours', SpeedFactor.twice, 'en'),
+    ('loop_colours_normal', SpeedFactor.normal, 'en'),
     ('half', SpeedFactor.half, 'es'),
     ('normal', SpeedFactor.normal, 'es'),
     ('empty', SpeedFactor.normal, 'es'),
@@ -722,7 +723,7 @@ void main() {
                 ],
         ),
       );
-      if (scene == 'loop_colours') {
+      if (scene.startsWith('loop_colours')) {
         await appearance.choose(
           appearance.state.copyWith(
             footModeColours: FootModeColours.loopColours,

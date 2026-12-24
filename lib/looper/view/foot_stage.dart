@@ -827,8 +827,9 @@ class _CardWords extends StatelessWidget {
 /// A pedal's card when it turns something on and off (`FootFxStates`): the
 /// name at the start, On or Off at the end, or the name alone in the middle
 /// when it has no state in words. Filled in the pedal's colour when
-/// it is on and outlined in it when it is not; on Loop colours, whose cards
-/// are all outlined, an off card is in a darker shade.
+/// it is on and outlined in it when it is not. On Loop colours the cards stay
+/// dark, an off one outlined in a darker shade, except the choice in force
+/// (the name alone, not held): it still fills, as nothing else says it is on.
 class FootSwitchedCard extends StatelessWidget {
   /// Creates a [FootSwitchedCard].
   const new(
@@ -867,9 +868,13 @@ class FootSwitchedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final on = switched.on;
     final loopColours = footLoopColours(context);
+    // The choice in force has no On in words, so it fills on Loop colours too.
+    // A held card with no state is an action, not a choice.
+    final choice = switched.state.isEmpty && !switched.held;
+    final filled = on && (!loopColours || choice);
     final (Color fill, Color edge, Color ink) = switch ((loopColours, on)) {
-      (false, true) => (colour, colour, context.stagePalette.onCard),
-      (false, false) => (context.stagePalette.column, colour, colour),
+      _ when filled => (colour, colour, context.stagePalette.onCard),
+      (false, _) => (context.stagePalette.column, colour, colour),
       (true, true) => (
         context.stagePalette.cellDark,
         colour,

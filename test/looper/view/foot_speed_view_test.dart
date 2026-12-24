@@ -11,6 +11,9 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 import 'foot_alignment.dart';
@@ -58,6 +61,7 @@ void main() {
     LooperState state, {
     int bank = 0,
     Widget child = const FootSpeedView(),
+    AppearanceCubit? appearance,
   }) async {
     whenListen(looper, const Stream<LooperState>.empty(), initialState: state);
     whenListen(
@@ -85,6 +89,7 @@ void main() {
           child: Scaffold(body: child),
         ),
       ),
+      appearance: appearance,
     );
   }
 
@@ -178,6 +183,88 @@ void main() {
       await gesture.up();
       await tester.pump();
       verify(() => control.footSpeedReleased(button, any())).called(1);
+    }
+  });
+
+  /// The fill of the card named [name], and the colour of that name.
+  (Color?, Color?) cardOf(WidgetTester tester, String name) {
+    final card = find.widgetWithText(FootSwitchedCard, name);
+    final box = tester.widget<DecoratedBox>(
+      find.descendant(of: card, matching: find.byType(DecoratedBox)).first,
+    );
+    final text = tester.widget<Text>(
+      find.descendant(of: card, matching: find.text(name)),
+    );
+    return ((box.decoration as BoxDecoration).color, text.style?.color);
+  }
+
+  Future<AppearanceCubit> loopColours() async {
+    final appearance = AppearanceCubit(
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    addTearDown(appearance.close);
+    await appearance.choose(
+      const AppearanceSettings(footModeColours: FootModeColours.loopColours),
+    );
+    return appearance;
+  }
+
+  for (final (speed, lit) in [
+    (SpeedFactor.normal, PedalButton.undo),
+    (SpeedFactor.twice, PedalButton.track2),
+  ]) {
+    testWidgets('Loop colours fills only the ${speedFactorLabel(speed)} card '
+        'while it is the speed', (tester) async {
+      await pump(
+        tester,
+        LooperState(tracks: _recorded, speed: speed),
+        appearance: await loopColours(),
+      );
+      for (final (button, factor) in [
+        (PedalButton.undo, SpeedFactor.normal),
+        (PedalButton.track1, SpeedFactor.half),
+        (PedalButton.track2, SpeedFactor.twice),
+        (PedalButton.track3, SpeedFactor.fourfold),
+        (PedalButton.track4, SpeedFactor.eightfold),
+      ]) {
+        final (fill, ink) = cardOf(tester, speedFactorLabel(factor));
+        if (button == lit) {
+          final colour = const PedalColours().of(button)!.rgb;
+          expect(fill, Color(0xFF000000 | colour), reason: '$button');
+          expect(ink, StagePalette.standard.onCard, reason: '$button');
+        } else {
+          expect(fill, StagePalette.standard.cellDark, reason: '$button');
+        }
+      }
+    });
+  }
+
+  testWidgets('Loop colours keeps a card that says On, and a held one, dark', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const LooperState(tracks: _recorded),
+      appearance: await loopColours(),
+      child: const Column(
+        children: [
+          FootSwitchedCard(
+            (name: 'Echo', state: 'On', on: true, held: false),
+            colour: Colors.teal,
+            height: 74,
+          ),
+          FootSwitchedCard(
+            (name: 'Redo', state: '', on: true, held: true),
+            colour: Colors.teal,
+            height: 74,
+          ),
+        ],
+      ),
+    );
+    for (final name in ['Echo', 'Redo']) {
+      final (fill, ink) = cardOf(tester, name);
+      expect(fill, StagePalette.standard.cellDark, reason: name);
+      expect(ink, StagePalette.standard.ink, reason: name);
     }
   });
 
