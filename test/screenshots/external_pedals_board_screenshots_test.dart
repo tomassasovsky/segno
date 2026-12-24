@@ -149,6 +149,9 @@ void main() {
                     ExternalActivation(
                       target: FxSlotTarget(address: track, slotId: 'gone'),
                     ),
+                    ExternalActivation(
+                      target: FxSlotTarget(address: track, slotId: 'drive-1'),
+                    ),
                   ],
                 ),
               ),

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/common/board_parts.dart';
 import 'package:segno/common/leave_guard.dart';
+import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -18,6 +19,7 @@ import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The two CTRL jacks side by side (`EXTERNAL / Jacks`): what is plugged in
@@ -668,6 +670,17 @@ class _KeptControlRow extends StatelessWidget {
     }
     return BoardLinkRow(
       key: Key('ext_control_${control.target}'),
+      leading: ControlDot(
+        color: !labels.available
+            ? context.pedalBoardPalette.faint
+            : switch (control.target) {
+                final ControlValueTarget target => expressionValueColor(
+                  context.pedalBoardPalette,
+                  target,
+                ),
+                _ => context.pedalBoardPalette.fxValue,
+              },
+      ),
       label: labels.name,
       value: labels.available
           ? labels.destination

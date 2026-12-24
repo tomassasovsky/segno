@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/board_parts.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
@@ -19,6 +20,7 @@ import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
 import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 
+import '../../helpers/row_edges.dart';
 import '../../helpers/text_fit.dart';
 import 'external_harness.dart';
 
@@ -733,6 +735,80 @@ void main() {
       expect(find.byType(SwitchLearnFlow), findsOneWidget);
       h.end();
     });
+  });
+
+  testWidgets('a removed effect lines up with the rows around it', (
+    tester,
+  ) async {
+    const track = FxAddress(stage: FxStage.track);
+    const goneSweep = FxParamTarget(address: track, slotId: 'gone', param: 0);
+    const goneSwitch = FxSlotTarget(address: track, slotId: 'gone');
+    const kept = FxSlotTarget(address: track, slotId: 'drive-1');
+    await openPedals(
+      tester,
+      ctrl1: ExternalJackSetup(
+        type: ExternalJackType.expression,
+        expression: ExternalExpressionSetup(
+          mappings: [
+            ExpressionMapping(target: const TrackVolumeTarget(1)),
+            ExpressionMapping(target: goneSweep),
+          ],
+        ),
+      ),
+      ctrl2: ExternalJackSetup(
+        type: ExternalJackType.dualSwitch,
+        dualFirst: ExternalSwitchSetup(
+          controls: ExternalControls(
+            activations: const [
+              ExternalActivation(target: goneSwitch),
+              ExternalActivation(target: kept),
+            ],
+          ),
+        ),
+      ),
+    );
+    RowEdges edges(PedalCtrlJack jack, String text) => rowEdges(
+      tester,
+      text: find
+          .descendant(
+            of: find.byKey(Key('ext_jack_${jack.name}')),
+            matching: find.text(text),
+          )
+          .first,
+      chevrons: find.byWidgetPredicate(
+        (w) => w is BoardGlyphView && w.glyph == BoardGlyph.chevron,
+      ),
+    );
+    for (final (removed, others) in [
+      (
+        edges(PedalCtrlJack.ctrl1, 'TRACK 1'),
+        [edges(PedalCtrlJack.ctrl1, 'TRACK 2 · Volume')],
+      ),
+      (
+        edges(PedalCtrlJack.ctrl2, 'TRACK 1'),
+        [
+          for (final row in ['Tip', 'Ring', 'Overdrive'])
+            edges(PedalCtrlJack.ctrl2, row),
+        ],
+      ),
+    ]) {
+      expect(removed.dot, isNotNull);
+      for (final other in others) {
+        expect(removed.dot, other.dot);
+        expect(removed.text, other.text);
+        expect(removed.chevron.left, other.chevron.left);
+      }
+    }
+    for (final (jack, id) in [
+      (PedalCtrlJack.ctrl1, 'ext_value_${goneSweep.canonicalString()}'),
+      (PedalCtrlJack.ctrl2, 'ext_control_$goneSwitch'),
+    ]) {
+      final row = tester.getRect(find.byKey(Key(id)));
+      final button = tester.getRect(find.byKey(Key('${id}_choose')));
+      expect(button.center.dy, row.center.dy);
+      expect(edges(jack, 'TRACK 1').chevron.center.dy, row.center.dy);
+    }
+    h.end();
   });
 
   testWidgets("a switch's removed effect gives way to another effect, under "

@@ -52,6 +52,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/row_edges.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
@@ -246,6 +247,7 @@ void main() {
     bool malformed = false,
     bool routeEntry = false,
     MidiMapping? savedMapping,
+    MidiMapping? extra,
     double? clickVolume = 1,
     ClickModeSnapshot? clickModeSnapshot,
     RecordStartSnapshot? recordStartSnapshot,
@@ -278,7 +280,7 @@ void main() {
         jsonEncode({
           'version': 1,
           'enabled': true,
-          'mappings': [(savedMapping ?? _mapping()).toJson()],
+          'mappings': [(savedMapping ?? _mapping()).toJson(), ?extra?.toJson()],
         }),
       );
     }
@@ -1260,6 +1262,12 @@ void main() {
       high: 0.7,
     );
 
+    final volume = MidiParameterControl(
+      key: const TrackVolumeTarget(1).canonicalString(),
+      low: 0,
+      high: 0.5,
+    );
+
     testWidgets('says so once and offers another, in place of its switch', (
       tester,
     ) async {
@@ -1318,11 +1326,6 @@ void main() {
     testWidgets('beside a control that still works, keeps the switch', (
       tester,
     ) async {
-      final volume = MidiParameterControl(
-        key: const TrackVolumeTarget(1).canonicalString(),
-        low: 0,
-        high: 0.5,
-      );
       await pump(tester, savedMapping: lost(others: [volume]));
       expect(find.text('TRACK 1: its effect was removed'), findsOneWidget);
       expect(find.byKey(const Key('midi_row_enable_m1')), findsOneWidget);
@@ -1333,6 +1336,76 @@ void main() {
         repointed,
         volume,
       ]);
+    });
+
+    final chevrons = find.byWidgetPredicate(
+      (w) => w is SetupGlyphIcon && w.glyph == SetupGlyph.chevron,
+    );
+
+    testWidgets('lines up with a mapping that works, on the list', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        savedMapping: lost(),
+        extra: MidiMapping(
+          id: 'm2',
+          source: MidiSource(
+            device: 'usb',
+            kind: ControllerSourceKind.midiCc,
+            number: 22,
+            channel: 0,
+          ),
+          behavior: MidiBehavior.continuous,
+          controls: [volume],
+        ),
+      );
+      final removed = rowEdges(
+        tester,
+        text: find.text('TRACK 1'),
+        chevrons: chevrons,
+      );
+      final works = rowEdges(
+        tester,
+        text: find.text('TRACK 2 · Volume'),
+        chevrons: chevrons,
+      );
+      expect(removed.text, works.text);
+      expect(removed.chevron.left, works.chevron.left);
+      final row = tester.getRect(find.byKey(const Key('midi_row_edit_m1')));
+      final button = tester.getRect(
+        find.byKey(const Key('midi_row_choose_m1')),
+      );
+      expect(button.center.dy, row.center.dy);
+      expect(removed.chevron.center.dy, row.center.dy);
+    });
+
+    testWidgets('lines up with a change that works, in the editor', (
+      tester,
+    ) async {
+      await pump(tester, savedMapping: lost(others: [volume]));
+      await tester.tap(find.text('CC 21, ch 1'));
+      await tester.pumpAndSettle();
+      final removed = rowEdges(
+        tester,
+        text: find.text('TRACK 1'),
+        chevrons: chevrons,
+      );
+      final works = rowEdges(
+        tester,
+        text: find.text('TRACK 2 · Volume'),
+        chevrons: chevrons,
+      );
+      expect(removed.dot, isNotNull);
+      expect(removed.dot, works.dot);
+      expect(removed.text, works.text);
+      expect(removed.chevron.left, works.chevron.left);
+      final row = tester.getRect(find.byKey(Key('midi_control_$goneKey')));
+      final button = tester.getRect(
+        find.byKey(Key('midi_control_choose_$goneKey')),
+      );
+      expect(button.center.dy, row.center.dy);
+      expect(removed.chevron.center.dy, row.center.dy);
     });
 
     testWidgets('works again by itself when the effect comes back', (

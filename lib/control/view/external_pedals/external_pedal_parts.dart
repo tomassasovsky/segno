@@ -345,6 +345,26 @@ Color expressionValueColor(
   _ => pedalBoardPalette.mixValue,
 };
 
+/// The dot before a control's name, with the space around it: where a
+/// switch's own dot and name stand, so the rows of a jack share both edges.
+class ControlDot extends StatelessWidget {
+  /// Creates a [ControlDot].
+  const new({required this.color, super.key});
+
+  /// The control's colour.
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 18),
+    child: Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    ),
+  );
+}
+
 /// One value an expression pedal moves, as the jacks board draws it: dot,
 /// name, heel, the range over the control's whole span, toe, where the
 /// pedal has it now, and a chevron.
@@ -388,7 +408,6 @@ class ExpressionValueRow extends StatelessWidget {
       return RemovedEffectRow(
         id: 'ext_value_${target.canonicalString()}',
         place: labels.destination,
-        dot: true,
         ruled: ruled,
         onTap: onTap,
         onChooseAnother: onChooseAnother,
@@ -423,13 +442,7 @@ class ExpressionValueRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const SizedBox(width: 16),
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 18),
+            ControlDot(color: colour),
             SizedBox(
               width: 218,
               child: BoardText(
@@ -514,7 +527,6 @@ class RemovedEffectRow extends StatelessWidget {
     required this.place,
     required this.onTap,
     required this.onChooseAnother,
-    this.dot = false,
     this.ruled = true,
     super.key,
   });
@@ -524,10 +536,6 @@ class RemovedEffectRow extends StatelessWidget {
 
   /// Where the effect was.
   final String place;
-
-  /// Whether a dot comes before [place], as on the values of an expression
-  /// pedal. It is grey: there is nothing to move.
-  final bool dot;
 
   /// Whether a line runs under the row.
   final bool ruled;
@@ -572,18 +580,8 @@ class RemovedEffectRow extends StatelessWidget {
                     : context.stagePalette.buttonPressed.withValues(alpha: 0),
                 child: Row(
                   children: [
-                    if (dot) ...[
-                      const SizedBox(width: 16),
-                      Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: context.pedalBoardPalette.faint,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 18),
-                    ],
+                    // Grey: there is nothing to move.
+                    ControlDot(color: context.pedalBoardPalette.faint),
                     Expanded(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
