@@ -2627,6 +2627,25 @@ void main() {
           expect(cubit.state.trackNamesNotSaved, isFalse);
         });
 
+        test('an empty chain clears the effects its track had', () async {
+          stubNewLoop();
+          stubLiveChains();
+          final cubit = buildWithNames();
+          addTearDown(cubit.close);
+          await cubit.recordBaseline();
+
+          await cubit.newLoop(
+            template: const NewLoopTemplate(
+              trackChains: {0: FxChainEnvelope()},
+              names: {0: 'RC20'},
+            ),
+          );
+
+          final rig = applied.single;
+          expect(rig.trackChains[0]!.entries, isEmpty);
+          expect(rig.trackChains[5]!.entries, outgoing.entries);
+        });
+
         test('without a template the chains are left as they were', () async {
           stubNewLoop();
           stubLiveChains();

@@ -3847,10 +3847,11 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 - Library > New loop asks **Start with: Empty tracks | Ed's setup**. Ed's
   setup starts the new loop as Empty tracks does, then puts one Ed's Rack
-  sound on tracks 1 to 4 (Acoustic Rhythm 1, Boom Dry, Bass Octave 1, Vocal
-  Close), drops their lane chains, and names them Guitar, Boom, RC20 and Vox.
+  sound on tracks 1, 2 and 4 (Acoustic Rhythm 1, Boom Dry, Vocal Close) and
+  leaves track 3 with no effects (SEG-279). It drops the four tracks' lane
+  chains and names them Guitar, Boom, RC20 and Vox.
   Plan: `docs/plan/2026-10-29-feat-eds-setup-loop-template-plan.md`.
-- Each rack holds only the pedals its preset turns on, so all four fit the
+- Each rack holds only the pedals its preset turns on, so they all fit the
   96 kHz effects budget (`fxRackEntries(onlyEnabled:)`, `fxFactoryRack`, the
   one rack builder the Effects library also uses). The sheet checks the
   budget and `SessionCubit.newLoop(template:)` checks it again on the chains
