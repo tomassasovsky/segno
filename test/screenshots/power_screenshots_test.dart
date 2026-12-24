@@ -52,15 +52,18 @@ void main() {
     );
   }
 
-  PowerCubit cubit() => PowerCubit(
+  PowerCubit cubit({bool resetFails = false}) => PowerCubit(
     log: silentLog,
     stopTransport: () {},
     flush: ({required retry}) {},
     storage: PowerStorage(),
     guards: GuardRegistry(),
     pedalGoodbye: () {},
+    pedalResume: () {},
     powerOff: () async {},
-    reboot: () async {},
+    reboot: () async {
+      if (resetFails) throw StateError('helper');
+    },
     updateInstalling: () async => false,
     markHold: Duration.zero,
   );
@@ -135,6 +138,20 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/power_save_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Restart failed: Segno is staying on', (tester) async {
+    final power = cubit(resetFails: true)
+      ..restart(_snapshot(), save: () async {});
+    addTearDown(power.close);
+    await openSheet(tester, power);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(power.state.phase, PowerPhase.resetFailed);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_reset_failed.png'),
     );
   }, skip: !rendersScreenshots);
 

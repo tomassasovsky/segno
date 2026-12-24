@@ -333,34 +333,20 @@ class ControlCubit({
   final InstrumentRepository? _instruments,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
-  final PerformanceChains Function() _currentChains = _noChains,
-  final PerformanceNames Function() _currentNames = _noNames,
   final bool Function() _takeLocked = _neverLocked,
 
   /// Holds continuous writes (expression, External values, MIDI values)
   /// during Session transitions and disposal. The power-off route does not
   /// hold them: it blocks only takes, through [_takeLocked].
   final bool Function() _inputLocked = _neverLocked,
-  Future<int?> Function(String path)? freeSpaceBytes,
 }) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
   ///
-  /// [performance] backs the MODE-footswitch long-press gesture
-  /// (arm/disarm performance recording, D-PEDAL) and the clear-while-armed
-  /// persist-before-clear ordering — composed here rather than routed
-  /// through `PerformanceRecorderCubit`, since cubits never call cubits;
-  /// that cubit observes this repository's own status stream, so it reflects
-  /// a pedal-triggered arm/disarm too.
+  /// [performance] tells this cubit whether a take runs, and backs the
+  /// clear-while-armed persist-before-clear ordering. Arming goes through
+  /// the recorder instead ([ControlState.performanceToggleRequest]): cubits
+  /// never call cubits, so the app hands each request over.
   ///
-  /// [_currentChains] resolves the live lane/monitor chains + master-limiter
-  /// state to stamp into the arm snapshot, read fresh at each arm — the same
-  /// narrow function dependency `PerformanceRecorderCubit` takes for the
-  /// toolbar path, so both arm gestures record the same rig. It is injected
-  /// rather than mapped here: the mapping lives in the session feature, and a
-  /// feature never imports another feature. Defaults to the empty snapshot
-  /// (what this call site passed before it was wired). [_currentNames]
-  /// resolves what the player calls each track and input, injected the same
-  /// way (#1799).
   /// [controller] is the external-MIDI seam (part 7): its resolved binding
   /// events land at the same dispatch point the pedal's do, so a discrete CC
   /// stomps exactly like a footswitch. [midiDevices] supplies every captured
@@ -444,11 +430,8 @@ class ControlCubit({
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
 
-  // The free room on the exports volume, for an assigned Record
-  // performance's low-disk refusal.
-  final Future<int?> Function(String path) _freeSpaceBytes =
-      freeSpaceBytes ??
-      ((path) async => performance.volumeSpace(path)?.freeBytes);
+  // Performance requests the recorder has not answered yet, by number.
+  final _performanceToggles = <int, Completer<PerformanceToggleOutcome>>{};
 
   // Refusals announced with their own words (by this cubit, or by the
   // recorder for a refused performance arm), so the generic assigned-action
@@ -1422,13 +1405,6 @@ class ControlCubit({
     }
     return latest?.value;
   }
-
-  /// The default `currentChains`: an empty rig, which is what
-  /// [PerformanceRepository.arm] already assumes when given nothing.
-  static PerformanceChains _noChains() => const PerformanceChains();
-
-  /// The default `currentNames`: nothing named.
-  static PerformanceNames _noNames() => const PerformanceNames();
 
   static bool _neverLocked() => false;
 
@@ -3816,52 +3792,25 @@ class ControlCubit({
 
   /// Notifies one refused assigned [action], unless the Session it was fired
   /// in has since been replaced (the refusal then belongs to a rig that is
-  /// gone). [lowDisk] names the cause when an assigned Record performance
-  /// could not start for want of room.
-  void _reportAssignedAction(
-    ControlAction action,
-    int session, {
-    bool lowDisk = false,
-  }) {
+  /// gone).
+  void _reportAssignedAction(ControlAction action, int session) {
     if (isClosed || _closing || _looper.sessionRevision != session) return;
     emit(
       state.copyWith(
         assignedActionFailure: state.assignedActionFailure + 1,
         assignedActionRefusal: action,
-        assignedActionLowDisk: lowDisk,
       ),
     );
   }
 
-  /// An assigned Record performance: a capture that has not enough room is
-  /// refused with the recorder's own low-disk words, as its toolbar button
-  /// does; a refusal the recorder announces (a take finishing, the guard
-  /// table) adds none; an engine refusal falls to the generic notice.
+  /// An assigned Record performance: a refusal the recorder announces (too
+  /// little room, a drive that is gone, a take finishing, the guard table)
+  /// adds none here; an engine refusal falls to the generic notice.
   Future<bool> _assignedPerformanceToggle() async {
-    if (!_performanceArmed && await _volumeTooFullToArm()) {
-      _ownNotices++;
-      _reportAssignedAction(
-        const CommandAction(ControlCommand.recordPerformance),
-        _looper.sessionRevision,
-        lowDisk: true,
-      );
-      return false;
-    }
     final toggled = await _performanceToggle();
-    // The recorder says why (#1633, #1639): one cause, one notice. Counted
-    // here, for the assigned press only.
+    // One cause, one notice. Counted here, for the assigned press only.
     if (toggled.announced) _ownNotices++;
-    return toggled.result.isOk;
-  }
-
-  Future<bool> _volumeTooFullToArm() async {
-    try {
-      final root = await _performance.exportsRoot();
-      final free = await _freeSpaceBytes(root);
-      return free != null && free < PerformanceRepository.lowDiskThresholdBytes;
-    } on Object {
-      return false; // Not this gate's call to block.
-    }
+    return toggled.accepted;
   }
 
   FutureOr<bool> _runAssigned(ControlAction action, List<int> channels) {
@@ -4324,38 +4273,43 @@ class ControlCubit({
   // Performance recording (D-PEDAL)
   // ---------------------------------------------------------------------------
 
-  /// Arms or disarms performance recording, mirroring the toolbar's own
-  /// dispatch (`PerformanceRecorderCubit.toggleArm` calls the same
-  /// repository methods, including the guarded `disarm()` — not the
-  /// unguarded `disarmForSessionChange()`, which is `SessionCubit`'s
-  /// auto-disarm before a load) — the repository's own double-press
-  /// guard covers a rapid re-press identically here, so it is not
-  /// duplicated in this cubit.
+  /// Asks the recorder to start or stop a take (a Bank hold), as its button
+  /// on screen does. A refusal the recorder does not announce says so here.
   void togglePerformanceRecord() {
-    unawaited(_performanceToggle());
+    if (_takeLocked()) return;
+    final session = _looper.sessionRevision;
+    unawaited(
+      _performanceToggle().then((toggled) {
+        if (toggled.accepted || toggled.announced) return;
+        _reportAssignedAction(
+          const CommandAction(ControlCommand.recordPerformance),
+          session,
+        );
+      }, onError: addError),
+    );
   }
 
-  /// Disarms a running take or arms one; a locked take is refused as
-  /// invalid. `announced` is set when the recorder already says why it did
-  /// not work: a refused arm (published with its reason, #1633), or a take
-  /// whose finalize failed (the recorder settles it, #1639).
-  Future<({EngineResult result, bool announced})> _performanceToggle() async {
-    if (_takeLocked()) return (result: EngineResult.invalid, announced: false);
-    if (_performanceArmed) {
-      try {
-        return (result: await _performance.disarm(), announced: false);
-      } on Object catch (error, stackTrace) {
-        // The recorder settles and announces it (#1639); logged here.
-        addError(error, stackTrace);
-        return (result: EngineResult.device, announced: true);
-      }
+  /// Publishes one request to start or stop a take and waits for its answer
+  /// ([answerPerformanceToggle]). The recorder owns the policy: where the
+  /// take goes, the room it needs, and why it is refused. A locked take asks
+  /// for nothing.
+  Future<PerformanceToggleOutcome> _performanceToggle() {
+    if (_takeLocked() || isClosed) {
+      return Future.syncValue((accepted: false, announced: false));
     }
-    final result = await _performance.arm(
-      chains: _currentChains(),
-      names: _currentNames(),
-    );
-    return (result: result, announced: result == EngineResult.notReady);
+    final request = state.performanceToggleRequest + 1;
+    final answer = Completer<PerformanceToggleOutcome>();
+    _performanceToggles[request] = answer;
+    emit(state.copyWith(performanceToggleRequest: request));
+    return answer.future;
   }
+
+  /// Settles [request] with what the recorder made of it: the app calls this
+  /// with the recorder's own toggle.
+  void answerPerformanceToggle(
+    int request,
+    Future<PerformanceToggleOutcome> outcome,
+  ) => _performanceToggles.remove(request)?.complete(outcome);
 
   void _onPerformanceStatus(PerformanceCaptureStatus status) {
     final armed = status == PerformanceCaptureStatus.armed;

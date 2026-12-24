@@ -1802,6 +1802,19 @@ class _AppViewState extends State<_AppView> {
         BlocListener<NoticesCubit, NoticesState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // A Bank hold or an assigned Record performance starts and stops a
+        // take as the recorder's own button does; a cubit never calls a
+        // cubit, so the app hands each request over (SEG-147).
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (previous, current) =>
+              previous.performanceToggleRequest !=
+              current.performanceToggleRequest,
+          listener: (context, state) =>
+              context.read<ControlCubit>().answerPerformanceToggle(
+                state.performanceToggleRequest,
+                context.read<PerformanceRecorderCubit>().toggleArm(),
+              ),
+        ),
         BlocListener<ControlCubit, ControlState>(
           listenWhen: (previous, current) =>
               previous.retiredBootMode == null &&
