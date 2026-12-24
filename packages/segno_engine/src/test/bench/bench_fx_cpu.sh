@@ -7,7 +7,7 @@
 # The source list is ENGINE_SRC (src/test/engine_build.sh); the per-OS link
 # flags mirror run_native_tests.sh; keep them in sync.
 #
-# Usage: ./bench_fx_cpu.sh [--smoke] [--paced] [--racks] [--table]
+# Usage: ./bench_fx_cpu.sh [--smoke] [--paced] [--racks] [--table] [--outputs]
 #          [--only KIND,KIND...] [--rate HZ]
 #          [--period FRAMES]
 #          [--blocks N] [--cpu N] [--kind octaver|psola|eq|comp|transient|

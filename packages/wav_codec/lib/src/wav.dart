@@ -29,7 +29,8 @@ class WavData {
 /// loop stems and mixdowns in. Bytes are written/read little-endian regardless
 /// of host endianness, so files are portable across desktop targets.
 abstract final class WavCodec {
-  static const int _headerBytes = 44;
+  /// The bytes [encodeFloat32] writes before the samples.
+  static const int headerBytes = 44;
 
   // Largest data-chunk byte count for which the RIFF chunk-size field
   // (36 + dataBytes) still fits in an unsigned 32-bit int. Beyond this,
@@ -60,7 +61,7 @@ abstract final class WavCodec {
   }) {
     final dataBytes = samples.length * 4;
     checkDataSize(dataBytes);
-    final out = Uint8List(_headerBytes + dataBytes);
+    final out = Uint8List(headerBytes + dataBytes);
     final bd = ByteData.view(out.buffer);
 
     _writeTag(out, 0, 'RIFF');
@@ -80,7 +81,7 @@ abstract final class WavCodec {
     _writeTag(out, 36, 'data');
     bd.setUint32(40, dataBytes, Endian.little);
     for (var i = 0; i < samples.length; i++) {
-      bd.setFloat32(_headerBytes + i * 4, samples[i], Endian.little);
+      bd.setFloat32(headerBytes + i * 4, samples[i], Endian.little);
     }
     return out;
   }
