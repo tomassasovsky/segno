@@ -7999,10 +7999,16 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       float wr = mix >= 1.0f || fades ? ir : ir * mix;
       fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
       /* Sanitize a plugin slot's output before it re-enters the chain (D-RT).
-       * Built-ins are already bounded, so only the plugin row pays this. */
+       * Built-ins are bounded unless their own memory breaks (SEG-73). */
       if (ty == LE_FX_PLUGIN) {
         wl = fx_sanitize(wl);
         wr = fx_sanitize(wr);
+      } else if (!isfinite(wl) || !isfinite(wr)) {
+        /* A built-in that went bad keeps the NaN in its memory. Later entries
+         * may read it as silence, so it is noted here, where it shows. */
+        wl = 0.0f;
+        wr = 0.0f;
+        fx->broken |= (uint64_t)1 << s;
       }
       /* The entry's output choice and then its level, both AFTER its effects
        * (the accepted design's order). Stereo keeps what the effects made and

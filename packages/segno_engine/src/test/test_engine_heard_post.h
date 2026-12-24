@@ -164,8 +164,140 @@ static void test_heard_printed_post_records_the_whole_chain(void) {
   le_engine_destroy(pre);
 }
 
+/* One short reverb at Post: the lane's chain, and input 0's, in the tests
+ * below. */
+static void heard_post_recipe(le_fx_recipe* r) {
+  memset(r, 0, sizeof(*r));
+  r->enabled = 1;
+  r->count = 1;
+  r->type[0] = LE_FX_REVERB;
+  r->slot_enabled[0] = 1;
+  r->level[0] = 1.0f;
+  r->params[0][0] = 0.1f;
+  r->params[0][1] = 0.5f;
+  r->params[0][2] = 0.5f;
+  r->instance[0] = 100u;
+}
+
+/* SEG-198: a take cleared and recorded again in one block starts on its own
+ * source: what comes ahead of the Post reverb it lands with, the input bit
+ * for bit, with nothing of the reverb the take before it recorded. */
+static void test_heard_retake_starts_on_its_own_source(void) {
+  printf("test_heard_retake_starts_on_its_own_source\n");
+  enum { N = 4800 };
+  le_engine* e = heard_engine(48000);
+  le_fx_recipe r[LE_MAX_LANES];
+  memset(r, 0, sizeof(r));
+  heard_post_recipe(&r[0]);
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &r[0]) ==
+        LE_OK);
+  drain(e);
+  le_record_image image = heard_image(51, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  heard_feed(e, 0, N, 64, NULL);
+  le_record_image again = heard_image(52, 1);
+  again.fx_lane_mask = 1;
+  again.lane_fx = r;
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  CHECK(le_engine_record_with_image(e, 0, &again) == LE_OK);
+  heard_feed(e, 0, N, 64, NULL);
+  const float* take = le_heard_plane(
+      &e->heard[0][0], 0, load_i32(&e->tracks[0].lanes[0].a_live));
+  CHECK(take != NULL);
+  int same = take != NULL;
+  for (int32_t i = 0; same && i < N; ++i) same = take[i] == heard_signal(i);
+  CHECK(same);
+  le_engine_destroy(e);
+}
+
+/* The tail of a take that ends as its lane's Post reverb goes ([gain] 0) or
+ * comes (1), [late] frames before the last write; -1 changes nothing. With
+ * [plugin] input 0's reverb is at Pre and a hosted plugin follows it at Post. */
+enum { HEARD_FADE_N = 24000 };
+static void heard_fading_tail(int gain, int32_t late, int plugin,
+                              float* tail) {
+  enum { N = HEARD_FADE_N, F = 480 };
+  le_fx_recipe post;
+  heard_post_recipe(&post);
+  le_fx_recipe none = {.enabled = 1};
+  le_engine* e = heard_engine(48000 * 4);
+  le_fx_recipe input = post;
+  if (plugin) {
+    input.count = 2;
+    input.pre_count = 1;
+    input.type[1] = LE_FX_EQ;
+    input.slot_enabled[1] = 1;
+    input.level[1] = 1.0f;
+    input.instance[1] = 101u;
+  }
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &input) ==
+        LE_OK);
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, 0, 1,
+                                gain ? &none : &post) == LE_OK);
+  drain(e);
+  /* A plugin that is not loaded passes its input on. */
+  if (plugin) store_i32(&e->monitors[0].a_fx_type[1], LE_FX_PLUGIN);
+  le_record_image image = heard_image(51, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  le_engine_drain_events(e);
+  /* The take goes on through the seam's overlap, F frames past its end. */
+  heard_feed(e, 0, N, 64, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  heard_feed(e, N, late > 0 ? F - late : F, 64, NULL);
+  if (late > 0) {
+    CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, 0, 2,
+                                  gain ? &post : &none) == LE_OK);
+    heard_feed(e, N + F - late, late, 64, NULL);
+  }
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  heard_silence(e, F, 64, NULL);
+  static float before[N], after[N], right[N];
+  tail_image(e, 0, N, before, right);
+  tail_settle(e, 0, 4 * N);
+  tail_image(e, 0, N, after, right);
+  for (int32_t k = 0; k < N; ++k) {
+    tail[k] = after[(F + k) % N] - before[(F + k) % N];
+  }
+  le_engine_destroy(e);
+}
+
+/* SEG-198: a take that ends on its way from one source to the other goes on
+ * fading in its tail. The Post reverb's ring-out, all of which a take of the
+ * whole chain keeps, comes in, or goes, from where the last write left it;
+ * ahead of the reverb nothing rings. */
+static void test_heard_tail_goes_on_fading(void) {
+  printf("test_heard_tail_goes_on_fading\n");
+  enum { LATE = 64, RAMP = 48 * LE_FX_ENABLE_RAMP_MS };
+  static float whole[HEARD_FADE_N], tail[HEARD_FADE_N];
+  heard_fading_tail(1, -1, 0, whole);
+  float peak = 0.0f;
+  for (int32_t k = 0; k < RAMP; ++k) peak = fmaxf(peak, fabsf(whole[k]));
+  CHECK(peak > 1e-3f);
+  for (int gain = 0; gain < 2; ++gain) {
+    heard_fading_tail(gain, LATE, 0, tail);
+    float off = 0.0f;
+    for (int32_t k = 0; k < HEARD_FADE_N; ++k) {
+      const float at = fminf(1.0f, (float)(LATE + k + 1) / RAMP);
+      off = fmaxf(off, fabsf(tail[k] - whole[k] * (gain ? 1.0f - at : at)));
+    }
+    printf("  %s: %.1e off, of %.1e\n", gain ? "comes" : "goes", off, peak);
+    /* A tail that fades out is cut where it stays under -80 dBFS. */
+    CHECK(off < (gain ? 1e-4f : 1e-6f));
+  }
+  /* A chain with a hosted plugin cannot be rendered, but its Pre run can: a
+   * take on its way there keeps the Pre reverb's ring-out. */
+  heard_fading_tail(1, LATE, 1, tail);
+  float off = 0.0f;
+  for (int32_t k = 0; k < HEARD_FADE_N; ++k) {
+    off = fmaxf(off, fabsf(tail[k] - whole[k]));
+  }
+  CHECK(off < 1e-6f);
+}
+
 static void run_heard_post_tests(void) {
   test_heard_records_the_pre_run();
   test_heard_post_rings_past_stop();
   test_heard_printed_post_records_the_whole_chain();
+  test_heard_retake_starts_on_its_own_source();
+  test_heard_tail_goes_on_fading();
 }
