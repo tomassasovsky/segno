@@ -472,25 +472,23 @@ class SessionCubit({
     }
   }
 
-  /// Reads [SessionState.unsavedChanges] again. Writes nothing, and is quiet:
-  /// the last action's result stays as it was. A rig that cannot be compared,
-  /// or not in [within], counts as changed, so work that may be unsaved is
-  /// never called saved; a late answer still corrects it.
-  Future<void> checkUnsavedChanges({required Duration within}) async {
+  /// Reads [SessionState.unsavedChanges] again. Writes nothing, holds no
+  /// setting back, and is quiet: the last action's result stays as it was. A
+  /// rig that cannot be compared, as during another action, counts as
+  /// changed, so work that may be unsaved is never called saved.
+  void checkUnsavedChanges() {
     if (_closing || isClosed) return;
-    final operation = _captureSettings.runExclusive(
-      () async => _setUnsavedChanges(await _changedSinceSaved() ?? true),
-    );
-    _track(operation);
-    try {
-      await operation.timeout(within);
-    } on Object {
-      _setUnsavedChanges(true);
+    var changed = true;
+    if (state.status != SessionStatus.working && _savedFingerprint != null) {
+      try {
+        final (:chains, :settings) = _captureSettings.peek();
+        changed =
+            _repository.fingerprint(settings: settings, chains: chains) !=
+            _savedFingerprint;
+      } on Object {
+        // Cannot be compared.
+      }
     }
-  }
-
-  void _setUnsavedChanges(bool changed) {
-    if (_closing || isClosed) return;
     emit(
       state.copyWith(
         unsavedChanges: changed,
@@ -498,6 +496,7 @@ class SessionCubit({
         error: state.error,
         errorMessage: state.errorMessage,
         failedSessionId: state.failedSessionId,
+        takenName: state.takenName,
         conversion: state.conversion,
         refusedBy: state.refusedBy,
         trackNamesNotSaved: state.trackNamesNotSaved,

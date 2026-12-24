@@ -1490,6 +1490,11 @@ void main() {
       sidecar.writeAsStringSync(kept);
       await cubit.finishTake();
       expect(performance.readManifest(dir)!.finalized, isTrue);
+      expect(
+        performance.readManifest(dir)!.disarmSnapshot,
+        isNotNull,
+        reason: 'finalized as a take this run stopped, not as a crashed one',
+      );
       await cubit.takeDelivered();
     });
 
@@ -2503,7 +2508,8 @@ void main() {
       // Pulled as the finalize ends: the take's own lease goes there.
       final sub = performance.captureStatus.listen((status) {
         if (status != PerformanceCaptureStatus.done) return;
-        Directory(dir).deleteSync(recursive: true);
+        // At once, whatever still writes there.
+        Directory(dir).renameSync('$dir-pulled');
         client.detach(1);
       });
       addTearDown(sub.cancel);

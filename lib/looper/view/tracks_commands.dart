@@ -714,6 +714,7 @@ void onPerformanceRecorderState(
     NoticeText? body,
     NoticeAction? action,
     bool detailed = false,
+    bool explains = false,
     bool delivered = false,
   }) {
     // The stage can be gone by the time a held notice shows.
@@ -727,6 +728,7 @@ void onPerformanceRecorderState(
         body: body,
         action: action,
         detailed: detailed,
+        explains: explains,
       ),
     );
     // What is said about a delivered take waits until the band's pill has
@@ -778,6 +780,8 @@ void onPerformanceRecorderState(
         PerformanceTakeFailure.notSaved => l10n.perfTakeNotSaved,
         PerformanceTakeFailure.notFinished => l10n.perfTakeNotFinished,
       },
+      // Said after the Power screen too, if that is up.
+      explains: true,
     );
     return;
   }

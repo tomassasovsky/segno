@@ -1532,6 +1532,51 @@ void main() {
       ]);
     });
 
+    test('finalizeStopped finishes a take whose finalize failed with all its '
+        'audio, past the last checkpoint too (SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      // Nothing readable says what the take holds.
+      final sidecar = File('$dir/performance.json');
+      final kept = sidecar.readAsStringSync();
+      sidecar.writeAsStringSync('{');
+      await repo.disarmAndFinalize();
+      expect(repo.readManifest(dir)?.finalized ?? false, isFalse);
+
+      // As on a USB drive: one of the two frames is in the checkpoint.
+      sidecar.writeAsStringSync(kept);
+      writeCheckpointSlot(
+        dir,
+        digest: fakeDigest,
+        volumeGeneration: 3,
+        streams: [
+          for (final (stream, file) in [
+            (0, 'master-001.wav'),
+            (1, 'input-0-001.wav'),
+          ])
+            (
+              stream: stream,
+              channels: 2,
+              parts: [
+                {
+                  'index': 1,
+                  'file': file,
+                  'frames': 1,
+                  'bytes': 92,
+                  'overs': 0,
+                },
+              ],
+            ),
+        ],
+      );
+
+      await repo.finalizeStopped(dir);
+      final manifest = repo.readManifest(dir)!;
+      expect(manifest.finalized, isTrue);
+      expect(manifest.disarmSnapshot, isNotNull);
+      expect(partSizes('$dir/master-001.wav').$2, 16);
+    });
+
     group('confirmTake (SEG-275)', () {
       final notSaved = throwsA(isA<PerformanceTakeNotSaved>());
 

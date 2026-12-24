@@ -81,11 +81,18 @@ class PowerCubit({
   /// goes on to the session, which is what failed.
   bool _recordingSaved = false;
 
+  /// A recording that was still being saved after [recordingLimit]: the next
+  /// commit waits for it again, so its end is never left unsaid.
+  PowerRecording? _unconfirmed;
+
   OperationGuard? _guard;
 
   /// When Power options last opened, or the panel last turned into another
   /// with a button that switches off in the place of one that did not.
   DateTime? _turnedAt;
+
+  /// Whether the question asks again after a failed save.
+  bool _retrying = false;
 
   /// Marks the save in progress as slow once [slowSave] has passed.
   Timer? _slowTimer;
@@ -121,6 +128,12 @@ class PowerCubit({
     }
     _turnedAt = clock.now();
     _set(PowerPhase.options);
+  }
+
+  /// The panel shows Power options, which can be a while after the [press]:
+  /// the moment it ignores its commits for starts here.
+  void optionsShown() {
+    if (state.phase == PowerPhase.options) _turnedAt = clock.now();
   }
 
   /// The update install ended. The refusal that was waiting for it turns
@@ -205,8 +218,9 @@ class PowerCubit({
     emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
   }
 
-  void _askToDiscard(PowerAction action) {
+  void _askToDiscard(PowerAction action, {bool retry = false}) {
     _turnedAt = clock.now();
+    _retrying = retry;
     emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
   }
 
@@ -232,11 +246,15 @@ class PowerCubit({
     _log.info('power: ${action.name} without saving the session');
     _session = null;
     _save = _discard;
-    unawaited(_run(action, retry: false));
+    unawaited(_run(action, retry: _retrying));
   }
 
   bool get _justTurned => switch (_turnedAt) {
-    final at? => clock.now().difference(at) < turnedHold,
+    // The console sets its clock from the network after a start: a clock set
+    // back must not leave the buttons dead.
+    final at? => switch (clock.now().difference(at)) {
+      final passed => !passed.isNegative && passed < turnedHold,
+    },
     null => false,
   };
 
@@ -244,6 +262,9 @@ class PowerCubit({
   /// its repairing mode. A commit that chose to write nothing decides again
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved. A session write already chosen is kept.
+  ///
+  /// A commit without saving asks again: the failure says that nothing was
+  /// lost, and Retry must not lose it unasked.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
   /// and the restart guard has let nothing change since.
@@ -264,7 +285,11 @@ class PowerCubit({
       return;
     }
     final action = state.action!;
-    if (_save == _nothingToSave) _decide(snapshot, save);
+    if (_save == _discard && snapshot.unsaved) {
+      _askToDiscard(action, retry: true);
+      return;
+    }
+    if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
 
@@ -283,6 +308,7 @@ class PowerCubit({
       _askRecording(action);
       return;
     }
+    _recording = _unconfirmed;
     // Read from the snapshot too: with nothing unsaved the switch is not
     // there, and there is nothing to ask about.
     if (!state.saveFirst && snapshot.unsaved) {
@@ -312,7 +338,7 @@ class PowerCubit({
   static Future<void> _nothingToSave() async {}
 
   /// The session write of a commit without saving: none. Not
-  /// [_nothingToSave], so a Retry keeps the player's answer.
+  /// [_nothingToSave], so a Retry asks again.
   static Future<void> _discard() async {}
 
   /// Whether [snapshot] refuses. A performance being recorded does, unless
@@ -325,14 +351,23 @@ class PowerCubit({
   }) {
     // The leases are read now, at the press, not cached: one can be taken
     // between two of the Storage page's reads.
+    final transferring = _storage.transferBesidesRecording;
+    // A performance about to start holds its USB drive before the recorder
+    // says anything.
+    final starting =
+        !finishes &&
+        !snapshot.recording &&
+        !snapshot.recordingEnding &&
+        !transferring &&
+        _storage.transferInFlight;
     final refusal = powerRefusal(
       PowerSnapshot(
         takeInFlight:
+            starting ||
             snapshot.takeInFlight ||
             (snapshot.recording && !asks) ||
             (snapshot.recordingEnding && !finishes),
-        transferInFlight:
-            snapshot.transferInFlight || _storage.transferBesidesRecording,
+        transferInFlight: snapshot.transferInFlight || transferring,
         updateInFlight: snapshot.updateInFlight,
       ),
     );
@@ -389,7 +424,9 @@ class PowerCubit({
       try {
         await recording.finish().timeout(recordingLimit);
         _recordingSaved = true;
+        _unconfirmed = null;
       } on Object catch (error, stack) {
+        _unconfirmed = error is TimeoutException ? recording : null;
         _log.error('power: recording failed', error: error, stack: stack);
         if (isClosed) return;
         _set(
@@ -423,6 +460,21 @@ class PowerCubit({
     if (isClosed) return;
     final session = _session;
     final savedAt = session == null ? null : clock.now();
+    // Held from here to the end: no take, session write or transfer may
+    // start once the session is on disk, however long the stems take. Not
+    // before, because the session write itself is one of the operations a
+    // restart refuses.
+    try {
+      _guard = _guards.enter(
+        GuardKind.restart,
+        const GuardScope.internal(),
+        purpose: action == PowerAction.restart ? 'restart' : 'shut down',
+      );
+    } on GuardRefused catch (error) {
+      _log.warn('power: $error');
+      _set(PowerPhase.saveFailed);
+      return;
+    }
     if (recording != null) {
       reach(PowerStep.renderStems);
       try {
@@ -438,20 +490,6 @@ class PowerCubit({
       if (isClosed) return;
     }
     reach(PowerStep.finishOnDisk);
-    // Held from here to the end: no take, session write or transfer may
-    // start once the session is on disk. Not before, because the session
-    // write itself is one of the operations a restart refuses.
-    try {
-      _guard = _guards.enter(
-        GuardKind.restart,
-        const GuardScope.internal(),
-        purpose: action == PowerAction.restart ? 'restart' : 'shut down',
-      );
-    } on GuardRefused catch (error) {
-      _log.warn('power: $error');
-      _set(PowerPhase.saveFailed);
-      return;
-    }
     // Bounded: a lease that is never released must not hold the
     // non-dismissible Saving face forever. Segno stays on instead.
     try {

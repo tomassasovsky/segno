@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -168,12 +167,6 @@ class _PowerHostState extends State<PowerHost> {
           listenWhen: (previous, current) => previous.phase != current.phase,
           listener: _onPhase,
         ),
-        BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) =>
-              cubit.state.phase == PowerPhase.options &&
-              !listEquals(previous.tracks, current.tracks),
-          listener: (_, _) => unawaited(_followSession()),
-        ),
         if (_maybeRead<UpdateCubit>(context) != null)
           // The refusal that waits for an install ends with it (SEG-182).
           BlocListener<UpdateCubit, UpdateState>(
@@ -224,6 +217,7 @@ class _PowerHostState extends State<PowerHost> {
   }
 
   void _onPhase(BuildContext context, PowerState state) {
+    _watch?.cancel();
     switch (state.phase) {
       case PowerPhase.refuse:
         unawaited(_openDialog());
@@ -234,6 +228,7 @@ class _PowerHostState extends State<PowerHost> {
           unawaited(_leaveUpdateRefusal());
         }
       case PowerPhase.options:
+        _watch = Timer.periodic(_watchEvery, (_) => _checkSession());
         unawaited(_openOptions());
       case PowerPhase.confirmRecording:
         // For the name an unnamed session is saved under.
@@ -264,16 +259,18 @@ class _PowerHostState extends State<PowerHost> {
     if (_dialogOpen) return;
     await _readSession();
     if (!mounted) return;
-    if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
-    await _openDialog();
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.phase != PowerPhase.options) return;
+    final closed = _openDialog();
+    cubit.optionsShown();
+    await closed;
   }
 
   /// Reads what Power options say of the session before they show: the
   /// catalog, which gives an unnamed session its next name and tells whether a
   /// named one is on disk, and then whether that one has changes to lose.
-  /// Neither may show wrong first and change. A reading that fails or takes
-  /// long holds nothing up: the last listing then stands, and the session
-  /// counts as changed.
+  /// Neither may show wrong first and change. A listing that fails or takes
+  /// long holds nothing up: the last one then stands.
   Future<void> _readSession() async {
     final session = context.read<SessionCubit>();
     try {
@@ -281,29 +278,29 @@ class _PowerHostState extends State<PowerHost> {
     } on Object {
       // The last listing stands.
     }
-    if (session.state.currentSessionName == null) return;
-    await session.checkUnsavedChanges(within: _readLimit);
+    _checkSession();
   }
 
   static const Duration _readLimit = Duration(seconds: 1);
 
-  bool _following = false;
-  bool _followAgain = false;
+  /// Looks for changes to lose in a named session.
+  void _checkSession() {
+    if (!mounted) return;
+    final session = context.read<SessionCubit>();
+    if (session.state.currentSessionName == null) return;
+    session.checkUnsavedChanges();
+  }
 
-  /// Reads the session again after the tracks changed under the open Power
-  /// options, so their save switch comes with the take that ended. One
-  /// reading at a time, and one more for what changed during it.
-  Future<void> _followSession() async {
-    if (_following) {
-      _followAgain = true;
-      return;
-    }
-    _following = true;
-    do {
-      _followAgain = false;
-      await _readSession();
-    } while (mounted && _dialogOpen && _followAgain);
-    _following = false;
+  /// Looks again while Power options are up, so their save switch comes with
+  /// whatever changes under them: a take that ends, a tempo from MIDI.
+  Timer? _watch;
+
+  static const Duration _watchEvery = Duration(milliseconds: 500);
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
   }
 
   Future<void> _openDialog() async {

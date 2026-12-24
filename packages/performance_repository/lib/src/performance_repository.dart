@@ -866,6 +866,7 @@ class PerformanceRepository {
     if (_captureGuard?.operation.scope.generation == null) {
       _releaseCaptureGuard();
     }
+    _stopped = (dir: dir, arm: _armSnapshot, disarm: disarmSnapshot);
     try {
       await _finalize(
         dir,
@@ -876,7 +877,8 @@ class PerformanceRepository {
     } on Object {
       // The engine has stopped: the take is no longer live, whatever the
       // finalize did. It stays unfinalized on disk for the next start's
-      // recovery, and the repository is free to record again.
+      // recovery or [finalizeStopped], and the repository is free to record
+      // again.
       _armedDir = null;
       _armSnapshot = null;
       _armedAt = null;
@@ -891,6 +893,27 @@ class PerformanceRepository {
     _armedAt = null;
     _setStatus(PerformanceCaptureStatus.done);
     return EngineResult.ok;
+  }
+
+  /// The take the engine stopped last and what it was finalized with, for
+  /// [finalizeStopped].
+  ({String dir, PerformanceArmSnapshot? arm, PerformanceDisarmSnapshot disarm})?
+  _stopped;
+
+  /// Finalizes the take in [dir] again, after a finalize that failed. One
+  /// this run stopped is finalized as it was the first time: every frame on
+  /// its drive counts, with the loops and the tempo of its end.
+  /// [recoverCapture] would trust a USB drive's files only as far as the last
+  /// checkpoint and cut the rest.
+  Future<void> finalizeStopped(String dir) async {
+    final stopped = _stopped;
+    if (stopped == null || stopped.dir != dir) return await recoverCapture(dir);
+    await _finalize(
+      dir,
+      armSnapshot: stopped.arm,
+      disarmSnapshot: stopped.disarm,
+      live: true,
+    );
   }
 
   /// The takes a sync failed on. The system reports a failed write-back once

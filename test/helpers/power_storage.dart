@@ -6,11 +6,19 @@ import 'package:storage_repository/storage_repository.dart';
 /// leases to go (at once unless a test passes its own).
 class PowerStorage extends Mock implements StorageRepository {
   /// Creates a [PowerStorage].
-  new({Future<void> Function()? settled, this.transfer = false}) {
+  new({
+    Future<void> Function()? settled,
+    this.transfer = false,
+    this.recording = false,
+  }) {
     when(this.settled).thenAnswer((_) => settled?.call() ?? Future.value());
     when(() => transferBesidesRecording).thenAnswer((_) => transfer);
+    when(() => transferInFlight).thenAnswer((_) => transfer || recording);
   }
 
   /// Whether a write or an eject holds a lease right now.
   bool transfer;
+
+  /// Whether a performance holds its USB drive right now.
+  bool recording;
 }

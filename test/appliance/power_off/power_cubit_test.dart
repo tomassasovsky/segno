@@ -1075,6 +1075,82 @@ void main() {
         });
       });
 
+      test('one still being saved at Stay on is waited for by the next '
+          'shutdown, which says when it failed; the one after goes', () {
+        fakeAsync((async) {
+          var finish = Completer<void>();
+          final cubit = asked()
+            ..saveRecording(
+              recording,
+              save: save,
+              recording: performance(finish: () => finish.future),
+            );
+          async.elapse(PowerCubit.recordingLimit);
+          cubit.dismiss();
+          log.clear();
+          finish = Completer<void>()
+            ..completeError(
+              const PerformanceTakeNotSaved('/take', writeFailed: true),
+            );
+          cubit
+            ..open(named)
+            ..shutDown(named, save: save);
+          async.flushMicrotasks();
+          expect(cubit.state.failure, PowerFailure.recordingIncomplete);
+          expect(log, ['finish']);
+
+          log.clear();
+          cubit
+            ..dismiss()
+            ..open(named)
+            ..shutDown(named, save: save);
+          async.elapse(const Duration(seconds: 1));
+          expect(log, isNot(contains('finish')));
+          expect(log.last, 'powerOff');
+          unawaited(cubit.close());
+          async.flushMicrotasks();
+        });
+      });
+
+      test('one that is only starting, its USB drive held, refuses', () async {
+        final storage = PowerStorage(recording: true);
+        final cubit = build(storage: storage)..open(named);
+        expect(cubit.state.refusal, PowerRefusal.take);
+        cubit.dismiss();
+        storage.recording = false;
+        cubit.open(named);
+        expect(cubit.state.phase, PowerPhase.options);
+        storage.recording = true;
+        cubit.shutDown(named, save: save);
+        expect(cubit.state.refusal, PowerRefusal.take);
+        await pumpEventQueue();
+        expect(log, isEmpty);
+        await cubit.close();
+      });
+
+      test('while the stems are written nothing else may start, and what was '
+          'saved stays saved', () async {
+        final stems = Completer<void>();
+        final cubit = asked()
+          ..saveRecording(
+            recording,
+            save: save,
+            recording: performance(deliver: (_) => stems.future),
+          );
+        await pumpEventQueue();
+        expect(cubit.state.step, PowerStep.renderStems);
+        for (final kind in [GuardKind.sessionApply, GuardKind.sessionWrite]) {
+          expect(
+            guards.blockers(kind, const GuardScope.internal()),
+            isNotEmpty,
+          );
+        }
+        stems.complete();
+        await pumpEventQueue();
+        expect(log.last, 'powerOff');
+        await cubit.close();
+      });
+
       test('a session that is not saved keeps Segno on; Retry goes on while '
           'the stems still render', () async {
         final cubit = asked()
@@ -1398,7 +1474,7 @@ void main() {
         );
 
         test(
-          '${action.name}: a Retry after a failed flush keeps the answer',
+          '${action.name}: Retry after a failed flush asks again, then repairs',
           () => clocked(() async {
             final cubit = build(
               flush: ({required retry}) {
@@ -1412,6 +1488,12 @@ void main() {
             expect(cubit.state.phase, PowerPhase.saveFailed);
             expect(cubit.state.session, isNull);
             cubit.retry(unsaved, save: save);
+            expect(
+              cubit.state,
+              PowerState(phase: PowerPhase.confirmDiscard, action: action),
+            );
+            now = now.add(PowerCubit.turnedHold);
+            cubit.leaveWithoutSaving(unsaved);
             await pumpEventQueue();
             expect(log, isNot(contains('save')));
             expect(log.last, reset);
@@ -1484,6 +1566,18 @@ void main() {
           }),
         );
       }
+
+      test('a clock set back does not leave the tiles dead', () async {
+        final cubit = build();
+        await clocked(() async {
+          cubit.press(named);
+          now = now.subtract(const Duration(minutes: 5));
+          cubit.shutDown(named, save: save);
+          await pumpEventQueue();
+        });
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        await cubit.close();
+      });
 
       test(
         'the second tap of two on a tile does not answer',
