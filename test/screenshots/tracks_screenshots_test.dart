@@ -25,6 +25,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
@@ -3772,6 +3773,35 @@ void main() {
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
 
+    for (final locale in const ['en', 'es']) {
+      for (final low in const [false, true]) {
+        testWidgets('a failed save, Internal nearly full: $low ($locale)', (
+          tester,
+        ) async {
+          await stage(tester, locale: Locale(locale));
+          notices.show(
+            sessionOutcomeNotice(
+              const SessionState(
+                status: SessionStatus.failure,
+                error: SessionError.saveFailed,
+              ),
+              lowInternalSpace: low,
+            )!,
+          );
+          if (low) {
+            // No time passes before the shot, so its line is still full.
+            await tester.pump();
+            await tester.pump();
+            expect(
+              find.byKey(const Key('notice_sentence_wrapped')),
+              findsNothing,
+            );
+          }
+          await shoot(tester, 'save_failed${low ? '_low_space' : ''}_$locale');
+        }, skip: !rendersScreenshots);
+      }
+    }
+
     testWidgets('the outgoing changes saved apart', (tester) async {
       await stage(tester);
       notices.show(
@@ -3798,6 +3828,30 @@ void main() {
       );
       await shoot(tester, 'warning');
     }, skip: !rendersScreenshots);
+
+    for (final (name, outputs, locale) in [
+      ('one_output', [0], null),
+      ('two_outputs', [0, 1], null),
+      ('two_outputs_unnamed', [1, 2], null),
+      ('one_output_es', [0], const Locale('es')),
+      ('two_outputs_es', [0, 1], const Locale('es')),
+      ('two_outputs_unnamed_es', [1, 2], const Locale('es')),
+      ('three_outputs_es', [0, 1, 2], const Locale('es')),
+    ]) {
+      testWidgets('a damaged signal: $name', (tester) async {
+        await stage(tester, locale: locale);
+        notices.show(
+          outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 8),
+        );
+        // No time passes before the shot, so its time line is still full.
+        await tester.pump();
+        await tester.pump();
+        // One line, with its button.
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        expect(find.text(locale == null ? 'Sound' : 'Sonido'), findsOneWidget);
+        await shoot(tester, 'output_fault_$name');
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('critical must-act: the whole bar', (tester) async {
       await stage(tester);
@@ -3866,6 +3920,38 @@ void main() {
         expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
         await shoot(tester, 'must_act_warning$tag');
       }, skip: !rendersScreenshots);
+    }
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final (name, title, open) in <(String, NoticeText, NoticeText)>[
+        ('one', (l) => l.missingInput(5), (l) => l.missingPortsOpen),
+        ('outputs', (l) => l.missingOutputs(3, 4), (l) => l.missingPortsOpen),
+        ('more', (l) => l.missingPorts(2), (l) => l.missingPortsOpen),
+        (
+          'backing',
+          (l) => l.missingOutputs(3, 4),
+          (l) => l.missingPortsOpenBacking,
+        ),
+      ]) {
+        testWidgets('ports the interface lacks: $name '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          notices.raise(
+            Notice(
+              id: 'missing_ports',
+              tone: NoticeTone.warning,
+              title: title,
+              action: NoticeAction(label: open, onPressed: () {}),
+              secondary: NoticeAction(
+                label: (l10n) => l10n.dismiss,
+                closes: true,
+                onPressed: () {},
+              ),
+            ),
+          );
+          await shoot(tester, 'missing_${name}_${locale.languageCode}');
+        }, skip: !rendersScreenshots);
+      }
     }
 
     for (final view in TrackView.values) {

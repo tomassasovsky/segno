@@ -49,7 +49,7 @@
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
-#include "le_midi_clock.h" /* le_midi_clock_reset (C1 clock-send generator) */
+#include "engine_clock_send.h" /* le_clock_send_create/_reset/_destroy */
 #include "lockfree_ring.h"
 #include "loop_clock.h"
 #include "segno_engine_api.h"
@@ -971,12 +971,9 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->launch_stopped_mask = 0;
   store_i32(&engine->a_counting_in, 0);
   store_i32(&engine->a_count_in_beats_left, 0);
-  /* MIDI clock send (C1): the RUNNING generator state resets per session,
-   * exactly like the click/count-in state above — a fresh configure must
-   * never carry a stale active-run frame count (or an unpaired Stop owed)
-   * into the next session. The SETTING (a_clock_send) persists, seeded once
-   * in le_engine_create like a_looper_mode/a_primary_track. */
-  le_midi_clock_reset(&engine->midi_clock);
+  /* Clock send (#1228 Part 6): the running clock ends here, so the outputs
+   * get their Stop; which outputs send, and how, persists. */
+  le_clock_send_reset(engine);
   /* MIDI clock sync (#1228): the source persists; its follower starts over
    * (a new sample rate or session re-acquires rather than trusting a stale
    * phase). */
@@ -1440,8 +1437,7 @@ le_engine* le_engine_create(void) {
   }
   le_ring_init(&engine->ring, engine->ring_storage, LE_RING_CAPACITY);
   le_ring_init(&engine->evt_ring, engine->evt_storage, LE_RING_CAPACITY);
-  le_ring_init(&engine->midi_clock_ring, engine->midi_clock_ring_storage,
-              LE_MIDI_CLOCK_RING_CAPACITY);
+  le_clock_send_create(engine);
   le_perf_log_ring_init(&engine->perf.log_ring, engine->perf.log_storage,
                         LE_PERF_LOG_RING_CAPACITY);
   le_perf_log_ring_init(&engine->perf.log_ctrl_ring,
@@ -1516,10 +1512,6 @@ le_engine* le_engine_create(void) {
    * thread's le_primary_reconcile keeps that invariant afterwards). -1 is
    * NOT the allocation's zero-fill, so this store is load-bearing. */
   store_i32(&engine->a_primary_track, -1);
-  /* MIDI clock send SETTING (Phase C, D15): same seeded-once persistence as
-   * the looper mode / primary track above. Off (0), kept explicit for the
-   * same legibility reason as a_looper_mode's redundant store. */
-  store_i32(&engine->a_clock_send, 0);
   /* MIDI clock sync (#1228): Internal, the follower idle. */
   engine->clock_source = -1;
   store_i32(&engine->a_clock_source, -1);
@@ -1588,6 +1580,8 @@ void le_engine_destroy(le_engine* engine) {
   for (int p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
     le_midi_port_unbind(&engine->midi_ports[p]);
   }
+  /* Nor may the scheduler write an output after this (#1228 Part 6). */
+  le_clock_send_destroy(engine);
   /* Release the device + context through the backend that opened it. NULL until
    * the first successful start; close() is idempotent, so a create→destroy with
    * no start (and a stop→destroy) are both safe. */

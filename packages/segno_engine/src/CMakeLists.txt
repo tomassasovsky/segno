@@ -49,6 +49,7 @@ add_library(segno_engine SHARED
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
+  core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
   # The vendored aubio subset (third_party/aubio, GPL-3.0-or-later) as one
   # TU behind le_aubio.h (#1936). Listed explicitly in ENGINE_SRC
@@ -115,14 +116,13 @@ add_library(segno_engine SHARED
   midi/midi.c
   midi/midi_backend_linux.c
   midi/midi_backend_apple.c
-  # le_midi_clock.c (C1, D15) is pure-value tempo/PPQN math, like
-  # core/tempo_grid.c above — it lives in midi/ (per the plan's file
-  # placement) but is a portable ENGINE dependency (engine_process.c calls
-  # le_midi_clock_advance every block), not an OS MIDI backend.
-  midi/le_midi_clock.c
+  # le_clock_send.c (#1228) says when each MIDI output is due its clock: pure
+  # values, and an engine dependency (core/engine_clock_send.c), not an OS
+  # MIDI backend.
+  midi/le_clock_send.c
   # le_clock_follow.c (#1228) is the pure-value MIDI clock follower the
   # audio thread drives from the source port's pulses; an engine dependency
-  # like le_midi_clock.c, not an OS MIDI backend.
+  # like le_clock_send.c.
   midi/le_clock_follow.c
   # ---- miniaudio/: the vendored backend ----
   miniaudio/miniaudio_impl.c
