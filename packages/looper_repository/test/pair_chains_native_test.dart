@@ -92,12 +92,21 @@ void main() {
     heard(input: 0.2);
     expect(repo.record(), EngineResult.ok);
     await settle();
-    // The loop is one block long. Its first passes finish the take (the
-    // fade at its seam is worked out off the callback), then it repeats.
-    for (var i = 0; i < 3; i++) {
-      heard();
+    // The loop is one block long. Its effects run live, the same every pass,
+    // until the background render of them is in: that starts a pass
+    // differently, so wait for the change.
+    played();
+    final live = played();
+    expect(played(), live);
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    var rendered = false;
+    while (!rendered && DateTime.now().isBefore(deadline)) {
       await settle();
+      rendered = played().indexed.any((each) => each.$2 != live[each.$1]);
     }
+    expect(rendered, isTrue);
+    // The rest of the change to the render.
+    played();
     final take = played();
     expect(played(), take);
     expect(take.any((sample) => sample.abs() > 0.01), isTrue);
