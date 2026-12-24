@@ -986,8 +986,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->clock_launch = 0;
   engine->clock_wait = 0;
   engine->clock_resume = 0u;
-  engine->clock_ending = 0;
-  engine->clock_cut = 0u;
+  engine->take_whole = 0;
   engine->clock_hold_lead = 0.0;
   engine->clock_hold_k = -1;
   engine->clock_takes = 0u;

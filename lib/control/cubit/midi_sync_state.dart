@@ -27,9 +27,6 @@ enum MidiSyncNoticeKind {
 
 /// What a lost clock did, the most important first.
 enum ClockLossEffect {
-  /// It ended a take that no loop length could hold whole.
-  takeCut,
-
   /// It ended a take or an overdub, which is kept.
   takeEnded,
 

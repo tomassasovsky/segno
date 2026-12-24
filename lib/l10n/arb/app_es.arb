@@ -3160,7 +3160,6 @@
     "midiSyncRelayHelp": "El clock de {device} se pasa a cada equipo con Clock activado, tal como llega. Los desfases solo se aplican cuando Segno marca el tempo.",
     "midiSyncOutputSource": "Marca el tempo, así que no se le envía nada",
     "midiClockLostTitle": "Se perdió el clock MIDI",
-    "midiClockLostCut": "Se cortó el final de la grabación",
     "midiClockLostEnded": "La grabación terminó y se conservó",
     "midiClockLostCancelled": "La grabación no empezó",
     "midiClockLostNotPlayed": "Los loops no empezaron",

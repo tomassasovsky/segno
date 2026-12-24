@@ -747,17 +747,18 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
  * instead of merging into the base. rec/dub mode continues any second-press
  * finalize into overdub, so any capture qualifies when it is on. With rec/dub
  * off, only a non-defining capture (master already exists) with a fixed loop
- * multiple auto-finalizes into overdub; a defining capture, or one with an auto
+ * multiple, of a primary recorded again, or in Sync or Band over a loop too
+ * long for four of it to fit, auto-finalizes into overdub; a defining capture, or one with an auto
  * multiple, finalizes to playback and is skipped so it never strands a pre-armed
  * slot (cap-sized, since the length is unknown until finalize).
  *
- * Known, deliberate exclusion: an auto-multiple capture that records all the
- * way to the buffer cap rolls into overdub (advance_transport_frame's
- * record_pos >= max_loop_frames auto-finalize) with no pre-armed slot, so that
+ * Known, deliberate exclusion: any other auto-multiple capture that records
+ * four loops, or to the buffer cap, rolls into overdub
+ * (advance_transport_frame's auto-finalize) with no pre-armed slot, so that
  * first wrap merges into the base — the pre-fix behaviour. Covering it would
  * mean pre-arming every auto-multiple capture, stranding a cap-sized slot on
- * the common record-to-playback flow, to benefit only a capture held for the
- * entire cap (30 s+) without a press.
+ * the common record-to-playback flow, to benefit only a capture held that long
+ * without a press.
  *
  * `has_master` comes from the CALLER, never re-read from a_master_len here: a
  * caller that just pushed the internal grid-redefine CLEAR (le_engine_record's
@@ -768,7 +769,13 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
                                   int has_master) {
   if (engine->rec_dub) return 1;
   if (!has_master) return 0;
-  return le_effective_multiple(engine) > 0;
+  if (le_effective_multiple(engine) > 0) return 1;
+  const int32_t mode = load_i32(&engine->a_looper_mode);
+  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
+  const int32_t base = load_i32(&engine->a_master_len);
+  return le_is_reestablishing_primary(engine, channel) ||
+         (base > 0 &&
+          le_sync_multiple_at_most(4, engine->max_loop_frames, base) < 4);
 }
 
 /* Pushes onto the redo stack, refusing rather than running off the end.
