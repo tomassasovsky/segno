@@ -568,7 +568,7 @@ void main() {
         ctrl1: ExternalJackSetup(
           type: ExternalJackType.expression,
           expression: ExternalExpressionSetup(
-            mappings: [ExpressionMapping(target: gone, heel: 0.2, toe: 0.95)],
+            mappings: [ExpressionMapping(target: gone, heel: 0.92, toe: 1)],
           ),
         ),
       );
@@ -589,7 +589,7 @@ void main() {
       final kept = saved(PedalCtrlJack.ctrl1).expression.mappings.single;
       expect(
         (kept.target, kept.heel, kept.toe),
-        (fader, 0.2, fader.mappingTop),
+        (fader, 0.92 * fader.mappingTop, fader.mappingTop),
       );
       h.end();
     });

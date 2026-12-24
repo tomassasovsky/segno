@@ -100,7 +100,7 @@ void main() {
       repaired.controls.single,
       MidiParameterControl(
         key: volume.canonicalString(),
-        low: 0.2,
+        low: 0.2 * volume.mappingTop,
         high: volume.mappingTop,
       ),
     );

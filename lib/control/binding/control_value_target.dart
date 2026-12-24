@@ -84,10 +84,14 @@ sealed class ControlValueTarget extends Equatable {
   /// before unity became the default.
   double decodeEndpoint(double stored) => stored == 1 ? mappingTop : stored;
 
-  /// An endpoint set for another target, as this one keeps it: never over
-  /// [mappingTop], so an effect's full travel does not become a boost on a
-  /// level fader.
-  double keepEndpoint(double value) => math.min(value, mappingTop);
+  /// The two ends of a range set for another target, as this one keeps them.
+  /// A range that reaches over [mappingTop] is scaled to end within it, so an
+  /// effect's full travel does not become a boost on a level fader and the
+  /// two ends stay apart; any other stays as it was.
+  (double, double) keepRange(double from, double to) =>
+      math.max(from, to) > mappingTop
+      ? (from * mappingTop, to * mappingTop)
+      : (from, to);
 
   /// Parses a [canonicalString] back to a target, or `null` when [encoded] is
   /// not a decodable one.

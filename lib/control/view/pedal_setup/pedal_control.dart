@@ -99,17 +99,21 @@ sealed class PedalControl {
         mappings: [
           for (final m in jack.expression.mappings)
             if (m.target == old)
-              ExpressionMapping(
-                target: target as ControlValueTarget,
-                heel: target.keepEndpoint(m.heel),
-                toe: target.keepEndpoint(m.toe),
-              )
+              _sweptOn(target as ControlValueTarget, m)
             else
               m,
         ],
       ),
     ),
   };
+
+  static ExpressionMapping _sweptOn(
+    ControlValueTarget target,
+    ExpressionMapping mapping,
+  ) {
+    final (heel, toe) = target.keepRange(mapping.heel, mapping.toe);
+    return ExpressionMapping(target: target, heel: heel, toe: toe);
+  }
 
   static ExternalJackSetup _withControls(
     ExternalJackSetup jack,

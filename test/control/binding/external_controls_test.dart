@@ -93,7 +93,7 @@ void main() {
       parameters: [ExternalParameter(target: effect, active: 1, inactive: 0.1)],
     ).repointParameter(effect, fader);
     expect(repaired.parameters.single.active, fader.mappingTop);
-    expect(repaired.parameters.single.inactive, 0.1);
+    expect(repaired.parameters.single.inactive, 0.1 * fader.mappingTop);
   });
 
   test('duplicate identities reject in constructor and explicit JSON', () {
