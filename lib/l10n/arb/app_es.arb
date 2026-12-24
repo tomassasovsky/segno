@@ -2682,6 +2682,7 @@
     "setupLoopModeBand": "Ritmo bajo secciones que cambian",
     "setupLoopModeFree": "Cada pista va por su cuenta",
     "setupLoopTempoHelp": "La define el primer loop hasta que la cambies.",
+    "setupLoopSignatureLocked": "Borrá todas las pistas para cambiar el compás.",
     "setupLoopSignature": "Compás {signature}",
     "setupLoopClickTitle": "Escuchar el clic",
     "setupLoopClickFirst": "Primer loop",

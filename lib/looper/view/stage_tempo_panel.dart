@@ -132,6 +132,7 @@ class StageTempoPanel extends StatelessWidget {
 typedef _TempoFacts = ({
   double bpm,
   bool locked,
+  bool firstStays,
   bool clockOwns,
   TempoFollowState follow,
 });
@@ -196,7 +197,7 @@ class _TempoControlsState extends State<_TempoControls> {
   void _step(double delta) {
     _setRefused(null);
     final looper = context.read<LooperBloc>().state;
-    if (tempoLocked(looper)) return;
+    if (tempoLocked(looper) || firstTempoStays(looper)) return;
     final live = _liveTempo(looper);
     final pending = _pending;
     final base =
@@ -255,11 +256,13 @@ class _TempoControlsState extends State<_TempoControls> {
       return (
         bpm: _liveTempo(state),
         locked: tempoLocked(state),
+        firstStays: firstTempoStays(state),
         clockOwns: state.transport.tempoSource == TempoSource.external,
-        follow: state.tempoFollow,
+        follow: tempoHold(state),
       );
     });
     final live = !tempo.locked;
+    final steps = live && !tempo.firstStays;
     final bpm = tempo.bpm;
     final (min, max) = kTempoRange;
     // Why the tempo can't move, or what moving it does, in place of the
@@ -268,15 +271,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final note = refused != null
         ? tempoClearRefusalReason(refused)?.call(l10n) ??
               l10n.loopTempoClearRefused
-        : tempo.clockOwns
-        ? l10n.readoutPanelClock
-        : switch (tempo.follow) {
-            TempoFollowState.free => null,
-            TempoFollowState.retimes => l10n.readoutPanelRetimes,
-            TempoFollowState.noGrid => l10n.readoutPanelNoGrid,
-            TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
-            TempoFollowState.busy => l10n.readoutPanelBusy,
-          };
+        : tempoLockLine(l10n, clockOwns: tempo.clockOwns, follow: tempo.follow);
     final warns =
         refused != null ||
         (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
@@ -292,7 +287,7 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_minus'),
               label: '−',
               semanticLabel: l10n.stageTempoSlower,
-              onStep: live && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
+              onStep: steps && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
             ),
             Expanded(
               child: StagePanelTap(
@@ -371,7 +366,7 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_plus'),
               label: '+',
               semanticLabel: l10n.stageTempoFaster,
-              onStep: live && bpm < max ? () => _step(1) : null,
+              onStep: steps && bpm < max ? () => _step(1) : null,
             ),
           ],
         ),
