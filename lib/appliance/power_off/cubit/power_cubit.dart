@@ -23,8 +23,9 @@ part 'power_state.dart';
 /// flush settings, save the session, hold [GuardKind.restart], wait for
 /// storage leases, ask the installer again, then reboot or halt. The save
 /// reports each of those stages as [PowerState.step], so the Saving face can
-/// tick them off. A failed save keeps Segno on (Stay on / Retry); there is no
-/// way to halt without saving. An unnamed session with nothing to lose
+/// tick them off. A failed save keeps Segno on (Stay on / Retry), as does a
+/// reset that fails after it ([PowerPhase.resetFailed]); there is no way to
+/// halt without saving. An unnamed session with nothing to lose
 /// ([PowerSnapshot.sessionHasContent] false) skips only the session write:
 /// there is nothing to name and nothing to write.
 ///
@@ -47,6 +48,7 @@ class PowerCubit({
   required final LogSink _log,
   required final GuardRegistry _guards,
   required final void Function() _pedalGoodbye,
+  required final void Function() _pedalResume,
   required final Future<void> Function() _powerOff,
   required final Future<void> Function() _reboot,
   required final Future<bool> Function() _updateInstalling,
@@ -89,6 +91,7 @@ class PowerCubit({
   /// save is under way.
   void dismiss() {
     if (!state.isDismissible) return;
+    _releaseReset();
     _save = null;
     _session = null;
     _repairOnSaveAs = false;
@@ -129,7 +132,15 @@ class PowerCubit({
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved: Save As when unnamed, [save] when named. A session write
   /// already chosen (named, or the Save As name) is kept.
+  ///
+  /// After a failed reset, only the reset runs again: the session is on disk
+  /// and the restart guard has let nothing change since.
   void retry(PowerSnapshot snapshot, {required Future<void> Function() save}) {
+    if (state.phase == PowerPhase.resetFailed) {
+      if (_refused(snapshot)) return;
+      unawaited(_retryReset());
+      return;
+    }
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (_refused(snapshot)) return;
     final action = state.action!;
@@ -196,6 +207,7 @@ class PowerCubit({
       ),
     );
     if (refusal == null) return false;
+    _releaseReset();
     _save = null;
     _session = null;
     emit(PowerState(phase: PowerPhase.refuse, refusal: refusal));
@@ -277,6 +289,31 @@ class PowerCubit({
       return;
     }
     if (isClosed) return;
+    await _reset(action, session: session, savedAt: savedAt);
+  }
+
+  /// Runs a failed reset again, asking the installer first as the save did:
+  /// an install may have started since. Stay on, or a second Retry that got
+  /// there first, ends it.
+  Future<void> _retryReset() async {
+    final busy = await _installerBusy();
+    if (isClosed || state.phase != PowerPhase.resetFailed) return;
+    if (busy) {
+      _log.warn('power: the installer reports an update in progress');
+      _refuseForUpdate();
+      return;
+    }
+    await _reset(state.action!, session: state.session, savedAt: state.savedAt);
+  }
+
+  /// Shows the goodbye face, then restarts or halts. A reset the system
+  /// accepted returns, or never returns at all; one that fails leaves the
+  /// face for Stay on / Retry.
+  Future<void> _reset(
+    PowerAction action, {
+    required String? session,
+    required DateTime? savedAt,
+  }) async {
     _slowTimer?.cancel();
     _pedalGoodbye();
     emit(
@@ -295,14 +332,20 @@ class PowerCubit({
       await (action == PowerAction.restart ? _reboot() : _powerOff());
     } on UpdateInstallingException catch (error) {
       // An install started during the goodbye hold. Nothing was reset, so
-      // the face must not stay on Restarting or Safe to switch off. The
-      // pedal keeps its goodbye mark until the next restart.
+      // the face must not stay on Restarting or Safe to switch off.
       _log.warn('power: $error');
       _refuseForUpdate();
     } on Object catch (error, stack) {
-      // The reset did not happen: freeze on the face, do not retry. A reset
-      // the system accepted returns, or never returns at all.
       _log.error('power: helper failed', error: error, stack: stack);
+      if (isClosed) return;
+      emit(
+        PowerState(
+          phase: PowerPhase.resetFailed,
+          action: action,
+          session: session,
+          savedAt: savedAt,
+        ),
+      );
     }
   }
 
@@ -318,12 +361,22 @@ class PowerCubit({
     }
   }
 
+  /// Gives up on the reset, as Segno stays on: the restart guard goes, and a
+  /// pedal darkened for the goodbye face lights again.
+  void _releaseReset() {
+    _guard?.release();
+    _guard = null;
+    if (state.phase == PowerPhase.goodbye ||
+        state.phase == PowerPhase.resetFailed) {
+      _pedalResume();
+    }
+  }
+
   /// Leaves a committed restart or shutdown for the update refusal: the
   /// session is saved, the restart guard goes, and Segno stays on.
   void _refuseForUpdate() {
     _slowTimer?.cancel();
-    _guard?.release();
-    _guard = null;
+    _releaseReset();
     _save = null;
     _session = null;
     if (isClosed) return;

@@ -1816,16 +1816,6 @@
     "@storageUnknown": {
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
-    "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Delete them",
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
@@ -1978,6 +1968,14 @@
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
     },
+    "powerRestartFailedBody": "Segno could not restart.",
+    "@powerRestartFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but the restart itself failed."
+    },
+    "powerShutDownFailedBody": "Segno could not switch off.",
+    "@powerShutDownFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
+    },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
         "description": "Closes the save-failed card; the audio and the loops stay."
@@ -2095,9 +2093,9 @@
     },
     "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
-        "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
+        "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
@@ -2379,6 +2377,10 @@
     "stageNoBars": "—",
     "@stageNoBars": {
         "description": "Bars figure of a track with no counted bars."
+    },
+    "stageReverseMarker": "REV",
+    "@stageReverseMarker": {
+        "description": "The mark on a track that plays in reverse."
     },
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Track effects active",
@@ -5181,7 +5183,7 @@
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
     "@powerRetry": {
-        "description": "Retries a failed save before a restart or shutdown; also the click settings recovery action."
+        "description": "Retries a failed save, restart or shutdown; also the click settings recovery action."
     },
     "displayBrightnessSaveFailed": "Couldn't save",
     "@displayBrightnessSaveFailed": {
@@ -6522,6 +6524,15 @@
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },
+    "libraryRestoring": "Restoring {name}…",
+    "@libraryRestoring": {
+        "description": "In place of Restore to Library while the copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryRestoreFailed": "Could not restore. Nothing was added.",
     "@libraryRestoreFailed": {
         "description": "Restore to Library failed."
@@ -6734,6 +6745,10 @@
     "storagePurposeUpdate": "reading an update",
     "@storagePurposeUpdate": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): an update package is being copied off it (#1270 Part 8)."
+    },
+    "storagePurposeRestore": "restoring a backup",
+    "@storagePurposeRestore": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
     },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {
@@ -8089,9 +8104,9 @@
             }
         }
     },
-    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "stageFootModeChipBack": "{mode}. Tap to exit.",
     "@stageFootModeChipBack": {
-        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "description": "Accessible name of the band's foot-mode chip, which leaves the mode when tapped.",
         "placeholders": {
             "mode": {
                 "type": "String"
@@ -10228,7 +10243,7 @@
     "@setupStorageFreeUp": {
         "description": "The Storage page's housekeeping block."
     },
-    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "setupStorageCaptures": "Captures are performance recordings and backing tracks. They take {size} in all.",
     "@setupStorageCaptures": {
         "description": "What captures are, and their size, already worded (\"6.2 GB\").",
         "placeholders": {
@@ -10237,20 +10252,11 @@
             }
         }
     },
-    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "setupStorageCapturesPlain": "Captures are performance recordings and backing tracks.",
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageDeleteCaptures": "Delete captures over {days} days",
-    "@setupStorageDeleteCaptures": {
-        "description": "The housekeeping button.",
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },
@@ -10721,7 +10727,7 @@
             }
         }
     },
-    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Tracks.",
+    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Record or Mute, whichever you were in last.",
     "@setupPedalsModeHelp": {
         "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
     },

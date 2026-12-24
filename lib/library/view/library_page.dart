@@ -45,6 +45,8 @@ class LibraryPage extends StatelessWidget {
       BlocProvider(
         create: (context) {
           final session = context.read<SessionCubit>();
+          // The app's, which outlives the page as the copy does.
+          final notices = context.read<NoticesCubit?>();
           unawaited(session.refreshSessions());
           final cubit = LibraryCubit(
             log: AppLog.sink,
@@ -52,6 +54,20 @@ class LibraryPage extends StatelessWidget {
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),
             guards: context.read<GuardRegistry>(),
+            onRestoreEndedAway: ({required restored}) {
+              if (restored) {
+                if (!session.isClosed) unawaited(session.refreshSessions());
+                return;
+              }
+              if (notices == null || notices.isClosed) return;
+              notices.show(
+                Notice(
+                  id: AppNoticeId.restoreFailed,
+                  tone: NoticeTone.warning,
+                  title: (l10n) => l10n.libraryRestoreFailed,
+                ),
+              );
+            },
           );
           if (session.state.currentSessionId case final current?) {
             unawaited(cubit.select(current));
