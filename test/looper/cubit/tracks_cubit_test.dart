@@ -84,6 +84,25 @@ void main() {
           expect(await settings.loadTrackNames(), {0: 'BASS', 3: 'KEYS'}),
     );
 
+    group('when a name cannot be saved', () {
+      late _RefusingStore store;
+
+      setUp(() {
+        store = _RefusingStore();
+        settings = SettingsRepository(store: store);
+      });
+
+      blocTest<TracksCubit, TracksState>(
+        'rename keeps the name and reports the error',
+        build: () => TracksCubit(settings: settings),
+        act: (cubit) => cubit.rename(1, 'Guitar'),
+        expect: () => [
+          isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
+        ],
+        errors: () => [isA<StateError>()],
+      );
+    });
+
     blocTest<TracksCubit, TracksState>(
       "with no names of its own yet, load takes the console's (SEG-252)",
       setUp: () => store.setString('track_name.2', 'GUITAR'),
@@ -192,6 +211,13 @@ void main() {
       );
     });
   });
+}
+
+class _RefusingStore extends FakeKeyValueStore {
+  @override
+  Future<void> setString(String key, String value) async {
+    throw StateError('disk full');
+  }
 }
 
 class _FailingSettings extends Mock implements SettingsRepository;

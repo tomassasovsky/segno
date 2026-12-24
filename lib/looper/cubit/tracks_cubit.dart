@@ -85,7 +85,8 @@ class TracksCubit({
   /// Renames track [channel] and persists the new [name]. While the stored
   /// names cannot be read, the new one is only shown: it is written with them
   /// once they can. A rename held back while another session's names came in
-  /// is dropped: it was for a track of the session that left.
+  /// is dropped: it was for a track of the session that left. A failed save
+  /// keeps the name for this run.
   Future<void> rename(int channel, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
@@ -100,11 +101,14 @@ class TracksCubit({
         console: state.console,
       ),
     );
-    if (_known) {
-      await _settings.saveTrackNames(state.given);
-    } else {
+    if (!_known) {
       _early[channel] = trimmed;
-      await load();
+      return await load();
+    }
+    try {
+      await _settings.saveTrackNames(state.given);
+    } on Object catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
     }
   }
 

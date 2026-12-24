@@ -27,6 +27,10 @@ class _Window with LinkStreams implements MainScreenLink {
   final readouts = <PerformanceReadout>[];
 
   bool isOpen = false;
+  final highContrasts = <bool>[];
+
+  @override
+  void setHighContrast({required bool on}) => highContrasts.add(on);
 
   @override
   Future<bool> ping() async => false;
@@ -72,14 +76,16 @@ class _Window with LinkStreams implements MainScreenLink {
   }
 }
 
-WaveformDisplayContext _context(int cursor) => WaveformDisplayContext(
-  cursor: cursor,
-  name: 'Track ${cursor + 1}',
-  defaultName: true,
-  mode: 'record',
-  bank: 0,
-  goodbye: ReadoutGoodbye.none,
-);
+WaveformDisplayContext _context(int cursor, {bool highContrast = false}) =>
+    WaveformDisplayContext(
+      highContrast: highContrast,
+      cursor: cursor,
+      name: 'Track ${cursor + 1}',
+      defaultName: true,
+      mode: 'record',
+      bank: 0,
+      goodbye: ReadoutGoodbye.none,
+    );
 
 void main() {
   late _Looper repository;
@@ -109,6 +115,22 @@ void main() {
         window: ReadoutRepository(link: window),
         context: context ?? _context(0),
       );
+
+  test('High contrast is sent at the start and as it changes, with the '
+      'readout off', () {
+    fakeAsync((clock) {
+      final display = build(context: _context(0, highContrast: true))
+        ..start(enabled: false);
+      clock.flushMicrotasks();
+      display
+        ..updateContext(_context(1, highContrast: true))
+        ..updateContext(_context(1));
+      expect(window.highContrasts, [true, false]);
+      expect(window.readouts, isEmpty);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
 
   for (final dispose in [false, true]) {
     test('${dispose ? 'close' : 'disable'} during opening sends no frames', () {

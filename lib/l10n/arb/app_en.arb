@@ -13,6 +13,19 @@
         }
     },
     "updateBannerUpdateAction": "Update…",
+    "updateReadyTitle": "Segno {version} is ready to install",
+    "@updateReadyTitle": {
+        "description": "The message when a downloaded update waits for Install and restart and Updates is not open.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "updateReadyOpen": "Open Updates",
+    "@updateReadyOpen": {
+        "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -194,6 +207,15 @@
     "sessionErrorModeMismatch": "Couldn't load the session — its track lengths don't fit its looper mode. The session was left unchanged.",
     "sessionBootRecoveryTitle": "Session settings need recovery",
     "sessionBootRecoveryBody": "The loaded session is stopped",
+    "sessionLayersUnreadable": "Some layers of {name} could not be read.",
+    "@sessionLayersUnreadable": {
+        "description": "Why a session with damaged overdub layers did not open.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionErrorGeneric": "Session action failed: {details}",
     "@sessionErrorGeneric": {
         "placeholders": {
@@ -1819,16 +1841,6 @@
     "@storageUnknown": {
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
-    "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Delete them",
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
@@ -1981,6 +1993,14 @@
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
     },
+    "powerRestartFailedBody": "Segno could not restart.",
+    "@powerRestartFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but the restart itself failed."
+    },
+    "powerShutDownFailedBody": "Segno could not switch off.",
+    "@powerShutDownFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
+    },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
         "description": "Closes the save-failed card; the audio and the loops stay."
@@ -2098,9 +2118,9 @@
     },
     "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
-        "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
+        "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
@@ -2379,6 +2399,10 @@
     "@stageNoBars": {
         "description": "Bars figure of a track with no counted bars."
     },
+    "stageReverseMarker": "REV",
+    "@stageReverseMarker": {
+        "description": "The mark on a track that plays in reverse."
+    },
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Track effects active",
     "a11yStageFxBypassed": "Track effects bypassed",
@@ -2488,6 +2512,12 @@
     "recoveryModeTitle": "Loop does not fit this mode",
     "recoveryModeUndoBody": "Choose Free in Loop settings, then Undo again",
     "recoveryModeRedoBody": "Choose Free in Loop settings, then Redo again",
+    "recoveryBounceTitle": "Tracks changed since the Bounce",
+    "recoveryBounceUndoBody": "First undo the newer change on its tracks",
+    "recoveryBounceRedoBody": "Undo the newer change on its tracks, then Redo",
+    "recoveryBounceFailedUndoTitle": "Could not undo the Bounce",
+    "recoveryBounceFailedRedoTitle": "Could not redo the Bounce",
+    "recoveryBounceFailedBody": "Nothing changed. Try again.",
     "recoveryWaitTitle": "Recovery is not ready yet",
     "recoveryWaitBody": "Let the current change finish, then try again",
     "loopSettingsBack": "Back",
@@ -3314,6 +3344,10 @@
             }
         },
         "description": "A source whose instrument was removed while a track still routes it; the name is the removed instrument's."
+    },
+    "bindingMissingEffect": "Missing effect",
+    "@bindingMissingEffect": {
+        "description": "Where a control binding points when its chain no longer has the effect it named. It works again if the effect comes back, as when the session that has it is opened."
     },
     "bindingRemovedInstrument": "Removed instrument",
     "@bindingRemovedInstrument": {
@@ -4710,6 +4744,23 @@
     "@expressionUnavailable": {
         "description": "Shown in place of a value when the control a mapping names is gone from the rig."
     },
+    "bindingEffectRemoved": "Its effect was removed",
+    "@bindingEffectRemoved": {
+        "description": "Under where a MIDI or pedal assignment's effect was, when that effect was taken out of its chain."
+    },
+    "bindingEffectRemovedFrom": "{place}: its effect was removed",
+    "@bindingEffectRemovedFrom": {
+        "description": "The same, on a MIDI mapping that still drives other things: says which track or input lost its effect.",
+        "placeholders": {
+            "place": {
+                "type": "String"
+            }
+        }
+    },
+    "bindingChooseAnother": "Choose another",
+    "@bindingChooseAnother": {
+        "description": "Button that picks something else for a MIDI or pedal assignment whose effect was removed."
+    },
     "expressionUnavailableNote": "This control is no longer available.",
     "@expressionUnavailableNote": {
         "description": "Shown in place of the range heading when the selected control is gone."
@@ -5174,7 +5225,7 @@
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
     "@powerRetry": {
-        "description": "Retries a failed save before a restart or shutdown; also the click settings recovery action."
+        "description": "Retries a failed save, restart or shutdown; also the click settings recovery action."
     },
     "displayBrightnessSaveFailed": "Couldn't save",
     "@displayBrightnessSaveFailed": {
@@ -5995,7 +6046,7 @@
     },
     "updatesPanelDownloading": "Downloading",
     "@updatesPanelDownloading": {
-        "description": "Updates page status panel title while the update downloads and installs."
+        "description": "Updates page status panel title while the update downloads."
     },
     "updatesPanelReady": "Ready to install",
     "@updatesPanelReady": {
@@ -6005,9 +6056,13 @@
     "@updatesPanelPaused": {
         "description": "Updates page status panel title when an install was cut off."
     },
-    "updatesPanelInstalling": "Installing",
-    "@updatesPanelInstalling": {
-        "description": "Updates page status panel title while the system installer is still writing an update that was started before the app last restarted."
+    "updatesPanelPreparing": "Preparing the update",
+    "@updatesPanelPreparing": {
+        "description": "Updates page status panel title once the download is done and the update is written to the console, also when it was started before the app last restarted."
+    },
+    "updatesPagePreparing": "This part cannot be cancelled. Keep the console switched on.",
+    "@updatesPagePreparing": {
+        "description": "Updates page status sentence while the downloaded update is written to the console."
     },
     "updatesPageRaucInstalling": "The update is still installing and cannot be stopped. Restart and Shut down wait until it finishes.",
     "@updatesPageRaucInstalling": {
@@ -6070,6 +6125,15 @@
     "updatesPageInstallRestart": "Install and restart",
     "@updatesPageInstallRestart": {
         "description": "Updates page button that restarts into the staged build through the power flow."
+    },
+    "updatesRestartCountdown": "Restarting in {seconds} s",
+    "@updatesRestartCountdown": {
+        "description": "Updates page title after a download: the console installs the update and restarts by itself when the seconds run out, unless Cancel is pressed.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
     },
     "updatesPageRestart": "Restart",
     "@updatesPageRestart": {
@@ -6238,6 +6302,19 @@
             }
         }
     },
+    "libraryAudioRenderingStems": "Rendering stems for the DAW project",
+    "@libraryAudioRenderingStems": {
+        "description": "Over the progress bar while Make DAW project renders a recording's stems."
+    },
+    "libraryAudioOtherRendering": "Rendering stems for {name}. You can copy this one when it finishes.",
+    "@libraryAudioOtherRendering": {
+        "description": "Beside another item's dimmed Copy to USB while a recording's stems render.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryAudioOtherCopying": "Copying {name}. You can copy this one when it finishes.",
     "@libraryAudioOtherCopying": {
         "description": "Beside another item's dimmed Copy to USB while a copy runs.",
@@ -6250,6 +6327,10 @@
     "libraryAudioEmpty": "Nothing here yet.",
     "@libraryAudioEmpty": {
         "description": "An empty list in Library > Audio."
+    },
+    "libraryAudioLoadFailed": "Could not read your recordings.",
+    "@libraryAudioLoadFailed": {
+        "description": "Library > Audio when its lists could not be read, over Try again."
     },
     "libraryAudioNoMatches": "No audio matches.",
     "@libraryAudioNoMatches": {
@@ -6459,6 +6540,15 @@
     "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
+    },
+    "libraryRestoring": "Restoring {name}…",
+    "@libraryRestoring": {
+        "description": "In place of Restore to Library while the copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     },
     "libraryRestoreFailed": "Could not restore. Nothing was added.",
     "@libraryRestoreFailed": {
@@ -6673,6 +6763,10 @@
     "@storagePurposeUpdate": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): an update package is being copied off it (#1270 Part 8)."
     },
+    "storagePurposeRestore": "restoring a backup",
+    "@storagePurposeRestore": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
+    },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {
         "description": "Power dialog title while a copy, export, backup or USB eject is in progress. The only action is Keep playing."
@@ -6685,9 +6779,21 @@
     "@powerUpdateTitle": {
         "description": "Power dialog title while an update downloads or installs, online or from a USB drive (#1494). The only action is Keep playing."
     },
-    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes. To check, press the power button again later: when Power options open, it has finished. If it succeeded, the Updates page in Settings says Ready to install.",
+    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes.",
     "@powerUpdateBody": {
-        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page, which shows neither a USB install's progress nor its failure once the player has left the page. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
+        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). The sheet turns into Power options by itself when the install ends."
+    },
+    "powerUpdateProgress": "Installing Segno {version} · {percent}%",
+    "@powerUpdateProgress": {
+        "description": "Under powerUpdateBody, for an online update this run started: its version, and how much of the download and install is done.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            },
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "storageEjectStuck": "Still ejecting. If it does not finish, unplug the drive.",
     "@storageEjectStuck": {
@@ -6898,16 +7004,16 @@
     "@touchCalibrationPrevious": {
         "description": "Footer note: the old calibration comes back unless the new one is kept."
     },
-    "touchCalibrationCountdown": "{seconds}s",
+    "touchCalibrationCountdown": "Reverts in {seconds} s",
     "@touchCalibrationCountdown": {
-        "description": "Seconds before an untried calibration reverts, for example 30s.",
+        "description": "Beside the Track display's Keep calibration: how long until the previous calibration comes back on its own.",
         "placeholders": {
             "seconds": {
                 "type": "int"
             }
         }
     },
-    "touchCalibrationRestart": "Start again",
+    "touchCalibrationRestart": "Start over",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },
@@ -6915,9 +7021,38 @@
     "@touchCalibrationKeep": {
         "description": "Button that keeps the new touch calibration."
     },
-    "touchCalibrationFailed": "The calibration could not be saved.",
-    "@touchCalibrationFailed": {
-        "description": "Shown when the touch calibration could not be read or stored."
+    "touchCalibrationKeepNeeds": "Tap all {count} test targets to keep.",
+    "@touchCalibrationKeepNeeds": {
+        "description": "Beside a Keep calibration that is off until every test target on the Track display has been hit.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "touchCalibrationFitFailed": "Touches did not line up. Tap each target again.",
+    "@touchCalibrationFitFailed": {
+        "description": "In place of the instruction when the taps on the targets fit no calibration, so they start over."
+    },
+    "touchCalibrationMissed": "Touch missed the target. Try again or start over.",
+    "@touchCalibrationMissed": {
+        "description": "In place of Test the touch when a test tap landed off its target."
+    },
+    "touchCalibrationReadFailed": "The calibration could not be read.",
+    "@touchCalibrationReadFailed": {
+        "description": "The calibration in force could not be read, so nothing was started."
+    },
+    "touchCalibrationApplyFailed": "The calibration could not be applied.",
+    "@touchCalibrationApplyFailed": {
+        "description": "The measured calibration could not be put in force to try it."
+    },
+    "touchCalibrationSaveFailed": "The calibration could not be saved.",
+    "@touchCalibrationSaveFailed": {
+        "description": "Keep calibration could not store it."
+    },
+    "touchCalibrationUndoFailed": "The calibration could not be undone.",
+    "@touchCalibrationUndoFailed": {
+        "description": "The previous calibration could not be put back."
     },
     "visibleAreaQuestion": "Can you see the whole white line?",
     "@visibleAreaQuestion": {
@@ -7005,7 +7140,7 @@
     },
     "weakChargerToast": "This charger offers {watts} W",
     "@weakChargerToast": {
-        "description": "One-time toast at boot when the charger offers less than 90 W.",
+        "description": "Toast when the charger offers less than 90 W: at boot, and each time the offer drops while the console runs.",
         "placeholders": {
             "watts": {
                 "type": "String"
@@ -7053,13 +7188,9 @@
     "@consoleLedsNoteHolding": {
         "description": "Note while Automatic follows the last light reading because the console board has not reported one since it reconnected."
     },
-    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.7 or later and a sensor on J22.",
+    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.10 or later and a sensor on J22.",
     "@consoleLedsNoteNotReported": {
         "description": "Note when the console board says nothing about a light sensor: it is disconnected or its firmware predates the sensor."
-    },
-    "consoleLedsNoteAboveRange": "The light sensor is at the top of its range. Fit a smaller load resistor, then calibrate again.",
-    "@consoleLedsNoteAboveRange": {
-        "description": "Note when the light sensor reads at the top of its range."
     },
     "consoleLedsSensorPanel": "Light sensor",
     "@consoleLedsSensorPanel": {
@@ -7077,42 +7208,23 @@
     "@consoleLedsSensorNone": {
         "description": "No light sensor is fitted."
     },
-    "consoleLedsSensorAboveRange": "At the top of its range",
-    "@consoleLedsSensorAboveRange": {
-        "description": "The light sensor reads at the top of its range."
-    },
-    "consoleLedsReadingRow": "Reading",
+    "consoleLedsReadingRow": "Light at the console",
     "@consoleLedsReadingRow": {
-        "description": "Row: the light sensor's raw reading."
+        "description": "Row: the light the sensor sees, in lux."
     },
-    "consoleLedsReadingValue": "{counts} of 4095",
+    "consoleLedsReadingValue": "{lux} lux",
     "@consoleLedsReadingValue": {
-        "description": "The light sensor's raw ADC reading out of its full scale.",
+        "description": "An amount of light in lux, for example 0.4 lux or 120 lux.",
         "placeholders": {
-            "counts": {
-                "type": "int"
+            "lux": {
+                "type": "double",
+                "format": "decimalPattern"
             }
         }
-    },
-    "consoleLedsDarkRow": "Dark room",
-    "@consoleLedsDarkRow": {
-        "description": "Row and button: the light sensor reading captured in a dark room."
-    },
-    "consoleLedsBrightRow": "Bright room",
-    "@consoleLedsBrightRow": {
-        "description": "Row and button: the light sensor reading captured in a bright room."
     },
     "consoleLedsNowRow": "LEDs now",
     "@consoleLedsNowRow": {
         "description": "Row: the brightness the console LEDs show now."
-    },
-    "consoleLedsCalibrate": "Calibrate",
-    "@consoleLedsCalibrate": {
-        "description": "Heading of the light sensor calibration section."
-    },
-    "consoleLedsCalibrateNote": "In a dark room, with the lights as they are on stage, wait 10 seconds and tap Dark room. Then do the same in a bright room. Each takes the Reading on the right. Dark room needs half the Bright room reading or less, and Bright room twice the Dark room reading or more.",
-    "@consoleLedsCalibrateNote": {
-        "description": "How to calibrate the light sensor."
     },
     "loopTempoEdit": "Type a tempo",
     "@loopTempoEdit": {
@@ -8021,9 +8133,9 @@
             }
         }
     },
-    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "stageFootModeChipBack": "{mode}. Tap to exit.",
     "@stageFootModeChipBack": {
-        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "description": "Accessible name of the band's foot-mode chip, which leaves the mode when tapped.",
         "placeholders": {
             "mode": {
                 "type": "String"
@@ -8134,7 +8246,7 @@
     "footPeelOriginal": "Original",
     "footPeelNext": "Peels next",
     "footPeelStays": "Stays",
-    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelUndoNote": "Undo brings it back.",
     "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
     "footPeelOriginalNote": "Original only: nothing to peel.",
     "footPeelLayerAction": "Peel layer {number}",
@@ -8257,22 +8369,9 @@
             }
         }
     },
-    "footFxChainOn": "Chain on",
-    "@footFxChainOn": {
-        "description": "FX foot mode: the strip over a chain that is on."
-    },
     "footFxChainOff": "Chain off",
     "@footFxChainOff": {
         "description": "FX foot mode: the strip over a chain that is off."
-    },
-    "footFxTargetOn": "{name} on",
-    "@footFxTargetOn": {
-        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
     },
     "footFxTargetOff": "{name} off",
     "@footFxTargetOff": {
@@ -8289,6 +8388,28 @@
         "placeholders": {
             "place": {
                 "type": "String"
+            }
+        }
+    },
+    "footFxChain": "Chain",
+    "@footFxChain": {
+        "description": "The FX foot mode's card when its pedal turns the whole chain of the column's own track on or off; On or Off stands beside it."
+    },
+    "footFxOn": "On",
+    "@footFxOn": {
+        "description": "Beside an FX pedal's name: what it switches is on."
+    },
+    "footFxThisTracksChain": "This track’s chain",
+    "@footFxThisTracksChain": {
+        "description": "Heads the effects in an FX column: the chain of that column's own track."
+    },
+    "footFxPlaceChainTitle": "{place} chain",
+    "@footFxPlaceChainTitle": {
+        "description": "Names a chain outside the column's own track, over its effects and on its pedal's card: Input 2 chain.",
+        "placeholders": {
+            "place": {
+                "type": "String",
+                "example": "Input 2"
             }
         }
     },
@@ -8342,7 +8463,42 @@
         }
     },
     "footFxNoEffects": "No effects",
-    "footCustomStopAll": "Stop all",
+    "selectedTrackRecordPlay": "Rec/Play {name}",
+    "@selectedTrackRecordPlay": {
+        "description": "Custom mode: a pedal assigned Record / Play, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackStop": "Stop {name}",
+    "@selectedTrackStop": {
+        "description": "Custom mode: a pedal assigned Stop, with the selected track it stops.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackUndo": "Undo {name}",
+    "@selectedTrackUndo": {
+        "description": "Custom mode: a pedal assigned Undo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackRedo": "Redo {name}",
+    "@selectedTrackRedo": {
+        "description": "Custom mode: a pedal assigned Redo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
         "description": "Sessions foot mode: how the track pedals work, beside the page."
@@ -9270,7 +9426,7 @@
     "@pedalLightsPlaying": {
         "description": "Pedal lights: the light of a pedal whose loop is heard."
     },
-    "pedalLightsSelected": "Selected",
+    "pedalLightsSelected": "Armed",
     "@pedalLightsSelected": {
         "description": "Pedal lights: the light of the selected track's pedal."
     },
@@ -9298,7 +9454,7 @@
     "@pedalLightsPlayingWhen": {
         "description": "Beside Playing on the Pedal lights page: when it shows."
     },
-    "pedalLightsSelectedWhen": "The track you are on, not playing",
+    "pedalLightsSelectedWhen": "The track you are on, in Tracks",
     "@pedalLightsSelectedWhen": {
         "description": "Beside Selected on the Pedal lights page: when it shows."
     },
@@ -9318,7 +9474,7 @@
     "@pedalLightsPlayingNote": {
         "description": "Note over the colours of the Playing light."
     },
-    "pedalLightsSelectedNote": "The pedal of the track you are on lights in this colour.",
+    "pedalLightsSelectedNote": "In Tracks, the pedal of the track you are on lights in this colour.",
     "@pedalLightsSelectedNote": {
         "description": "Note over the colours of the Selected light."
     },
@@ -9614,7 +9770,7 @@
     "@readoutPedalHelpSpeed": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Undo brings it back. Rec/Play and Stop work as usual.",
     "@readoutPedalHelpPeel": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
@@ -10035,7 +10191,7 @@
     "@setupCheckForUpdates": {
         "description": "Setup > Updates: block title for the automatic check."
     },
-    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "setupCheckForUpdatesHelp": "Never downloads by itself. It asks first.",
     "@setupCheckForUpdatesHelp": {
         "description": "Setup > Updates: help under Check for updates."
     },
@@ -10054,6 +10210,18 @@
     "setupUpdateChannelHelp": "Experimental gets new features first and may have bugs.",
     "@setupUpdateChannelHelp": {
         "description": "Setup > Updates: help under Update channel."
+    },
+    "setupExperimentalAskTitle": "Switch to Experimental?",
+    "@setupExperimentalAskTitle": {
+        "description": "Setup > Updates: the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskBody": "Experimental builds may be unstable. Updates come from this channel until you switch back.",
+    "@setupExperimentalAskBody": {
+        "description": "Setup > Updates: under the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskConfirm": "Switch",
+    "@setupExperimentalAskConfirm": {
+        "description": "Setup > Updates: the answer that makes the update channel Experimental."
     },
     "setupStable": "Stable",
     "@setupStable": {
@@ -10139,7 +10307,7 @@
     "@setupStorageNoDrive": {
         "description": "The USB drive block with no drive."
     },
-    "setupStorageNoDriveBody": "Plug one in to bring audio in or to copy sessions, takes and sounds out.",
+    "setupStorageNoDriveBody": "Plug one in to copy sessions, takes and sounds out.",
     "@setupStorageNoDriveBody": {
         "description": "Under No drive plugged in."
     },
@@ -10151,7 +10319,7 @@
     "@setupStorageFreeUp": {
         "description": "The Storage page's housekeeping block."
     },
-    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "setupStorageCaptures": "Captures are performance recordings and backing tracks. They take {size} in all.",
     "@setupStorageCaptures": {
         "description": "What captures are, and their size, already worded (\"6.2 GB\").",
         "placeholders": {
@@ -10160,20 +10328,11 @@
             }
         }
     },
-    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "setupStorageCapturesPlain": "Captures are performance recordings and backing tracks.",
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageDeleteCaptures": "Delete captures over {days} days",
-    "@setupStorageDeleteCaptures": {
-        "description": "The housekeeping button.",
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },
@@ -10521,6 +10680,14 @@
     "@setupDisplaysCalibrateStage": {
         "description": "Setup > Displays > Touch: the row that calibrates the main screen's touch."
     },
+    "setupDisplaysCalibrationKept": "Calibration kept",
+    "@setupDisplaysCalibrationKept": {
+        "description": "Under a screen's Calibrate row on the Displays page, after its new touch calibration was kept."
+    },
+    "setupDisplaysCalibrationTimedOut": "Calibration timed out. Your previous calibration is kept.",
+    "@setupDisplaysCalibrationTimedOut": {
+        "description": "Under a screen's Calibrate row on the Displays page, after the test's countdown put the previous calibration back."
+    },
     "setupDisplaysCalibrateHelp": "If taps land off target",
     "@setupDisplaysCalibrateHelp": {
         "description": "Setup > Displays > Touch: the line under a Calibrate row."
@@ -10644,7 +10811,7 @@
             }
         }
     },
-    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Tracks.",
+    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Record or Mute, whichever you were in last.",
     "@setupPedalsModeHelp": {
         "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
     },
@@ -10741,6 +10908,10 @@
     "setupLoopTempoHelp": "Set by the first loop until you change it.",
     "@setupLoopTempoHelp": {
         "description": "Setup > Loop: the help under the Tempo block's title"
+    },
+    "setupLoopSignatureLocked": "Clear all tracks to change the time signature.",
+    "@setupLoopSignatureLocked": {
+        "description": "Setup > Loop: follows the tempo lock's line in the Tempo block's help while recorded loops hold the time signature"
     },
     "setupLoopSignature": "{signature} time",
     "@setupLoopSignature": {
@@ -10897,6 +11068,10 @@
     "@setupLoopCountInSound": {
         "description": "Setup > Loop: the help under Count-in while recording starts on sound"
     },
+    "setupLoopCountInOff": "Choosing First sound turns the count-in off.",
+    "@setupLoopCountInOff": {
+        "description": "Setup > Loop: the help under Count-in while a count-in is set. First sound is setupLoopStartsSound"
+    },
     "setupSoundsHint": "Tap a sound to use it.",
     "@setupSoundsHint": {
         "description": "My sounds, beside the title."
@@ -11004,6 +11179,30 @@
                 "type": "int"
             }
         }
+    },
+    "keyboardShift": "Shift",
+    "@keyboardShift": {
+        "description": "Screen reader: the on-screen keyboard's shift key."
+    },
+    "keyboardCapsLock": "Caps lock",
+    "@keyboardCapsLock": {
+        "description": "Screen reader: the on-screen keyboard's shift key while capitals are locked."
+    },
+    "keyboardDelete": "Delete",
+    "@keyboardDelete": {
+        "description": "Screen reader: the on-screen keyboard's key that deletes the last character."
+    },
+    "keyboardSpace": "Space",
+    "@keyboardSpace": {
+        "description": "Screen reader: the on-screen keyboard's space bar."
+    },
+    "keyboardLetters": "ABC",
+    "@keyboardLetters": {
+        "description": "The on-screen keyboard's key that goes back to the letters. At most four characters."
+    },
+    "keyboardSymbols": "123",
+    "@keyboardSymbols": {
+        "description": "The on-screen keyboard's key that shows the digits and symbols. At most four characters."
     },
     "footReverseSwitchBank": "Switch bank",
     "@footReverseSwitchBank": {
@@ -11178,19 +11377,6 @@
     "stageBackingNext": "Next",
     "@stageBackingNext": {
         "description": "Backing panel At the end choice: play the next file in the list."
-    },
-    "stageBackingRoute": "Plays on {outputs} · Routing ›",
-    "@stageBackingRoute": {
-        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
-        "placeholders": {
-            "outputs": {
-                "type": "String"
-            }
-        }
-    },
-    "stageBackingRouteNone": "Plays on no output · Routing ›",
-    "@stageBackingRouteNone": {
-        "description": "Backing panel foot when the backing is routed nowhere."
     },
     "a11yStageBackingRow": "{name}, {state}",
     "@a11yStageBackingRow": {
@@ -12219,5 +12405,218 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "actionModeBounce": "Bounce",
+    "@actionModeBounce": {
+        "description": "The foot Bounce mode (SEG-64). The mode, and its Rec/Play caption when it starts the Bounce."
+    },
+    "footBounceChooseTracks": "Choose tracks to bounce",
+    "@footBounceChooseTracks": {
+        "description": "The foot Bounce mode (SEG-64). Under the columns, before a source is chosen."
+    },
+    "footBounceSourceCount": "{count, plural, =1{1 source} other{{count} sources}}",
+    "@footBounceSourceCount": {
+        "description": "The foot Bounce mode (SEG-64). Under the columns: how many tracks go in, on both banks.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footBounceAdd": "Add",
+    "@footBounceAdd": {
+        "description": "The foot Bounce mode (SEG-64). On a track's card: a press makes it a source."
+    },
+    "footBounceSource": "Source",
+    "@footBounceSource": {
+        "description": "The foot Bounce mode (SEG-64). On a source's card, and marking its column in the later steps."
+    },
+    "footBounceSourceClears": "Source · clears after",
+    "@footBounceSourceClears": {
+        "description": "The foot Bounce mode (SEG-64). Marks a source that Keep sources off will clear."
+    },
+    "footBouncePutHere": "Put it here",
+    "@footBouncePutHere": {
+        "description": "The foot Bounce mode (SEG-64). On an empty track's card: the result can go here."
+    },
+    "footBounceReplacesAudio": "Replaces audio",
+    "@footBounceReplacesAudio": {
+        "description": "The foot Bounce mode (SEG-64). On the card of a track with a recording, which the result would replace."
+    },
+    "footBounceTo": "Bounce to {track}",
+    "@footBounceTo": {
+        "description": "The foot Bounce mode (SEG-64). On Rec/Play: starts it, onto an empty track.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceReplaceTrack": "Replace {track}",
+    "@footBounceReplaceTrack": {
+        "description": "The foot Bounce mode (SEG-64). On Rec/Play: starts it, over the recording on that track.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceBounced": "Bounced",
+    "@footBounceBounced": {
+        "description": "The foot Bounce mode (SEG-64). In the destination's column, once the result is on it."
+    },
+    "footBounceNext": "Next",
+    "@footBounceNext": {
+        "description": "The foot Bounce mode (SEG-64). Rec/Play goes on to the destination."
+    },
+    "footBounceUndone": "Undone",
+    "@footBounceUndone": {
+        "description": "The foot Bounce mode (SEG-64). In the destination's column after its Undo."
+    },
+    "footBounceWrap": "Wrap tails",
+    "@footBounceWrap": {
+        "description": "The foot Bounce mode (SEG-64). Clear turns it on and off: effect tails leaving the end continue at the start, or end at the loop edge."
+    },
+    "footBounceKeep": "Keep sources",
+    "@footBounceKeep": {
+        "description": "The foot Bounce mode (SEG-64). Clear turns it on and off: the source tracks stay, or are cleared."
+    },
+    "footBounceOn": "On",
+    "@footBounceOn": {
+        "description": "The foot Bounce mode (SEG-64). On the Clear card, after Wrap tails or Keep sources. Short: it shares the card with the name."
+    },
+    "footBounceOff": "Off",
+    "@footBounceOff": {
+        "description": "The foot Bounce mode (SEG-64). On the Clear card, after Wrap tails or Keep sources. Short: it shares the card with the name."
+    },
+    "footBounceNew": "New bounce",
+    "@footBounceNew": {
+        "description": "The foot Bounce mode (SEG-64). Clear starts over."
+    },
+    "footBounceBouncing": "Bouncing",
+    "@footBounceBouncing": {
+        "description": "The foot Bounce mode (SEG-64). In the destination's column, under the percent."
+    },
+    "footBounceCommonCycle": "Common cycle",
+    "@footBounceCommonCycle": {
+        "description": "The foot Bounce mode (SEG-64). Length: until all the sources line up again."
+    },
+    "footBounceShorter": "One bar shorter",
+    "@footBounceShorter": {
+        "description": "The foot Bounce mode (SEG-64). Accessibility label of the length step button."
+    },
+    "footBounceLonger": "One bar longer",
+    "@footBounceLonger": {
+        "description": "The foot Bounce mode (SEG-64). Accessibility label of the length step button."
+    },
+    "footBounceBeats": "{count, plural, =1{1 beat} other{{count} beats}}",
+    "@footBounceBeats": {
+        "description": "The foot Bounce mode (SEG-64). A length that is no whole number of bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footBounceDone": "Bounced to {track}",
+    "@footBounceDone": {
+        "description": "The foot Bounce mode (SEG-64). Heading once it is done.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceNoCycle": "These loops never line up.\nChoose a length.",
+    "@footBounceNoCycle": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceNoCycleNoTempo": "These loops never line up.\nSet a tempo first.",
+    "@footBounceNoCycleNoTempo": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceTooLongHelp": "Too long for one track",
+    "@footBounceTooLongHelp": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceSourceBusy": "A source is recording",
+    "@footBounceSourceBusy": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceUnavailable": "These tracks cannot be bounced now",
+    "@footBounceUnavailable": {
+        "description": "The foot Bounce mode (SEG-64). Under the length, for any other refusal."
+    },
+    "footBouncePlugins": "Plug-ins not included: {tracks}",
+    "@footBouncePlugins": {
+        "description": "The foot Bounce mode (SEG-64). The tracks whose plug-ins the result leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceTransposed": "Transpose not included: {tracks}",
+    "@footBounceTransposed": {
+        "description": "The foot Bounce mode (SEG-64). The tracks that go in at their recorded pitch.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceFaded": "Faded, so quiet or silent: {tracks}",
+    "@footBounceFaded": {
+        "description": "The foot Bounce mode (SEG-64). Faded tracks go in as they are heard.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceOnceCut": "Cut short: {tracks}",
+    "@footBounceOnceCut": {
+        "description": "The foot Bounce mode (SEG-64). One-shot tracks longer than the chosen length.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceRefusedChanged": "A track changed during the Bounce. Nothing was replaced.",
+    "@footBounceRefusedChanged": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedMode": "That length does not fit the loop mode. Nothing was replaced.",
+    "@footBounceRefusedMode": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedCapacity": "Not enough memory for the Bounce. Nothing was replaced.",
+    "@footBounceRefusedCapacity": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedBusy": "A track is busy. Bounce again when it finishes.",
+    "@footBounceRefusedBusy": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedFailed": "The Bounce failed. Nothing was replaced.",
+    "@footBounceRefusedFailed": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "readoutPedalBounceOptions": "Tails or sources",
+    "@readoutPedalBounceOptions": {
+        "description": "What Clear sets in Bounce mode, on the 7-inch readout."
+    },
+    "readoutPedalHelpBounce": "Pick tracks, then Rec/Play to go on and to start. Stop goes back; hold Undo to redo.",
+    "@readoutPedalHelpBounce": {
+        "description": "The 7-inch readout's Pedals view."
+    },
+    "sessionSavedBounceNotKept": "Bounce Undo and Redo are not saved",
+    "@sessionSavedBounceNotKept": {
+        "description": "Second line of the Session saved notice while a Bounce can be undone or redone."
+    },
+    "stagePanelPlaysOn": "Plays on",
+    "@stagePanelPlaysOn": {
+        "description": "Heading over the outputs the backing or the click plays on, in their panels."
     }
 }

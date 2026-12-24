@@ -92,6 +92,9 @@ enum SessionError {
   /// A save-as / rename / duplicate targeted a name another session carries.
   nameCollision,
 
+  /// A new folder or a folder's rename targeted a name that is taken.
+  folderNameCollision,
+
   /// The session bundle's overdub-layer data is corrupt or foreign.
   corruptLayers,
 
@@ -155,6 +158,7 @@ class SessionState extends Equatable {
     this.error,
     this.errorMessage,
     this.failedSessionId,
+    this.takenName,
     this.currentSessionId,
     this.currentSessionName,
     this.sessions = const [],
@@ -186,6 +190,10 @@ class SessionState extends Equatable {
   /// The session a failed action addressed (an Open's target), or null when
   /// the failure concerns no one session. A per-action result, like [error].
   final SessionId? failedSessionId;
+
+  /// For [SessionError.nameCollision] and [SessionError.folderNameCollision]:
+  /// the name that is taken. A per-action result, like [error].
+  final String? takenName;
 
   /// The bundle id of the session currently open (the document model), or
   /// `null` when none is loaded. A runtime pointer — never persisted. The id
@@ -256,7 +264,7 @@ class SessionState extends Equatable {
   /// Returns a copy for the next emit.
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
-  /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
+  /// [failedSessionId] / [takenName] / [conversion] / [trackNamesNotSaved] /
   /// [keptSessionName] / [savedApart] / [droppedAudio] /
   /// [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
@@ -269,6 +277,7 @@ class SessionState extends Equatable {
     SessionError? error,
     String? errorMessage,
     SessionId? failedSessionId,
+    String? takenName,
     SessionId? currentSessionId,
     String? currentSessionName,
     List<SessionSummary>? sessions,
@@ -289,6 +298,7 @@ class SessionState extends Equatable {
     error: error,
     errorMessage: errorMessage,
     failedSessionId: failedSessionId,
+    takenName: takenName,
     currentSessionId: currentSessionId ?? this.currentSessionId,
     currentSessionName: currentSessionName ?? this.currentSessionName,
     sessions: sessions ?? this.sessions,
@@ -312,6 +322,7 @@ class SessionState extends Equatable {
     error,
     errorMessage,
     failedSessionId,
+    takenName,
     currentSessionId,
     currentSessionName,
     sessions,

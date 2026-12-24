@@ -42,6 +42,9 @@ abstract final class AppNoticeId {
   static const update = 'update';
   static const updateAction = 'update_update';
   static const updateNotNow = 'update_notNow';
+  static const updateReady = 'updateReady';
+  static const updateReadyOpen = 'updateReady_open';
+  static const updateReadyDismiss = 'updateReady_dismiss';
   static const waveformFailed = 'waveformWindowFailed';
   static const bootModeRetired = 'bootModeRetired';
   static const fxStopChanged = 'fxStopChanged';
@@ -56,6 +59,7 @@ abstract final class AppNoticeId {
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
+  static const footBounce = 'footBounce';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
@@ -93,6 +97,7 @@ abstract final class AppNoticeId {
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
   static const backup = 'backup';
+  static const restoreFailed = 'restoreFailed';
   static const audioPlugged = 'audioPlugged';
   static const audioPluggedUse = 'audioPlugged_use';
   static const pedalPlugged = 'pedalPlugged';

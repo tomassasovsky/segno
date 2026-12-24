@@ -74,7 +74,7 @@ Future<void> Function() saveOpenSession(BuildContext context) {
   final session = context.read<SessionCubit>();
   final power = context.read<PowerCubit>();
   return () async {
-    await session.saveForPowerOff();
+    await session.saveKeepingAudio();
     if (session.state.status == SessionStatus.failure) {
       throw Exception(session.state.errorMessage ?? 'save failed');
     }
@@ -103,6 +103,16 @@ String? stagedUpdateVersion(UpdateState update) =>
 String? _stagedUpdate(BuildContext context) {
   final update = _maybeRead<UpdateCubit>(context)?.state;
   return update == null ? null : stagedUpdateVersion(update);
+}
+
+/// The online install the mounted update owner is running. Null for a USB
+/// install, whose progress its own page holds, and for one that an earlier
+/// run started, which reports none.
+UpdateInstall? _updateInstall(BuildContext context) {
+  final update = _maybeRead<UpdateCubit>(context)?.state;
+  final version = update?.available?.version;
+  if (update?.phase != UpdatePhase.downloading || version == null) return null;
+  return (version: '$version', percent: (update!.progress * 100).round());
 }
 
 /// Listens for the rear power button, shows Power options, and runs Save As.
@@ -135,29 +145,46 @@ class _PowerHostState extends State<PowerHost> {
   Widget build(BuildContext context) {
     final cubit = _maybeRead<PowerCubit>(context);
     if (cubit == null) return widget.child;
-    final power = BlocListener<PowerCubit, PowerState>(
-      listenWhen: (previous, current) => previous.phase != current.phase,
-      listener: _onPhase,
-      child: widget.child,
-    );
-    if (_maybeRead<PowerInputsCubit>(context) == null) return power;
     return MultiBlocListener(
       listeners: [
-        // A short press of the rear power button opens Power options.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.powerKeyPresses != current.powerKeyPresses,
-          listener: (context, _) => cubit.press(_snapshot()),
+        BlocListener<PowerCubit, PowerState>(
+          listenWhen: (previous, current) => previous.phase != current.phase,
+          listener: _onPhase,
         ),
-        // A pedal press dismisses them.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.pedalPresses != current.pedalPresses,
-          listener: (context, _) => cubit.dismiss(),
-        ),
+        if (_maybeRead<UpdateCubit>(context) != null)
+          // The refusal that waits for an install ends with it (SEG-182).
+          BlocListener<UpdateCubit, UpdateState>(
+            listenWhen: (previous, current) =>
+                previous.installInFlight && !current.installInFlight,
+            listener: (_, _) => unawaited(_leaveUpdateRefusal()),
+          ),
+        if (_maybeRead<PowerInputsCubit>(context) != null) ...[
+          // A short press of the rear power button opens Power options.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.powerKeyPresses != current.powerKeyPresses,
+            listener: (context, _) => cubit.press(_snapshot()),
+          ),
+          // A pedal press dismisses them.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.pedalPresses != current.pedalPresses,
+            listener: (context, _) => cubit.dismiss(),
+          ),
+        ],
       ],
-      child: power,
+      child: widget.child,
     );
+  }
+
+  /// Turns an open update refusal into Power options once no install runs.
+  /// RAUC is asked first, and followed while it writes: it can outlive the
+  /// install the app knew of, or be one the app never knew of (#1498).
+  Future<void> _leaveUpdateRefusal() async {
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.refusal != PowerRefusal.update) return;
+    await context.read<UpdateCubit>().recheckRaucInstall();
+    if (mounted) cubit.updateEnded(_snapshot());
   }
 
   /// Pops the Save As sheet and the dialog (by route name) so two maybePops
@@ -176,7 +203,15 @@ class _PowerHostState extends State<PowerHost> {
   void _onPhase(BuildContext context, PowerState state) {
     switch (state.phase) {
       case PowerPhase.refuse:
+        unawaited(_openDialog());
+        // The installer refused, not the app's record: nothing the listener
+        // follows will end.
+        if (state.refusal == PowerRefusal.update &&
+            _maybeRead<UpdateCubit>(context)?.state.installInFlight == false) {
+          unawaited(_leaveUpdateRefusal());
+        }
       case PowerPhase.options:
+      case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
         // Internal's space is read on occasions only, so the panel asks for
@@ -204,10 +239,12 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
-      stagedUpdate: _stagedUpdate(context),
+      stagedUpdate: () => _stagedUpdate(context),
+      updateInstall: () => _updateInstall(context),
       changes: [
         context.read<LooperBloc>().stream,
         ?_maybeRead<BackingCubit>(context)?.stream,
+        ?_maybeRead<UpdateCubit>(context)?.stream,
       ],
     );
     // The host popped it (the save started, idle, goodbye), or opened

@@ -15,15 +15,22 @@ import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
-PowerCubit _cubit({List<String>? log}) => PowerCubit(
+PowerCubit _cubit({List<String>? log, bool resetFails = false}) => PowerCubit(
   log: silentLog,
   stopTransport: () {},
   flush: ({required retry}) {},
   storage: PowerStorage(),
   guards: GuardRegistry(),
   pedalGoodbye: () {},
-  powerOff: () async => log?.add('powerOff'),
-  reboot: () async => log?.add('reboot'),
+  pedalResume: () {},
+  powerOff: () async {
+    log?.add('powerOff');
+    if (resetFails) throw StateError('helper');
+  },
+  reboot: () async {
+    log?.add('reboot');
+    if (resetFails) throw StateError('helper');
+  },
   updateInstalling: () async => false,
   markHold: Duration.zero,
 );
@@ -34,6 +41,7 @@ Future<void> _pump(
   PowerSnapshot snapshot = _named,
   Future<void> Function()? save,
   String? stagedUpdate,
+  UpdateInstall? updateInstall,
   StorageCubit? storage,
 }) {
   cubit.press(snapshot);
@@ -51,7 +59,8 @@ Future<void> _pump(
         body: PowerDialog(
           snapshot: () => snapshot,
           save: save ?? () async {},
-          stagedUpdate: stagedUpdate,
+          stagedUpdate: () => stagedUpdate,
+          updateInstall: () => updateInstall,
         ),
       ),
     ),
@@ -142,12 +151,13 @@ void main() {
       expect(
         find.text(
           'An update is still being downloaded or installed. Segno cannot '
-          'restart or power off until it finishes. To check, press the power '
-          'button again later: when Power options open, it has finished. If '
-          'it succeeded, the Updates page in Settings says Ready to install.',
+          'restart or power off until it finishes.',
         ),
         findsOneWidget,
       );
+      // Its version and progress are not known here (a USB install, or one
+      // that an earlier run started).
+      expect(find.textContaining('Installing Segno'), findsNothing);
       expect(find.text('Wait for the transfer'), findsNothing);
       expect(find.byKey(const Key('power_keep_playing')), findsOneWidget);
       expect(find.byKey(const Key('power_restart')), findsNothing);
@@ -164,8 +174,32 @@ void main() {
       expect(find.text('Wait for the update'), findsNothing);
     });
 
-    testWidgets('the refusal keeps its words when the install ends while it '
-        'is up', (tester) async {
+    testWidgets('the update refusal shows a known install, and no other '
+        'refusal does', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      const install = (version: '1.1.0', percent: 62);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+
+      cubit.dismiss();
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(takeInFlight: true, updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Stop the take first'), findsOneWidget);
+      expect(find.textContaining('Installing Segno'), findsNothing);
+    });
+
+    testWidgets('the refusal keeps its words until the host says the '
+        'install ended', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
@@ -427,6 +461,35 @@ void main() {
       await tester.pump();
       expect(log, ['save', 'save', 'powerOff']);
     });
+
+    for (final (button, line, reset) in [
+      ('power_restart', 'Segno could not restart.', 'reboot'),
+      ('power_shut_down', 'Segno could not switch off.', 'powerOff'),
+    ]) {
+      testWidgets('a reset that fails: "$line", Retry and Stay on', (
+        tester,
+      ) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log, resetFails: true);
+        addTearDown(cubit.close);
+        await _pump(tester, cubit, save: () async => log.add('save'));
+        await tester.tap(find.byKey(Key(button)));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(find.text(line), findsOneWidget);
+        expect(find.text('Your loops are still here.'), findsNothing);
+        expect(log, ['save', reset]);
+
+        await tester.tap(find.byKey(const Key('power_retry')));
+        await tester.pumpAndSettle();
+        expect(log, ['save', reset, reset]);
+
+        await tester.tap(find.byKey(const Key('power_stay_on')));
+        await tester.pumpAndSettle();
+        expect(cubit.state.phase, PowerPhase.idle);
+      });
+    }
 
     testWidgets('a failed save says when Internal is nearly full, and only '
         'then', (tester) async {

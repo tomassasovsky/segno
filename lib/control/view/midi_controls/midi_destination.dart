@@ -13,6 +13,7 @@ class MidiDestination {
     this.disabledReason,
     this.conflict,
     this.activation = false,
+    this.effectRemoved = false,
   });
 
   /// The control.
@@ -33,6 +34,10 @@ class MidiDestination {
 
   /// Whether this control switches an effect rather than sweeping a value.
   final bool activation;
+
+  /// Whether it was on an effect that is not in its chain any more. [label]
+  /// then says where that effect was.
+  final bool effectRemoved;
 
   /// The value it moves, or `null` for an action, an effect's switch or one
   /// this build does not read.

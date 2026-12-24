@@ -19,6 +19,7 @@ import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -149,7 +150,7 @@ enum FxChip {
 /// action's cue and the clearing bar over it.
 ///
 /// Tapping the column below the name selects the track, or in Mute does what
-/// its pedal does; a long press stops it. Tapping the name renames.
+/// its pedal does. Tapping the name renames.
 class TrackColumn extends StatelessWidget {
   /// Creates a [TrackColumn].
   const new({
@@ -299,18 +300,26 @@ class TrackColumn extends StatelessWidget {
         beats: beats,
         selected: selected,
       ),
-      TrackView.waves => TrackWaveBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
+      TrackView.waves => ReverseMarked(
+        reversed: track.reversed,
+        child: TrackWaveBody(
+          track: track,
+          state: meterState,
+          colour: colour,
+          bars: bars,
+        ),
       ),
-      TrackView.rings => TrackRingBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
-        beats: beats,
+      TrackView.rings => ReverseMarked(
+        reversed: track.reversed,
+        child: Center(
+          child: TrackRingBody(
+            track: track,
+            state: meterState,
+            colour: colour,
+            bars: bars,
+            beats: beats,
+          ),
+        ),
       ),
     };
 
@@ -386,6 +395,7 @@ class TrackColumn extends StatelessWidget {
                               ].join(', '),
                               _ => l10n.a11yTrackTileCustom(name, stateWord),
                             },
+                            if (track.reversed) l10n.footReverseOn,
                             if (meterState != LooperMeterState.empty)
                               l10n.a11yStageTrackMeta(
                                 track.channel + 1,
@@ -409,19 +419,13 @@ class TrackColumn extends StatelessWidget {
                               control.selectTrack(track.channel);
                             }
                           },
-                          child: GestureDetector(
-                            key: Key('tracks_tileStop_${track.channel}'),
-                            behavior: HitTestBehavior.opaque,
-                            onLongPress: () =>
-                                bloc.add(LooperStopPressed(track.channel)),
-                            // A message this track caused takes the loop's
-                            // place for as long as it is up (#1562), and steps
-                            // aside for a queued action's cue.
-                            child: TrackNotice(
-                              channel: track.channel,
-                              yields: queued,
-                              child: body,
-                            ),
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
+                          child: TrackNotice(
+                            channel: track.channel,
+                            yields: queued,
+                            child: body,
                           ),
                         ),
                       ),
@@ -1022,37 +1026,40 @@ class TrackMeterBody extends StatelessWidget {
             layers: track.layers,
           ),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: ColoredBox(
-              color: context.stagePalette.well,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // The one part of the column a level tick redraws: the bar
-                  // follows this channel's peak itself (#646/#654/#832).
-                  TrackPeakMeter(
-                    channel: track.channel,
-                    color: gradient.top,
-                    bottomColor: gradient.bottom,
-                    hasContent: track.hasContent,
-                    // A stopped track's well is empty on the board
-                    // (`TrackMeter`: no level while stopped), so the level
-                    // falls with the engine's instead of holding.
-                    frozen: false,
-                    clipColor: looper.recordColor,
-                    source: source,
-                    scale: stageMeterFill,
-                  ),
-                  const MeterMarks(),
-                  if (empty && source == MeterSource.playback)
-                    _EmptyHint(text: l10n.stageTrackEmpty),
-                  if (state == LooperMeterState.stopped)
-                    _StoppedMark(
-                      key: Key('tracks_stopped_${track.channel}'),
-                      text: l10n.stageTrackStopped,
+          child: ReverseMarked(
+            reversed: track.reversed,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: ColoredBox(
+                color: context.stagePalette.well,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // The one part of the column a level tick redraws: the bar
+                    // follows this channel's peak itself (#646/#654/#832).
+                    TrackPeakMeter(
+                      channel: track.channel,
+                      color: gradient.top,
+                      bottomColor: gradient.bottom,
+                      hasContent: track.hasContent,
+                      // A stopped track's well is empty on the board
+                      // (`TrackMeter`: no level while stopped), so the level
+                      // falls with the engine's instead of holding.
+                      frozen: false,
+                      clipColor: looper.recordColor,
+                      source: source,
+                      scale: stageMeterFill,
                     ),
-                ],
+                    const MeterMarks(),
+                    if (empty && source == MeterSource.playback)
+                      _EmptyHint(text: l10n.stageTrackEmpty),
+                    if (state == LooperMeterState.stopped)
+                      _StoppedMark(
+                        key: Key('tracks_stopped_${track.channel}'),
+                        text: l10n.stageTrackStopped,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

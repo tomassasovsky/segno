@@ -69,7 +69,7 @@ class TracksCommands {
   /// (tracks wiped and re-armed, mode back to record, cursor home) — and
   /// announces it.
   void clearAll() {
-    unawaited(context.read<ControlCubit>().clearAll());
+    context.read<ControlCubit>().clearAll();
     _announce(context.l10n.a11yAllCleared);
   }
 
@@ -92,18 +92,31 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 
@@ -129,6 +142,7 @@ class TracksCommands {
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -282,11 +296,12 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.bounce ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
@@ -382,6 +397,7 @@ class TracksCommands {
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.bounce:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -450,6 +466,7 @@ void showSessionOutcome(BuildContext context, SessionState state) {
       : null;
   final notice = sessionOutcomeNotice(
     state,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {
@@ -482,9 +499,11 @@ Notice? sessionKeptApartNotice(SessionState state) {
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. With
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it.
 Notice? sessionOutcomeNotice(
   SessionState state, {
+  bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
@@ -502,6 +521,8 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String notKept(AppLocalizations l10n) => l10n.sessionSavedBounceNotKept;
+  final bounceNotKept = holdsBounce ? notKept : null;
   final name = state.currentSessionName ?? '';
   switch (state.status) {
     case SessionStatus.success:
@@ -524,11 +545,14 @@ Notice? sessionOutcomeNotice(
                 : null,
           );
         case SessionOutcome.saved:
-          return confirm((l10n) => l10n.sessionSaved);
+          return confirm((l10n) => l10n.sessionSaved, body: bounceNotKept);
         // A quick Save with no open session names the session itself (plan
         // D4); the message says which name it took.
         case SessionOutcome.savedAs:
-          return confirm((l10n) => l10n.sessionSavedAs(name));
+          return confirm(
+            (l10n) => l10n.sessionSavedAs(name),
+            body: bounceNotKept,
+          );
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
@@ -630,11 +654,14 @@ Notice? sessionOutcomeNotice(
             null => null,
           },
         ),
-        // nameCollision is answered inside the Library's name sheet; here it
-        // falls back to the generic error. corruptLayers is a rare
-        // corrupt/foreign-bundle refusal: the generic message, carrying the
-        // exception's own description, is enough.
+        SessionError.corruptLayers when target != null => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLayersUnreadable(target),
+        ),
+        // A taken name is answered inside the Library's name sheet; here it
+        // falls back to the generic error.
         SessionError.nameCollision ||
+        SessionError.folderNameCollision ||
         SessionError.corruptLayers ||
         SessionError.unknown ||
         null => refuse((l10n) => l10n.sessionErrorGeneric(details)),

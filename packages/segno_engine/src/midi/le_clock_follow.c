@@ -35,11 +35,16 @@
 #define LE_CF_STEP_Z 4.0
 #define LE_CF_DROP_Z 2.0
 #define LE_CF_LOSS_PERIODS 6.0
+#define LE_CF_PAUSE_PERIODS 3.0 /* before a Start: the master had paused */
 /* Acquisition and re-fit: Synced once the fitted tempo's standard error is
  * below this, after at least six intervals and at most four beats. */
 #define LE_CF_FIT_SE_BPM 0.15
 #define LE_CF_FIT_MIN_INTERVALS LE_CLOCK_FOLLOW_PPQN
 #define LE_CF_FIT_MAX_INTERVALS (4 * LE_CLOCK_FOLLOW_PPQN)
+/* A re-fit this long is handed over even if its newest half runs at another
+ * tempo: on a tempo ramp from a clean source every half does, and cutting
+ * the line back each time would hold the re-fit for the whole ramp. */
+#define LE_CF_REFIT_CUT_PULSES (2 * LE_CLOCK_FOLLOW_PPQN)
 /* A pulse within this fraction of a period of the previous one is a late
  * delivery (a burst after a stall of the reader or the bus): counted, but
  * its time says nothing about the clock. */
@@ -254,6 +259,7 @@ static int le_cf_fit_done(le_clock_follow* f, double slope, double se) {
   if (intervals >= LE_CF_FIT_MAX_INTERVALS) return 1;
   const double bpm = le_cf_bpm_of(slope, f->ts_den);
   if (bpm * se / slope >= LE_CF_FIT_SE_BPM) return 0;
+  if (f->refit && f->refit_pulses >= LE_CF_REFIT_CUT_PULSES) return 1;
   return !le_cf_fit_cut_kink(&f->fit, slope);
 }
 
@@ -269,10 +275,19 @@ static void le_cf_begin_refit(le_clock_follow* f, uint64_t t0,
     f->pred = le_cf_fit_at(&f->fit, slope, intercept, (double)f->fit.k + 1.0);
   }
   f->refit = 1;
+  f->refit_pulses = 0;
   f->since = 0;
   f->e_prev = 0.0;
   le_cf_clear_runs(f);
   f->reacquisitions++;
+}
+
+/* Corrects the count by `n` pulses that fell just before the `ordinal`th:
+ * missed ones, or ones wrongly taken for missed. A marked pulse from there on
+ * keeps its place among them. */
+static void le_cf_recount(le_clock_follow* f, uint64_t ordinal, int64_t n) {
+  f->pulses += (uint64_t)n;
+  if (f->mark >= ordinal) f->mark += (uint64_t)n;
 }
 
 void le_clock_follow_reset(le_clock_follow* f, int32_t ts_den) {
@@ -355,7 +370,7 @@ static uint32_t le_cf_acquire(le_clock_follow* f, double iv, uint64_t t,
       if (allow_defer) return le_cf_defer(f, t, iv, prev);
       const double hidden = floor(off / slope + 0.5);
       k += (int32_t)hidden;
-      f->pulses += (uint64_t)hidden;
+      le_cf_recount(f, f->pulses, (int64_t)hidden);
     }
   }
   le_cf_fit_add(&f->fit, k, t);
@@ -374,6 +389,7 @@ static uint32_t le_cf_refit_pulse(le_clock_follow* f, uint64_t t, double iv,
                                   uint64_t prev, int allow_defer) {
   double slope = f->period, intercept = 0.0, se = 0.0;
   int32_t k = f->fit.k + 1;
+  f->refit_pulses++;
   if (le_cf_fit_solve(&f->fit, &slope, &intercept, &se) && slope > 0.0 &&
       f->fit.n - 1 >= LE_CF_FIT_MIN_INTERVALS / 4 &&
       se < LE_CF_REFIT_RELIABLE * slope) {
@@ -389,7 +405,7 @@ static uint32_t le_cf_refit_pulse(le_clock_follow* f, uint64_t t, double iv,
       }
       const double hidden = floor(off / slope + 0.5);
       k += (int32_t)hidden;
-      f->pulses += (uint64_t)hidden;
+      le_cf_recount(f, f->pulses + 1u, (int64_t)hidden);
     }
   }
   f->pulses++;
@@ -409,8 +425,10 @@ static uint32_t le_cf_refit_pulse(le_clock_follow* f, uint64_t t, double iv,
  * error, so block-edge jitter (a third of a period at 174 BPM) cannot pass
  * for a step, nor a step's growing error for a whole-period drop; while
  * neither is clear the run keeps collecting.
- * Returns 0 (still collecting), 1 (resolved: a drop) or 2 (a step). */
-static int le_cf_classify_run(le_clock_follow* f, int32_t* hidden) {
+ * Returns 0 (still collecting), 1 (resolved: a drop of `hidden` pulses before
+ * run member `before`) or 2 (a step). */
+static int le_cf_classify_run(le_clock_follow* f, int32_t* hidden,
+                              int32_t* before) {
   const int32_t m = f->n_out;
   const double t0 = f->out_t0;
   const double p_old = f->out_period;
@@ -447,7 +465,7 @@ static int le_cf_classify_run(le_clock_follow* f, int32_t* hidden) {
     const double d = (double)f->out_t[i] - t0 - (double)(i + 1) * p_old;
     total += d * d;
   }
-  int32_t best_h = 0;
+  int32_t best_h = 0, best_j = 0;
   double best_a = INFINITY;
   double suffix = 0.0;
   for (int32_t j = m - 1; j >= 0; --j) {
@@ -459,6 +477,7 @@ static int le_cf_classify_run(le_clock_follow* f, int32_t* hidden) {
       if (sum < best_a) {
         best_a = sum;
         best_h = h;
+        best_j = j;
       }
     }
   }
@@ -467,20 +486,21 @@ static int le_cf_classify_run(le_clock_follow* f, int32_t* hidden) {
    * residual no larger than a quarter period. */
   const int on_line = sqrt(best_a / n) < 0.25 * p_old;
   *hidden = best_h;
+  *before = best_j;
   if (z > LE_CF_STEP_Z) return 2;
   if (z < LE_CF_DROP_Z && on_line) return 1;
   return 0;
 }
 
 static uint32_t le_cf_resolve_run(le_clock_follow* f, int verdict,
-                                  int32_t best_h) {
+                                  int32_t best_h, int32_t before) {
   const int32_t m = f->n_out;
   const double t0 = f->out_t0;
   const double p_old = f->out_period;
   if (verdict == 1) {
     /* Dropped without a mark: count the hidden pulses, keep the period, and
      * put the phase back on the old line. */
-    f->pulses += (uint64_t)best_h;
+    le_cf_recount(f, f->pulses - (uint64_t)(m - 1 - before), best_h);
     f->period = p_old;
     f->pred = t0 + (double)(m + best_h + 1) * p_old;
     f->e_prev = 0.0;
@@ -490,7 +510,7 @@ static uint32_t le_cf_resolve_run(le_clock_follow* f, int verdict,
   /* A tempo step. A whole-multiple interval just before this run was the
    * step's first interval, not missed pulses: take its extra count back. */
   if (f->multi_extra > 0 && f->since_multi <= f->out_count + 1) {
-    f->pulses -= (uint64_t)f->multi_extra;
+    le_cf_recount(f, f->pulses - (uint64_t)f->since_multi, -f->multi_extra);
   }
   uint64_t ts[LE_CLOCK_FOLLOW_OUTLIERS];
   memcpy(ts, f->out_t, sizeof(uint64_t) * (size_t)m);
@@ -530,7 +550,7 @@ static uint32_t le_cf_track(le_clock_follow* f, uint64_t t_ns, double iv,
       /* Two whole-multiple intervals in a row: the master moved to an
        * integer fraction of its tempo. The previous interval was one pulse
        * after all; take its extra count back and re-fit the new period. */
-      f->pulses -= (uint64_t)(f->multi_prev - 1);
+      le_cf_recount(f, f->pulses, -(f->multi_prev - 1));
       f->pulses++;
       const uint64_t pair[2] = {prev, t_ns};
       le_cf_begin_refit(f, prev - (uint64_t)f->multi_iv, pair, 2);
@@ -549,7 +569,8 @@ static uint32_t le_cf_track(le_clock_follow* f, uint64_t t_ns, double iv,
   }
   f->since_multi++;
   if (count > 1.0) f->pred += (count - 1.0) * period;
-  f->pulses += (uint64_t)count;
+  le_cf_recount(f, f->pulses + 1u, (int64_t)count - 1);
+  f->pulses++;
 
   const double e = (double)t_ns - f->pred;
   f->e_prev = e;
@@ -597,9 +618,9 @@ static uint32_t le_cf_track(le_clock_follow* f, uint64_t t_ns, double iv,
       f->out_armed = mean / (double)LE_CF_STEP_OUTLIERS > threshold;
     }
     if (f->out_armed) {
-      int32_t hidden = 0;
-      const int verdict = le_cf_classify_run(f, &hidden);
-      if (verdict != 0) return le_cf_resolve_run(f, verdict, hidden);
+      int32_t hidden = 0, before = 0;
+      const int verdict = le_cf_classify_run(f, &hidden, &before);
+      if (verdict != 0) return le_cf_resolve_run(f, verdict, hidden, before);
     }
   }
 
@@ -744,13 +765,23 @@ uint32_t le_clock_follow_pulse(le_clock_follow* f, uint64_t t_ns) {
   return events | le_cf_step(f, t_ns, iv, prev, 1);
 }
 
-void le_clock_follow_transport(le_clock_follow* f, uint8_t status) {
-  if (f == NULL) return;
+uint32_t le_clock_follow_transport(le_clock_follow* f, uint8_t status,
+                                   uint64_t t_ns) {
+  if (f == NULL) return 0u;
   if (status == 0xFCu) {
     f->stopped = 1;
   } else if (status == 0xFAu || status == 0xFBu) {
     f->stopped = 0;
+    if (f->state == LE_CLOCK_FOLLOW_SYNCED && f->have_last &&
+        t_ns > f->last_t &&
+        (double)(t_ns - f->last_t) > LE_CF_PAUSE_PERIODS * f->period) {
+      le_cf_drop_run(f);
+      f->state = LE_CLOCK_FOLLOW_WAITING;
+      f->have_last = 0; /* the next pulse is the first */
+      return LE_CLOCK_EVENT_WAITING;
+    }
   }
+  return 0u;
 }
 
 void le_clock_follow_gap(le_clock_follow* f) {

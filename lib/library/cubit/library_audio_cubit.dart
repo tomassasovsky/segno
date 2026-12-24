@@ -71,39 +71,68 @@ class LibraryAudioCubit({
   _pending;
   bool _cancelRequested = false;
 
-  /// Reads both lists. The selection stays when its item is still there.
+  /// Reads both lists. The selection stays when its item is still there. A
+  /// list that does not read is emptied and marked
+  /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
+  /// stays as it was, so the running item keeps its progress and `Cancel`.
   Future<void> load() async {
-    final List<CaptureSummary> captures;
-    final List<SessionSummary> sessions;
-    try {
-      captures = await _performance.listCaptures();
-      sessions = await _sessions.listSessions();
-    } on Object {
-      if (!isClosed) emit(state.copyWith(loaded: true));
-      return;
-    }
-    final mixdowns = <LibraryMixdown>[];
-    for (final session in sessions) {
-      if (session.unreadable) continue;
-      final mixdown = await _sessions.mixdownOf(session.id);
-      if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
-    }
+    final recordings = await _readRecordings();
+    final mixdowns = await _readMixdowns();
     if (isClosed) return;
-    final recordings = [for (final c in captures) LibraryRecording(c)];
+    final running = state.export is LibraryExportRunning;
+    final shownRecordings =
+        recordings ?? (running ? state.recordings : const []);
+    final shownMixdowns = mixdowns ?? (running ? state.mixdowns : const []);
     final keys = {
-      for (final i in recordings) i.key,
-      for (final i in mixdowns) i.key,
+      for (final i in shownRecordings) i.key,
+      for (final i in shownMixdowns) i.key,
     };
     final keep = keys.contains(state.selectedKey);
     if (!keep) stopPreview();
     emit(
       state.copyWith(
         loaded: true,
-        recordings: recordings,
-        mixdowns: mixdowns,
+        failedFolders: {
+          for (final (folder, list) in [
+            (LibraryAudioFolder.performances, recordings),
+            (LibraryAudioFolder.sessions, mixdowns),
+          ])
+            if (list == null &&
+                (!running || state.failedFolders.contains(folder)))
+              folder,
+        },
+        recordings: shownRecordings,
+        mixdowns: shownMixdowns,
         clearSelection: !keep,
       ),
     );
+  }
+
+  /// The finished recordings, or null when they do not read.
+  Future<List<LibraryRecording>?> _readRecordings() async {
+    try {
+      return [
+        for (final capture in await _performance.listCaptures())
+          LibraryRecording(capture),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The sessions that have a mixdown, or null when they do not read.
+  Future<List<LibraryMixdown>?> _readMixdowns() async {
+    try {
+      final mixdowns = <LibraryMixdown>[];
+      for (final session in await _sessions.listSessions()) {
+        if (session.unreadable) continue;
+        final mixdown = await _sessions.mixdownOf(session.id);
+        if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
+      }
+      return mixdowns;
+    } on Object {
+      return null;
+    }
   }
 
   /// Shows [folder]'s list.
@@ -334,7 +363,7 @@ class LibraryAudioCubit({
   }
 
   /// `Cancel`: stops a running copy at its next write (removing what it
-  /// placed), or drops the question that was asked.
+  /// placed) or a stem render, or drops the question that was asked.
   void cancelExport() {
     if (state.export case final LibraryExportRunning running) {
       _cancelRequested = true;
@@ -361,6 +390,14 @@ class LibraryAudioCubit({
     fraction: fraction ?? from.fraction,
     cancelling: cancelling ?? from.cancelling,
   );
+
+  /// Shows how far the running copy or render is.
+  void _progress(double fraction) {
+    if (isClosed) return;
+    if (state.export case final LibraryExportRunning running) {
+      emit(state.copyWith(export: _running(running, fraction: fraction)));
+    }
+  }
 
   /// The drive a copy of [item] goes to; null, once the state says why, when
   /// none can take it.
@@ -438,18 +475,11 @@ class LibraryAudioCubit({
           purpose: pending.purpose,
         );
       }
-      void progress(double fraction) {
-        if (isClosed) return;
-        if (state.export case final LibraryExportRunning running) {
-          emit(state.copyWith(export: _running(running, fraction: fraction)));
-        }
-      }
-
       final plan = await _planFor(
         item,
         pending.kind,
         scratch,
-        onProgress: progress,
+        onProgress: _progress,
       );
       await _storage.exportToDrive(
         plan,
@@ -457,7 +487,7 @@ class LibraryAudioCubit({
         policy: policy,
         purpose: WritePurpose.export,
         cancelled: () => _cancelRequested,
-        onProgress: progress,
+        onProgress: _progress,
       );
       _pending = null;
       end(
@@ -596,8 +626,8 @@ class LibraryAudioCubit({
   /// has none ([PerformanceRepository.renderStems]).
   Future<bool> _ensureStems(
     String dir, {
-    bool Function()? cancelled,
-    void Function(double fraction)? onProgress,
+    required bool Function() cancelled,
+    required void Function(double fraction) onProgress,
   }) async =>
       _performance.stemsRendered(dir) ||
       await _performance.renderStems(
@@ -609,9 +639,13 @@ class LibraryAudioCubit({
   /// `Make DAW project`: writes `project.als` and `fx-chains.txt` into the
   /// selected recording's bundle. How it ended is said only while that
   /// recording is still the selected one.
+  ///
+  /// A take with no rendered stems renders them first, shown and cancelled
+  /// as a copy is, so one waits for the other. A cancel writes no project.
   Future<void> writeProject() async {
     final item = state.selected;
     if (item is! LibraryRecording) return;
+    if (state.export is LibraryExportRunning) return;
     if (_performance.rendering) {
       emit(
         state.copyWith(
@@ -622,30 +656,61 @@ class LibraryAudioCubit({
       );
       return;
     }
+    final path = item.capture.path;
+    // A take rendered before the lanes had stems of their own renders them
+    // first (#1824); a render that fails leaves its project alone.
+    final renders = !_performance.stemsRendered(path);
+    if (renders) stopPreview();
+    _cancelRequested = false;
     emit(
       state.copyWith(
         clearError: true,
-        clearExport: _failureSeen,
+        clearExport: !renders && _failureSeen,
+        export: renders
+            ? LibraryExportRunning(item.key, name: item.name, drive: null)
+            : null,
         dawProjectWritten: false,
       ),
     );
     try {
-      // A take rendered before the lanes had stems of their own renders
-      // them first (#1824); a render that fails leaves its project alone.
-      if (!await _ensureStems(item.capture.path)) {
-        throw StemsNotRendered(item.capture.path);
+      if (!await _ensureStems(
+            path,
+            cancelled: () => _cancelRequested,
+            onProgress: _progress,
+          ) ||
+          _cancelRequested) {
+        throw _cancelRequested
+            ? const DriveExportCancelled()
+            : StemsNotRendered(path);
       }
-      await _dawProject(item.capture.path);
+      // The write is short and does not stop, so Cancel is no longer offered.
+      if (state.export case final LibraryExportRunning running
+          when renders && !isClosed) {
+        emit(state.copyWith(export: _running(running, cancelling: true)));
+      }
+      await _dawProject(path);
+    } on DriveExportCancelled {
+      if (!isClosed) emit(state.copyWith(clearExport: true));
+      return;
     } on Object {
-      if (!isClosed && state.selectedKey == item.key) {
-        emit(state.copyWith(error: LibraryAudioError.dawProjectFailed));
-      }
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          clearExport: renders,
+          error: state.selectedKey == item.key
+              ? LibraryAudioError.dawProjectFailed
+              : null,
+        ),
+      );
       return;
     }
     if (isClosed) return;
-    if (state.selectedKey == item.key) {
-      emit(state.copyWith(dawProjectWritten: true));
-    }
+    emit(
+      state.copyWith(
+        clearExport: renders,
+        dawProjectWritten: state.selectedKey == item.key,
+      ),
+    );
     await load();
   }
 

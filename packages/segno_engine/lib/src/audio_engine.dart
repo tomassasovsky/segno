@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
@@ -1474,6 +1475,15 @@ abstract interface class SessionIo {
   /// flight. [TrackHistory.none] for an out-of-range [channel]. Read-only.
   TrackHistory exportHistory(int channel);
 
+  /// The content key of each of track [channel]'s images, in the ordinal
+  /// order [exportLayer] reads them. A key names one content of the track for
+  /// the engine's lifetime: Undo, Redo, Peel, a length edit and a Clear taken
+  /// back all keep it, and audio recorded later never has a key seen before.
+  /// So a key that is gone names audio the track no longer holds. Read it for
+  /// a settled track only; it copies no audio. Empty for an out-of-range
+  /// [channel].
+  List<int> exportImageKeys(int channel);
+
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either
   /// thread, and on nothing else. 0 for an out-of-range [channel]. Cheap and
@@ -1886,6 +1896,30 @@ abstract interface class EngineSelectedRender {
 
   /// Cancels and releases [job]. A file job leaves no partial file.
   EngineResult cancelRender(int job);
+
+  /// Puts a finished memory render on one track. Admission is
+  /// [EngineResult.ok] with the request to read back, or a refusal that
+  /// changed nothing: [EngineResult.notReady] (a track is busy),
+  /// [EngineResult.tracksChanged] (a source changed since the render),
+  /// [EngineResult.modeMismatch], [EngineResult.capacity] or
+  /// [EngineResult.invalid]. A callback refusal changes nothing either.
+  RequestAdmission bounce(BounceRequest request);
+
+  /// Undoes or redoes a whole Bounce, its cleared sources included.
+  /// [EngineResult.invalid] when no Bounce is the next step on its
+  /// destination, [EngineResult.tracksChanged] when a newer edit on one of
+  /// its tracks comes first; the other refusals are [bounce]'s.
+  RequestAdmission recoverBounce(BounceRecovery request);
+
+  /// The Bounce that owns [channel]'s next Undo step (or Redo step, with
+  /// [redo]), or `null` when that step is an ordinary one.
+  BounceGroup? bounceGroup({required int channel, required bool redo});
+
+  /// Asks the Bounce, or the Undo or Redo of one, still on its way to track
+  /// [channel] to end without changing any track. Its receipt then reads
+  /// [EngineResult.tracksChanged], or `ok` when it had already gone in.
+  /// [EngineResult.invalid] when none is on its way.
+  EngineResult withdrawBounce({required int channel});
 }
 
 /// Instrument slots (#1197): up to [kMaxInstruments] synthesized mono

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -82,6 +83,15 @@ sealed class ControlValueTarget extends Equatable {
   /// literal 1.0 is read as [mappingTop], unity: the top every mapping got
   /// before unity became the default.
   double decodeEndpoint(double stored) => stored == 1 ? mappingTop : stored;
+
+  /// The two ends of a range set for another target, as this one keeps them.
+  /// A range that reaches over [mappingTop] is scaled to end within it, so an
+  /// effect's full travel does not become a boost on a level fader and the
+  /// two ends stay apart; any other stays as it was.
+  (double, double) keepRange(double from, double to) =>
+      math.max(from, to) > mappingTop
+      ? (from * mappingTop, to * mappingTop)
+      : (from, to);
 
   /// Parses a [canonicalString] back to a target, or `null` when [encoded] is
   /// not a decodable one.

@@ -118,6 +118,7 @@ class SessionSettingsCoordinator {
     // uncertain receipt: storage holds it and a restart or recall replays it.
     await _trackNames?.settle();
     if (!stillOwned()) throw StateError('session changed before save');
+    await _looper.settleBounce();
     if (!_looper.mixSettingsSettled) {
       final result = await _looper.settleMixSettings();
       if (!result.isOk || !stillOwned()) {

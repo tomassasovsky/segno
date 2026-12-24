@@ -4,33 +4,26 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_custom.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/performance/performance.dart';
 
-/// The notice for a refused assigned [action]: the recorder's low-disk words
-/// when that was the cause ([lowDisk]), a plain sentence for an action this
-/// build cannot run (its saved key is never shown), else the catalogue name.
+/// The notice for a refused assigned [action]: a plain sentence for an action
+/// this build cannot run (its saved key is never shown), else the catalogue
+/// name.
 String assignedActionRefusedText(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
   Map<String, String> instruments = const {},
-  bool lowDisk = false,
-}) => lowDisk
-    ? l10n.perfLowDiskBlocked
-    : switch (action) {
-        UnavailableAction() => l10n.assignedActionUnknownRefused,
-        _ => l10n.assignedActionRefused(
-          controlActionLabel(
-            l10n,
-            trackNames,
-            action,
-            instruments: instruments,
-          ),
-        ),
-      };
+}) => switch (action) {
+  UnavailableAction() => l10n.assignedActionUnknownRefused,
+  _ => l10n.assignedActionRefused(
+    controlActionLabel(l10n, trackNames, action, instruments: instruments),
+  ),
+};
 
 /// A caption for a pedal: an action this build cannot run reads as such,
 /// never as its saved key, and a wrapped catalogue label keeps its separator
@@ -39,11 +32,13 @@ String assignedActionRefusedText(
 /// A mode or command takes its short foot name where the catalogue's would
 /// wrap under the pedal in either language, so it reads on one line as a
 /// caption and as a Hold line (#1590 FT-3). A track operation carries a track
-/// name of any length and keeps its two lines.
+/// name of any length and keeps its two lines. A command that acts on the
+/// [selected] track alone names it ([selectedTrackCommandLabel]).
 String footCustomActionLabel(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
+  required SelectedTrack selected,
   Map<String, String> instruments = const {},
 }) => switch (action) {
   UnavailableAction() => l10n.footCustomUnavailableAction,
@@ -52,11 +47,8 @@ String footCustomActionLabel(
     l10n.footCustomUnavailableAction,
   CommandAction(command: ControlCommand.recordPerformance) =>
     l10n.actionRecordPerformance,
-  CommandAction(command: ControlCommand.stop) => l10n.footCustomStopAll,
   CommandAction(command: ControlCommand.clearAll) => l10n.footCustomClearAll,
   CommandAction(command: ControlCommand.cutSound) => l10n.footCustomCutSound,
-  CommandAction(command: ControlCommand.recordPlay) =>
-    l10n.footCustomRecordPlay,
   CommandAction(command: ControlCommand.nextBank) => l10n.footCustomNextBank,
   CommandAction(command: ControlCommand.trackFxOn) => l10n.footCustomTrackFxOn,
   CommandAction(command: ControlCommand.trackFxOff) =>
@@ -78,12 +70,14 @@ String footCustomActionLabel(
   ModeAction() => l10n.stageFootModeChip(
     controlActionLabel(l10n, trackNames, action, instruments: instruments),
   ),
-  _ => controlActionLabel(
-    l10n,
-    trackNames,
-    action,
-    instruments: instruments,
-  ).replaceAll(' · ', '\u00a0· '),
+  _ =>
+    selectedTrackCommandLabel(l10n, trackNames, action, selected: selected) ??
+        controlActionLabel(
+          l10n,
+          trackNames,
+          action,
+          instruments: instruments,
+        ).replaceAll(' · ', '\u00a0· '),
 };
 
 /// The Custom foot mode on the stage (`STAGE / Custom foot mode`): each
@@ -103,6 +97,9 @@ class FootCustomView extends StatelessWidget {
     final cursor = context.select<ControlCubit, int>(
       (cubit) => cubit.state.cursor,
     );
+    final selected = context.select<LooperBloc, SelectedTrack>(
+      (bloc) => selectedTrackOf(bloc.state, cursor),
+    );
     final names = context.select<TracksCubit, List<String>>(
       (cubit) => cubit.state.names,
     );
@@ -118,7 +115,13 @@ class FootCustomView extends StatelessWidget {
     String label(ControlAction action) =>
         armed && action == const CommandAction(ControlCommand.recordPerformance)
         ? l10n.footCustomStopCapture
-        : footCustomActionLabel(l10n, names, action, instruments: instruments);
+        : footCustomActionLabel(
+            l10n,
+            names,
+            action,
+            selected: selected,
+            instruments: instruments,
+          );
     FootPedal pedal(FootCustomPedal pedal) {
       final press = pedal.press;
       final hold = pedal.hold;
@@ -152,7 +155,13 @@ class FootCustomView extends StatelessWidget {
                 )
               : footPedalName(l10n, pedal.button),
           hold: hold == null ? null : label(hold),
-          kind: _actsAsInTracks(pedal) ? FootPedalKind.same : FootPedalKind.lit,
+          kind:
+              ControlGesturePair(
+                press: press,
+                hold: hold,
+              ).isUsualFor(pedal.button)
+              ? FootPedalKind.same
+              : FootPedalKind.lit,
         ),
       };
     }
@@ -196,25 +205,6 @@ class FootCustomView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Whether [pedal] does in Custom what it does in Tracks: Rec/Play records
-/// and plays, Stop stops, Undo undoes (a hold redoes).
-bool _actsAsInTracks(FootCustomPedal pedal) {
-  final press = pedal.press;
-  final hold = pedal.hold;
-  return switch (pedal.button) {
-    PedalButton.recPlay =>
-      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
-    PedalButton.stop =>
-      press == const CommandAction(ControlCommand.stop) && hold == null,
-    PedalButton.undo =>
-      press == const CommandAction(ControlCommand.undo) &&
-          (hold == null || hold == const CommandAction(ControlCommand.redo)),
-    PedalButton.bank =>
-      press == const CommandAction(ControlCommand.nextBank) && hold == null,
-    _ => false,
-  };
 }
 
 class _CustomColumn extends StatelessWidget {

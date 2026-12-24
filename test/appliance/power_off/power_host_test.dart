@@ -55,6 +55,8 @@ void main() {
     late FakePowerKeySource keys;
     late PowerCubit cubit;
     var stopFails = false;
+    var resetFails = false;
+    var installerBusy = false;
     late _MockLooperBloc looper;
     late _MockSessionCubit session;
     late _MockRecorder recorder;
@@ -72,6 +74,8 @@ void main() {
       keys = FakePowerKeySource();
       storage = PowerStorage();
       stopFails = false;
+      resetFails = false;
+      installerBusy = false;
       cubit = PowerCubit(
         log: silentLog,
         stopTransport: () {
@@ -82,9 +86,13 @@ void main() {
         storage: storage,
         guards: GuardRegistry(),
         pedalGoodbye: () => log.add('pedal'),
-        powerOff: () async => log.add('powerOff'),
+        pedalResume: () => log.add('pedal back'),
+        powerOff: () async {
+          log.add('powerOff');
+          if (resetFails) throw StateError('helper');
+        },
         reboot: () async => log.add('reboot'),
-        updateInstalling: () async => false,
+        updateInstalling: () async => installerBusy,
         markHold: Duration.zero,
       );
       looper = _MockLooperBloc();
@@ -108,7 +116,7 @@ void main() {
         const Stream<SessionState>.empty(),
         initialState: const SessionState(),
       );
-      when(() => session.saveForPowerOff()).thenAnswer((_) async {});
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {});
       when(() => session.saveAs(any())).thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
@@ -274,10 +282,12 @@ void main() {
       late StreamController<double> download;
       late StreamController<UsbInstallReport> usbReports;
       late UpdateCubit update;
+      late bool raucInstalling;
 
       setUp(() async {
         download = StreamController<double>();
         final updates = _MockUpdateRepository();
+        raucInstalling = false;
         usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
         addTearDown(usbReports.close);
         when(() => updates.usbInstallReports)
@@ -288,7 +298,8 @@ void main() {
             .thenAnswer((_) async => Version.parse('1.0.0'));
         when(updates.stagedVersion).thenAnswer((_) async => Version.none);
         when(updates.checkForUpdate).thenAnswer((_) async => offer);
-        when(updates.installInProgress).thenAnswer((_) async => false);
+        when(updates.installInProgress).thenAnswer((_) async => raucInstalling);
+        when(updates.interruptedInstall).thenAnswer((_) async => null);
         when(() => updates.downloadAndStage(offer))
             .thenAnswer((_) => download.stream);
         update = UpdateCubit(
@@ -372,6 +383,105 @@ void main() {
         );
       });
 
+      testWidgets('the open refusal follows the download, and turns into '
+          'Power options with the install line once it has staged '
+          '(SEG-182)', (tester) async {
+        named();
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Installing Segno 1.1.0 · 0%'), findsOneWidget);
+
+        download.add(0.62);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+        expect(cubit.state.refusal, PowerRefusal.update);
+
+        unawaited(download.close());
+        await tester.pump();
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.text('Wait for the update'), findsNothing);
+        expect(find.byKey(const Key('power_dialog')), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+        expect(
+          find.text('Segno 1.1.0 installs during the restart.'),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
+
+      testWidgets('a download that fails while RAUC still writes keeps the '
+          'refusal, without the line, until RAUC is done', (tester) async {
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+
+        raucInstalling = true;
+        download.addError(Exception('helper died'));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+      });
+
+      testWidgets('a refusal from the installer itself, for an install the '
+          'app has no record of, also turns into Power options', (
+        tester,
+      ) async {
+        named();
+        await openOptions(tester, update: update);
+        installerBusy = raucInstalling = true;
+        await tester.tap(find.byKey(const Key('power_restart')));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.text('Wait for the update'), findsOneWidget);
+
+        installerBusy = raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      });
+
+      testWidgets('a USB install shows no progress line; its end turns the '
+          'open refusal into Power options, and opens nothing when the '
+          'refusal is gone', (tester) async {
+        // The update cubit listens from setUp, outside the test's fake clock.
+        Future<void> report(UsbInstallReport report) =>
+            tester.runAsync(() async => usbReports.add(report));
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        await report(UsbInstallReport.started);
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Wait for the update'), findsOneWidget);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('power_cancel')));
+        await settle(tester);
+        await report(UsbInstallReport.started);
+        await tester.pump();
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.idle);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+      });
+
       testWidgets('Install and restart waits for a USB install, and reboots '
           'once it has ended', (tester) async {
         named();
@@ -387,7 +497,7 @@ void main() {
         expect(cubit.state.refusal, PowerRefusal.update);
         expect(find.text('Wait for the update'), findsOneWidget);
         expect(log, isEmpty);
-        verifyNever(() => session.saveForPowerOff());
+        verifyNever(() => session.saveKeepingAudio());
 
         await tester.tap(find.byKey(const Key('power_keep_playing')));
         await settle(tester);
@@ -395,7 +505,7 @@ void main() {
         requestRestart(context);
         await settle(tester);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verify(() => session.saveForPowerOff()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
     });
 
@@ -487,7 +597,7 @@ void main() {
       await settle(tester);
       stopFails = false;
       final written = Completer<void>();
-      when(() => session.saveForPowerOff()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await tester.tap(find.byKey(const Key('power_retry')));
       await expectClosesShowing(tester, find.text('Segno is staying on'));
       expect(cubit.state.phase, PowerPhase.saving);
@@ -542,14 +652,14 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-      verify(() => session.saveForPowerOff()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
       verifyNever(() => session.saveAs(any()));
     });
 
     testWidgets('the panel goes as the save starts (#1553)', (tester) async {
       named();
       final written = Completer<void>();
-      when(() => session.saveForPowerOff()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await openOptions(tester);
 
       await tester.tap(find.byKey(const Key('power_shut_down')));
@@ -572,7 +682,7 @@ void main() {
 
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.saveForPowerOff()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('requestRestart (Install and restart) needs no dialog', (
@@ -585,7 +695,7 @@ void main() {
       await settle(tester);
 
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.saveForPowerOff()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     group('empty unnamed session', () {
@@ -618,7 +728,7 @@ void main() {
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
         expect(cubit.state.phase, PowerPhase.goodbye);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verifyNever(() => session.saveForPowerOff());
+        verifyNever(() => session.saveKeepingAudio());
         verifyNever(() => session.saveAs(any()));
       });
 
@@ -639,7 +749,7 @@ void main() {
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
         expect(find.byKey(const Key('power_dialog')), findsNothing);
         expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-        verifyNever(() => session.saveForPowerOff());
+        verifyNever(() => session.saveKeepingAudio());
         verifyNever(() => session.saveAs(any()));
       });
 
@@ -710,7 +820,7 @@ void main() {
       tester,
     ) async {
       named();
-      when(() => session.saveForPowerOff()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',
@@ -739,7 +849,7 @@ void main() {
     testWidgets('a rig saved as its own session: the goodbye names that '
         'session (SEG-138)', (tester) async {
       named();
-      when(() => session.saveForPowerOff()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'New session 5',
@@ -776,6 +886,28 @@ void main() {
       );
     });
 
+    testWidgets('a switch-off that fails opens Segno is staying on over the '
+        'app; Stay on lights the pedal again (SEG-175)', (tester) async {
+      named();
+      resetFails = true;
+      await openOptions(tester);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('power_retry')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff', 'pedal', 'powerOff']);
+
+      await tester.tap(find.byKey(const Key('power_stay_on')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.idle);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log.last, 'pedal back');
+      verify(() => session.saveKeepingAudio()).called(1);
+    });
+
     testWidgets('a save that fails at once keeps Segno is staying on up '
         '(#1553)', (tester) async {
       named();
@@ -796,7 +928,7 @@ void main() {
     testWidgets('Install and restart that fails to save opens Stay on / '
         'Retry', (tester) async {
       named();
-      when(() => session.saveForPowerOff()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',

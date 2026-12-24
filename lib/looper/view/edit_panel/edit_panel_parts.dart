@@ -630,7 +630,12 @@ class EditToggle extends StatelessWidget {
 /// (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
   /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
-  const new({required this.child, this.axis = Axis.horizontal, super.key});
+  const new({
+    required this.child,
+    this.axis = Axis.horizontal,
+    this.behind,
+    super.key,
+  });
 
   /// How far a fade reaches in from a side edge.
   static const double width = 64;
@@ -643,6 +648,10 @@ class ScrollEdgeFade extends StatefulWidget {
 
   /// The way it scrolls.
   final Axis axis;
+
+  /// The colour behind the scroll view, where it is known
+  /// ([EdgeFadeMask.behind]).
+  final Color Function(Offset place)? behind;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
@@ -691,6 +700,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
               reach: widget.axis == Axis.horizontal
                   ? ScrollEdgeFade.width
                   : ScrollEdgeFade.height,
+              behind: widget.behind,
               child: child!,
             ),
             child: child,

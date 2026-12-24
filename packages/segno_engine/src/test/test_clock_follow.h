@@ -188,6 +188,35 @@ static void test_clock_follow_readout_follows_glides(void) {
   CHECK(lag >= 0.0 && lag < 2.0);
 }
 
+/* On a ramp from a clean source every stretch of a re-fit runs at another
+ * tempo than the one before it. The re-fit is handed over all the same, so
+ * the tempo is never unready for longer than three beats. */
+static void test_clock_follow_ramp_refits_end(void) {
+  printf("test_clock_follow_ramp_refits_end\n");
+  le_clock_follow f;
+  le_clock_follow_reset(&f, 4);
+  int refit = 0, longest = 0;
+  /* Quarter notes since the ramp's start: 2 u + (10/60) u^2 / 16, over 8 s
+   * from 120 to 130 BPM. */
+  for (int k = 1; k <= 24 * 60; ++k) {
+    const double q = (double)k / LE_CLOCK_FOLLOW_PPQN - 20.0;
+    double t;
+    if (q < 0.0) {
+      t = q / 2.0;
+    } else {
+      const double a = 10.0 / 60.0 / 16.0;
+      t = (sqrt(4.0 + 4.0 * a * q) - 2.0) / (2.0 * a);
+      if (t > 8.0) t = 8.0 + (q - (16.0 + 64.0 * a)) * 60.0 / 130.0;
+    }
+    le_clock_follow_pulse(&f, (uint64_t)llround((t + 20.0) * 1e9));
+    refit = f.refit ? refit + 1 : 0;
+    if (refit > longest) longest = refit;
+  }
+  CHECK(f.reacquisitions > 0u);
+  CHECK(longest <= 3 * LE_CLOCK_FOLLOW_PPQN);
+  CHECK(fabs(le_clock_follow_quarter_bpm(&f) - 130.0) < 0.05);
+}
+
 /* A pulse dropped while the period is re-fitted after a step is counted
  * too. */
 static void test_clock_follow_drop_during_refit_counted(void) {
@@ -356,7 +385,7 @@ static void test_clock_follow_loss_and_stop(void) {
       cf_feed(&f, 120.0, last + 1000000000ull, CF_ACQ_PULSES, &ev);
   CHECK((ev & LE_CLOCK_EVENT_SYNCED) && f.state == LE_CLOCK_FOLLOW_SYNCED);
   /* Silence after a Stop is Waiting, not loss. */
-  le_clock_follow_transport(&f, 0xFC);
+  le_clock_follow_transport(&f, 0xFC, 0u);
   CHECK(le_clock_follow_check(&f, again + 300000000ull) ==
         LE_CLOCK_EVENT_WAITING);
   CHECK(f.state == LE_CLOCK_FOLLOW_WAITING);
@@ -366,7 +395,7 @@ static void test_clock_follow_loss_and_stop(void) {
   /* A Start clears it; the device going away while Synced is Lost at once,
    * and a second close (or a rebind) leaves it Lost with the tempo kept
    * (PR #1259 review M2: a loss is never turned into Waiting). */
-  le_clock_follow_transport(&f, 0xFA);
+  le_clock_follow_transport(&f, 0xFA, 0u);
   cf_feed(&f, 120.0, again + 1000000000ull, CF_ACQ_PULSES, NULL);
   CHECK(f.state == LE_CLOCK_FOLLOW_SYNCED);
   CHECK(le_clock_follow_lost(&f) == LE_CLOCK_EVENT_LOST);
@@ -399,7 +428,7 @@ static void test_clock_follow_deadline_regardless_of_blocks(void) {
   /* After a Stop the same silence is Waiting. */
   le_clock_follow_reset(&f, 4);
   const uint64_t last3 = cf_feed(&f, 120.0, 0u, 48, NULL);
-  le_clock_follow_transport(&f, 0xFC);
+  le_clock_follow_transport(&f, 0xFC, 0u);
   CHECK(le_clock_follow_pulse(&f, last3 + 251000000ull) ==
         LE_CLOCK_EVENT_WAITING);
 }
@@ -758,6 +787,7 @@ static void run_clock_follow_tests(void) {
   test_clock_follow_integer_divisions();
   test_clock_follow_readout_follows_glides();
   test_clock_follow_dropped_pulse_counted();
+  test_clock_follow_ramp_refits_end();
   test_clock_follow_drop_during_refit_counted();
   test_clock_follow_acquisition_and_units();
   test_clock_follow_acquisition_drop_and_restart();
