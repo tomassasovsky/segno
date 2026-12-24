@@ -183,4 +183,13 @@ class NoticeOf<L> {
 
   /// How long the message stays up: [settle], then [duration].
   Duration get onScreen => settle + duration;
+
+  /// How long the time line stays full before it shrinks: [settle] for a
+  /// brief confirmation; for the rest, until the message has faded in, so
+  /// the line is first seen as wide as the message (SEG-281). The message
+  /// stays up no longer for it.
+  Duration get lineHold => brief ? settle : const Duration(milliseconds: 200);
+
+  /// How long the time line takes to shrink, after [lineHold].
+  Duration get lineRun => onScreen - lineHold;
 }
