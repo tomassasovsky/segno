@@ -4767,6 +4767,18 @@ LE_EXPORT int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel
  * lanes in lockstep, so every lane carries the same image count at the same
  * ordinals. */
 
+/* Writes the content key of each of track `channel`'s images into `keys`, in
+ * ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+ * many there are. A key names one content of the track for the engine's
+ * lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+ * Clear puts it, and audio written later never has a key seen before. So a
+ * key that is no longer listed names audio the track no longer holds
+ * (SEG-138). Meaningful for a settled track only: a take being recorded has
+ * no key of its own until it closes. Copies no audio. Control thread. */
+LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
+                                              int32_t channel, uint32_t* keys,
+                                              int32_t max);
+
 /* Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
  * `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
  * undo snapshots, `undo_count` is the live buffer, and the redo snapshots
