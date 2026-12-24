@@ -60,9 +60,18 @@ class NoticesStateOf<L> extends Equatable {
 
   /// The must-act message the top bar shows: critical before warning before
   /// the rest, then the newest. Null while [held].
-  ShownNoticeOf<L>? get banner {
-    if (held || banners.isEmpty) return null;
-    return banners.reduce((best, next) => _outranks(next, best) ? next : best);
+  ShownNoticeOf<L>? get banner => bannerExcept(null);
+
+  /// [banner] with the message [id] left out, for a bar whose screen already
+  /// says it.
+  ShownNoticeOf<L>? bannerExcept(String? id) {
+    if (held) return null;
+    ShownNoticeOf<L>? best;
+    for (final next in banners) {
+      if (next.notice.id == id) continue;
+      if (best == null || _outranks(next, best)) best = next;
+    }
+    return best;
   }
 
   /// [channel]'s passing message, null while [held].

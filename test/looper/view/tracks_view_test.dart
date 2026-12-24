@@ -1119,6 +1119,7 @@ void main() {
       Set<FxAddress> held = const {},
     }) => LooperState(
       fxHeld: held,
+      fxHoldNotice: held.toList(),
       status: const EngineStatus(inputChannels: 2),
       tracks: [
         const Track(state: TrackState.playing, lengthFrames: 1000),
@@ -1377,6 +1378,40 @@ void main() {
         await tester.pump(const Duration(seconds: 7));
         edits.dismiss();
         await settle(tester);
+      });
+    }
+
+    for (final (what, others, said) in [
+      (
+        'the band leaves out that effects are off while the panel is open on '
+            'the one chain that is',
+        <FxAddress>{},
+        false,
+      ),
+      (
+        'the band says effects are off while the panel speaks for only one '
+            'of them',
+        {const FxAddress(stage: FxStage.allTracks)},
+        true,
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        const track = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(any())).thenReturn(false);
+        final edits = await openOn(tester, rig(held: {track, ...others}));
+        notices.raise(
+          Notice(
+            id: AppNoticeId.fxHeld,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+          ),
+        );
+        addTearDown(() => notices.clear(AppNoticeId.fxHeld));
+        await settle(tester);
+        expect(find.text('Effects off'), said ? findsOneWidget : findsNothing);
+        edits.dismiss();
+        await settle(tester);
+        expect(find.text('Effects off'), findsOneWidget);
       });
     }
 

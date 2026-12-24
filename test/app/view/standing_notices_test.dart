@@ -24,7 +24,6 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/top_bar_layout.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
@@ -53,7 +52,6 @@ void main() {
   late _MockLooperBloc looper;
   late StreamController<LooperState> looperStates;
   late NoticesCubit notices;
-  late StageEditCubit edits;
 
   const connected = LooperState(status: EngineStatus(isConnected: true));
 
@@ -71,8 +69,6 @@ void main() {
     looperStates = StreamController<LooperState>();
     notices = NoticesCubit();
     addTearDown(notices.close);
-    edits = StageEditCubit();
-    addTearDown(edits.close);
     // Never awaited: a controller nothing listened to never finishes closing.
     addTearDown(() => unawaited(audioStates.close()));
     addTearDown(() => unawaited(looperStates.close()));
@@ -117,7 +113,6 @@ void main() {
           BlocProvider<TracksCubit>.value(value: tracks),
           BlocProvider<InputsCubit>.value(value: inputs),
           BlocProvider<OutputsCubit>.value(value: outputs),
-          BlocProvider<StageEditCubit>.value(value: edits),
         ],
         child: const StandingNotices(
           child: Scaffold(
@@ -367,28 +362,6 @@ void main() {
         ]),
       );
       expect(notices.state.banner!.notice.shortBody!(english), 'Vox +2');
-    });
-
-    testWidgets('nothing is said while the edit panel is open on one, which '
-        'says it itself', (tester) async {
-      const address = FxAddress(stage: FxStage.track, index: 2);
-      await pump(tester, looperState: held(const [address]));
-      expect(bannerId(), AppNoticeId.fxHeld);
-      edits.open(const FxDestination.recordedTrack(1));
-      await tester.pump();
-      expect(bannerId(), AppNoticeId.fxHeld);
-      edits.open(const FxDestination.recordedTrack(2));
-      await tester.pump();
-      expect(bannerId(), isNull);
-      edits.showTab(StageEditTab.mix);
-      await tester.pump();
-      expect(bannerId(), AppNoticeId.fxHeld);
-      edits.showTab(StageEditTab.effects);
-      await tester.pump();
-      expect(bannerId(), isNull);
-      edits.dismiss();
-      await tester.pump();
-      expect(bannerId(), AppNoticeId.fxHeld);
     });
 
     testWidgets("an instrument's live chain is named by the instrument "

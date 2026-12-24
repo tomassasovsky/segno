@@ -18,7 +18,6 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
@@ -196,9 +195,7 @@ class _StandingNoticesState extends State<StandingNotices> {
 
   void _syncFxHeld(LooperState looper) {
     final held = looper.fxHoldNotice;
-    // The edit panel says it itself while it is open on one of them.
-    if (held.isEmpty ||
-        held.any(context.read<StageEditCubit>().state.showsEffects)) {
+    if (held.isEmpty) {
       _set(AppNoticeId.fxHeld, null);
       return;
     }
@@ -315,7 +312,6 @@ class _StandingNoticesState extends State<StandingNotices> {
       ),
       BlocListener<InputsCubit, InputsState>(listener: (_, _) => _sync()),
       BlocListener<OutputsCubit, OutputsState>(listener: (_, _) => _sync()),
-      BlocListener<StageEditCubit, StageEditState>(listener: (_, _) => _sync()),
     ],
     child: widget.child,
   );
