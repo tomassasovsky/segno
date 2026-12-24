@@ -3537,8 +3537,9 @@ void main() {
             )!,
           );
           if (low) {
+            // No time passes before the shot, so its line is still full.
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 200));
+            await tester.pump();
             expect(
               find.byKey(const Key('notice_sentence_wrapped')),
               findsNothing,
