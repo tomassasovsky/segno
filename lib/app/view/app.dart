@@ -27,6 +27,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
@@ -78,6 +79,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/take_running.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
 import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
@@ -470,6 +473,8 @@ class _AppState extends State<App> {
     switch (notice) {
       case null:
         return;
+      case OutputFaultNotice():
+        return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
       case TrackLooperNotice(:final kind, :final channel):
@@ -654,6 +659,16 @@ class _AppState extends State<App> {
               return cubit;
             },
           ),
+          // Beside UpdateCubit, so a copy from a USB drive goes on when the
+          // player leaves its page, as a download does.
+          BlocProvider(
+            create: (context) => UsbUpdateCubit(
+              storage: context.read<StorageRepository>(),
+              updates: context.read<UpdateRepository>(),
+              guards: context.read<GuardRegistry>(),
+              takeRunning: TakeRunning(context.read<LooperRepository>()).call,
+            ),
+          ),
           // Each panel's brightness: DDC/CI on a panel that answers it (LG
           // TVs often do not), else a software dim over its window — the
           // main window in [MaterialApp.builder], the Track display window
@@ -702,6 +717,7 @@ class _AppState extends State<App> {
           // Remote and console controls are interpreted by ControlCubit.
           BlocProvider<NoticesCubit>.value(value: _notices),
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
+          BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           // The Library's Use as backing, which goes on when it closes.
@@ -1668,6 +1684,21 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
+  /// The outputs' names the damaged signal warning last used.
+  Map<int, String> _outputFaultNames = const {};
+
+  /// Says that outputs met a damaged signal, by the names they have now.
+  void _showOutputFault(OutputFaultNotice notice) {
+    _outputFaultNames = context.read<OutputsCubit>().state.names;
+    _notices.show(
+      outputFaultNotice(
+        notice.outputs,
+        names: _outputFaultNames,
+        channels: context.read<LooperRepository>().state.status.outputChannels,
+      ),
+    );
+  }
+
   /// The console now always starts in Record; said once to an install whose
   /// retired boot default was Mute.
   void _showBootModeRetired() {
@@ -1913,9 +1944,35 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<LooperNoticesCubit, LooperNotice?>(
+          listener: (_, notice) {
+            if (notice is OutputFaultNotice) _showOutputFault(notice);
+          },
+        ),
+        // Another device's outputs are not the ones that met the faults.
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.device != current.device,
+          listener: (context, _) {
+            context.read<LooperNoticesCubit>().endOutputFaultRuns();
+            _notices.clear(AppNoticeId.outputFault);
+          },
+        ),
         BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
-          listener: (_, _) => _updateDisplayContext(),
+          listener: (context, outputs) {
+            _updateDisplayContext();
+            // The names load after the device opens: a warning up by then
+            // is said again with them. They are empty until they load.
+            if (outputs.names.isEmpty ||
+                mapEquals(outputs.names, _outputFaultNames)) {
+              return;
+            }
+            final notice = context.read<LooperNoticesCubit>().state;
+            if (notice is OutputFaultNotice &&
+                _notices.state.message?.notice.id == AppNoticeId.outputFault) {
+              _showOutputFault(notice);
+            }
+          },
         ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),

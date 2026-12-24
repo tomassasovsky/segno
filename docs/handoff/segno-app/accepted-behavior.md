@@ -5,8 +5,8 @@ Implementation handoff · 9 September 2026 · Appliance UX programme, issue 919.
 Paths under `docs/design/` and `segno-ui.pen` below are in
 [segno-design](https://github.com/tomassasovsky/segno-design), cloned at
 `../segno-design` (#1496). Some of the studies are on its
-`docs/design-program-2026-09` branch. The pen is frozen since #1503: its
-frames now live in the Penpot file segno-ui (**Design source** in
+`docs/design-program-2026-09` branch. The pen and the
+Penpot file that followed it are history (**Design source** in
 `AGENTS.md`).
 
 This is the product contract distilled from the owner's accepted iterations,
@@ -325,8 +325,9 @@ Sources:
    Custom mode Record / Play, Stop, Undo and Redo act on the selected track,
    and their pedals name it (`Stop GUITAR`), on the main screen and the 7-inch
    readout; selecting another track changes the name (SEG-167). While Undo or
-   Redo would restore or repeat a Clear all, or Undo would restore another
-   track's clear, that pedal says only Undo or Redo. The
+   Redo would restore or repeat a Clear all, or a Bounce that cleared its
+   sources (SEG-64), or Undo would restore another track's clear, that pedal
+   says only Undo or Redo. The
    Clear custom assignments dialog also offers Use default assignments, which
    puts that map in the draft; Restore covers it as it covers a Clear.
 3. Press/Hold are separate actions. Holding a navigation/control pair must not
@@ -336,6 +337,11 @@ Sources:
    bank position; after it fires, release remains attached to that completed
    gesture. Resolve fixed targets by identity, never visible slot/name. Cancel
    pending gestures on invalidating navigation, disconnect or configuration.
+   Hold time in Setup › Pedals sets how long a hold takes on every pedal:
+   0.5 s, 0.8 s (the default) or 1.2 s, applied by the page's Save. The fill
+   on the screens and the pedal lights takes the same time, and Clear track's
+   hold keeps its short pause on top. A stored time that is not one of the
+   three loads as the nearest (SEG-173).
 4. LEDs represent function state: a toggle stays lit until toggled again. Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from

@@ -1,14 +1,25 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';
+
+class _MockStorageCubit extends MockCubit<StorageState> implements StorageCubit;
+
+class _Looper extends Mock implements LooperRepository;
 
 /// What the top bar says when a session action settles (#1562).
 void main() {
@@ -23,6 +34,17 @@ void main() {
       tone: notice.tone,
     );
   }
+
+  test('a Save says that a Bounce cannot be undone from it', () {
+    const saved = SessionState(
+      status: SessionStatus.success,
+      outcome: SessionOutcome.saved,
+    );
+    expect(said(saved)!.body, isNull);
+    final notice = sessionOutcomeNotice(saved, holdsBounce: true)!;
+    expect(notice.title(l10n), 'Session saved');
+    expect(notice.body!(l10n), 'Bounce Undo and Redo are not saved');
+  });
 
   test('a quick Save that named the session says which name', () {
     expect(
@@ -156,14 +178,19 @@ void main() {
       testWidgets('$name says its own outcome, then names both sessions', (
         tester,
       ) async {
+        final looper = _Looper();
+        when(() => looper.holdsBounce).thenReturn(false);
         final notices = NoticesCubit();
         addTearDown(notices.close);
         await tester.pumpApp(
-          Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showSessionOutcome(context, state),
-                child: const Text('show'),
+          RepositoryProvider<LooperRepository>.value(
+            value: looper,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSessionOutcome(context, state),
+                  child: const Text('show'),
+                ),
               ),
             ),
           ),
@@ -417,21 +444,115 @@ void main() {
     }
   });
 
+  group('a failed save reads the space on Internal (SEG-174)', () {
+    late Completer<void> reading;
+    late _MockStorageCubit storage;
+    late NoticesCubit notices;
+
+    Notice? said() => notices.state.message?.notice;
+
+    /// Shows the failed save; the space is read once [finish] says so.
+    Future<void> fail(WidgetTester tester, {SavedApart? apart}) async {
+      reading = Completer<void>();
+      storage = _MockStorageCubit();
+      when(() => storage.state).thenReturn(const StorageState());
+      when(() => storage.refresh()).thenAnswer((_) => reading.future);
+      notices = NoticesCubit();
+      addTearDown(notices.close);
+      await tester.pumpApp(
+        BlocProvider<StorageCubit>.value(
+          value: storage,
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSessionOutcome(
+                context,
+                SessionState(
+                  status: SessionStatus.failure,
+                  error: SessionError.saveFailed,
+                  savedApart: apart,
+                ),
+              ),
+              child: const Text('show'),
+            ),
+          ),
+        ),
+        notices: notices,
+      );
+      await tester.tap(find.text('show'));
+      await tester.pump();
+      // Said at once, before the reading is back.
+      expect(said()?.title(l10n), l10n.librarySaveFailed);
+      expect(said()?.body, isNull);
+    }
+
+    Future<void> finish(WidgetTester tester, {required bool low}) async {
+      when(() => storage.state).thenReturn(StorageState(lowInternalSpace: low));
+      reading.complete();
+      await tester.pump();
+    }
+
+    testWidgets('nearly full: says so after the failure', (tester) async {
+      await fail(tester);
+      await finish(tester, low: true);
+      expect(said()?.title(l10n), l10n.sessionSaveFailedLowSpace);
+      expect(said()?.body, isNull);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
+    testWidgets('room left: the failure alone', (tester) async {
+      await fail(tester);
+      await finish(tester, low: false);
+      expect(said()?.title(l10n), l10n.librarySaveFailed);
+      expect(said()?.body, isNull);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
+    testWidgets('then names the sessions of a rig saved apart (SEG-138)', (
+      tester,
+    ) async {
+      await fail(
+        tester,
+        apart: (session: 'Evening loop', changes: 'New session 5'),
+      );
+      await finish(tester, low: true);
+      expect(said()?.title(l10n), l10n.sessionSaveFailedLowSpace);
+      await tester.pump(said()!.onScreen);
+      expect(
+        said()?.title(l10n),
+        'Evening loop kept as it was. Your changes are in New session 5.',
+      );
+      await tester.pump(const Duration(seconds: 12));
+    });
+
+    testWidgets('a message that came since stays', (tester) async {
+      await fail(tester);
+      notices.show(Notice(id: 'other', title: (l10n) => 'Other'));
+      await finish(tester, low: true);
+      expect(said()?.id, 'other');
+      await tester.pump(const Duration(seconds: 12));
+    });
+  });
+
   testWidgets('showSessionOutcome says it in the top bar', (tester) async {
+    final looper = _Looper();
+    when(() => looper.holdsBounce).thenReturn(true);
     final notices = NoticesCubit();
     addTearDown(notices.close);
     await tester.pumpApp(
-      Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showSessionOutcome(
-              context,
-              const SessionState(
-                status: SessionStatus.success,
-                outcome: SessionOutcome.saved,
+      RepositoryProvider<LooperRepository>.value(
+        value: looper,
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSessionOutcome(
+                context,
+                const SessionState(
+                  status: SessionStatus.success,
+                  outcome: SessionOutcome.saved,
+                ),
               ),
+              child: const Text('show'),
             ),
-            child: const Text('show'),
           ),
         ),
       ),
@@ -439,6 +560,7 @@ void main() {
     );
     await tester.tap(find.text('show'));
     expect(notices.state.message?.notice.id, 'session');
+    expect(notices.state.message?.notice.body, isNotNull);
     await tester.pump(const Duration(seconds: 4));
   });
 }

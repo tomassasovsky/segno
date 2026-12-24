@@ -29,6 +29,7 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -252,7 +253,10 @@ void main() {
     registerFallbackValue(<SessionId>{});
   });
 
-  SessionSettingsCoordinator buildCapture() => SessionSettingsCoordinator(
+  SessionSettingsCoordinator buildCapture({
+    SessionTrackNamesPort? trackNames,
+  }) => SessionSettingsCoordinator(
+    trackNames: trackNames,
     fade: fade,
     looper: looper,
     mix: mixSettings,
@@ -1281,6 +1285,20 @@ void main() {
       ).called(1),
     );
 
+    test('the state names the automatic name over its catalog', () {
+      expect(const SessionState().nextAutomaticName, 'New session 1');
+      expect(
+        const SessionState(
+          sessions: [
+            SessionSummary(id: 'a', name: 'New session 1'),
+            SessionSummary(id: 'b', name: 'new session 2'),
+            SessionSummary(id: 'c', name: 'friday-set'),
+          ],
+        ).nextAutomaticName,
+        'New session 3',
+      );
+    });
+
     blocTest<SessionCubit, SessionState>(
       'save with no open session saves under the next automatic name and '
       'makes it current (D4)',
@@ -1506,7 +1524,7 @@ void main() {
                 ),
               ),
         ],
-        verify: (_) {
+        verify: (_) async {
           verifyInOrder([
             () => looper.applySession(any()),
             // Before any wait, so nothing recorded since passes for it.
@@ -1522,8 +1540,8 @@ void main() {
                       liveSettings: captureAny(named: 'liveSettings'),
                     ),
                   ).captured.single
-                  as SessionSettings Function();
-          expect(live().recDub, captureSettings.current().recDub);
+                  as Future<SessionSettings> Function();
+          expect((await live()).recDub, looper.sessionTransport.recDub);
         },
       );
 
@@ -2680,7 +2698,21 @@ void main() {
         }) => SessionCubit(
           log: silentLog,
           guards: GuardRegistry(),
-          captureSettings: captureSettings,
+          captureSettings: buildCapture(
+            trackNames: SessionTrackNamesPort(
+              settle: () async {},
+              holdRenames: (_) {},
+              save: () async {},
+              current: () => const {},
+              loadConsole: () async => const {},
+              install:
+                  renameTracks ??
+                  (names) async {
+                    events.add('rename');
+                    renamed.add(names);
+                  },
+            ),
+          ),
           fxPersistence: fxPersistence,
           settings: settings,
           repository: repository,
@@ -2688,12 +2720,6 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          renameTracks:
-              renameTracks ??
-              (names) async {
-                events.add('rename');
-                renamed.add(names);
-              },
           controls: _controls(
             loaded: onLoaded,
             release: () => events.add('release'),
@@ -2799,6 +2825,59 @@ void main() {
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.templateDoesNotFit);
           expect(cubit.state.currentSessionId, 'A');
+        });
+
+        group('that sets inputs (SEG-280)', () {
+          final recording = template.recording(const {
+            0: [0],
+            1: [0, 1],
+          });
+
+          test('has its tracks record them', () async {
+            stubNewLoop();
+            stubLiveChains();
+            when(() => looper.isSource(any())).thenReturn(true);
+            when(() => looper.inputSetup).thenReturn(InputSetup());
+            final cubit = buildWithNames();
+            addTearDown(cubit.close);
+
+            await cubit.newLoop(template: recording);
+
+            expect(applied.single.laneInputs, {
+              (0, 0): 0,
+              (1, 0): 0,
+              (1, 1): 1,
+            });
+            expect(applied.single.laneCounts, {0: 1, 1: 2});
+          });
+
+          for (final (what, has, pairs) in [
+            ('an input has gone', (int input) => input != 1, <int, double>{}),
+            (
+              'an input is now one side of a pair',
+              (int input) => true,
+              const {0: 0.0},
+            ),
+          ]) {
+            test('applies nothing when $what, and says so', () async {
+              stubNewLoop();
+              stubLiveChains();
+              when(
+                () => looper.isSource(any()),
+              ).thenAnswer((inv) => has(inv.positionalArguments.first as int));
+              when(() => looper.inputSetup)
+                  .thenReturn(InputSetup(pairs: pairs));
+              final cubit = buildWithNames();
+              addTearDown(cubit.close);
+
+              await cubit.newLoop(template: recording);
+
+              verifyNever(() => looper.applySession(any()));
+              verifyNever(repository.newSessionId);
+              expect(renamed, isEmpty);
+              expect(cubit.state.error, SessionError.templateInputsChanged);
+            });
+          }
         });
 
         test('the check is on the chains once the take has ended', () async {
@@ -3827,7 +3906,7 @@ void main() {
       expect(backing.settings.mix.level, 0.4);
       expect(backing.settings.clickPan, -0.5);
       expect(backing.engine.backingState().endMode, le.BackingEnd.repeat);
-      final current = coordinator.current();
+      final current = await coordinator.forConversion();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
     });

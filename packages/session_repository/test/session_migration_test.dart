@@ -503,6 +503,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
       ]);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
@@ -524,6 +525,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
       ]);
       expect(bundle.session.instruments, const SessionInstruments());
       expect(conversion.manifest['instruments'], {
@@ -531,18 +533,20 @@ void main() {
         'tombstones': <Object>[],
       });
       // Nothing else changed: the converted manifest is the original with
-      // the new version and the new field, and without the pedal map
+      // the new version and the new fields, and without the pedal map
       // (SEG-197).
       expect(
-        {...conversion.manifest}..remove('instruments'),
+        {...conversion.manifest}
+          ..remove('instruments')
+          ..remove('trackNames'),
         {...original, 'version': Session.formatVersion}
           ..remove('pedalBindings'),
       );
       // And the session writes back byte for byte what schema 19 wrote,
-      // apart from the version, the new field, which comes last, Later
+      // apart from the version, the new fields, Later
       // tracks, which is no longer read (SEG-200), and the pedal map.
       expect(
-        jsonEncode(bundle.session.toJson()),
+        jsonEncode(bundle.session.toJson()..remove('trackNames')),
         jsonEncode(
           {
               ...original,
@@ -589,6 +593,7 @@ void main() {
         'inputSetup.pan: dropped those on an instrument source',
         'laneInputs: dropped routes from an instrument source',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
@@ -624,9 +629,10 @@ void main() {
       ]);
       // It writes back byte for byte what schema 20 wrote, but the version,
       // the button notes schema 22 added (#1197), Later tracks, which is no
-      // longer read (SEG-200), and the pedal map schema 23 dropped (SEG-197).
+      // longer read (SEG-200), the pedal map schema 23 dropped (SEG-197) and
+      // the track names schema 24 added (SEG-252).
       expect(
-        jsonEncode(bundle.session.toJson()),
+        jsonEncode(bundle.session.toJson()..remove('trackNames')),
         jsonEncode(withButtonNotes(original)..remove('defaultMultiple')),
       );
     });
@@ -640,12 +646,16 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 21);
-      expect(conversion.manifest, withButtonNotes(original));
+      expect(
+        {...conversion.manifest}..remove('trackNames'),
+        withButtonNotes(original),
+      );
       expect(conversion.changes, isEmpty);
       expect(conversion.notes, [
         for (var slot = 0; slot < 3; slot++)
           'instruments[$slot].buttonNotes: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -665,20 +675,41 @@ void main() {
         conversion.manifest,
         <String, dynamic>{...original}
           ..remove('pedalBindings')
+          ..['trackNames'] = <String, dynamic>{}
           ..['version'] = Session.formatVersion,
       );
       expect(conversion.changes, isEmpty);
       expect(conversion.notes, [
         "pedalBindings: dropped; the console's pedal map applies",
+        'trackNames: taken from the live setting',
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
-      // Everything else is what the same rig saved without a map reads as.
-      final current = await repo().read(copyFixture('v23_console_pedals'));
+    });
+
+    test("schema 23 opens with the console's track names, and is otherwise "
+        'what the same rig saved with them reads as (SEG-252)', () async {
+      final dir = copyFixture('v23_console_pedals');
+      final original = manifestOf(dir);
+      const names = {0: 'Guitar', 4: 'Coro 2'};
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => const SessionSettings(trackNames: names),
+      );
+      expect(conversion!.fromVersion, 23);
+      expect(conversion.manifest, <String, dynamic>{
+        ...original,
+        'trackNames': {'0': 'Guitar', '4': 'Coro 2'},
+        'version': Session.formatVersion,
+      });
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, ['trackNames: taken from the live setting']);
+      expect(bundle.session.trackNames, names);
+      final current = await repo().read(copyFixture('v24_track_names'));
       expect(bundle.session, current.session);
     });
 
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v23_console_pedals');
+      final dir = copyFixture('v24_track_names');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -703,6 +734,7 @@ void main() {
         [for (final pcm in bundle.laneStems[(4, 0)]!) pcm.length],
         [2400, 4800, 2400],
       );
+      expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       // The backing setup and the click pan (#1200).
       expect(bundle.session.backing.endMode, BackingEnd.next);
       expect(bundle.session.backing.prepared, hasLength(2));
@@ -784,8 +816,11 @@ void main() {
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
+        (m) => m.remove('trackNames'),
+        (m) => m['trackNames'] = {'8': 'Out of range'},
+        (m) => m['trackNames'] = {'0': 1},
       ]) {
-        final manifest = manifestOf(copyFixture('v23_console_pedals'));
+        final manifest = manifestOf(copyFixture('v24_track_names'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

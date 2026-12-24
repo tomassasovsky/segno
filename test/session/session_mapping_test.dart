@@ -26,6 +26,7 @@ import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
+import 'package:segno/session/new_loop_template.dart';
 import 'package:segno/session/session_mapping.dart';
 // The chains a performance arm records cross the boundary as ENGINE models
 // (the manifest embeds them as canonical JSON), so the assertions on them name
@@ -1660,6 +1661,7 @@ void main() {
       instruments: const SessionInstruments(
         tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
       ),
+      trackNames: const {0: 'Guitar'},
     );
 
     test('the source session sets every manifest field away from its '
@@ -1722,6 +1724,7 @@ void main() {
         'defaultPitchMode',
         'trackPitchModeOverrides',
         'instruments',
+        'trackNames',
       });
       final defaults = const Session(
         sampleRate: 48000,
@@ -1800,6 +1803,49 @@ void main() {
       expect(rig.outputChains, isEmpty);
       expect((rig.tsNum, rig.tsDen), (7, 8));
       expect(rig.monitors.single.input, 1);
+    });
+  });
+
+  group("rigForNewLoop with a template's inputs (SEG-280)", () {
+    const live = Session(
+      sampleRate: 48000,
+      channels: 4,
+      baseLengthFrames: 0,
+      tracks: [],
+      // Track 1 records three inputs into outputs of its own, track 6 one.
+      laneInputs: {(0, 0): 3, (0, 1): 2, (0, 2): 1, (5, 0): 2},
+      laneOutputs: {(0, 0): 12, (0, 1): 3, (5, 0): 12},
+      laneCounts: {0: 3, 5: 1},
+    );
+    const template = NewLoopTemplate(
+      trackChains: {},
+      names: {},
+      trackInputs: {
+        0: [0, 1],
+        3: [1],
+      },
+    );
+
+    for (final keep in [true, false]) {
+      test('its tracks record exactly those, to the outputs of their first '
+          'lane, and the others stay (keepSetup: $keep)', () {
+        final rig = rigForNewLoop(live, template: template, keepSetup: keep);
+
+        expect(rig.laneInputs, {(0, 0): 0, (0, 1): 1, (3, 0): 1, (5, 0): 2});
+        expect(rig.laneCounts, {0: 2, 3: 1, 5: 1});
+        expect(rig.laneOutputs, {(0, 0): 12, (0, 1): 12, (5, 0): 12});
+      });
+    }
+
+    test('a template with no inputs leaves them as they are', () {
+      final rig = rigForNewLoop(
+        live,
+        template: const NewLoopTemplate(trackChains: {}, names: {}),
+      );
+
+      expect(rig.laneInputs, live.laneInputs);
+      expect(rig.laneCounts, live.laneCounts);
+      expect(rig.laneOutputs, live.laneOutputs);
     });
   });
 
