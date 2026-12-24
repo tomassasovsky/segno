@@ -1693,27 +1693,29 @@ void main() {
         await cubit.save();
         clearInteractions(repository);
 
-        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isFalse);
         const apart = (session: 'A', changes: 'New session 1');
         cubit.emit(
           cubit.state.copyWith(
             outcome: SessionOutcome.saved,
             savedApart: apart,
+            takenName: 'taken',
           ),
         );
         final before = cubit.state;
         liveFingerprint = 'edited';
-        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isTrue);
         expect(cubit.state.status, before.status);
         expect(cubit.state.outcome, SessionOutcome.saved);
         expect(cubit.state.savedApart, apart);
+        expect(cubit.state.takenName, 'taken');
         verifyNoSave();
       });
 
-      test('a look that is held up counts as changed until it answers, and a '
-          'save clears it', () async {
+      test('during a save the session counts as changed, and the save clears '
+          'it', () async {
         stubOpen();
         final cubit = build();
         addTearDown(cubit.close);
@@ -1721,14 +1723,14 @@ void main() {
           const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
         );
         await cubit.save();
-        // Another save, slow on disk, holds the look up.
+        // Another save, slow on disk.
         final held = Completer<void>();
         when(() => repository.listSessions()).thenAnswer((_) async {
           await held.future;
           return const [];
         });
         final saving = cubit.save();
-        await cubit.checkUnsavedChanges(within: Duration.zero);
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isTrue);
         held.complete();
         await saving;
@@ -1736,7 +1738,7 @@ void main() {
         expect(cubit.state.unsavedChanges, isFalse);
 
         liveFingerprint = 'edited';
-        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isTrue);
         await cubit.save();
         expect(cubit.state.unsavedChanges, isFalse);
@@ -1746,7 +1748,7 @@ void main() {
         stubOpen();
         final cubit = build();
         addTearDown(cubit.close);
-        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isTrue);
 
         await cubit.save();
@@ -1756,7 +1758,7 @@ void main() {
             chains: any(named: 'chains'),
           ),
         ).thenThrow(StateError('awaiting recovery'));
-        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        cubit.checkUnsavedChanges();
         expect(cubit.state.unsavedChanges, isTrue);
       });
 

@@ -122,8 +122,6 @@ void main() {
       );
       when(() => session.saveKeepingAudio()).thenAnswer((_) async {});
       when(() => session.refreshSessions()).thenAnswer((_) async {});
-      when(() => session.checkUnsavedChanges(within: any(named: 'within')))
-          .thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
 
@@ -956,12 +954,11 @@ void main() {
         sessions: [SessionSummary(id: 'set', name: 'set')],
       );
       whenListen(session, sessions.stream, initialState: set);
-      when(() => session.checkUnsavedChanges(within: any(named: 'within')))
-          .thenAnswer((_) async {
-            final state = set.copyWith(unsavedChanges: looper.state.hasContent);
-            when(() => session.state).thenReturn(state);
-            sessions.add(state);
-          });
+      when(() => session.checkUnsavedChanges()).thenAnswer((_) {
+        final state = set.copyWith(unsavedChanges: looper.state.hasContent);
+        when(() => session.state).thenReturn(state);
+        sessions.add(state);
+      });
       await openOptions(tester);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
       expect(find.byKey(const Key('power_save_first')), findsNothing);
@@ -984,6 +981,47 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
       verifyNever(() => session.saveKeepingAudio());
+    });
+
+    testWidgets('a tap already on its way does nothing when Power options '
+        'show late, after a slow listing', (tester) async {
+      named();
+      final listed = Completer<void>();
+      when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+      await pumpHost(tester);
+      await tester.pump();
+      keys.emitPress();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.byKey(const Key('power_shut_down')), findsNothing);
+      listed.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await tester.pump();
+      expect(cubit.state.phase, PowerPhase.options);
+      expect(log, isEmpty);
+
+      await tester.pump(PowerCubit.turnedHold);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.goodbye);
+    });
+
+    testWidgets('Power options look for changes again only while they are up', (
+      tester,
+    ) async {
+      named();
+      await openOptions(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verify(() => session.checkUnsavedChanges()).called(greaterThan(2));
+      verifyNever(() => session.refreshSessions());
+      await tester.tap(find.byKey(const Key('power_close')));
+      await settle(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verifyNever(() => session.checkUnsavedChanges());
     });
 
     group('unnamed session', () {

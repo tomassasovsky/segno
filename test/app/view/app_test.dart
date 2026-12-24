@@ -5868,6 +5868,7 @@ void main() {
       expect(power.state.phase, PowerPhase.options);
       expect(windowService.readouts.last.goodbye, ReadoutGoodbye.none);
 
+      await tester.pump(PowerCubit.turnedHold);
       final written = Completer<void>();
       power.shutDown(_named, save: () => written.future);
       await tester.pump(const Duration(milliseconds: 40));

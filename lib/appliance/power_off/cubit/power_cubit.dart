@@ -73,6 +73,9 @@ class PowerCubit({
   /// with a button that switches off in the place of one that did not.
   DateTime? _turnedAt;
 
+  /// Whether the question asks again after a failed save.
+  bool _retrying = false;
+
   /// Marks the save in progress as slow once [slowSave] has passed.
   Timer? _slowTimer;
 
@@ -97,6 +100,12 @@ class PowerCubit({
     if (_refused(snapshot)) return;
     _turnedAt = clock.now();
     _set(PowerPhase.options);
+  }
+
+  /// The panel shows Power options, which can be a while after the [press]:
+  /// the moment it ignores its commits for starts here.
+  void optionsShown() {
+    if (state.phase == PowerPhase.options) _turnedAt = clock.now();
   }
 
   /// The update install ended. The refusal that was waiting for it turns
@@ -139,6 +148,12 @@ class PowerCubit({
     emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
   }
 
+  void _askToDiscard(PowerAction action, {bool retry = false}) {
+    _turnedAt = clock.now();
+    _retrying = retry;
+    emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+  }
+
   /// Go back: from the question to Power options, with saving still off.
   void keepSession() {
     if (state.phase != PowerPhase.confirmDiscard) return;
@@ -157,11 +172,15 @@ class PowerCubit({
     _log.info('power: ${action.name} without saving the session');
     _session = null;
     _save = _discard;
-    unawaited(_run(action, retry: false));
+    unawaited(_run(action, retry: _retrying));
   }
 
   bool get _justTurned => switch (_turnedAt) {
-    final at? => clock.now().difference(at) < turnedHold,
+    // The console sets its clock from the network after a start: a clock set
+    // back must not leave the buttons dead.
+    final at? => switch (clock.now().difference(at)) {
+      final passed => !passed.isNegative && passed < turnedHold,
+    },
     null => false,
   };
 
@@ -169,6 +188,9 @@ class PowerCubit({
   /// its repairing mode. A commit that chose to write nothing decides again
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved. A session write already chosen is kept.
+  ///
+  /// A commit without saving asks again: the failure says that nothing was
+  /// lost, and Retry must not lose it unasked.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
   /// and the restart guard has let nothing change since.
@@ -181,7 +203,11 @@ class PowerCubit({
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (_refused(snapshot)) return;
     final action = state.action!;
-    if (_save == _nothingToSave) _decide(snapshot, save);
+    if (_save == _discard && snapshot.unsaved) {
+      _askToDiscard(action, retry: true);
+      return;
+    }
+    if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
 
@@ -199,8 +225,7 @@ class PowerCubit({
     // Read from the snapshot too: with nothing unsaved the switch is not
     // there, and there is nothing to ask about.
     if (!state.saveFirst && snapshot.unsaved) {
-      _turnedAt = clock.now();
-      emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+      _askToDiscard(action);
       return;
     }
     _decide(snapshot, save);
@@ -226,7 +251,7 @@ class PowerCubit({
   static Future<void> _nothingToSave() async {}
 
   /// The session write of a commit without saving: none. Not
-  /// [_nothingToSave], so a Retry keeps the player's answer.
+  /// [_nothingToSave], so a Retry asks again.
   static Future<void> _discard() async {}
 
   bool _refused(PowerSnapshot snapshot) {
