@@ -392,7 +392,7 @@ class _AppState extends State<App> {
             Notice(
               id: AppNoticeId.fx,
               tone: NoticeTone.warning,
-              title: (l10n) => l10n.fxOverBudget,
+              title: (l10n) => l10n.fxNoRoomForSetting,
             ),
           );
           return;

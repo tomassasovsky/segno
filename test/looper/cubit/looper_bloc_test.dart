@@ -45,6 +45,7 @@ void main() {
     registerFallbackValue(ClickMode.off);
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(MixSettingsSnapshot());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(FxPlacement.post);
   });
 
