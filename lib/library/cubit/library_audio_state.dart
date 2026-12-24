@@ -92,6 +92,15 @@ sealed class LibraryAudioExport extends Equatable {
   final String key;
 }
 
+/// Two or more drives can take it: which one is being asked.
+final class LibraryExportChoosingDrive extends LibraryAudioExport {
+  /// Creates the question for the item [key].
+  const new(super.key);
+
+  @override
+  List<Object?> get props => [key];
+}
+
 /// What to copy is being asked (`LibAudioCopy`).
 final class LibraryExportChoosing extends LibraryAudioExport {
   /// Creates the question for the item [key], going to [drive].

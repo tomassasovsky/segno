@@ -17,6 +17,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -118,7 +119,11 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester) async {
+  Future<void> openLibrary(
+    WidgetTester tester, {
+    StorageRepository? volumes,
+    StorageCubit? storageCubit,
+  }) async {
     notices = NoticesCubit();
     addTearDown(notices.close);
     final looper = _MockLooperBloc();
@@ -143,13 +148,16 @@ void main() {
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<LooperRepository>.value(value: looperRepository),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
-          RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<StorageRepository>.value(value: volumes ?? drive),
         ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
-            BlocProvider(create: (_) => NoticesCubit()),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
+            BlocProvider<NoticesCubit>.value(value: notices),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider(
               create: (_) => FxPresetsCubit(
@@ -200,6 +208,35 @@ void main() {
     ]);
     expect(drive.leasePurposes, [WritePurpose.backup]);
     expect(find.text(l10n.libraryBackedUp), findsOneWidget);
+  });
+
+  testWidgets('with two drives it asks which one, and backs up there', (
+    tester,
+  ) async {
+    Directory('${temp.path}/usb2').createSync();
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+    );
+    addTearDown(other.close);
+    await openLibrary(
+      tester,
+      volumes: FakeDrives([drive, other]),
+      storageCubit: mockStorageCubit(
+        state: StorageState(volumes: [drive.volume, other.volume]),
+      ),
+    );
+    await backUp(tester);
+    expect(find.text(l10n.libraryDriveTitle), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library_drive_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_drive_continue')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_backed_up')), findsOneWidget);
+    expect(other.files, hasLength(2));
+    expect(drive.files, isEmpty);
   });
 
   testWidgets('Back up to USB of a rig that no longer holds the open '

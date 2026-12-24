@@ -2304,6 +2304,10 @@
             }
         }
     },
+    "sessionSaveFailedLowSpace": "Could not save. Storage is nearly full.",
+    "@sessionSaveFailedLowSpace": {
+        "description": "Main screen message for a failed save while Internal is nearly full. One short line: the top band has no room for more."
+    },
     "librarySaveFailed": "Could not save your current session. Nothing was changed.",
     "@librarySaveFailed": {
         "description": "Library banner (pen 19/05) and toast when a save fails."
@@ -3494,6 +3498,42 @@
     "fxBindOverBudget": "Not enough processing left for what this switch can turn on",
     "@fxBindOverBudget": {
         "description": "Shown when saving a pedal, MIDI or external switch assignment is refused: the effects it could switch on would not fit the audio processing, so nothing was saved."
+    },
+    "outputFaultTitle": "Damaged signal on {outputs}",
+    "@outputFaultTitle": {
+        "description": "Top bar warning when an output met samples that are not numbers, which were played as silence.",
+        "placeholders": {
+            "outputs": {
+                "type": "String"
+            }
+        }
+    },
+    "outputTwoPairsLabel": "Outputs {a}–{b} and {c}–{d}",
+    "@outputTwoPairsLabel": {
+        "description": "Two unnamed output pairs by their jack numbers, as outputPairLabel names one.",
+        "placeholders": {
+            "a": {
+                "type": "int"
+            },
+            "b": {
+                "type": "int"
+            },
+            "c": {
+                "type": "int"
+            },
+            "d": {
+                "type": "int"
+            }
+        }
+    },
+    "outputFaultTitleMany": "Damaged signal on {count} outputs",
+    "@outputFaultTitleMany": {
+        "description": "outputFaultTitle for three outputs or more, whose names do not fit on one line.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     },
     "outputFxWaitingTitle": "Effects kept for a missing output",
     "@outputFxWaitingTitle": {
@@ -6287,6 +6327,14 @@
                 "type": "int"
             }
         }
+    },
+    "libraryDriveTitle": "Which drive?",
+    "@libraryDriveTitle": {
+        "description": "The sheet before a copy or a backup when two or more USB drives are in."
+    },
+    "libraryDriveContinue": "Continue",
+    "@libraryDriveContinue": {
+        "description": "Goes on with the copy or the backup, on the chosen drive."
     },
     "libraryAudioCopyTitle": "Copy to {drive}",
     "@libraryAudioCopyTitle": {

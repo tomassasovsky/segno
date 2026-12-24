@@ -97,10 +97,13 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  LibraryAudioCubit build({DawProjectWriter? dawProject}) => LibraryAudioCubit(
+  LibraryAudioCubit build({
+    DawProjectWriter? dawProject,
+    StorageRepository? storage,
+  }) => LibraryAudioCubit(
     performance: performance,
     sessions: sessions,
-    storage: drive,
+    storage: storage ?? drive,
     guards: guards,
     previewPoll: const Duration(milliseconds: 1),
     dawProject:
@@ -907,6 +910,113 @@ void main() {
 
       await cubit.select(cubit.state.items.last);
       expect(cubit.state.export, isNull);
+    });
+
+    group('with two drives (SEG-185)', () {
+      late FakeDrive other;
+      late FakeDrives both;
+      late LibraryAudioCubit cubit;
+      late String key;
+
+      setUp(() async {
+        Directory('${temp.path}/usb2').createSync();
+        other = FakeDrive(
+          '${temp.path}/usb2',
+          storageIo: FakeStorageIo(),
+          generation: 4,
+          label: 'STUDIO',
+        );
+        both = FakeDrives([drive, other]);
+        when(() => performance.listCaptures())
+            .thenAnswer((_) async => [take('Evening loop')]);
+        cubit = build(storage: both);
+        await cubit.load();
+        await cubit.select(cubit.state.items.first);
+        key = cubit.state.selectedKey!;
+      });
+
+      tearDown(() async {
+        await cubit.close();
+        await other.close();
+      });
+
+      test('the drive is asked for first, and the copy goes there', () async {
+        cubit.askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+
+        await cubit.chooseDrive(4);
+        expect(cubit.state.export, LibraryExportChoosing(key, drive: 'STUDIO'));
+
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(other.files, ['Segno/Performances/Evening loop.wav']);
+        expect(drive.files, isEmpty);
+      });
+
+      test('a copy with no question of its own asks for the drive, and a '
+          'taken name stays on it', () async {
+        File('${other.mount}/Segno/Performances/Evening loop.wav')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([9]);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+        expect([...drive.copies, ...other.copies], isEmpty);
+
+        await cubit.chooseDrive(4);
+        expect(cubit.state.export, isA<LibraryExportConflict>());
+        await cubit.resolveConflict(ConflictPolicy.keepBoth);
+
+        expect(other.files, hasLength(2));
+        expect(drive.files, isEmpty);
+      });
+
+      test('the chosen drive pulled before the copy: the other one gets '
+          'nothing unasked', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        other.present = false;
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+
+        expect(cubit.state.export, LibraryExportNeedsDrive(key));
+        expect(drive.copies, isEmpty);
+
+        // Only the other one is in: Try again asks about it.
+        await cubit.retryExport();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+        expect(drive.copies, isEmpty);
+        await cubit.chooseDrive(drive.generation);
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(drive.copies, hasLength(1));
+      });
+
+      test('Try again with only the chosen drive back in goes on', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        other.present = false;
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        other.present = true;
+        drive.present = false;
+        await cubit.retryExport();
+
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(other.copies, hasLength(1));
+      });
+
+      test('a second copy asks again', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        cubit
+          ..dismissExport()
+          ..askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+      });
+
+      test('a read-only drive is not one to choose', () async {
+        drive.status = RemovableVolumeStatus.readOnly;
+        cubit.askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosing(key, drive: 'STUDIO'));
+      });
     });
 
     test('what to copy is asked only once a drive can take it', () async {
