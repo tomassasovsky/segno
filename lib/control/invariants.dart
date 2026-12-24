@@ -507,8 +507,8 @@ final List<ControlTransitionRule> controlTransitionRules = [
   // un-silence.) Holds for every surface and every start path: pedal, bloc,
   // record punch-ins, plain plays, and redo-from-empty resurrection. Song is
   // the exception: it plays one section at a time (#1077). Band resumes its
-  // primary but not its sections (#1323), so a Band section is not held to
-  // the rule.
+  // rhythm tracks but not its sections (#1323), so a Band section is not held
+  // to the rule.
   ControlTransitionRule('unpark-on-start', (t) {
     if (t.post.transport.looperMode == LooperMode.song) return null;
     if (!_transportHeld(t.pre)) return null;

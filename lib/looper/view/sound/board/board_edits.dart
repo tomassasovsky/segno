@@ -59,6 +59,12 @@ class BoardEdits extends ChangeNotifier {
   final Map<int, double> _writing = {};
   bool _gone = false;
 
+  int? _throughRefused;
+
+  /// The track whose Monitor through track was refused for lack of processing
+  /// room, until the next edit or [forgetRefusal].
+  int? get throughRefused => _throughRefused;
+
   /// Which run of steps is kept: [forget] starts another.
   int _life = 0;
 
@@ -92,14 +98,23 @@ class BoardEdits extends ChangeNotifier {
   void forget() {
     _life++;
     _turns.clear();
+    forgetRefusal();
     if (_steps.isEmpty) return;
     _steps.clear();
+    notifyListeners();
+  }
+
+  /// Takes [throughRefused] down: the player went on to something else.
+  void forgetRefusal() {
+    if (_throughRefused == null) return;
+    _throughRefused = null;
     notifyListeners();
   }
 
   /// Adds a step. [back] answers whether it was let through.
   void _push(FutureOr<bool> Function() back, {BoardPlaceShown? at}) {
     if (_gone) return;
+    _throughRefused = null;
     _steps.add((at: at ?? here, back: back, refused: false));
     if (_steps.length > most) _steps.removeAt(0);
     notifyListeners();
@@ -450,6 +465,30 @@ class BoardEdits extends ChangeNotifier {
       unawaited(_monitors.setEach(modes: modes, masks: masks));
       return true;
     });
+  }
+
+  /// Hears the effects of track [channel] on the inputs it records when
+  /// [mode] says. One refused for lack of room is told beside the setting
+  /// ([throughRefused]).
+  Future<void> setMonitorThrough(int channel, MonitorThrough mode) async {
+    final at = here;
+    final before = _looper.state.tracks
+        .firstWhere((track) => track.channel == channel)
+        .monitorThrough;
+    if (!await _through(channel, mode) || before == mode) return;
+    _push(() => _through(channel, before), at: at);
+  }
+
+  Future<bool> _through(int channel, MonitorThrough mode) async {
+    final life = _life;
+    final result = await _fx.setMonitorThrough(channel, mode);
+    if (_gone || life != _life) return false;
+    final refused = result.status == FxEditStatus.overBudget ? channel : null;
+    if (_throughRefused != refused) {
+      _throughRefused = refused;
+      notifyListeners();
+    }
+    return refused == null && _say(result);
   }
 
   /// Records [input] into [channel], or no longer. One the rig does not have

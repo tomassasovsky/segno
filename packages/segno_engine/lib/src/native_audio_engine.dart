@@ -2254,6 +2254,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setRhythmTracks({required int mask}) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_set_rhythm_tracks(_engine, mask));
+  }
+
+  @override
   EngineResult setOneShot({required int channel, required bool oneShot}) {
     _checkAlive();
     return EngineResult.fromCode(

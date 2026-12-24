@@ -291,8 +291,8 @@ static void le_unpark_stopped(le_engine* e, uint64_t frame) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     if (load_i32(&t->a_state) != LE_TRACK_STOPPED) continue;
-    /* Band keeps the primary plus one section (#1323): the primary resumes,
-     * the other sections stay stopped. */
+    /* Band keeps its rhythm tracks plus one section (#1323): they resume,
+     * the sections stay stopped. */
     if (le_band_section(e, c)) continue;
     if (e->launch_committing && (e->launch_stopped_mask & (1u << c))) continue;
     if (t->once_ended) continue; /* an automatic end needs its own launch */
@@ -4295,13 +4295,13 @@ static void handle_play(le_engine* e, int32_t ch, uint64_t frame) {
 
 /* ---- Song and Band section handoff (#1077, #1323) ------------------------
  * Song plays, records and overdubs one section at a time, as on the Looper
- * X; Band keeps its primary plus one section. A Play or a Record on a
- * stopped (or, for Record, empty) section while another section sounds does
+ * X; Band keeps its rhythm tracks (SEG-203) plus one section. A Play or a
+ * Record on a stopped (or, for Record, empty) section while another section sounds does
  * not act: the request waits for the sounding section's next lap edge, where
  * one sample boundary stops it and starts the target — playing, recording
  * its first take, or overdubbing from its top. In Band the handoff lands on
- * the primary's next loop top at or after that edge, and the target starts
- * in phase with the primary, as Band starts any stopped track. One request
+ * the shared loop's next top at or after that edge, and the target starts
+ * in phase with that loop, as Band starts any stopped track. One request
  * waits at a time: another replaces it, a Play on the waiting target (or on
  * a playing section) cancels it, and a second Record on a waiting Record
  * cancels it (its DISARM). Overdub on the sounding section stays immediate
@@ -4317,43 +4317,38 @@ static int le_handoff_sounding_state(int32_t st) {
          st == LE_TRACK_RECORDING;
 }
 
-/* Whether [ch] takes part in the handoff: any Song track, or a Band
- * section (never Band's primary). */
-static int le_handoff_section(le_engine* e, int32_t ch) {
-  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG ||
-         le_band_section(e, ch);
-}
-
-/* Band's primary, which sounds beside a section; -1 in Song. */
-static int32_t le_handoff_primary(le_engine* e) {
-  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND
-             ? load_i32(&e->a_primary_track)
-             : -1;
-}
-
 /* The section that sounds now, other than [except]: the lowest one playing,
- * overdubbing or recording, Band's primary aside; -1 for none. Should
+ * overdubbing or recording; -1 for none. Should
  * several sound (a take and a Play that joined its Count-in), the lowest
  * times the handoff, and the commit stops every one that plays or
  * overdubs; while another records, le_handoff_capture_elsewhere refuses
  * the request instead. */
 static int32_t le_handoff_source(le_engine* e, int32_t except) {
-  const int32_t primary = le_handoff_primary(e);
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == except || c == primary) continue;
+    if (c == except || !le_section(e, c)) continue;
     if (le_handoff_sounding_state(load_i32(&e->tracks[c].a_state))) return c;
   }
   return -1;
 }
 
-/* Whether a track other than [source] and Band's primary is capturing: the
- * rig already has the one section it may hold, so no request waits. */
-static int le_handoff_capture_elsewhere(le_engine* e, int32_t source) {
-  const int32_t primary = le_handoff_primary(e);
+/* Whether a section other than [source] is capturing: the
+ * rig already has the one section it may hold, so no request waits. Nor does
+ * a Record ([record]) beside a rhythm track's first take, which it would cut
+ * short when it lands: one track records at a time. A take whose finish is
+ * armed on the grid is no such take: every grid arm fires by the loop's top,
+ * before the handoff lands there (advance_transport_frame). */
+static int le_handoff_capture_elsewhere(le_engine* e, int32_t source,
+                                        int record) {
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == source || c == primary) continue;
-    const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    if (c == source) continue;
+    const le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if (le_section(e, c)) {
+      if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    } else if (record && st == LE_TRACK_RECORDING &&
+               !(t->pending_record && t->pending_trigger == 0)) {
+      return 1;
+    }
   }
   return 0;
 }
@@ -4371,7 +4366,7 @@ static int le_handoff_target_ok(le_track* t, int record) {
  * an undo or redo never makes two sections sound. */
 static int32_t le_handoff_restore_state(le_engine* e, int32_t ch,
                                         int32_t state) {
-  if (state != LE_TRACK_PLAYING || !le_handoff_section(e, ch) ||
+  if (state != LE_TRACK_PLAYING || !le_section(e, ch) ||
       le_handoff_source(e, ch) < 0) {
     return state;
   }
@@ -4393,7 +4388,7 @@ static void le_handoff_disarm(le_engine* e, int32_t ch) {
 /* Song keeps a clock per section (free_clock), and a section whose clock
  * never got a length never reaches a lap edge: a request may neither wait
  * on such a source nor start such a target (a stopped one with a take).
- * Band sections share the primary's clock. */
+ * Band sections share the loop's clock. */
 static int le_song_clocks_ok(le_engine* e, int32_t source, int32_t target) {
   if (load_i32(&e->a_looper_mode) != LE_LOOPER_MODE_SONG) return 1;
   le_track* s = &e->tracks[source];
@@ -4432,7 +4427,7 @@ static int64_t le_song_frames_to_lap_edge(le_engine* e, le_track* t) {
 
 /* The frames until the waiting request lands, or -1 while the source has
  * no length yet (its first take still records). Band waits on for the
- * primary's next loop top at or after the source's lap edge. */
+ * shared loop's next top at or after the source's lap edge. */
 static int64_t le_handoff_frames_left(le_engine* e) {
   le_track* src = &e->tracks[e->song_source];
   if (load_i32(&src->lanes[0].a_len) <= 0) return -1;
@@ -4458,7 +4453,7 @@ static void le_song_start(le_engine* e, int32_t ch, uint64_t frame) {
 }
 
 /* Starts stopped section [ch] now: alone and from its top in Song; in
- * Band in phase with the primary, as any start there. */
+ * Band in phase with the shared loop, as any start there. */
 static void le_handoff_play_now(le_engine* e, int32_t ch, uint64_t frame) {
   if (load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG) {
     le_song_start(e, ch, frame);
@@ -4472,14 +4467,14 @@ static void le_handoff_play_now(le_engine* e, int32_t ch, uint64_t frame) {
  * at the commit and when the block publishes, because Clear, Undo, a
  * capture, a crown or a mode switch can each invalidate an end of it without
  * going through a handoff path. A Band source that Once stopped on its own
- * lap edge still hands off at the primary's top, while the rig still runs
+ * lap edge still hands off at the loop's top, while the rig still runs
  * to reach it; a held rig drops the request. */
 static int le_song_queue_valid(le_engine* e) {
   if (e->song_target < 0) return 0;
   const int32_t source = e->song_source;
   const int32_t target = e->song_target;
   int ok = valid_channel(e, source) && valid_channel(e, target) &&
-           le_handoff_section(e, source) && le_handoff_section(e, target);
+           le_section(e, source) && le_section(e, target);
   if (ok) {
     const int32_t st = load_i32(&e->tracks[source].a_state);
     le_track* t = &e->tracks[target];
@@ -4490,7 +4485,7 @@ static int le_song_queue_valid(le_engine* e) {
          (!e->song_record ||
           !le_capture_refused(e, target, load_i32(&t->a_state))) &&
          le_song_clocks_ok(e, source, target) &&
-         !le_handoff_capture_elsewhere(e, source);
+         !le_handoff_capture_elsewhere(e, source, e->song_record);
   }
   if (!ok) le_song_cancel(e);
   return ok;
@@ -4501,13 +4496,13 @@ static int le_song_queue_valid(le_engine* e) {
 static int le_handoff_wait(le_engine* e, int32_t ch, int record) {
   const int32_t source = le_handoff_source(e, ch);
   /* A request that replaces one on the same source keeps Band's latched
-   * lap end: that source has ended its lap, and only the primary's top is
+   * lap end: that source has ended its lap, and only the loop's top is
    * left. Its fill starts again from empty (#1077). */
   const int edge =
       e->song_target >= 0 && e->song_source == source ? e->song_edge : 0;
   le_song_cancel(e);
   if (source < 0) return 0;
-  if (le_handoff_capture_elsewhere(e, source)) return 1; /* refused */
+  if (le_handoff_capture_elsewhere(e, source, record)) return 1; /* refused */
   e->song_source = source;
   e->song_target = ch;
   e->song_record = record;
@@ -4602,17 +4597,18 @@ static void le_handoff_record_now(le_engine* e, int32_t ch, uint64_t frame) {
  * sounding any more it records at once, as the handoff is its boundary and
  * quantize does not apply (a Band punch-in starts in phase). A Band
  * section's first take on a running rig is the exception: Band always
- * starts a first take on the primary's top, so it becomes a grid arm. */
+ * starts a first take on the loop's top, so it becomes a grid arm. */
 static void le_handoff_record_request(le_engine* e, int32_t ch,
                                       uint64_t frame) {
   le_track* t = &e->tracks[ch];
-  if (!le_handoff_section(e, ch) || !le_handoff_target_ok(t, 1)) {
+  if (!le_section(e, ch) || !le_handoff_target_ok(t, 1)) {
     if (ch == e->song_target) le_song_cancel(e);
     le_handoff_disarm(e, ch);
     return;
   }
   if (!le_handoff_wait(e, ch, 1)) {
     if (load_i32(&t->a_state) == LE_TRACK_EMPTY && le_band_section(e, ch) &&
+        e->clock.length > 0 &&
         !le_transport_held(e)) {
       le_handoff_set_arm(e, t, 0);
       return;
@@ -4620,7 +4616,7 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
     le_handoff_record_now(e, ch, frame);
     return;
   }
-  if (e->song_target != ch) { /* refused: another section captures */
+  if (e->song_target != ch) { /* refused: another track captures */
     le_handoff_disarm(e, ch);
     return;
   }
@@ -4678,21 +4674,20 @@ static int le_handoff_convert_arm(le_engine* e, int32_t ch, uint64_t frame) {
   return 1;
 }
 
-/* The handoff: stop every sounding section (Band's primary aside), start the
+/* The handoff: stop every sounding section, start the
  * target. The caller passes the frame the target's first sample sounds on.
  *
  * The target starts before the sections stop, so the rig never reads held in
- * between: a held rig would count a Record in, or unpark a Band primary the
+ * between: a held rig would count a Record in, or unpark a rhythm track the
  * user stopped. The log still reads the stops first, as a replay needs. */
 static void le_song_commit(le_engine* e, uint64_t frame) {
   const int32_t target = e->song_target;
   const int record = e->song_record;
-  const int32_t primary = le_handoff_primary(e);
   le_song_cancel(e);
   uint32_t sounding = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (c == primary || c == target ||
+    if (!le_section(e, c) || c == target ||
         (st != LE_TRACK_PLAYING && st != LE_TRACK_OVERDUBBING)) {
       continue;
     }
@@ -4714,7 +4709,7 @@ static void le_song_commit(le_engine* e, uint64_t frame) {
 
 /* Band's per-frame half, run after the shared clock ticked and the grid
  * arms fired: count the source's sounding frames, latch its lap end, and
- * commit on the primary's loop top at or after it. */
+ * commit on the shared loop's top at or after it. */
 static void le_band_handoff_tick(le_engine* e, int wrapped, uint64_t frame) {
   if (e->song_target < 0 ||
       load_i32(&e->a_looper_mode) != LE_LOOPER_MODE_BAND ||
@@ -4727,7 +4722,7 @@ static void le_band_handoff_tick(le_engine* e, int wrapped, uint64_t frame) {
   if ((st == LE_TRACK_PLAYING || st == LE_TRACK_OVERDUBBING) && len > 0) {
     e->song_elapsed++;
     /* Not on the frame the source starts sounding: a take that closes on a
-     * primary top reads its lap edge on that same frame, and it plays a lap
+     * loop top reads its lap edge on that same frame, and it plays a lap
      * before it hands off, as in Song. sounding_frames, counted after this
      * in le_shared_clock_one_shots, is still 0 on that frame. */
     if (le_track_lap_edge(e, src) && src->sounding_frames > 0) {
@@ -4748,20 +4743,19 @@ static int le_song_sounding(le_engine* e, int32_t ch) {
 
 /* Keeps the Song or Band section that sounded most recently: the one
  * sounding now (the remembered one while it still sounds, else the lowest
- * that does), else the last one that did. A track that empties, or becomes
- * Band's primary, is forgotten. */
+ * that does), else the last one that did. A track that empties, or is
+ * marked rhythm, is forgotten. */
 static void le_song_note_last(le_engine* e) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SONG && mode != LE_LOOPER_MODE_BAND) return;
-  const int32_t primary = le_handoff_primary(e);
   int32_t last = e->song_last;
-  if (last >= e->track_count || last == primary ||
+  if (last >= e->track_count || (last >= 0 && !le_section(e, last)) ||
       (last >= 0 && load_i32(&e->tracks[last].a_state) == LE_TRACK_EMPTY)) {
     last = -1;
   }
   if (last < 0 || !le_song_sounding(e, last)) {
     for (int32_t c = 0; c < e->track_count; ++c) {
-      if (c != primary && le_song_sounding(e, c)) {
+      if (le_section(e, c) && le_song_sounding(e, c)) {
         last = c;
         break;
       }
@@ -5976,12 +5970,14 @@ static void le_bounce_gates_settle(le_engine* e, le_track* t) {
   e->trk_gate_stale[ch] = 1;
 }
 
-/* Sets [t]'s mutes to `mask`, for the listener and the log. */
+/* Sets [t]'s mutes to `mask`, for the listener and the log. All of them are
+ * ordinary from here, also one Stop made that stays (le_track::stop_muted). */
 static void le_bounce_set_mutes(le_engine* e, le_track* t, uint32_t mask,
                                 uint64_t frame) {
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const int32_t muted = (mask >> l) & 1u;
     t->lanes[l].pending_mute = 0;
+    t->stop_muted &= ~(1u << l);
     if (load_i32(&t->lanes[l].a_muted) == muted) continue;
     le_lane_store_muted(t, l, muted);
     le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_MUTE,
@@ -6742,7 +6738,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       break;
     case LE_CMD_PLAY:
       if (valid_channel(e, cmd->arg_i) &&
-          le_handoff_section(e, cmd->arg_i)) {
+          le_section(e, cmd->arg_i)) {
         /* Logs what it starts, when it starts it (a waiting request has
          * not been heard yet). */
         handle_section_play(e, cmd->arg_i, frame);
@@ -8682,14 +8678,12 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
   le_count_in_reset(e);
   e->launch_stopped_mask = stopped;
   const int mode = load_i32(&e->a_looper_mode);
-  const int primary = mode == LE_LOOPER_MODE_BAND
-      ? load_i32(&e->a_primary_track) : -1;
   int section = -1;
   if (mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_BAND) {
     for (int i = 0; i < count; ++i)
-      if (order[i] != primary) section = order[i];
+      if (le_section(e, order[i])) section = order[i];
     if (section >= 0) for (int c = 0; c < e->track_count; ++c)
-      if (c != section && c != primary) e->launch_stopped_mask |= 1u << c;
+      if (c != section && le_section(e, c)) e->launch_stopped_mask |= 1u << c;
   }
   for (int i = 0; i < count; ++i) {
     const int ch = order[i], action = actions[i];
@@ -8717,7 +8711,7 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
   /* Section exclusion changes playback, not capture ownership. A later Play
    * must not finalize an earlier capture; only a subsequent capture does so. */
   if (section >= 0) for (int c = 0; c < e->track_count; ++c) {
-    if (c != section && c != primary &&
+    if (c != section && le_section(e, c) &&
         load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING) {
       store_i32(&e->tracks[c].a_state, LE_TRACK_STOPPED);
       e->launch_grace[c] = 0;
@@ -9264,7 +9258,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
          * per-track division and a global one alike. */
         const int sync_defining_arm =
             load_i32(&pt->a_state) == LE_TRACK_EMPTY &&
-            le_sync_quantize_active(e, qt);
+            le_take_starts_at_top(e, qt);
         if (!boundary && !sync_defining_arm) {
           int64_t sn, sd;
           if (le_live_subdiv_ratio(e, qt, &sn, &sd)) {
@@ -10286,7 +10280,7 @@ static inline int process_input_frame(le_engine* e, const float* in,
       /* Song and Band keep one section (#1323): a Sound start armed while
        * no other section sounded, with one sounding now, waits for its end
        * instead of recording beside it. */
-      if (le_handoff_section(e, qt) &&
+      if (le_section(e, qt) &&
           le_handoff_convert_arm(e, qt, perf_frame_base + f)) {
         continue;
       }

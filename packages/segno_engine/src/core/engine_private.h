@@ -2157,7 +2157,7 @@ typedef struct le_track {
    * e->clock (seg_base's `k` multiples), so this stays untouched at its
    * zero-initialized value for the engine's whole lifetime in those modes.
    * free_iteration mirrors e->loop_iteration (a free-running wrap count) for
-   * the same reason e->loop_iteration exists: Band's non-primary sections
+   * the same reason e->loop_iteration exists: Band's sections
    * (B3b) instead reuse Sync's primary/multiple-division machinery, so this
    * field's only two consumers remain Free and Song. */
   le_loop_clock free_clock;
@@ -3418,6 +3418,14 @@ struct le_engine {
    * Meaningful only in Sync/Band; see le_sync_quantize_active below. */
   _Atomic int32_t a_primary_track;
 
+  /* Band's rhythm tracks (SEG-203, published as le_snapshot.rhythm_mask): bit
+   * c marks track c as one that always plays; every other track is a section,
+   * one at a time (le_section). A SETTING: seeded once in le_engine_create
+   * (track 1) and kept across configure. The control thread writes it and the
+   * callback reads it, with no command between them, because it touches no
+   * take and starts or stops nothing. */
+  _Atomic uint32_t a_rhythm_mask;
+
   _Atomic int32_t a_record_offset; /* latency compensation in frames */
 
   /* Global master output gain (float bits, 0..1), applied post-mix to the final
@@ -4507,11 +4515,26 @@ static inline int le_sync_quantize_active(le_engine* e, int32_t ch) {
   return load_i32(&pt->a_multiple) == 1;
 }
 
-/* Whether [ch] is a Band section (#1323): a non-primary track under an
- * established primary, the tracks that play one at a time. */
+/* Whether [ch] is a Band section (#1323): a track not marked rhythm
+ * (SEG-203). It does not matter which take times the rig: a section can. */
 static inline int le_band_section(le_engine* e, int32_t ch) {
   return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND &&
-         le_sync_quantize_active(e, ch);
+         !(atomic_load_explicit(&e->a_rhythm_mask, memory_order_relaxed) &
+           (1u << ch));
+}
+
+/* Whether a first take on [ch] over a running loop waits for the loop's top:
+ * one that is fitted to the timing track, and any Band section, also once
+ * the timing track is cleared. */
+static inline int le_take_starts_at_top(le_engine* e, int32_t ch) {
+  return le_sync_quantize_active(e, ch) || le_band_section(e, ch);
+}
+
+/* Whether [ch] is a section, the tracks that play one at a time: any Song
+ * track, or a Band section. */
+static inline int le_section(le_engine* e, int32_t ch) {
+  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG ||
+         le_band_section(e, ch);
 }
 
 /* float/double <-> atomic-bits helpers. The published metering/gain fields are

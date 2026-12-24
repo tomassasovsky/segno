@@ -2240,7 +2240,7 @@ static void test_clock_transport_sync_keeps_the_take(void) {
   }
 }
 
-/* Song plays one section, Band its primary and one; Free keeps each track's
+/* Song plays one section, Band its rhythm track and one; Free keeps each track's
  * own place. */
 static void test_clock_transport_modes(void) {
   printf("test_clock_transport_modes\n");
@@ -2296,6 +2296,34 @@ static void test_clock_transport_modes(void) {
     CHECK(clock->position == 48000);
     le_engine_destroy(e);
   }
+}
+
+/* Band's rhythm tracks all play on a Start and a Continue, beside one
+ * section; the track that times the rig may be a section (SEG-203). */
+static void test_clock_transport_rhythm_tracks(void) {
+  printf("test_clock_transport_rhythm_tracks\n");
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_BAND, 4, 192000, 120.0f, 8);
+  CHECK(le_engine_set_rhythm_tracks(e, 0x6u) == LE_OK); /* tracks 2 and 3 */
+  CHECK(load_i32(&e->a_primary_track) == 0);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  for (int t = 0; t < 3; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  if (ct_state(e, 3) != LE_TRACK_PLAYING) {
+    CHECK(le_engine_play(e, 3) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+  }
+  const uint8_t starts[2] = {0xFA, 0xFB};
+  for (int i = 0; i < 2; ++i) {
+    (void)ct_start(e, &c, &m, starts[i]);
+    CHECK(ct_state(e, 0) == LE_TRACK_STOPPED);
+    for (int t = 1; t < 4; ++t) CHECK(ct_state(e, t) == LE_TRACK_PLAYING);
+    ct_run(e, &c, &m, 5000, NULL);
+    ct_send(e, &c, &m, 0xFC, 0);
+    ct_run(e, &c, &m, 5000, NULL);
+    CHECK(mi_snapshot(e).clock_resume_mask == 0xEu);
+  }
+  le_engine_destroy(e);
 }
 
 /* A Once take restarted by Start plays one lap and stops. */
@@ -3301,6 +3329,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_continue_attaches();
   test_clock_transport_sync_keeps_the_take();
   test_clock_transport_modes();
+  test_clock_transport_rhythm_tracks();
   test_clock_transport_once();
   test_clock_transport_render_matches_live();
   test_clock_loss_multi();

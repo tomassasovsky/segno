@@ -20,6 +20,7 @@ class Lane extends Equatable {
     this.balance = 1,
     this.recordedInput = -1,
     this.muted = false,
+    this.mutedByStop = false,
     this.lengthFrames = 0,
     this.effects = const [],
     this.chainEnabled = true,
@@ -63,6 +64,10 @@ class Lane extends Equatable {
 
   /// Whether the lane is muted.
   final bool muted;
+
+  /// Whether [muted] is the mute Stop sends in Record mode (SEG-125): the loop
+  /// is silent, and an input heard through the track's effects is not.
+  final bool mutedByStop;
 
   /// Captured length of this lane's buffer in frames.
   final int lengthFrames;
@@ -111,6 +116,7 @@ class Lane extends Equatable {
     balance,
     recordedInput,
     muted,
+    mutedByStop,
     lengthFrames,
     effects,
     chainEnabled,

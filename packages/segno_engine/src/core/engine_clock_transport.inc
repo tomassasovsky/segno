@@ -359,14 +359,14 @@ static void le_clock_arm_begin(le_engine* e, int32_t ch, uint64_t frame) {
 static void le_clock_arm_fire(le_engine* e, int32_t ch, uint64_t frame) {
   le_track* t = &e->tracks[ch];
   le_clock_hold_release(e, frame); /* as any Record that begins without it */
-  if (le_handoff_section(e, ch) && le_handoff_convert_arm(e, ch, frame)) {
+  if (le_section(e, ch) && le_handoff_convert_arm(e, ch, frame)) {
     return;
   }
   const int32_t timing = load_i32(&e->a_record_timing_track[ch]);
   const int quantized =
       (timing < 0 ? load_i32(&e->a_record_timing_default) : timing) != 0;
   if (e->clock.length > 0 && !le_transport_held(e) &&
-      (quantized || le_sync_quantize_active(e, ch))) {
+      (quantized || le_take_starts_at_top(e, ch))) {
     le_handoff_set_arm(e, t, 0);
     return;
   }
@@ -411,30 +411,29 @@ static int le_clock_playable(le_engine* e, le_track* t) {
          t->free_clock.length > 0;
 }
 
-/* The one section a Start plays in Song and Band (beside Band's primary):
+/* The one section a Start plays in Song and Band (beside Band's rhythm tracks):
  * one about to record, else the one waiting, sounding, stopped by the last
  * Stop or heard last, else the first. */
 static int32_t le_clock_start_section(le_engine* e) {
-  const int32_t primary = le_handoff_primary(e);
   int32_t section = -1;
   for (int i = 0; i < e->launch_count; ++i) {
-    if (e->launch_order[i] != primary) section = e->launch_order[i];
+    if (le_section(e, e->launch_order[i])) section = e->launch_order[i];
   }
   if (section < 0) {
     const int32_t arm = le_clock_newest_arm(e, -1);
-    if (arm != primary) section = arm;
+    if (arm >= 0 && le_section(e, arm)) section = arm;
   }
   if (section < 0) section = e->song_target;
   if (section < 0) section = le_handoff_source(e, -1);
   for (int32_t c = 0; section < 0 && c < e->track_count; ++c) {
-    if (c != primary && (e->clock_resume & (1u << c)) &&
+    if (le_section(e, c) && (e->clock_resume & (1u << c)) &&
         le_clock_playable(e, &e->tracks[c])) {
       section = c;
     }
   }
   if (section < 0) section = e->song_last;
   for (int32_t c = 0; section < 0 && c < e->track_count; ++c) {
-    if (c != primary && le_clock_playable(e, &e->tracks[c])) section = c;
+    if (le_section(e, c) && le_clock_playable(e, &e->tracks[c])) section = c;
   }
   return section;
 }
@@ -512,7 +511,6 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   const int sections =
       mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_BAND;
-  const int32_t primary = le_handoff_primary(e);
   const int32_t section = sections ? le_clock_start_section(e) : -1;
   le_song_cancel(e); /* a waiting Record keeps its arm, fired below */
   uint32_t play = 0u;
@@ -522,7 +520,7 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int playing = load_i32(&t->a_state) == LE_TRACK_PLAYING;
-    if (sections && c != section && c != primary) {
+    if (sections && c != section && le_section(e, c)) {
       if (playing) {
         le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = c});
         handle_stop(e, c, frame);

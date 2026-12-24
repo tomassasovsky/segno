@@ -1637,6 +1637,7 @@ void main() {
       countInBars: 2,
       looperMode: LooperMode.sync,
       primaryTrack: 2,
+      rhythmTracks: const {1, 2},
       defaultOneShot: true,
       defaultLengthPresetBars: 8,
       defaultFadeDurationMs: 2000,
@@ -1709,6 +1710,7 @@ void main() {
         'countInBars',
         'looperMode',
         'primaryTrack',
+        'rhythmTracks',
         'defaultOneShot',
         'defaultLengthPresetBars',
         'defaultFadeDurationMs',
@@ -1794,6 +1796,7 @@ void main() {
       expect(rig.tempoSource, opened.tempoSource);
       expect((rig.tsNum, rig.tsDen), (7, 8));
       expect(rig.looperMode, LooperMode.sync);
+      expect(rig.rhythmTracks, {1, 2});
       expect(rig.recordTiming, opened.recordTiming);
       expect(rig.clickMode, ClickMode.rec);
       expect(rig.countInBars, 2);
