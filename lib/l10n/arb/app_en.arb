@@ -10877,6 +10877,31 @@
     "@setupPedalsColoursSub": {
         "description": "Setup > Pedals: under Pedal colours."
     },
+    "setupPedalsHoldTimeTitle": "Hold time",
+    "@setupPedalsHoldTimeTitle": {
+        "description": "Setup > Pedals: the block that sets how long a hold takes."
+    },
+    "setupPedalsHoldTimeHelp": "How long a hold takes, for every pedal.",
+    "@setupPedalsHoldTimeHelp": {
+        "description": "Setup > Pedals: under Hold time."
+    },
+    "setupPedalsHoldTimeSaveFailed": "Couldn't save the hold time.",
+    "@setupPedalsHoldTimeSaveFailed": {
+        "description": "Setup > Pedals: the message when only the hold time was not saved."
+    },
+    "setupPedalsHoldTimeValue": "{seconds} s",
+    "@setupPedalsHoldTimeValue": {
+        "description": "Setup > Pedals: one hold time, in seconds.",
+        "placeholders": {
+            "seconds": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
     "setupPedalsExternalTitle": "External pedals",
     "@setupPedalsExternalTitle": {
         "description": "Setup > Pedals: the block with the two CTRL jacks."
@@ -11296,6 +11321,14 @@
     "stageSavingLabel": "SAVING",
     "@stageSavingLabel": {
         "description": "The band's recording timer while the recorded performance is saved."
+    },
+    "stageRecLowSpace": "Low space",
+    "@stageRecLowSpace": {
+        "description": "Beside the band's recording timer: the disk the performance records to is nearly full."
+    },
+    "stageRecDropouts": "Dropouts",
+    "@stageRecDropouts": {
+        "description": "Beside the band's recording timer: the performance recording lost some audio."
     },
     "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
     "@a11yStageRecording": {
