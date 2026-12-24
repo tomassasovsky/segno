@@ -23,6 +23,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -128,8 +129,9 @@ class _LibraryViewState extends State<LibraryView> {
     final SessionId? next;
     // A session saved apart (SEG-138) is not what the player asked for: the
     // one being backed up stays selected.
-    if (session.outcome == SessionOutcome.savedAs &&
-        session.savedApart == null) {
+    if (session.outcome == SessionOutcome.loaded ||
+        (session.outcome == SessionOutcome.savedAs &&
+            session.savedApart == null)) {
       next = current;
     } else if (selected != null &&
         session.sessions.any((s) => s.id == selected)) {
@@ -149,15 +151,26 @@ class _LibraryViewState extends State<LibraryView> {
     // A sheet already over the page is answered first.
     if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
-    final repaired = await showSessionRepair(
+    final cubit = context.read<SessionCubit>();
+    final toOpen = await showSessionRepair(
       context,
       id: id,
       name: name ?? id,
       recordings: session.audioToRepair,
+      liveSettings: context.read<SessionSettingsCoordinator>().forConversion,
     );
+    if (toOpen == null) return;
+    final copy = toOpen.id == id ? null : toOpen;
+    if (!context.mounted) {
+      if (copy != null) await cubit.discardCopy(copy.id);
+      return;
+    }
     // Asked again here: a track may have started while the copies were found.
-    if (!repaired || !context.mounted) return;
-    await openWithConfirm(context, SessionSummary(id: id, name: name ?? id));
+    await openWithConfirm(
+      context,
+      SessionSummary(id: toOpen.id, name: name ?? id),
+      copy: copy,
+    );
   }
 
   void _dismissOnSelection(BuildContext context, LibraryState _) {

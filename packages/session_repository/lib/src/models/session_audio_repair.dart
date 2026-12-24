@@ -88,3 +88,19 @@ class AudioCopy extends Equatable {
   @override
   List<Object?> get props => [path, sessionName, onDrive];
 }
+
+/// What a session plays without recordings that are lost, by track channel
+/// (SEG-58). A track in neither list plays what it did.
+class SessionWithoutAudio extends Equatable {
+  /// Creates a [SessionWithoutAudio].
+  const new({required this.empty, required this.less});
+
+  /// The tracks with nothing left to play.
+  final List<int> empty;
+
+  /// The tracks that play without a lane or without their last overdubs.
+  final List<int> less;
+
+  @override
+  List<Object?> get props => [empty, less];
+}

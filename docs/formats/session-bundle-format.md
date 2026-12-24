@@ -131,6 +131,28 @@ file is moved to `<name>.damaged` in the bundle's own directory. Later saves
 carry it over as a hard link; Duplicate and backups leave it out, as it may not
 even be readable.
 
+**Opening without lost audio.** When the search ends and a recording has no
+copy, the session can be copied to a new one that holds only what can be played
+(`copyWithoutAudio`). The original is only read. The new bundle is staged as a
+Duplicate is, takes the first free `<name> (n)`, and holds its own copy of every
+file its manifest names, those found elsewhere included, but no mixdown until
+its first save. Per track:
+
+- A lost heard image is left out: the clean take plays through the effects.
+- When the live image is lost, the newest one below it that Undo reaches over
+  overdubs alone plays instead. A length edit or a Peel is never crossed. Every
+  lane goes back together, to where the most lanes have their image.
+- Undo and Redo keep the unbroken run of images around the one that plays.
+  Redo is dropped when that is not the saved live image.
+- A lane with no image there holds silence as long as the lanes beside it, so
+  its mix and routing stay and the lanes still load together.
+- A track with no image to play is left out of `tracks` and is empty. Its
+  level, pan, effects, lane count, inputs and outputs stay, and the crown moves
+  on if it had it. The level and pan of its single lanes go with the take, as
+  they do for any empty track.
+
+With no track left there is no such copy.
+
 **Mixdown.** `mixdown.wav` is written when the saved mix has any audible
 content and deleted when it has none (every track empty or muted), so a
 re-save of an emptied rig never leaves audio the session no longer holds. A

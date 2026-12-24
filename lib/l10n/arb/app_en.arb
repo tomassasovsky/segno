@@ -13057,5 +13057,47 @@
     "storagePurposeAudioCopy": "looking for session audio",
     "@storagePurposeAudioCopy": {
         "description": "What reads a drive without holding it: looking for a copy of a session's missing recording (SEG-58)."
+    },
+    "sessionRepairLost": "No copy found. Connect a USB backup.",
+    "@sessionRepairLost": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording that was looked for everywhere. One line."
+    },
+    "sessionRepairOpenWithout": "Open without them",
+    "@sessionRepairOpenWithout": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button that opens a new session without the recordings that have no copy."
+    },
+    "sessionRepairEmptyTracks": "{count, plural, =1{Track {tracks} will be empty.} other{Tracks {tracks} will be empty.}}",
+    "@sessionRepairEmptyTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks with nothing left to play, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairLessTracks": "{count, plural, =1{Track {tracks} will be incomplete.} other{Tracks {tracks} will be incomplete.}}",
+    "@sessionRepairLessTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks that lose a lane or their last overdubs, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairAllPlay": "Every track still plays.",
+    "@sessionRepairAllPlay": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): only Undo steps or recorded effects are lost."
+    },
+    "sessionRepairNewSession": "Opens as a new session. This one stays as it is.",
+    "@sessionRepairNewSession": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): after the tracks that play less."
     }
 }

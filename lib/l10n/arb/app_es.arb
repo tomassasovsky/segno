@@ -3103,5 +3103,11 @@
     "sessionRepairLayer": "Capa {number}",
     "sessionRepairLane": "Línea {number}",
     "sessionRepairHeard": "con efectos",
-    "storagePurposeAudioCopy": "buscando audio de una sesión"
+    "storagePurposeAudioCopy": "buscando audio de una sesión",
+    "sessionRepairLost": "No se encontró ninguna copia. Conecta una copia en USB.",
+    "sessionRepairOpenWithout": "Abrir sin ellas",
+    "sessionRepairEmptyTracks": "{count, plural, =1{La pista {tracks} quedará vacía.} other{Las pistas {tracks} quedarán vacías.}}",
+    "sessionRepairLessTracks": "{count, plural, =1{La pista {tracks} quedará incompleta.} other{Las pistas {tracks} quedarán incompletas.}}",
+    "sessionRepairAllPlay": "Todas las pistas siguen sonando.",
+    "sessionRepairNewSession": "Se abre como sesión nueva. Esta queda como está."
 }
