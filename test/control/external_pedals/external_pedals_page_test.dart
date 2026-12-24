@@ -554,6 +554,46 @@ void main() {
       });
     }
 
+    testWidgets("a removed effect's range stays at or under a fader's unity", (
+      tester,
+    ) async {
+      const gone = FxParamTarget(
+        address: FxAddress(stage: FxStage.track),
+        slotId: 'gone',
+        param: 0,
+      );
+      const fader = TrackVolumeTarget(0);
+      await openPedals(
+        tester,
+        ctrl1: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: gone, heel: 0.2, toe: 0.95)],
+          ),
+        ),
+      );
+      await tester.tap(
+        find.byKey(Key('ext_value_${gone.canonicalString()}_choose')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expression_kind_recordedTrack')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expression_destination_track:0')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(Key('expression_target_${fader.canonicalString()}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_save')));
+      await tester.pumpAndSettle();
+      final kept = saved(PedalCtrlJack.ctrl1).expression.mappings.single;
+      expect(
+        (kept.target, kept.heel, kept.toe),
+        (fader, 0.2, fader.mappingTop),
+      );
+      h.end();
+    });
+
     testWidgets('another value starts on its own whole range', (tester) async {
       await openPedals(
         tester,

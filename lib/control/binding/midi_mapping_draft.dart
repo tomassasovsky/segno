@@ -163,14 +163,15 @@ class MidiMappingDraft extends Equatable {
     if (key != replacement && controls.any((c) => c.key == replacement)) {
       return this;
     }
+    final target = ControlValueTarget.tryParse(replacement);
     return _copy(
       controls: [
         for (final control in controls)
           if (control is MidiParameterControl && control.key == key)
             MidiParameterControl(
               key: replacement,
-              low: control.low,
-              high: control.high,
+              low: target?.keepEndpoint(control.low) ?? control.low,
+              high: target?.keepEndpoint(control.high) ?? control.high,
             )
           else
             control,

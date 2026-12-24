@@ -481,14 +481,25 @@ FxArt? expressionTargetArt(ControlRig rig, Object target) {
 
 /// Whether [target] is an effect, one of its parameters or a rack that was
 /// taken out of its chain. A parameter an effect still there no longer has is
-/// not one.
-bool controlEffectRemoved(ControlRig rig, Object? target) => switch (target) {
-  FxParamTarget(:final address, :final slotId) ||
-  FxSlotTarget(:final address, :final slotId) =>
-    !(rig.chainEntriesAt(address) ?? const []).any((fx) => fx.slotId == slotId),
-  final FxRackTarget rack => fxRackName(rig, rack) == null,
-  _ => false,
-};
+/// not one, nor is anything on an output the interface does not have now: its
+/// effects are kept, and are back with that output.
+bool controlEffectRemoved(ControlRig rig, Object? target) {
+  final address = switch (target) {
+    FxParamTarget(:final address) ||
+    FxSlotTarget(:final address) ||
+    FxRackTarget(:final address) => address,
+    _ => null,
+  };
+  if (address == null) return false;
+  final entries = rig.chainEntriesAt(address);
+  if (entries == null) return address.stage != FxStage.output;
+  return switch (target) {
+    FxParamTarget(:final slotId) ||
+    FxSlotTarget(:final slotId) => !entries.any((fx) => fx.slotId == slotId),
+    FxRackTarget(:final rackId) => !entries.any((fx) => fx.rack?.id == rackId),
+    _ => false,
+  };
+}
 
 /// Names an activation within its destination: the effect's own name, the
 /// rack's, or the whole chain. A chain that is one rack end to end is offered

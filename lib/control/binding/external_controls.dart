@@ -347,8 +347,8 @@ class ExternalControls extends Equatable {
     final old = next[at];
     next[at] = ExternalParameter(
       target: newTarget,
-      active: old.active,
-      inactive: old.inactive,
+      active: newTarget.keepEndpoint(old.active),
+      inactive: newTarget.keepEndpoint(old.inactive),
       condition: old.condition,
     );
     return ExternalControls(activations: activations, parameters: next);

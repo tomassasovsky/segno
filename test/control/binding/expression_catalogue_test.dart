@@ -157,6 +157,30 @@ void main() {
     });
   });
 
+  test('an effect is removed only once its chain is there without it', () {
+    trackChains = {
+      0: [_drive('t-1')],
+    };
+    const track = FxAddress(stage: FxStage.track);
+    bool removed(Object target) => controlEffectRemoved(rig(), target);
+    expect(removed(const FxSlotTarget(address: track, slotId: 't-1')), isFalse);
+    expect(removed(const FxSlotTarget(address: track, slotId: 'x')), isTrue);
+    expect(removed(const FxRackTarget(address: track, rackId: 'x')), isTrue);
+    expect(removed(const FxChainTarget(track)), isFalse);
+    expect(removed(const TrackVolumeTarget(0)), isFalse);
+    // An output the interface does not have now keeps its effects.
+    expect(
+      removed(
+        const FxParamTarget(
+          address: FxAddress(stage: FxStage.output, index: 9),
+          slotId: 'x',
+          param: 0,
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   group('row pictures', () {
     const rack = FxRack(id: 'rack-1', name: 'Clean Rhythm', art: 'guitar');
     const address = FxAddress(stage: FxStage.track);

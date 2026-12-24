@@ -101,8 +101,8 @@ sealed class PedalControl {
             if (m.target == old)
               ExpressionMapping(
                 target: target as ControlValueTarget,
-                heel: m.heel,
-                toe: m.toe,
+                heel: target.keepEndpoint(m.heel),
+                toe: target.keepEndpoint(m.toe),
               )
             else
               m,
