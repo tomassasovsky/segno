@@ -1968,6 +1968,8 @@ void main() {
     'rec_warnings_backing',
     'rec_warnings_es',
     'rec_warnings_message',
+    'rec_warnings_message_es',
+    'rec_warnings_message_backing',
     'saving',
     'menu_empty',
     'menu_backing',
@@ -1977,7 +1979,7 @@ void main() {
       seed(stageWithFour);
       if (scene.startsWith('backing') ||
           scene.startsWith('menu_backing') ||
-          scene == 'rec_warnings_backing') {
+          (scene.startsWith('rec') && scene.endsWith('_backing'))) {
         backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
@@ -2001,17 +2003,27 @@ void main() {
         tester,
         locale: scene.endsWith('_es') ? const Locale('es') : null,
       );
-      if (scene == 'rec_warnings_message') {
+      if (scene.startsWith('rec_warnings_message')) {
         notices.raise(
           Notice(
             id: 'lost',
             tone: NoticeTone.critical,
-            title: (_) => 'Audio device lost',
+            title: (l10n) => l10n.deviceLostNamedBanner('Scarlett 4i4'),
+            action: NoticeAction(
+              label: (l10n) => l10n.deviceLostBannerAction,
+              onPressed: () {},
+            ),
           ),
         );
         for (var frame = 0; frame < 60; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
+        // The message is clear of the timer, with a backing pill too.
+        expect(
+          tester.getRect(find.byKey(const Key('stage_rec_timer'))).left -
+              tester.getRect(find.byKey(const Key('notice_bar_lost'))).right,
+          greaterThanOrEqualTo(24),
+        );
       }
       if (scene.startsWith('backing_panel')) {
         await tester.tap(find.byKey(const Key('stage_backing_pill')));

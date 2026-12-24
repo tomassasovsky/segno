@@ -159,7 +159,11 @@ enum _RecFace {
 /// ends them at once. Nothing here delays the save.
 class StageRecTimer extends StatefulWidget {
   /// Creates a [StageRecTimer].
-  const new({super.key});
+  const new({this.short = false, super.key});
+
+  /// Whether a message needs the room: while the take has a warning the pill
+  /// leaves out `REC`, so the warning's mark takes little from the message.
+  final bool short;
 
   /// The least time from the first `SAVING` to a full pill.
   static const Duration leastSaving = Duration(milliseconds: 1200);
@@ -376,6 +380,7 @@ class _StageRecTimerState extends State<StageRecTimer>
     final l10n = context.l10n;
     // `SAVING` shows the time the take ran, which the recorder keeps.
     final time = StageRecTimer.clock(Duration(seconds: _seconds));
+    final warned = StageRecWarnings._of(context) != StageRecWarnings._none;
     return BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
       listener: (_, state) => _onState(state),
       child: StageMorph(
@@ -385,6 +390,7 @@ class _StageRecTimerState extends State<StageRecTimer>
           final face => _TimerPill(
             key: const ValueKey('timer'),
             face: face,
+            short: widget.short && warned && face == _RecFace.recording,
             time: time,
             shown: _shown,
             semanticLabel: switch (face) {
@@ -476,6 +482,7 @@ class _TimerWord extends StatelessWidget {
 class _TimerPill extends StatelessWidget {
   const new({
     required this.face,
+    required this.short,
     required this.time,
     required this.shown,
     required this.semanticLabel,
@@ -484,6 +491,9 @@ class _TimerPill extends StatelessWidget {
   });
 
   final _RecFace face;
+
+  /// Without its word: the dot and the time.
+  final bool short;
   final String time;
 
   /// How full it is while it saves, `0..1`.
@@ -527,7 +537,7 @@ class _TimerPill extends StatelessWidget {
             ],
           )
         : Row(
-            key: ValueKey(face),
+            key: ValueKey((face, short)),
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
@@ -540,12 +550,13 @@ class _TimerPill extends StatelessWidget {
                   ),
                 ),
               ),
-              _TimerWord(
-                face == _RecFace.recording
-                    ? l10n.stageRecLabel
-                    : l10n.stageSavingLabel,
-                color: context.stagePalette.record,
-              ),
+              if (!short)
+                _TimerWord(
+                  face == _RecFace.recording
+                      ? l10n.stageRecLabel
+                      : l10n.stageSavingLabel,
+                  color: context.stagePalette.record,
+                ),
               AppText(
                 time,
                 key: const Key('stage_rec_time'),
@@ -622,8 +633,8 @@ class _TimerPill extends StatelessWidget {
 /// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
 /// audio was lost, one over the other when both hold. They go with the take.
 ///
-/// [short], or with less room than the words need, they are one triangle in
-/// the gap after the timer and take no room in the band.
+/// [short], or with less room than the words need, they are one triangle, a
+/// little larger than a message's own mark, with the band's gap on each side.
 class StageRecWarnings extends StatelessWidget {
   /// Creates a [StageRecWarnings].
   const new({this.short = false, super.key});
@@ -631,25 +642,35 @@ class StageRecWarnings extends StatelessWidget {
   /// Whether the words give way.
   final bool short;
 
+  /// The room the triangle alone takes, its gap included.
+  static const double markRoom = _RecWarningMark._size + StageBandStatus.gap;
+
+  static const ({bool dropouts, bool lowSpace}) _none = (
+    lowSpace: false,
+    dropouts: false,
+  );
+
+  /// What the running take warns of; [_none] with no take.
+  static ({bool lowSpace, bool dropouts}) _of(BuildContext context) => context
+      .select<PerformanceRecorderCubit, ({bool lowSpace, bool dropouts})>(
+        (cubit) => switch (cubit.state) {
+          PerformanceRecorderArmed(:final lowDiskWarning, :final overrun) => (
+            lowSpace: lowDiskWarning,
+            dropouts: overrun,
+          ),
+          _ => _none,
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
-    final (:lowSpace, :dropouts) = context
-        .select<PerformanceRecorderCubit, ({bool lowSpace, bool dropouts})>(
-          (cubit) => switch (cubit.state) {
-            PerformanceRecorderArmed(:final lowDiskWarning, :final overrun) => (
-              lowSpace: lowDiskWarning,
-              dropouts: overrun,
-            ),
-            _ => (lowSpace: false, dropouts: false),
-          },
-        );
+    final (:lowSpace, :dropouts) = _of(context);
     final l10n = context.l10n;
     final words = [
       if (lowSpace) l10n.stageRecLowSpace,
       if (dropouts) l10n.stageRecDropouts,
     ];
-    // The mark's place never moves: it stands in the gap after the timer. The
-    // words are cut to their own box as they go, so they never cross the
+    // The words are cut to their own box as they go, so they never cross the
     // timer.
     final style = _RecWarning._style(context);
     final wordsWidth = words.fold<double>(
@@ -669,6 +690,7 @@ class StageRecWarnings extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             StageMorph(
+              gap: StageBandStatus.gap,
               child: short && words.isNotEmpty
                   ? _RecWarningMark(
                       key: const ValueKey('stage_rec_warning_mark'),
@@ -710,33 +732,24 @@ class StageRecWarnings extends StatelessWidget {
   }
 }
 
-/// The warnings with no room for their words: the triangle alone, drawn in
-/// the gap before it and no width of its own.
+/// The warnings with no room for their words: the triangle alone, large
+/// enough to read from the stage.
 class _RecWarningMark extends StatelessWidget {
   const new({required this.label, super.key});
 
   final String label;
 
+  static const double _size = 36;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 0,
-    height: StageBandStatus.gap,
-    child: OverflowBox(
-      alignment: Alignment.centerRight,
-      maxWidth: StageBandStatus.gap,
-      // Inside the box with a size: a reader never sees a node 0 wide.
-      child: Semantics(
-        container: true,
-        liveRegion: true,
-        label: label,
-        child: Center(
-          child: StageGlyphView(
-            glyph: StageGlyph.warn,
-            color: context.stagePalette.amber,
-            size: 20,
-          ),
-        ),
-      ),
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: label,
+    child: StageGlyphView(
+      glyph: StageGlyph.warn,
+      color: context.stagePalette.amber,
+      size: _size,
     ),
   );
 }

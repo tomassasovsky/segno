@@ -52,6 +52,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -5480,8 +5481,8 @@ void main() {
       ('a message', Size(1920, 1080), true),
       ('a narrow window', Size(1280, 800), false),
     ]) {
-      testWidgets('beside $name the recording warnings are one mark that '
-          'takes no room (SEG-145)', (tester) async {
+      testWidgets('beside $name the recording warnings are one mark, clear '
+          'of the timer (SEG-145)', (tester) async {
         final states = StreamController<PerformanceRecorderState>();
         addTearDown(states.close);
         const take = PerformanceRecorderArmed(
@@ -5518,9 +5519,6 @@ void main() {
         await settle();
         final timer = find.byKey(const Key('stage_rec_timer'));
         final words = find.byType(StageNoticeMessage);
-        final timerBefore = tester.getRect(timer);
-        final messageBefore = tester.getRect(words);
-
         states.add(
           const PerformanceRecorderArmed(
             elapsed: Duration(seconds: 4),
@@ -5531,8 +5529,26 @@ void main() {
         await settle();
         expect(find.semantics.byLabel('Low space, Dropouts'), findsOne);
         expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
-        expect(tester.getRect(timer), timerBefore);
-        expect(tester.getRect(words), messageBefore);
+        // No smaller than a message's own mark, with the band's gap between
+        // it and the timer.
+        final mark = tester.getRect(
+          find.descendant(
+            of: find.byType(StageRecWarnings),
+            matching: find.byType(StageGlyphView),
+          ),
+        );
+        final scale = StageTopBar.rowScale(size.width);
+        expect(mark.width, greaterThanOrEqualTo(30 * scale));
+        expect(
+          mark.left - tester.getRect(timer).right,
+          greaterThanOrEqualTo(StageBandStatus.gap * scale - 0.01),
+        );
+        if (message) {
+          // The timer gives up its word, so the message keeps its room.
+          expect(find.text('REC'), findsNothing);
+          expect(find.text('00:04'), findsOneWidget);
+        }
+        final messageBefore = tester.getRect(words);
 
         if (message) {
           notices.clear('lost');

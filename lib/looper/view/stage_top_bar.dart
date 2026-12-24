@@ -544,6 +544,10 @@ class _BandRowState extends State<_BandRow>
       StageMorph.duration.inMicroseconds /
       (stageNoticeOut + StageMorph.duration).inMicroseconds;
 
+  /// Whether the REC timer and the take's warnings are at their shortest: from
+  /// a message's coming until it has faded out.
+  bool get _makesWay => widget.message || _message.value > _back;
+
   late final CurvedAnimation _pillShort = CurvedAnimation(
     parent: _message,
     curve: const Interval(0, 0.5, curve: Curves.easeOut),
@@ -599,9 +603,16 @@ class _BandRowState extends State<_BandRow>
         id: _Band.lead,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
-            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
+            children: [
+              const _LoopSpeed(),
+              const StageCountInBeats(),
+              ListenableBuilder(
+                listenable: _message,
+                builder: (context, _) => StageRecTimer(short: _makesWay),
+              ),
+            ],
           ),
         ),
       ),
@@ -611,8 +622,7 @@ class _BandRowState extends State<_BandRow>
         // the backing pill's name does.
         child: ListenableBuilder(
           listenable: _message,
-          builder: (context, _) =>
-              StageRecWarnings(short: widget.message || _message.value > _back),
+          builder: (context, _) => StageRecWarnings(short: _makesWay),
         ),
       ),
       LayoutId(
@@ -723,13 +733,14 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final tailLeft = size.width - tail.width;
     positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
     final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
-    // The warnings keep their words only where the name keeps [nameRoom].
+    // The warnings keep their words only where the name keeps [nameRoom],
+    // and always the room of their mark.
     final warnings = layoutChild(
       _Band.warnings,
       BoxConstraints.loose(
         Size(
           math.max(
-            0,
+            StageRecWarnings.markRoom,
             tailLeft -
                 lead.width -
                 (backing?.timed ?? 0) -
