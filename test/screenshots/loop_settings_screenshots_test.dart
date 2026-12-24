@@ -18,6 +18,7 @@ import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
@@ -65,6 +66,7 @@ void main() {
   late NoticesCubit notices;
 
   setUpAll(() async {
+    registerFallbackValue(<int>{});
     registerFallbackValue(const LooperRecordPressed(0));
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
@@ -261,6 +263,9 @@ void main() {
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
       () =>
+          when(() => repository.setRhythmTracks(any()))
+              .thenReturn(EngineResult.ok),
+      () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {
                 confirmedLength = call.positionalArguments.single as int;
@@ -408,6 +413,57 @@ void main() {
 
   /// The whole screen: the page and any sheet over it.
   final screen = find.byType(Navigator);
+
+  // Rhythm tracks (SEG-203), over the Timing source, in Band.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    final suffix = locale.languageCode == 'en' ? '' : '_es';
+    testWidgets('rhythm tracks $locale', (tester) async {
+      when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+          .thenReturn(LooperModeGate.playing);
+      await pump(
+        tester,
+        page: LoopSettingsTab.mode,
+        locale: locale,
+        state: LooperState(
+          tracks: [
+            const Track(lengthFrames: 384000, state: TrackState.playing),
+            const Track(
+              channel: 1,
+              lengthFrames: 768000,
+              state: TrackState.playing,
+            ),
+            const Track(
+              channel: 2,
+              lengthFrames: 384000,
+              state: TrackState.playing,
+            ),
+            for (var i = 3; i < 8; i++) Track(channel: i),
+          ],
+          transport: const TransportState(
+            deviceRunning: true,
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: 384000,
+            loopBars: 4,
+            loopBeats: 16,
+            looperMode: LooperMode.band,
+            primaryTrack: 2,
+            primaryDesignation: 2,
+            rhythmTracks: {0, 1},
+          ),
+          status: const EngineStatus(sampleRate: 48000),
+        ),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byType(LoopRhythmTracksBlock)),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_rhythm_tracks$suffix.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   // Timing source (SEG-94): the list, what a take in progress does to it, and
   // the question while loops play.

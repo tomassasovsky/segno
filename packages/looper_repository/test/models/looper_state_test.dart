@@ -127,6 +127,31 @@ void main() {
       );
     });
 
+    test('a first take starts at the loop top on every Band section, and on '
+        'a track fitted to a one-loop timing track', () {
+      LooperState on(LooperMode mode, {int timing = 0}) => LooperState(
+        transport: TransportState(
+          looperMode: mode,
+          primaryTrack: 0,
+          masterLengthFrames: 100,
+          rhythmTracks: const {0, 1},
+        ),
+        tracks: [
+          Track(lengthFrames: timing),
+          const Track(channel: 1),
+          const Track(channel: 2),
+        ],
+      );
+      List<bool> starts(LooperState state) => [
+        for (var c = 0; c < 3; c++) state.takeStartsAtLoopTop(c),
+      ];
+      expect(starts(on(LooperMode.band)), [false, false, true]);
+      expect(starts(on(LooperMode.band, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.band, timing: 200)), [false, false, true]);
+      expect(starts(on(LooperMode.sync, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.multi, timing: 100)), [false, false, false]);
+    });
+
     test('no other mode has sections', () {
       for (final mode in [LooperMode.multi, LooperMode.sync, LooperMode.free]) {
         expect(rig(mode).isSection(1), isFalse);

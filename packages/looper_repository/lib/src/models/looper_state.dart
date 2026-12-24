@@ -315,6 +315,24 @@ class LooperState extends Equatable {
     LooperMode.multi || LooperMode.sync || LooperMode.free => false,
   };
 
+  /// Whether a first take on [channel] over a running loop starts on the
+  /// loop's top whatever Record timing says: any Band section, and a Sync or
+  /// Band track fitted to the timing track (the engine's
+  /// `le_take_starts_at_top`).
+  bool takeStartsAtLoopTop(int channel) {
+    final mode = transport.looperMode;
+    if (mode != LooperMode.sync && mode != LooperMode.band) return false;
+    if (mode == LooperMode.band && isSection(channel)) return true;
+    final primary = transport.primaryTrack;
+    return primary != channel &&
+        tracks.any(
+          (track) =>
+              track.channel == primary &&
+              track.lengthFrames > 0 &&
+              track.lengthFrames == transport.masterLengthFrames,
+        );
+  }
+
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no
   /// content yet but is the section that sounds; else, of [candidates], the

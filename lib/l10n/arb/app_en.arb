@@ -1065,7 +1065,7 @@
     "looperModeSongLabel": "Song",
     "looperModeSongSub": "Independent sections",
     "looperModeBandLabel": "Band",
-    "looperModeBandSub": "Primary + sections",
+    "looperModeBandSub": "Rhythm + sections",
     "looperModeFreeLabel": "Free",
     "looperModeFreeSub": "Un-synced tracks",
     "modeChangeStopTitle": "Switch to {mode}?",
@@ -11298,6 +11298,22 @@
     "setupLoopFollowOff": "Loops keep their speed",
     "@setupLoopFollowOff": {
         "description": "Setup > Loop: loops keep their recorded speed"
+    },
+    "loopRhythmTracksTitle": "Rhythm tracks",
+    "@loopRhythmTracksTitle": {
+        "description": "Setup > Loop, Band: the block that marks the tracks that play under every section."
+    },
+    "loopRhythmTracksHelp": "Rhythm tracks always play together. The other tracks are sections and play one at a time.",
+    "@loopRhythmTracksHelp": {
+        "description": "Setup > Loop, Band: under loopRhythmTracksTitle."
+    },
+    "loopRhythmTrack": "Rhythm",
+    "@loopRhythmTrack": {
+        "description": "Setup > Loop, Band: under the name of a track marked as a rhythm track."
+    },
+    "loopSectionTrack": "Section",
+    "@loopSectionTrack": {
+        "description": "Setup > Loop, Band: under the name of a track that plays as a section."
     },
     "loopTimingSourceTitle": "Timing source",
     "@loopTimingSourceTitle": {

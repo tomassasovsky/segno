@@ -89,6 +89,7 @@ void main() {
     // The Setup blocks fit their help and controls in the console's type;
     // the test font's square glyphs would wrap every line.
     await loadScreenshotFonts();
+    registerFallbackValue(<int>{});
     registerFallbackValue(const LooperRecordPressed(0));
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
@@ -498,6 +499,9 @@ void main() {
               .thenAnswer((_) async => EngineResult.ok),
       () =>
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+              .thenReturn(EngineResult.ok),
+      () =>
+          when(() => repository.setRhythmTracks(any()))
               .thenReturn(EngineResult.ok),
       () =>
           when(() => repository.setDefaultLengthPreset(any()))
@@ -2573,6 +2577,52 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_audio_pitch_follows')));
       await tester.pumpAndSettle();
       expect(confirmedPitch, PitchMode.followsSpeed);
+    });
+  });
+
+  group('Rhythm tracks (SEG-203)', () {
+    LooperState rig(LooperMode mode, {Set<int> rhythm = const {0}}) =>
+        LooperState(
+          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
+          transport: TransportState(looperMode: mode, rhythmTracks: rhythm),
+        );
+
+    SetupOption option(WidgetTester tester, int channel) => tester
+        .widget<SetupOption>(find.byKey(Key('loop_rhythm_track_$channel')));
+
+    testWidgets('only Band has them', (tester) async {
+      await pump(tester, state: rig(LooperMode.sync));
+      expect(find.byType(LoopRhythmTracksBlock), findsNothing);
+      states.add(rig(LooperMode.band));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoopRhythmTracksBlock), findsOneWidget);
+    });
+
+    testWidgets('a tap marks a track before it is recorded, another unmarks '
+        'it, and both are saved', (tester) async {
+      currentRig = rig(LooperMode.band);
+      await pump(tester, state: currentRig);
+      final l10n = l10nOf(tester);
+      expect(
+        [for (var i = 0; i < 8; i++) option(tester, i).selected],
+        [true, ...List.filled(7, false)],
+      );
+      expect(option(tester, 0).sub, l10n.loopRhythmTrack);
+      expect(option(tester, 1).sub, l10n.loopSectionTrack);
+
+      await tapIn(tester, find.byKey(const Key('loop_rhythm_track_1')));
+      await tester.pumpAndSettle();
+      verify(() => repository.setRhythmTracks({0, 1})).called(1);
+      expect(await settings.loadRhythmTracks(), 0x3);
+
+      currentRig = rig(LooperMode.band, rhythm: {0, 1});
+      states.add(currentRig);
+      await tester.pumpAndSettle();
+      expect(option(tester, 1).selected, isTrue);
+      await tapIn(tester, find.byKey(const Key('loop_rhythm_track_0')));
+      await tester.pumpAndSettle();
+      verify(() => repository.setRhythmTracks({1})).called(1);
+      expect(await settings.loadRhythmTracks(), 0x2);
     });
   });
 

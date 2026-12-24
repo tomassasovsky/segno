@@ -91,9 +91,14 @@ QueueAction queueActionOf(Track track, {required bool recDub}) {
 ///
 /// Sound start fires on signal; a Song or Band handoff and an overdub's
 /// punch-out fire only at the loop top (the engine holds those to the
-/// primary's cycle and the layer boundary, never a subdivision); a grid arm
-/// follows the division.
-QueueTiming queueTimingOf(Track track, GridDivision division) {
+/// primary's cycle and the layer boundary, never a subdivision), as does a
+/// first take that [startsAtLoopTop]; any other grid arm follows the
+/// division.
+QueueTiming queueTimingOf(
+  Track track,
+  GridDivision division, {
+  bool startsAtLoopTop = false,
+}) {
   switch (track.pendingTrigger) {
     case ArmTrigger.sound:
       return QueueTiming.sound;
@@ -106,7 +111,10 @@ QueueTiming queueTimingOf(Track track, GridDivision division) {
     case null:
       break;
   }
-  if (track.state == TrackState.overdubbing) return QueueTiming.loopStart;
+  if (track.state == TrackState.overdubbing ||
+      (startsAtLoopTop && track.state == TrackState.empty)) {
+    return QueueTiming.loopStart;
+  }
   return switch (division) {
     GridDivision.off => QueueTiming.loopStart,
     GridDivision.bar => QueueTiming.bar,
@@ -170,6 +178,7 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
+    this.startsAtLoopTop = false,
     this.pedalVerb,
     this.clearFill,
     super.key,
@@ -222,6 +231,10 @@ class TrackColumn extends StatelessWidget {
   /// Whether this Song section waits to start at the playing section's next
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
+
+  /// Whether a first take armed here waits for the loop's top whatever
+  /// Record timing says ([LooperState.takeStartsAtLoopTop]).
+  final bool startsAtLoopTop;
 
   /// What the track's pedal does next, when it is not "select" (`Main`: "A
   /// track pedal shows its action on the column only when it is not select"):
@@ -280,7 +293,7 @@ class TrackColumn extends StatelessWidget {
         ? queueActionOf(track, recDub: recDub)
         : QueueAction.play;
     final queueTiming = track.pending
-        ? queueTimingOf(track, quantizeDiv)
+        ? queueTimingOf(track, quantizeDiv, startsAtLoopTop: startsAtLoopTop)
         : QueueTiming.loopStart;
     final recording = looper.meterColor(
       LooperMeterState.recording,

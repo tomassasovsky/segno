@@ -268,6 +268,9 @@ class _LoopBoard extends StatelessWidget {
     final followsTiming = context.select<LooperBloc, bool>(
       (bloc) => offersTimingSource(bloc.state.transport),
     );
+    final band = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.transport.looperMode == LooperMode.band,
+    );
     // Tap tempo takes no focus while the tempo is locked: the encoder starts
     // on the loop mode above it.
     final locked = context.select<LooperBloc, bool>(
@@ -328,6 +331,17 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             // What the board does not draw, in the same blocks.
+            if (band) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopRhythmTracksBlock()),
+                  ],
+                ),
+              ),
+            ],
             if (followsTiming) ...[
               const SizedBox(height: kLoopBlockGap),
               const SizedBox(
