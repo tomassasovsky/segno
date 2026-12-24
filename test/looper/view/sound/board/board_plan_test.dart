@@ -182,13 +182,36 @@ void main() {
       'with the pedal asked for large', () {
     final runs = [_run('a', 60)];
     expect(BoardPlan([_run('a', 16)]).sections.single.open, isNull);
-    expect(BoardPlan(runs).sections.single.open, 0);
+    // Under their own row, whose first places they leave empty.
+    expect(BoardPlan(runs).sections.single.open, 1);
     final section = BoardPlan(runs, near: 'a30').sections.single;
     final open = section.places.firstWhere((each) => each.id == 'a30').row;
     expect(section.open, open);
     for (final place in section.places) {
       expect(section.isSmall(place), place.row != open);
       expect(place.scale, place.row == open ? greaterThan(0.3) : lessThan(0.2));
+    }
+  });
+
+  test('a small pedal keeps its place in its row whichever are large', () {
+    for (final count in [17, 40, 61, 128]) {
+      final runs = [_run('a', count)];
+      final columns = <String, double>{};
+      for (var near = 0; near < count; near++) {
+        final section = BoardPlan(runs, near: 'a$near').sections.single;
+        expect(section.isSmall(section.places[near]), isFalse);
+        for (final place in section.places.where(section.isSmall)) {
+          final middle = place.x + place.width / 2;
+          expect(
+            columns.putIfAbsent(place.id, () => middle),
+            moreOrLessEquals(middle),
+          );
+          expect(
+            section.empty?.contains(Offset(middle, place.y + 20)) ?? false,
+            isFalse,
+          );
+        }
+      }
     }
   });
 

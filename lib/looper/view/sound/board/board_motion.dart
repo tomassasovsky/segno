@@ -55,6 +55,9 @@ class BoardMote {
   /// How much of it shows now.
   double get opacity => _opacity;
 
+  /// How far it is from where it belongs.
+  Offset get astray => Offset(_x - target.x, _y - target.y);
+
   /// Its picture's place now.
   Rect get rect => Rect.fromLTWH(
     _x,
@@ -163,6 +166,31 @@ class BoardMotion extends ChangeNotifier {
   Offset addAt(int index, BoardSection section) => Offset(
     value('add x$index', or: section.addX),
     value('add y$index', or: section.addY),
+  );
+
+  /// Sends the marks of the empty places of section [index] to where [section]
+  /// has them.
+  void sendEmpty(int index, BoardSection section, {bool jump = false}) {
+    final empty = section.empty;
+    send('empty$index', empty == null ? 0 : 100, jump: jump);
+    if (empty == null) return;
+    final fresh = jump || value('empty$index') < 1;
+    send('empty l$index', empty.left, jump: fresh);
+    send('empty t$index', empty.top, jump: fresh);
+    send('empty r$index', empty.right, jump: fresh);
+    send('empty b$index', empty.bottom, jump: fresh);
+  }
+
+  /// Where the empty places of section [index] are marked now, and how
+  /// clearly, from 0 to 1.
+  ({Rect rect, double shown}) emptyAt(int index) => (
+    rect: Rect.fromLTRB(
+      value('empty l$index'),
+      value('empty t$index'),
+      value('empty r$index'),
+      value('empty b$index'),
+    ),
+    shown: value('empty$index') / 100,
   );
 
   /// Whether motion is reduced: everything is at once where it belongs.

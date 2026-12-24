@@ -433,12 +433,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _motion.drop('inputs');
     }
     for (final i in [0, 1]) {
-      // The buttons go with the pedals as one group folds and the other opens.
+      final section = i < _plan.sections.length ? _plan.sections[i] : null;
+      // The buttons go with the pedals as one group folds and the other opens,
+      // or as other pedals become the large ones.
       _motion.sendAdd(
         i,
-        _plan.shape == BoardShape.box ? _plan.sections[i] : null,
+        _plan.shape == BoardShape.box || section?.open != null ? section : null,
         jump: _fresh,
       );
+      if (section != null) _motion.sendEmpty(i, section, jump: _fresh);
     }
     _fresh = false;
     _seen.removeWhere((id, _) => !_motion.motes.containsKey(id));

@@ -8,6 +8,7 @@ import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_scroll.dart';
 import 'package:segno/looper/view/sound/board/board_strip.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/theme/page_transitions.dart';
 
@@ -119,6 +120,48 @@ void main() {
     final stands = tester.getRect(soundPedalArt(pedal));
     await calm(tester);
     expect(tester.getRect(soundPedalArt(pedal)), stands);
+  });
+
+  testWidgets('the add button grows as its row becomes the large one', (
+    tester,
+  ) async {
+    final sound = LiveSound();
+    await sound.pump(
+      tester,
+      tracks: [
+        (
+          inputs: [
+            (0, ['Compressor']),
+          ],
+          shared: ['Reverb'],
+        ),
+      ],
+      page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+      moving: true,
+    );
+    // The last row is six, all of them large once one is asked for.
+    sound.repository
+      ..setLaneEffects(channel: 0, lane: 0, effects: const [])
+      ..setTrackEffects(
+        channel: 0,
+        effects: [for (var i = 0; i < 60; i++) soundPedal('m$i', 'Delay')],
+      );
+    await sound.settle(tester);
+    await calm(tester);
+    final add = find.descendant(
+      of: find.byKey(const ValueKey(('board_add', 0))),
+      matching: find.byType(BoardTap),
+    );
+    double side() => tester.getRect(add).height;
+    final small = side();
+    await tester.tapAt(tester.getCenter(soundPedalArt('m59')));
+    var before = small;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(side() - before, inInclusiveRange(-0.01, 14));
+      before = side();
+    }
+    expect(before, greaterThan(small * 1.4));
   });
 
   testSound('the close-up slides and fades in and out', (tester) async {

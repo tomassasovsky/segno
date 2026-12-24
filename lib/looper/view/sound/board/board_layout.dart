@@ -57,7 +57,7 @@ class BoardPlace {
   /// Its face.
   final FxStompFaceKind kind;
 
-  /// The left of its picture, before the board is slid.
+  /// The left of its picture.
   final double x;
 
   /// The top of its picture.
@@ -85,6 +85,8 @@ class BoardSection {
     required this.addSize,
     required this.turns,
     this.open,
+    this.zoom,
+    this.empty,
     this.fold,
   });
 
@@ -211,8 +213,8 @@ class BoardSection {
     );
   }
 
-  /// Lays [pedals] out with one row of a few large, the few with [near] or
-  /// the first, and the others in small rows over and under it.
+  /// Lays [pedals] out in small rows, a few of one of them large in a row of
+  /// their own under it: the few with [near], or the first.
   factory _zoomed(
     List<BoardPedalSize> pedals, {
     required double left,
@@ -222,13 +224,10 @@ class BoardSection {
     required String? near,
   }) {
     const top = 150.0;
+    final count = pedals.length;
     final high = floor - top;
     final room = right - left - addMost;
     final few = room ~/ 185;
-    final at = math.max(0, pedals.indexWhere((each) => each.id == near));
-    // The last of them are as many as the others.
-    final from = math.min(at ~/ few * few, pedals.length - few);
-    final to = from + few;
     var widest = 0.0;
     var tallest = 0.0;
     for (final (id: _, :kind) in pedals) {
@@ -236,68 +235,82 @@ class BoardSection {
       tallest = math.max(tallest, kind.size.height * boardFaceScale(kind));
     }
     final large = math.min(_twoRows.$1, room / few / (widest + _leastGap));
-    final tall = tallest * large + 26;
-    // As many in a small row as shows them largest, wherever the open one is:
-    // it can split one of them in two.
+    final tall = tallest * large + 34;
+    // As many in a small row as shows them largest.
     var many = few;
     var low = 0.0;
     var small = 0.0;
-    for (var each = few; each < pedals.length + few; each += few) {
-      final rows = (pedals.length / each).ceil() + (each > few ? 1 : 0);
-      final height = math.min(_highestSmall, (high - tall) / rows);
+    for (var each = few; each < count + few; each += few) {
+      final height = math.min(
+        _highestSmall,
+        (high - tall) / (count / each).ceil(),
+      );
       final scale = math.min(
-        (height - 10) / tallest,
+        (height - 14) / tallest,
         room / each / (widest + _smallGap),
       );
       if (scale > small) (many, low, small) = (each, height, scale);
     }
-    // A small pedal keeps its column whichever row is open: those of the open
-    // one leave a place empty, and what is after them goes under it.
-    final rows = [
-      for (var i = 0; i < from; i += many) (i, math.min(i + many, from)),
-      (from, to),
-      for (var i = to; i < pedals.length; i += many - i % many)
-        (i, math.min(i + many - i % many, pedals.length)),
-    ];
-    final open = (from / many).ceil();
-    final places = <BoardPlace>[];
-    final turns = <double>[];
-    var y = top + (high - tall - low * (rows.length - 1)) / 2;
-    for (final (row, (start, end)) in rows.indexed) {
-      if (row > 0) turns.add(y);
-      final column = room / (row == open ? few : many);
-      final height = row == open ? tall : low;
-      for (var i = start; i < end; i++) {
-        final (:id, :kind) = pedals[i];
-        final own = (row == open ? large : small) * boardFaceScale(kind);
-        places.add(
-          BoardPlace(
-            id: id,
-            kind: kind,
-            x:
-                left +
-                column * ((row == open ? i - start : i % many) + 0.5) -
-                kind.size.width * own / 2,
-            y: y + (height - kind.size.height * own) / 2,
-            scale: own,
-            row: row,
-          ),
-        );
-      }
-      y += height;
+    final at = math.max(0, pedals.indexWhere((each) => each.id == near));
+    final home = at ~/ many;
+    final end = math.min((home + 1) * many, count);
+    // The last few of a row are as many as the others, if it has them.
+    final from = math.max(home * many, math.min(at ~/ few * few, end - few));
+    final to = math.min(from + few, end);
+    // Every pedal keeps its place in its row. The large ones leave theirs
+    // empty, unless they are all their row has.
+    final whole = from == home * many && to == end;
+    final lines = (count / many).ceil();
+    final open = home + (whole ? 0 : 1);
+    final rows = lines + (whole ? 0 : 1);
+    var y = top + (high - tall - low * (rows - 1)) / 2;
+    final tops = <double>[];
+    for (var row = 0; row < rows; row++) {
+      tops.add(y);
+      y += row == open ? tall : low;
     }
-    final last = rows.length - 1;
+    int rowOf(int line) => line + (line > home && !whole ? 1 : 0);
+    final column = room / many;
+    final places = <BoardPlace>[];
+    for (final (i, (:id, :kind)) in pedals.indexed) {
+      final isLarge = i >= from && i < to;
+      final row = isLarge ? open : rowOf(i ~/ many);
+      final own = (isLarge ? large : small) * boardFaceScale(kind);
+      final middle = isLarge
+          ? room / few * (i - from + 0.5)
+          : column * (i % many + 0.5);
+      places.add(
+        BoardPlace(
+          id: id,
+          kind: kind,
+          x: left + middle - kind.size.width * own / 2,
+          y: tops[row] + ((isLarge ? tall : low) - kind.size.height * own) / 2,
+          scale: own,
+          row: row,
+        ),
+      );
+    }
+    final last = rowOf(lines - 1);
     return BoardSection._(
       left: left,
       right: right,
       centre: centre,
       places: places,
-      // In the same place whichever row is open.
+      // In the same place whichever pedals are large.
       addX: left + room + 8,
-      addY: y - (last == open ? tall : low) / 2,
+      addY: tops[last] + (last == open ? tall : low) / 2,
       addSize: last == open ? addMost : low.clamp(44, 64),
-      turns: turns,
+      turns: tops.sublist(1),
       open: open,
+      zoom: (from: from, to: to, many: many, column: column),
+      empty: whole
+          ? null
+          : Rect.fromLTWH(
+              left + column * (from % many) + 2,
+              tops[home] + 5,
+              column * (to - from) - 4,
+              low - 10,
+            ),
     );
   }
 
@@ -400,6 +413,7 @@ class BoardSection {
     if (open == null || x < left - 20 || x > right) return null;
     final row = rowAt(y);
     if (row == open || y < 150 || y > 824) return null;
+    if (empty?.contains(Offset(x, y)) ?? false) return null;
     double away(BoardPlace place) => (place.x + place.width / 2 - x).abs();
     return places
         .where((place) => place.row == row)
@@ -450,6 +464,13 @@ class BoardSection {
   /// alike.
   final int? open;
 
+  /// Which pedals are large, from one up to another, how many places a small
+  /// row has and how wide each is. Null when all are alike.
+  final ({int from, int to, int many, double column})? zoom;
+
+  /// The places the large pedals left empty in their small row, if any.
+  final Rect? empty;
+
   /// How many rows it has.
   int get rows => turns.length + 1;
 
@@ -473,6 +494,26 @@ class BoardSection {
     // Into a case it goes behind the others.
     if (fold != null) return places.where((each) => each.id != lifted).length;
     final row = rowAt(y);
+    if ((zoom, open)
+        case ((from: _, to: _, :final many, :final column), final open?)
+        when row != open) {
+      // Among the places of the small row, the empty ones too.
+      final line = row > open && empty != null ? row - 1 : row;
+      var before = 0;
+      for (final (i, place) in places.indexed) {
+        if (place.id == lifted) continue;
+        final middle = left + column * (i % many + 0.5);
+        if (i ~/ many < line || (i ~/ many == line && middle < x)) before++;
+      }
+      return before;
+    } else if (zoom case (:final from, :final to, many: _, column: _)) {
+      var before = 0;
+      for (final (i, place) in places.indexed) {
+        if (place.id == lifted) continue;
+        if (i < from || (i < to && place.x + place.width / 2 < x)) before++;
+      }
+      return before;
+    }
     return places
         .where((place) => place.id != lifted)
         .where(
