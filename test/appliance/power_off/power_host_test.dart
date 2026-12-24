@@ -123,6 +123,7 @@ void main() {
       WidgetTester tester, {
       UpdateCubit? update,
       BackingCubit? backing,
+      bool lowInternalSpace = false,
     }) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 1;
@@ -134,6 +135,9 @@ void main() {
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
+              BlocProvider(
+                create: (_) => testStorageCubit(low: lowInternalSpace),
+              ),
               BlocProvider(
                 create: (_) => PowerInputsCubit(
                   pedal: pedal,
@@ -730,6 +734,24 @@ void main() {
       expect(cubit.state.phase, PowerPhase.idle);
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(log, ['stop', 'flush']);
+    });
+
+    testWidgets('a failed save reads the storage, and says when Internal is '
+        'nearly full', (tester) async {
+      named();
+      stopFails = true;
+      await pumpHost(tester, lowInternalSpace: true);
+      await tester.pump();
+      keys.emitPress();
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+
+      expect(find.text('Segno is staying on'), findsOneWidget);
+      expect(
+        find.textContaining('Internal storage is nearly full.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a save that fails at once keeps Segno is staying on up '
