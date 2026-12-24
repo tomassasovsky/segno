@@ -1201,6 +1201,20 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) => null;
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
   @override
   EngineResult scanBegin({bool rescan = false}) => EngineResult.ok;
   @override

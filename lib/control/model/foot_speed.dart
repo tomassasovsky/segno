@@ -115,13 +115,3 @@ String speedFactorLabel(SpeedFactor factor) => switch (factor) {
   SpeedFactor.fourfold => '4×',
   SpeedFactor.eightfold => '8×',
 };
-
-/// How long the loop lasts at [factor], against its recorded length: `2×`
-/// at half speed, `1/8` at eight times (pen 15/02, 15/03).
-String speedDurationLabel(SpeedFactor factor) => switch (factor) {
-  SpeedFactor.half => '2×',
-  SpeedFactor.normal => '1×',
-  SpeedFactor.twice => '1/2',
-  SpeedFactor.fourfold => '1/4',
-  SpeedFactor.eightfold => '1/8',
-};

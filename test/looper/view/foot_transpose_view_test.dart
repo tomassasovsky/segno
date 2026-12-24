@@ -1,5 +1,4 @@
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -8,8 +7,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_transpose.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/foot_reading.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/foot_transpose_view.dart';
 
 import '../../helpers/helpers.dart';
@@ -72,34 +72,43 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
-      MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootTransposeView()),
+      RepositoryProvider<LooperRepository>.value(
+        value: liveLooperRepository(),
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootTransposeView()),
+        ),
       ),
     );
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_transpose_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
-  SemanticsProperties semantics(PedalButton button) => find
-      .ancestor(of: pedal(button), matching: find.byType(Semantics))
-      .evaluate()
-      .map((element) => (element.widget as Semantics).properties)
-      .firstWhere((properties) => properties.button ?? false);
+  FootColumn column(WidgetTester tester, int channel) => tester
+      .widgetList<FootColumn>(find.byType(FootColumn))
+      .singleWhere((column) => column.channel == channel);
 
-  Finder target(int channel, String text) => find.descendant(
-    of: find.byKey(Key('foot_transpose_target_$channel')),
-    matching: find.text(text),
-  );
+  FootReading reading(WidgetTester tester, int channel) => tester
+      .widgetList<FootReading>(find.byType(FootReading))
+      .singleWhere((reading) => reading.channel == channel);
 
-  testWidgets('lists the selection of both banks and lights it (screen 02)', (
-    tester,
-  ) async {
+  String? holdOf(WidgetTester tester, PedalButton button) => tester
+      .widget<FootPedalTarget>(
+        find.ancestor(
+          of: pedal(button),
+          matching: find.byType(FootPedalTarget),
+        ),
+      )
+      .pedal
+      .hold;
+
+  testWidgets('each recorded column of the bank shows its pitch, and the '
+      'selected ones are lit', (tester) async {
     await pump(
       tester,
       LooperState(
@@ -112,67 +121,65 @@ void main() {
         ],
       ),
       selected: {0, 1, 4},
-      bank: 1,
     );
-    expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-    expect(find.text('Transpose enabled · All tracks'), findsOneWidget);
-    expect(target(0, '+2'), findsOneWidget);
-    expect(target(1, '−3'), findsOneWidget);
-    expect(target(4, '+7'), findsOneWidget);
-    expect(semantics(PedalButton.track1).selected, isTrue);
-    expect(semantics(PedalButton.track1).value, '+7 st');
-    expect(semantics(PedalButton.track2).enabled, isFalse);
-    expect(semantics(PedalButton.track2).hint, 'Empty');
-    expect(semantics(PedalButton.bank).label, 'Bank B');
-    expect(semantics(PedalButton.bank).selected, isTrue);
-    expect(semantics(PedalButton.recPlay).selected, isTrue);
-    expect(semantics(PedalButton.recPlay).hint, 'Hold · Bypass');
-    expect(semantics(PedalButton.clear).hint, 'Hold · Reset');
-  });
-
-  testWidgets('with no selection Undo and Clear take no contact (screen 03)', (
-    tester,
-  ) async {
-    await pump(tester, LooperState(tracks: [_track(0, stored: 2)]));
-    expect(find.byKey(const Key('foot_transpose_prompt')), findsOneWidget);
-    for (final button in [PedalButton.undo, PedalButton.clear]) {
-      expect(semantics(button).enabled, isFalse);
-      expect(semantics(button).hint, 'Select tracks');
-      await tester.tap(pedal(button), warnIfMissed: false);
-      verifyNever(() => control.footTransposePressed(button, any()));
+    expect(find.byType(FootReading), findsNWidgets(3));
+    for (final (channel, figure, lit) in [
+      (0, '+2', true),
+      (1, '−3', true),
+      (2, '0', false),
+    ]) {
+      expect(reading(tester, channel).value, figure);
+      expect(reading(tester, channel).unit, 'st');
+      expect(reading(tester, channel).note, isEmpty);
+      expect(reading(tester, channel).quiet, isFalse);
+      expect(column(tester, channel).selected, lit);
+      expect(column(tester, channel).dimmed, !lit);
     }
+    expect(find.text('+1 semitone'), findsOneWidget);
+    expect(find.text('−1 semitone'), findsOneWidget);
+    expect(find.text('Bank B'), findsOneWidget);
+    expect(holdOf(tester, PedalButton.clear), 'Reset');
+    expect(holdOf(tester, PedalButton.undo), 'Reset');
+    expect(holdOf(tester, PedalButton.recPlay), 'Bypass');
   });
 
-  testWidgets('the pedal in the direction of the limit says so (screen 04)', (
+  testWidgets('Bank B shows its own tracks of the same selection', (
     tester,
   ) async {
     await pump(
       tester,
-      LooperState(tracks: [_track(0, stored: 12), _track(1, stored: -3)]),
-      selected: {0, 1},
+      LooperState(tracks: [_track(0, stored: 2), _track(4, stored: 7)]),
+      selected: {0, 4},
+      bank: 1,
     );
-    expect(semantics(PedalButton.clear).hint, 'Limit · Hold reset');
-    expect(semantics(PedalButton.undo).hint, 'Hold · Reset');
+    expect(reading(tester, 4).value, '+7');
+    expect(column(tester, 4).selected, isTrue);
+    expect(find.text('Bank A'), findsOneWidget);
   });
 
-  testWidgets('while bypassed the pitches read Stored', (tester) async {
+  testWidgets('with no selection the columns ask for one and the semitone '
+      'pedals are away', (tester) async {
+    await pump(tester, LooperState(tracks: [_track(0, stored: 2)]));
+    expect(reading(tester, 0).note, 'Select');
+    expect(column(tester, 0).dimmed, isFalse);
+    expect(pedal(PedalButton.undo), findsNothing);
+    expect(pedal(PedalButton.clear), findsNothing);
+  });
+
+  testWidgets('a track at 12 semitones either way says Limit', (tester) async {
     await pump(
       tester,
       LooperState(
-        transposeBypass: true,
-        tracks: [_track(0, stored: 2, effective: 0)],
+        tracks: [_track(0, stored: 12), _track(1, stored: -12), _track(2)],
       ),
-      selected: {0},
+      selected: {0, 1, 2},
     );
-    expect(find.text('Transpose bypassed · All tracks'), findsOneWidget);
-    expect(target(0, 'TRACK 1 · Stored'), findsOneWidget);
-    expect(semantics(PedalButton.recPlay).selected, isFalse);
-    expect(semantics(PedalButton.recPlay).hint, 'Hold · Enable');
+    expect(reading(tester, 0).note, 'Limit');
+    expect(reading(tester, 1).note, 'Limit');
+    expect(reading(tester, 2).note, isEmpty);
   });
 
-  testWidgets('a pitch on its way reads apart from one given up on', (
-    tester,
-  ) async {
+  testWidgets('a pitch that is not heard is grey and says why', (tester) async {
     await pump(
       tester,
       LooperState(
@@ -183,28 +190,55 @@ void main() {
       ),
       selected: {0, 1},
     );
-    expect(target(0, 'TRACK 1 · Rendering'), findsOneWidget);
-    expect(target(1, 'TRACK 2 · Unavailable'), findsOneWidget);
+    expect(reading(tester, 0).note, 'Rendering');
+    expect(reading(tester, 0).quiet, isTrue);
+    expect(reading(tester, 1).note, 'Unavailable');
+    expect(reading(tester, 1).quiet, isTrue);
   });
 
-  testWidgets('Record / Play offers no Hold while it starts a take', (
-    tester,
-  ) async {
-    await pump(tester, const LooperState(tracks: [Track()]));
-    expect(semantics(PedalButton.recPlay).hint, isNot(contains('Hold')));
-  });
-
-  testWidgets('a semitone pedal admits its contact', (tester) async {
-    await pump(tester, LooperState(tracks: [_track(0)]), selected: {0});
-    final gesture = await tester.startGesture(
-      tester.getCenter(pedal(PedalButton.clear)),
+  testWidgets('while bypassed the pitches stay, and the hold turns them back '
+      'on', (tester) async {
+    await pump(
+      tester,
+      LooperState(
+        transposeBypass: true,
+        tracks: [_track(0, stored: 2, effective: 0)],
+      ),
+      selected: {0},
     );
-    await tester.pump();
-    verify(() => control.footTransposePressed(PedalButton.clear, any()))
-        .called(1);
-    await gesture.up();
-    await tester.pump();
-    verify(() => control.footTransposeReleased(PedalButton.clear, any()))
-        .called(1);
+    expect(reading(tester, 0).value, '+2');
+    expect(reading(tester, 0).note, 'Bypassed');
+    expect(reading(tester, 0).quiet, isTrue);
+    expect(holdOf(tester, PedalButton.recPlay), 'Enable');
+  });
+
+  testWidgets('Rec/Play works as in Tracks, with no hold, while it starts a '
+      'take', (tester) async {
+    await pump(tester, const LooperState(tracks: [Track()]));
+    expect(pedal(PedalButton.recPlay), findsNothing);
+  });
+
+  testWidgets('an empty column takes no contact', (tester) async {
+    await pump(
+      tester,
+      LooperState(tracks: [_track(0), const Track(channel: 1)]),
+    );
+    await tester.tap(pedal(PedalButton.track2));
+    verifyNever(() => control.footTransposePressed(PedalButton.track2, any()));
+  });
+
+  testWidgets('a column and a semitone pedal are contacts of their '
+      'footswitches', (tester) async {
+    await pump(tester, LooperState(tracks: [_track(0)]), selected: {0});
+    for (final button in [PedalButton.track1, PedalButton.clear]) {
+      final gesture = await tester.startGesture(
+        tester.getCenter(pedal(button)),
+      );
+      await tester.pump();
+      verify(() => control.footTransposePressed(button, any())).called(1);
+      await gesture.up();
+      await tester.pump();
+      verify(() => control.footTransposeReleased(button, any())).called(1);
+    }
   });
 }

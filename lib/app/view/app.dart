@@ -47,6 +47,7 @@ import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/common/motion_first.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -495,19 +496,43 @@ class _AppState extends State<App> {
   /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
+    final (title, body) = switch ((refusal.result, refusal.action)) {
+      (EngineResult.notReady, _) => (
+        (AppLocalizations l10n) => l10n.recoveryWaitTitle,
+        (AppLocalizations l10n) => l10n.recoveryWaitBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceUndoBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+      // Only a Bounce's reports another refusal.
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedUndoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedRedoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+    };
     _notices.show(
       Notice(
         id: AppNoticeId.recoveryRefused,
         tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
+        title: title,
+        body: body,
       ),
     );
   }
@@ -999,8 +1024,8 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
-  /// The weak-charger message is said once per boot.
-  bool _weakChargerShown = false;
+  /// What the charger offered in the last contract reported, in watts.
+  double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
   /// hotplug paths report it seconds apart. Within this window of each
@@ -1487,11 +1512,17 @@ class _AppViewState extends State<_AppView> {
   }
 
   /// The charger itself offers too little for the console at full load.
-  /// Said once per boot and never in the way: the console runs, and may
-  /// only brown out at full brightness.
+  /// Said at boot, and again each time the offer drops while the console
+  /// runs: a charger shared with other devices lowers it when they take more
+  /// (SEG-38). A weak supply that holds steady is said once, also when the
+  /// board's link or the contract goes and comes back. Never in the way: the
+  /// console runs, and may only brown out at full brightness.
   void _showWeakCharger(PedalPowerSupply? supply) {
-    if (supply == null || _weakChargerShown || !chargerIsWeak(supply)) return;
-    _weakChargerShown = true;
+    if (supply == null || !supply.contracted) return;
+    final before = _chargerWatts;
+    _chargerWatts = supply.offeredWatts;
+    if (!chargerIsWeak(supply)) return;
+    if (before != null && supply.offeredWatts >= before) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
@@ -1640,7 +1671,7 @@ class _AppViewState extends State<_AppView> {
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: context.read<ApplianceHost>().isConsole
-          ? const SoundWarmUp(child: LooperPage())
+          ? const MotionFirst(child: SoundWarmUp(child: LooperPage()))
           : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {

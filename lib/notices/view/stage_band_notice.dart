@@ -7,7 +7,6 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_body.dart';
@@ -272,7 +271,7 @@ class _MessageMotionState extends State<_MessageMotion>
 /// each message is said in one place.
 bool Function(int channel) stageTrackCards(BuildContext context) {
   final columns = context.select<ControlCubit, bool>(
-    (cubit) => !footModeOnStage(cubit.state.mode),
+    (cubit) => cubit.state.mode.isPlateState,
   );
   final bank = context.select<ControlCubit, int>(
     (cubit) => cubit.state.activeBank,

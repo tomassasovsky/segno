@@ -98,6 +98,19 @@ class ControlGesturePair extends Equatable {
   /// What a hold does, or `null` when the switch carries only a press.
   final ControlAction? hold;
 
+  /// Whether [button] with this pair does what it does in Tracks. Custom's
+  /// screen outlines it and its light is dimmer.
+  bool isUsualFor(PedalButton button) => switch (button) {
+    PedalButton.recPlay =>
+      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
+    PedalButton.stop =>
+      press == const CommandAction(ControlCommand.stop) && hold == null,
+    PedalButton.undo =>
+      press == const CommandAction(ControlCommand.undo) &&
+          (hold == null || hold == const CommandAction(ControlCommand.redo)),
+    _ => false,
+  };
+
   /// Whether either gesture carries an action.
   bool get isEmpty => press == null && hold == null;
 
