@@ -2128,6 +2128,10 @@ static void le_fold_hold(le_track* t) {
   t->held_fold = t->fold;
   t->held_fold.shadow =
       t->dub_fold > 0 && t->dub_slot >= 0 ? t->dub_slot : -1;
+  if (t->held_fold.shadow >= 0) {
+    /* Control files that layer without le_file_pass_key (SEG-278). */
+    store_i32(&t->a_slot_timed[t->held_fold.shadow], t->pass_timed);
+  }
   t->fold.left = 0;
   t->dub_fold = 0;
 }

@@ -394,6 +394,44 @@ static void test_take_clear_undo_keeps_all(void) {
   }
 }
 
+/* The take under the overdub used the tempo it was recorded with, however its
+ * layer was filed (SEG-278): undoing to it does not free the tempo. */
+static void test_take_extra_layer_keeps_the_tempo(void) {
+  printf("test_take_extra_layer_keeps_the_tempo\n");
+  enum { AS_PLAYED, CLEARED, CLEARED_IN_THE_FOLD, REOPENED, WAYS };
+  for (int way = 0; way < WAYS; ++way) {
+    const tx_take c = {100000, 500000, 0, 0, 150000, 0, 0};
+    le_engine* e = tx_record(&c);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    float z = 0.0f;
+    le_engine_process(e, &z, &z, 0);
+    CHECK(e->tracks[1].fold.left > 0);
+    if (way == AS_PLAYED || way == CLEARED) {
+      int64_t at = c.played;
+      tx_feed(e, &at, 1000);
+    }
+    if (way == CLEARED || way == CLEARED_IN_THE_FOLD) {
+      CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+      drain(e);
+      CHECK(le_engine_undo(e, 1) == LE_OK);
+      drain(e);
+    }
+    if (way == REOPENED) {
+      int32_t outcome = -99, mask = -99;
+      CHECK(le_engine_reopen_configured(e, 1000, 1, 1, 500000, &outcome,
+                                        &mask) == LE_OK);
+    }
+    le_engine_drain_events(e);
+    CHECK(tx_track(e).undo_depth == 1);
+    CHECK(le_track_timed(&e->tracks[1]));
+    CHECK(le_engine_undo(e, 1) == LE_OK);
+    drain(e);
+    CHECK(tx_track(e).length_frames == 100000);
+    CHECK(le_track_timed(&e->tracks[1]));
+    le_engine_destroy(e);
+  }
+}
+
 /* A quantized finish that rounds back to the grid with record/dub on: the dub
  * goes on from the press, not from the take's end, and the overdub's layer
  * still holds the take alone. With eight lanes the first chunk of the fold is
@@ -806,6 +844,7 @@ static void run_take_extra_tests(void) {
   test_take_full_overdub_is_its_own_layer();
   test_half_loop_overdub_layer();
   test_take_clear_undo_keeps_all();
+  test_take_extra_layer_keeps_the_tempo();
   test_take_extra_quantized_round_back();
   test_take_extra_boundary_waits_for_the_fold();
   test_take_fold_waits_for_a_clear();
