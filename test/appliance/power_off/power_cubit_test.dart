@@ -11,8 +11,8 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:update_repository/update_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
-import 'open_power.dart';
 
 void main() {
   const named = PowerSnapshot(currentSessionName: 'set');

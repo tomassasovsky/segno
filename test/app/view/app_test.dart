@@ -69,6 +69,7 @@ import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/link_streams.dart';
+import '../../helpers/open_power.dart';
 
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
 const _unsupportedBrightness = BrightnessRepository(
@@ -1186,7 +1187,7 @@ void main() {
       await tester.pump();
       expect(await settings.loadTrackFxChain(0), isNull);
       final power = tracksContext.read<PowerCubit>()
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump();
       // No virtual time has elapsed: shutdown, not the debounce timer,
@@ -1246,7 +1247,7 @@ void main() {
         } else if (recovery == 'Power') {
           final context = tester.element(find.byType(TracksView));
           final power = context.read<PowerCubit>()
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(halted, isFalse);
@@ -1286,7 +1287,7 @@ void main() {
       await tester.pump();
       expect(store.writeEntered, isTrue);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump(const Duration(milliseconds: 100));
       expect(power.state.phase, PowerPhase.saving);
@@ -1319,7 +1320,7 @@ void main() {
       // The owed rollback makes Click unavailable until Retry.
       expect(tempo.state.confirmedClickVolume, isNull);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.saveFailed);
@@ -1387,7 +1388,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tempo.state.confirmedClickVolume, 1.5);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -1610,7 +1611,7 @@ void main() {
       const retry = AppNoticeId.sessionBootRecovery;
       expect(noticeUp(tester, retry), isTrue);
       expect(retryUp(tester), isTrue);
-      final power = context.read<PowerCubit>()..press(_named);
+      final power = context.read<PowerCubit>()..open(_named);
       await tester.pumpAndSettle();
       expect(noticeUp(tester, AppNoticeId.sessionBootRecovery), isFalse);
       expect(noticeUp(tester, AppNoticeId.monitorRestore), isFalse);
@@ -1720,13 +1721,13 @@ void main() {
             .read<MonitorCubit>();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isTrue);
         final power = tester.element(find.byType(TracksView)).read<PowerCubit>()
-          ..press(_named);
+          ..open(_named);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isFalse);
         power.dismiss();
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isTrue);
-        power.press(_named);
+        power.open(_named);
         await tester.pumpAndSettle();
         monitor.projectFromRepository();
         await tester.pumpAndSettle();
@@ -2123,7 +2124,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2169,7 +2170,7 @@ void main() {
         expect(tempo.state.confirmedRecordStart?.soundStart, isFalse);
         expect(tempo.state.recordStartSnapshot, isNull);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2240,7 +2241,7 @@ void main() {
       expect(store.values.containsKey('looper.auto_record'), isFalse);
       expect(repository.recordStartRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -2304,7 +2305,7 @@ void main() {
       await tester.pump();
       expect(store.writeEntered, isTrue);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump(const Duration(milliseconds: 100));
       expect(power.state.phase, PowerPhase.saving);
@@ -2342,7 +2343,7 @@ void main() {
         expect(tempo.state.clickMode, ClickMode.recFirst);
         expect(tempo.state.clickModeSnapshot, isNull);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2546,7 +2547,7 @@ void main() {
       expect(store.values.containsKey('tempo.click_mode'), isFalse);
       expect(repository.clickModeRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -2629,7 +2630,7 @@ void main() {
           }
           final stopCalls = engine.stopCalls;
           power
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(power.state.phase, PowerPhase.saveFailed);
@@ -2686,7 +2687,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2724,7 +2725,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(timing.state.defaultTiming, RecordTiming.immediately);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2790,7 +2791,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2827,7 +2828,7 @@ void main() {
         expect(decay.state.overdubDecay, 0);
         expect(noticeSaid(AppNoticeId.decaySettings), isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2896,7 +2897,7 @@ void main() {
           isFalse,
         );
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.goodbye);
@@ -2963,7 +2964,7 @@ void main() {
       expect(decay.state.overdubDecay, 80);
       expect(decay.state.trackOverdubDecayOverrides, {7: 75});
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3007,7 +3008,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -3043,7 +3044,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(once.state.defaultOneShot, isFalse);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -3137,7 +3138,7 @@ void main() {
       expect(once.state.defaultOneShot, isTrue);
       expect(once.state.trackOneShotOverrides, {7: true});
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3182,7 +3183,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -3219,7 +3220,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(length.state.options.defaultLengthBars, 0);
           power
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(power.state.phase, PowerPhase.saveFailed);
@@ -3280,7 +3281,7 @@ void main() {
       expect(length.state.options.defaultLengthBars, 0);
       expect(store.values.containsKey('looper.default_length_bars'), isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3326,7 +3327,7 @@ void main() {
       expect(store.values.containsKey('tempo.quantize_div'), isFalse);
       expect(repository.recordTimingRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3411,7 +3412,7 @@ void main() {
         }
         final stopCalls = engine.stopCalls;
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -3576,6 +3577,7 @@ void main() {
         expect(power.state.phase, PowerPhase.options);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
         expect(halted, isFalse);
+        await tester.pump(PowerCubit.turnedHold);
         power.shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 3));
@@ -3711,6 +3713,7 @@ void main() {
         expect(power.state.phase, PowerPhase.options);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
         expect(halted, isFalse);
+        await tester.pump(PowerCubit.turnedHold);
         power.shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 3));
@@ -3779,7 +3782,7 @@ void main() {
         expect(length.state.options.defaultLengthBars, 4);
         expect(length.state.options.trackLengthPresetOverrides, {7: 4});
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.goodbye);
@@ -4348,7 +4351,7 @@ void main() {
         UpdateRepository(backend: _FakeUpdateBackend()),
       );
       final context = tester.element(find.byType(TracksView));
-      final power = context.read<PowerCubit>()..press(_named);
+      final power = context.read<PowerCubit>()..open(_named);
       await tester.pumpAndSettle();
       unawaited(context.read<UpdateCubit>().startDownload());
       await tester.pumpAndSettle();
@@ -5859,7 +5862,7 @@ void main() {
       expect(windowService.readouts.last.goodbye, ReadoutGoodbye.none);
 
       final power = tester.element(find.byType(LooperPage)).read<PowerCubit>()
-        ..press(_named);
+        ..open(_named);
       await tester.pump(const Duration(milliseconds: 40));
       // Power options keep the track display (#1553).
       expect(power.state.phase, PowerPhase.options);

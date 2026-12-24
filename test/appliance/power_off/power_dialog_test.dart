@@ -12,8 +12,8 @@ import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
-import 'open_power.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
