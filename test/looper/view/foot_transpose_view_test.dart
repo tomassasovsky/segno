@@ -13,6 +13,7 @@ import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/foot_transpose_view.dart';
 
 import '../../helpers/helpers.dart';
+import 'foot_alignment.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -267,5 +268,47 @@ void main() {
       await tester.pump();
       verify(() => control.footTransposeReleased(button, any())).called(1);
     }
+  });
+
+  testWidgets("the strip's captions share a line, and so do its words", (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      LooperState(tracks: [_track(0, stored: 12), _track(4)]),
+      selected: {0},
+    );
+    Finder within(PedalButton button, String text) =>
+        find.descendant(of: pedal(button), matching: find.text(text));
+    expectLevel(tester, [
+      within(PedalButton.recPlay, 'REC/PLAY'),
+      within(PedalButton.undo, 'UNDO'),
+      within(PedalButton.mode, 'MODE'),
+      within(PedalButton.clear, 'CLEAR'),
+      within(PedalButton.bank, 'BANK'),
+    ]);
+    // A name in capitals stands on the same line as the other words.
+    expectLevel(tester, [
+      within(PedalButton.recPlay, 'TRACK 1'),
+      within(PedalButton.undo, '−1 semitone'),
+      within(PedalButton.mode, 'Exit'),
+      within(PedalButton.clear, 'Limit'),
+      within(PedalButton.bank, 'Bank B'),
+    ]);
+  });
+
+  testWidgets("a column's parts share its left and right edges, and the unit "
+      "stands on the figure's line", (tester) async {
+    await pump(
+      tester,
+      LooperState(tracks: [_track(0, stored: 12)]),
+      selected: {0},
+    );
+    final column = find.byType(FootColumn).first;
+    expectColumnEdges(tester, column: column, value: '+12', note: 'Limit');
+    expectLevel(tester, [
+      find.descendant(of: column, matching: find.text('+12')),
+      find.descendant(of: column, matching: find.text('st')),
+    ]);
   });
 }

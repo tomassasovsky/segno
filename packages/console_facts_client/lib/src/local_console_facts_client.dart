@@ -31,11 +31,8 @@ typedef DiskSpace = ({int totalBytes, int freeBytes});
 ///
 /// [facts] reads what the box *is* from the files the kernel and the image
 /// already publish (see [facts]); every read is a plain file read, never a
-/// fork (#806). Export and capture retention are unimplemented on the
-/// appliance side, so those keep the same "unknown" answers the unsupported
-/// client gave rather than this class pretending to a completeness it does not
-/// have. [isSupported] is `true`: the build *can* read the disk, which is the
-/// one thing that flag gates.
+/// fork (#806). [isSupported] is `true`: the build *can* read the disk, which
+/// is the one thing that flag gates.
 class LocalConsoleFactsClient implements ConsoleFactsClient {
   /// Creates a [LocalConsoleFactsClient].
   ///
@@ -175,11 +172,6 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     if (firmware == null || protocol == null) return null;
     return (firmware: firmware, protocol: protocol);
   }
-
-  /// Capture retention is unimplemented on the appliance side; nothing is
-  /// removed and nothing is claimed to be.
-  @override
-  Future<int> removeCaptures(int days) async => 0;
 
   /// Counts the device records BlueZ kept under [kRetiredBluetoothState]:
   /// `<adapter address>/<device address>/info`. Anything else in the tree

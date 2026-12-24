@@ -409,11 +409,11 @@ final class UnavailableAction extends ControlAction {
   List<Object?> get props => [key];
 }
 
-/// Enters an interaction mode, or returns to Tracks when the rig is already
-/// in it.
+/// Enters an interaction mode, or leaves it when the rig is already in it.
 ///
 /// One action rather than an enter/leave pair, because a foot has one switch:
-/// the accepted design's `Exit` IS `mode:tracks`, and every other mode action
+/// the accepted design's `Exit` IS `mode:tracks`, which leaves any other mode
+/// for the player's Record or Mute as MODE does, and every other mode action
 /// doubles as its own way out. Nothing here can strand the performer in a
 /// mode whose door they cannot find, which is the failure this shape exists
 /// to prevent.

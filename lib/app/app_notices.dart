@@ -94,6 +94,7 @@ abstract final class AppNoticeId {
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
   static const backup = 'backup';
+  static const restoreFailed = 'restoreFailed';
   static const audioPlugged = 'audioPlugged';
   static const audioPluggedUse = 'audioPlugged_use';
   static const pedalPlugged = 'pedalPlugged';

@@ -69,7 +69,9 @@ class FootSpeedView extends StatelessWidget {
 }
 
 /// The pedal that sets one factor: on while that factor is in force, and
-/// nothing while no loop is recorded.
+/// nothing while no loop is recorded. A factor is one choice of five, so its
+/// card shows that it is on by its colours alone and its text never moves; a
+/// screen reader still says On.
 FootPedal _factorPedal(
   AppLocalizations l10n,
   PedalButton button,
@@ -77,23 +79,19 @@ FootPedal _factorPedal(
 ) {
   final factor = FootSpeedProjection.pedalRoles[button]!.factor!;
   final on = factor == projection.speed;
+  final words = switch (factor) {
+    SpeedFactor.half => l10n.footSpeedHalf,
+    SpeedFactor.normal => l10n.footSpeedNormal,
+    SpeedFactor.twice => l10n.footSpeedDouble,
+    SpeedFactor.fourfold => l10n.footSpeedFourfold,
+    SpeedFactor.eightfold => l10n.footSpeedEightfold,
+  };
   return FootPedal(
     button: button,
-    press: switch (factor) {
-      SpeedFactor.half => l10n.footSpeedHalf,
-      SpeedFactor.normal => l10n.footSpeedNormal,
-      SpeedFactor.twice => l10n.footSpeedDouble,
-      SpeedFactor.fourfold => l10n.footSpeedFourfold,
-      SpeedFactor.eightfold => l10n.footSpeedEightfold,
-    },
+    press: on ? '$words, ${l10n.footFxOn}' : words,
     kind: projection.recorded ? FootPedalKind.lit : FootPedalKind.inert,
     enabled: projection.recorded,
-    switched: (
-      name: speedFactorLabel(factor),
-      state: on ? l10n.footFxOn : '',
-      on: on,
-      held: false,
-    ),
+    switched: (name: speedFactorLabel(factor), state: '', on: on, held: false),
   );
 }
 

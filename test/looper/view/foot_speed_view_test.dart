@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
+import 'foot_alignment.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -131,11 +133,9 @@ void main() {
       ('4 times speed', false),
       ('8 times speed', false),
     ]) {
-      final node = find.bySemanticsLabel(RegExp('^$label\n'));
-      expect(node, findsOneWidget, reason: label);
       expect(
-        tester.getSemantics(node).label.endsWith('\nOn'),
-        on,
+        find.bySemanticsLabel(RegExp('^$label${on ? ', On' : ''}\n')),
+        findsOneWidget,
         reason: label,
       );
     }
@@ -178,5 +178,81 @@ void main() {
       await tester.pump();
       verify(() => control.footSpeedReleased(button, any())).called(1);
     }
+  });
+
+  testWidgets('a factor is centred on its button, on and off', (tester) async {
+    for (final speed in SpeedFactor.values) {
+      await pump(tester, LooperState(tracks: _recorded, speed: speed));
+      await tester.pumpAndSettle();
+      for (final (button, factor) in [
+        (PedalButton.undo, SpeedFactor.normal),
+        (PedalButton.track1, SpeedFactor.half),
+        (PedalButton.track2, SpeedFactor.twice),
+      ]) {
+        final card = find.descendant(
+          of: pedal(button),
+          matching: find.byType(FootSwitchedCard),
+        );
+        final text = find.descendant(
+          of: card,
+          matching: find.text(speedFactorLabel(factor)),
+        );
+        final ink = inkOf(tester, text);
+        final reason = '$button at $speed';
+        final centre = tester.getCenter(card).dx;
+        expect(
+          ink.center.dx,
+          moreOrLessEquals(centre, epsilon: 1),
+          reason: reason,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('On')),
+          findsNothing,
+          reason: reason,
+        );
+      }
+    }
+  });
+
+  testWidgets("the strip's captions share a line, and so do its words", (
+    tester,
+  ) async {
+    for (final speed in [SpeedFactor.normal, SpeedFactor.twice]) {
+      await pump(tester, LooperState(tracks: _recorded, speed: speed));
+      await tester.pumpAndSettle();
+      expectLevel(tester, [
+        find.descendant(
+          of: pedal(PedalButton.undo),
+          matching: find.text('UNDO'),
+        ),
+        find.descendant(
+          of: pedal(PedalButton.mode),
+          matching: find.text('MODE'),
+        ),
+      ]);
+      expectLevel(tester, [
+        find.descendant(of: pedal(PedalButton.undo), matching: find.text('1×')),
+        find.descendant(
+          of: pedal(PedalButton.mode),
+          matching: find.text('Exit'),
+        ),
+      ]);
+    }
+  });
+
+  testWidgets("a column's parts share its left and right edges", (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const LooperState(tracks: _recorded, speed: SpeedFactor.twice),
+    );
+    expectColumnEdges(
+      tester,
+      column: find.byType(FootColumn).first,
+      value: '2×',
+      note: '+12 st',
+      card: true,
+    );
   });
 }

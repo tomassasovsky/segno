@@ -288,7 +288,7 @@ class TracksCommands {
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
@@ -613,11 +613,14 @@ Notice? sessionOutcomeNotice(
             null => null,
           },
         ),
-        // nameCollision is answered inside the Library's name sheet; here it
-        // falls back to the generic error. corruptLayers is a rare
-        // corrupt/foreign-bundle refusal: the generic message, carrying the
-        // exception's own description, is enough.
+        SessionError.corruptLayers when target != null => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLayersUnreadable(target),
+        ),
+        // A taken name is answered inside the Library's name sheet; here it
+        // falls back to the generic error.
         SessionError.nameCollision ||
+        SessionError.folderNameCollision ||
         SessionError.corruptLayers ||
         SessionError.unknown ||
         null => refuse((l10n) => l10n.sessionErrorGeneric(details)),

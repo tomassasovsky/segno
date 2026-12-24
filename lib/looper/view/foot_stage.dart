@@ -75,8 +75,8 @@ class FootPedal {
 }
 
 /// What a pedal turns on and off (`FootFxStates`): its name, how it reads in
-/// words (`On`, `Chain off`), whether it is on, and whether it is on only
-/// while the pedal is held.
+/// words (`On`, `Chain off`; empty when the card's fill alone says it),
+/// whether it is on, and whether it is on only while the pedal is held.
 typedef FootSwitched = ({String name, String state, bool on, bool held});
 
 /// A foot mode's way into `ControlCubit`: a touch on a pedal on screen is a
@@ -825,7 +825,8 @@ class _CardWords extends StatelessWidget {
 }
 
 /// A pedal's card when it turns something on and off (`FootFxStates`): the
-/// name at the start, On or Off at the end. Filled in the pedal's colour when
+/// name at the start, On or Off at the end, or the name alone in the middle
+/// when it has no state in words. Filled in the pedal's colour when
 /// it is on and outlined in it when it is not; on Loop colours, whose cards
 /// are all outlined, an off card is in a darker shade.
 class FootSwitchedCard extends StatelessWidget {
@@ -880,13 +881,15 @@ class FootSwitchedCard extends StatelessWidget {
         context.stagePalette.soft,
       ),
     };
+    final label = this.label;
     final style = TextStyle(
       fontSize: size,
-      height: 1.2,
+      // In the strip, the line and the gap of [FootStripCell]'s own card, so
+      // the two cards' words are level.
+      height: label == null ? 1.2 : 1.1,
       fontWeight: FontWeight.w800,
       color: ink,
     );
-    final label = this.label;
     return AnimatedContainer(
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
@@ -901,6 +904,7 @@ class FootSwitchedCard extends StatelessWidget {
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
+        spacing: label == null ? 0 : 1,
         children: [
           if (label != null)
             AppText(
@@ -914,35 +918,43 @@ class FootSwitchedCard extends StatelessWidget {
               ),
             ),
           FootSwap(
-            child: Row(
+            // One nudge for both words, or capitals sit lower than the rest.
+            child: AppTextOptics(
               key: ValueKey(switched),
-              spacing: 12,
-              children: [
-                if (switched.held)
-                  AppText(
-                    context.l10n.footHoldTag,
-                    maxLines: 1,
-                    style: style.copyWith(fontSize: 18, letterSpacing: 1),
-                  ),
-                Expanded(
-                  child: _CardWords(
-                    switched.name,
-                    align: TextAlign.start,
-                    oneLine: label != null,
-                    style: style,
-                  ),
-                ),
-                if (switched.state.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: _stateWidth),
+              opticalOffset: label == null
+                  ? appTextOpticalOffsetFor(switched.name)
+                  : Offset.zero,
+              child: Row(
+                spacing: 12,
+                children: [
+                  if (switched.held)
+                    AppText(
+                      context.l10n.footHoldTag,
+                      maxLines: 1,
+                      style: style.copyWith(fontSize: 18, letterSpacing: 1),
+                    ),
+                  Expanded(
                     child: _CardWords(
-                      switched.state,
-                      align: TextAlign.end,
+                      switched.name,
+                      align: switched.state.isEmpty
+                          ? TextAlign.center
+                          : TextAlign.start,
                       oneLine: label != null,
                       style: style,
                     ),
                   ),
-              ],
+                  if (switched.state.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: _stateWidth),
+                      child: _CardWords(
+                        switched.state,
+                        align: TextAlign.end,
+                        oneLine: label != null,
+                        style: style,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1162,17 +1174,21 @@ class FootStripCell extends StatelessWidget {
                     ),
                   ),
                 FootSwap(
-                  child: FittedBox(
+                  // No nudge for capitals: every button's words are level.
+                  child: AppTextOptics(
                     key: ValueKey(pedal.press),
-                    fit: BoxFit.scaleDown,
-                    child: AppText(
-                      pedal.press,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 26,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        color: fg,
+                    opticalOffset: Offset.zero,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: AppText(
+                        pedal.press,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 26,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
                       ),
                     ),
                   ),

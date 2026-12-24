@@ -40,23 +40,27 @@ class FootReading extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 10),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          spacing: 8,
-          children: [
-            FootFigure(text: value, size: 88, colour: colour),
-            if (unit != null)
-              AppText(
-                unit,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w500,
-                  color: context.stagePalette.dim,
+        // The unit takes the figure's nudge, so both stand on one line.
+        AppTextOptics(
+          opticalOffset: kAppTextOpticalOffset,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 8,
+            children: [
+              FootFigure(text: value, size: 88, colour: colour),
+              if (unit != null)
+                AppText(
+                  unit,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w500,
+                    color: context.stagePalette.dim,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         FootSoft(note, size: 26, maxLines: 1),
