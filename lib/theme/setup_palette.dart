@@ -176,6 +176,7 @@ class const SetupPalette({
     block: Color(0xFF000000),
     pickEdge: Color(0xFF8A8A90),
     option: Color(0xFF0A0A0B),
+    trackFill: Color(0xFF6E6E74),
     knobOff: Color(0xFFB4B4B4),
     focus: Color(0xFF7DD8FF),
     tileEdge: Color(0xFF6E6E74),

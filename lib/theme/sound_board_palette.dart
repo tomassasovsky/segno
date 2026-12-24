@@ -98,6 +98,18 @@ class const SoundBoardPalette({
   /// A round button on the board.
   final Color button = const Color(0xFF26262F),
 
+  /// The board that slides in under many pedals, top to bottom.
+  final List<Color> deck = const [Color(0xFF26262E), Color(0xFF17171C)],
+
+  /// A rail across that board, top to bottom.
+  final List<Color> rail = const [Color(0xFF3A3A44), Color(0xFF202027)],
+
+  /// A hole in that board a cable goes through, and the ring round it.
+  final Color hole = const Color(0xFF0B0B0E),
+
+  /// See [hole].
+  final Color holeRing = const Color(0xFF4A4A55),
+
   /// The disc behind an input's picture.
   final Color disc = const Color(0xFF1C1C23),
 
@@ -267,6 +279,7 @@ class const SoundBoardPalette({
     sky: Color(0xFF7DD8FF),
     onSky: Color(0xFF0A0A0B),
     cable: Color(0xFF83859A),
+    holeRing: Color(0xFF8A8A90),
     outline: Color(0xFF8A8A90),
     tileEdge: Color(0xFF8A8A90),
     dashes: Color(0xFF8A8A90),
