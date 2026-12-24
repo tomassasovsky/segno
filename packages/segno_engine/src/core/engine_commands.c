@@ -188,17 +188,11 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) {
-      /* Handed out for new PCM: no key names it any more (a_src_key). */
-      atomic_store_explicit(&t->a_slot_key[i], 0u, memory_order_relaxed);
-      return i;
-    }
+    if (!used) return i;
   }
   for (int e = 0; e < undo_count; ++e) {
     if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
     *evict = e;
-    atomic_store_explicit(&t->a_slot_key[t->undo_stack[e].slot], 0u,
-                          memory_order_relaxed);
     return t->undo_stack[e].slot;
   }
   return -1;
@@ -219,6 +213,10 @@ static int track_acquire_slot(le_track* t) {
     }
     t->undo_count--;
     le_publish_undo_depth(t);
+  }
+  /* Handed out for new PCM: no key names it any more (a_src_key). */
+  if (slot >= 0) {
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
   }
   return slot;
 }
@@ -1503,10 +1501,10 @@ static void le_bounce_groups_settle(le_engine* e); /* #1202 */
 
 /* Forgets the arms the callback has fired or dropped: with every command
  * applied, `armed` without a published pending is one of those. A newer wait
- * drops one with no press on its track (le_take_wait_move, SEG-258), and until
- * then Speed, Reverse and the clock's source would wait for it. From the
- * snapshot poll, never inside a press, which marks its arm before it posts
- * it. */
+ * (le_take_wait_move, SEG-258), an external Stop or a loss (#1228 Part 5) drops
+ * one with no press on its track, and until then Speed, Reverse and the clock's
+ * source would wait for it. From the snapshot poll, never inside a press, which
+ * marks its arm before it posts it. */
 void le_arms_collect(le_engine* e) {
   if (!le_engine_commands_settled(e)) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
@@ -1689,7 +1687,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
-      store_i32(&t->a_slot_timed[t->dub_slot], t->pass_timed); /* SEG-278 */
+      le_file_pass_key(t, t->dub_slot);
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -2110,6 +2108,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
     t->outstanding_slots[t->outstanding_count++] = slot;
+    /* Handed out for new PCM: no key names it any more (a_src_key). */
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
                                     .lanei = {channel, 0, slot}});
   }
@@ -2381,8 +2381,11 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) (void)le_heard_match_shadow(e, channel, fresh_shadow, 0u);
     /* A Band section's Sound start becomes a handoff from its loop top if a
      * section sounds by the time the signal arrives: fault in that start
-     * too, before the window at the playhead the signal may start it at. */
-    if (action == LE_CMD_ARM && trigger == 1.0f && le_band_section(e, channel)) {
+     * too, before the window at the playhead the signal may start it at. The
+     * external clock may start a take at either. */
+    if (action == LE_CMD_ARM &&
+        (trigger == LE_ARM_CLOCK ||
+         (trigger == 1.0f && le_band_section(e, channel)))) {
       le_track_prefault_take(e, channel, 1);
     }
     /* A grid arm and a Song or Band handoff (#1323) both start the take at
@@ -2424,6 +2427,8 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
       t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
+                            memory_order_relaxed);
     }
     e->commands_posted += (uint32_t)count;
     /* The batched CLEAR was marked before it was counted: ticket the batch. */
@@ -2441,12 +2446,38 @@ typedef enum le_record_admission {
   LE_RECORD_ACQUIRE, LE_RECORD_FINISH, LE_RECORD_CANCEL, LE_RECORD_REFUSE
 } le_record_admission;
 
+static int32_t le_clock_source_effective(le_engine* engine);
+
+/* Whether a Record on an empty track waits for the external clock (#1228 Part
+ * 5): one is selected and not Synced. The callback decides again as the arm
+ * lands. */
+static int le_clock_record_waits(le_engine* e, int32_t channel) {
+  const int32_t state = load_i32(&e->a_clock_state);
+  if (e->armed[channel] && load_i32(&e->tracks[channel].a_pending)) {
+    return 0; /* it waits already: a press on that arm is the arm's */
+  }
+  return le_clock_source_effective(e) >= 0 &&
+         (state == LE_CLOCK_STATE_WAITING || state == LE_CLOCK_STATE_LOST);
+}
+
+/* A take armed on this channel for the external clock. The callback may have
+ * handed it to the loop's top or a section's end since: it is still this
+ * press's arm, and the next press takes it back. */
+static int le_clock_armed(le_engine* e, int32_t channel) {
+  return e->armed[channel] && e->armed_trigger[channel] == LE_ARM_CLOCK &&
+         load_i32(&e->tracks[channel].a_pending);
+}
+
 /* Pure classification before either entrypoint may prepare capture resources. */
 static le_record_admission le_classify_record(le_engine* e, int channel) {
   le_track* t = &e->tracks[channel];
   const int state = le_effective_state(t);
   if (le_launch_cancellable(t)) return LE_RECORD_CANCEL;
   if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING) return LE_RECORD_FINISH;
+  if (le_clock_armed(e, channel)) return LE_RECORD_CANCEL;
+  if (state == LE_TRACK_EMPTY && le_clock_record_waits(e, channel)) {
+    return LE_RECORD_ACQUIRE;
+  }
   /* A second Record on a section waiting for the handoff cancels it. */
   if (e->armed[channel] && load_i32(&t->a_pending) &&
       le_handoff_arm(e, channel)) {
@@ -2571,6 +2602,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       le_classify_record(engine, channel) == LE_RECORD_CANCEL) {
     return le_cancel_arm(engine, channel);
   }
+  if (le_clock_armed(engine, channel)) return le_cancel_arm(engine, channel);
   /* Sole producer: the callback can only free space. Refuse before capture
    * preparation if the action cannot fit. Internal grid-clear may need a
    * second slot; its exact need is checked below before any history edits. */
@@ -2629,11 +2661,15 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   /* Song and Band (#1323): an empty or stopped section waits for the
    * sounding section's end, ahead of Sound start and quantize — the
    * handoff is its boundary. A second press cancels its own arm. */
-  const int handoff_arm = le_handoff_record(engine, channel);
+  /* No clock yet (#1228 Part 5): the take waits for it, ahead of all these.
+   * It is prepared and cancelled as a Sound start is. */
+  const int clock_arm = st == LE_TRACK_EMPTY && le_clock_record_waits(engine, channel);
+  const int handoff_arm = clock_arm ? 0 : le_handoff_record(engine, channel);
   if (handoff_arm < 0) return LE_ERR_INVALID;
-  const int sound_arm = !handoff_arm &&
+  const int sound_arm = clock_arm || (!handoff_arm &&
       (load_i32(&engine->a_record_start) < 0) && st == LE_TRACK_EMPTY &&
-      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master);
+      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master));
+  const int signal_trigger = clock_arm ? LE_ARM_CLOCK : 1;
   const int sync_force_arm =
       st == LE_TRACK_EMPTY && le_sync_quantize_active(engine, channel);
   const int quantized_arm = !handoff_arm &&
@@ -2654,7 +2690,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     const int cancelling_arm = engine->armed[channel] &&
         load_i32(&t->a_pending) &&
-        ((sound_arm && engine->armed_trigger[channel] == 1) ||
+        ((sound_arm && engine->armed_trigger[channel] == signal_trigger) ||
          (quantized_arm && engine->armed_trigger[channel] == 0) ||
          (handoff_arm && le_handoff_arm(engine, channel)));
     if (cancelling_arm) return le_cancel_arm(engine, channel);
@@ -2874,15 +2910,16 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
        * not silently cancelled — treating "someone else's live arm" as
        * "my own second press" would swallow their pending action with no
        * error to either caller. */
-      if (engine->armed_trigger[channel] != 1) return LE_ERR_INVALID;
+      if (engine->armed_trigger[channel] != signal_trigger) return LE_ERR_INVALID;
       engine->armed[channel] = 0;
       return le_push(engine, LE_CMD_DISARM, channel, 0.0f);
     }
     engine->armed[channel] = 1;
-    engine->armed_trigger[channel] = 1; /* input-level trigger */
+    engine->armed_trigger[channel] = signal_trigger; /* input level, or clock */
     le_begin_empty_capture(engine, channel, image != NULL, 1);
     le_prepare_new_capture(engine, t, zeroed_live);
-    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM, 1.0f,
+    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM,
+                                           (float)signal_trigger,
                                            0, image, fresh_shadow, clear_first);
     if (rc == LE_OK) le_ticket_emptying(engine, channel); /* see the RECORD post */
     return rc;
@@ -3386,7 +3423,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   t->undo_count--;
   /* Cannot fail: one entry off the undo stack for the one added here. */
   (void)le_redo_push(t, e);
-  le_publish_live_image(engine, t, e.slot, image_id, 0); /* [R1] clear-restore */
+  le_publish_live_image(engine, t, e.slot, image_id, 1); /* [R1] clear-restore */
   /* Leftover armed shadows may be sized for a different loop; the audio thread
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
@@ -3657,7 +3694,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
       return LE_ERR_INVALID;
     }
     t->redo_count--;
-    le_publish_live_image(engine, t, next, image_id, 0); /* [R1] redo-from-empty */
+    le_publish_live_image(engine, t, next, image_id, 1); /* [R1] redo-from-empty */
     t->empty_len = 0;
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument
