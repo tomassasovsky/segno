@@ -117,7 +117,8 @@ class LoopBlockSpan extends StatelessWidget {
 /// as its columns and the gaps between them, as the board's grid places
 /// them, and as tall as the row. Every [LoopBlockFoot] in the row gets the
 /// same height: the board's, or what the tallest head leaves, and never less
-/// than the row's controls need.
+/// than the row's controls need. A block whose own head leaves less than that
+/// (a refusal of three lines) keeps what it has, since the row cannot grow.
 class LoopBlockRow extends MultiChildRenderObjectWidget {
   /// Creates a [LoopBlockRow].
   const new({required List<LoopBlockSpan> super.children, super.key});
@@ -186,10 +187,11 @@ class _RenderBlockRow extends RenderBox
     // Never less than any of the row's controls need: at a large text size
     // the tallest head can leave less than a slider takes. No control wraps,
     // so the width does not matter.
-    final needed = [
-      for (final foot in _feet)
-        foot.child?.getMinIntrinsicHeight(double.infinity) ?? 0.0,
-    ].fold(0, math.max);
+    var needed = 0.0;
+    for (final foot in _feet) {
+      final controls = foot.child?.getMinIntrinsicHeight(double.infinity);
+      needed = math.max(needed, controls ?? 0);
+    }
     final foot = math.max(
       needed,
       math.min(size.height - head, LoopBlockFoot.height),

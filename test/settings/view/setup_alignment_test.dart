@@ -212,7 +212,9 @@ void main() {
               child: SetupBlock(
                 title: 'Length',
                 help: 'one two three ' * 4,
-                children: const [LoopBlockFoot(child: SizedBox.expand())],
+                children: const [
+                  LoopBlockFoot(child: SizedBox(key: Key('length'))),
+                ],
               ),
             ),
             const LoopBlockSpan(
@@ -240,6 +242,10 @@ void main() {
     expect(layers.height, 86);
     expect(plays.top, layers.top);
     expect(plays.bottom, layers.bottom);
+    // The block with the tall head has no more to give, and ends level.
+    final length = tester.getRect(find.byKey(const Key('length')));
+    expect(length.height, lessThan(86));
+    expect(length.bottom, layers.bottom);
   });
 
   testWidgets('Storage: the help under USB drive and the words under Free up '
