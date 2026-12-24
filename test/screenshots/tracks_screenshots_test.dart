@@ -2237,6 +2237,13 @@ void main() {
     'backing_panel',
     'backing_panel_es',
     'rec',
+    'rec_low_space',
+    'rec_dropouts',
+    'rec_warnings_backing',
+    'rec_warnings_es',
+    'rec_warnings_message',
+    'rec_warnings_message_es',
+    'rec_warnings_message_backing',
     'saving',
     'menu_empty',
     'menu_backing',
@@ -2244,7 +2251,9 @@ void main() {
   ]) {
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
-      if (scene.startsWith('backing') || scene.startsWith('menu_backing')) {
+      if (scene.startsWith('backing') ||
+          scene.startsWith('menu_backing') ||
+          (scene.startsWith('rec') && scene.endsWith('_backing'))) {
         backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
@@ -2253,12 +2262,13 @@ void main() {
           ),
         );
       }
-      if (scene == 'rec' || scene == 'saving') {
+      if (scene.startsWith('rec') || scene == 'saving') {
         when(() => performanceRecorder.state).thenReturn(
-          scene == 'rec'
-              ? const PerformanceRecorderArmed(
-                  elapsed: Duration(minutes: 3, seconds: 42),
-                  overrun: false,
+          scene.startsWith('rec')
+              ? PerformanceRecorderArmed(
+                  elapsed: const Duration(minutes: 3, seconds: 42),
+                  overrun: scene != 'rec' && scene != 'rec_low_space',
+                  lowDiskWarning: scene != 'rec' && scene != 'rec_dropouts',
                 )
               : const PerformanceRecorderRendering(percent: 64),
         );
@@ -2267,6 +2277,28 @@ void main() {
         tester,
         locale: scene.endsWith('_es') ? const Locale('es') : null,
       );
+      if (scene.startsWith('rec_warnings_message')) {
+        notices.raise(
+          Notice(
+            id: 'lost',
+            tone: NoticeTone.critical,
+            title: (l10n) => l10n.deviceLostNamedBanner('Scarlett 4i4'),
+            action: NoticeAction(
+              label: (l10n) => l10n.deviceLostBannerAction,
+              onPressed: () {},
+            ),
+          ),
+        );
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        // The message is clear of the timer, with a backing pill too.
+        expect(
+          tester.getRect(find.byKey(const Key('stage_rec_timer'))).left -
+              tester.getRect(find.byKey(const Key('notice_bar_lost'))).right,
+          greaterThanOrEqualTo(24),
+        );
+      }
       if (scene.startsWith('backing_panel')) {
         await tester.tap(find.byKey(const Key('stage_backing_pill')));
         await tester.pump();

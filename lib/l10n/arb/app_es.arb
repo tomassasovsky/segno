@@ -2778,6 +2778,8 @@
     "stageTempoFoot": "{signature} · {allSettings} ›",
     "stageRecLabel": "REC",
     "stageSavingLabel": "GUARDANDO",
+    "stageRecLowSpace": "Poco espacio",
+    "stageRecDropouts": "Cortes",
     "a11yStageRecording": "Grabando la actuación, {time}. Toca para detener",
     "a11yStageSaving": "Guardando la grabación",
     "a11yStageSavingPercent": "Guardando la grabación, {percent}%",
