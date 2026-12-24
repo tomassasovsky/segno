@@ -7314,6 +7314,98 @@ static void test_take_snap_window(void) {
   CHECK(pos == 1);
 }
 
+/* SEG-226: strums on the 1st, 4th and 7th of every eight eighth notes (a
+ * syncopated part with no even beat) at [bpm], a few ms off as a player's
+ * are, for [bars] bars of 4/4. */
+static float* ana_syncopated(int sr, double bpm, int bars, int* len) {
+  static const int kHits[3] = {0, 3, 6};
+  const double eighth = 30.0 * sr / bpm;
+  *len = (int)llround(8 * bars * eighth);
+  float* x = (float*)calloc((size_t)*len, sizeof(float));
+  int hit = 0;
+  for (int b = 0; b < bars; ++b) {
+    for (int h = 0; h < 3; ++h, ++hit) {
+      const double push = hit == 0 ? 0.0 : (hit * 7 % 5 - 2) * 0.002 * sr;
+      const int at = (int)llround((8 * b + kHits[h]) * eighth + push);
+      for (int i = 0; i < sr / 5 && at + i < *len; ++i) {
+        x[at + i] += 0.6f * (float)(exp(-i / (0.06 * sr)) *
+                                    sin(2.0 * 3.14159265358979323846 *
+                                        (h == 0 ? 147.0 : 196.0) * i / sr));
+      }
+    }
+  }
+  return x;
+}
+
+/* SEG-226: a syncopated take, whose strums keep no even beat, closes where
+ * its pattern ends when the press is a little late or early, stands when the
+ * press is as good as the pattern's own timing, and stands far from it. */
+static void test_take_snap_pattern(void) {
+  printf("test_take_snap_pattern\n");
+  const int sr = 48000;
+  const double tempos[] = {84.0, 97.5, 118.0};
+  const int offs_ms[] = {-100, -60, -15, 0, 15, 60, 100, 280};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    const int32_t line = (int32_t)llround(16 * 30.0 * sr / tempos[c]);
+    for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
+      le_engine* e = tg_make_engine_cap(sr, sr * 20);
+      le_engine_set_take_snap(e, 1);
+      int len = 0;
+      float* x = ana_syncopated(sr, tempos[c], 3, &len);
+      const int32_t press = line + offs_ms[o] * sr / 1000;
+      le_engine_record(e, 0);
+      ana_feed(e, x, press);
+      ana_sleep_us(50000); /* the worker's last look */
+      le_engine_record(e, 0);
+      float zero[512] = {0}, out[512];
+      for (int32_t f = 0; f < sr / 4; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      const int32_t got = s.master_length_frames;
+      printf("  %.1f BPM, %+d ms: %+.1f ms\n", tempos[c], offs_ms[o],
+             (got - line) * 1000.0 / sr);
+      if (abs(offs_ms[o]) == 60 || abs(offs_ms[o]) == 100) {
+        CHECK(abs(got - line) <= sr / 100);
+      } else {
+        CHECK(got == press);
+      }
+      free(x);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* SEG-226: plucks in free time have no pattern to end, whatever the press. */
+static void test_analysis_pattern_none(void) {
+  printf("test_analysis_pattern_none\n");
+  enum { N = 3750 }; /* 5 s of 1.3 ms bins */
+  static float energy[N], rise[N], curve[N];
+  static double sum[N + 1];
+  uint32_t seed = 7u;
+  int seen = 0;
+  for (int run = 0; run < 100; ++run) {
+    memset(energy, 0, sizeof(energy));
+    for (int at = 0; at < N;) {
+      for (int i = 0; i < 80 && at + i < N; ++i) {
+        energy[at + i] += (float)exp(-i / 25.0);
+      }
+      seed = seed * 1664525u + 1013904223u;
+      at += 90 + (int)((seed >> 16) % 450u);
+    }
+    if (le_analysis_pattern_line(energy, N, N - 225, N + 350, rise, curve,
+                                 sum) != 0) {
+      ++seen;
+    }
+  }
+  printf("  a pattern in %d of 100\n", seen);
+  CHECK(seen <= 2);
+  memset(energy, 0, sizeof(energy));
+  CHECK(le_analysis_pattern_line(energy, N, N - 225, N + 350, rise, curve,
+                                 sum) == 0);
+}
+
 /* SEG-226: presses while an early press waits for its beat line. A Stop
  * does nothing new (the close is decided: the loop plays); a Clear drops
  * the wait, and the next take closes where it is pressed. */
@@ -42463,6 +42555,8 @@ int main(void) {
   SHARD(test_analysis_grid_no_beat);
   SHARD(test_analysis_fit_grid);
   SHARD(test_take_snap_window);
+  SHARD(test_take_snap_pattern);
+  SHARD(test_analysis_pattern_none);
   SHARD(test_take_snap_no_beat);
   SHARD(test_take_snap_wait_presses);
   SHARD(test_take_snap_undo);

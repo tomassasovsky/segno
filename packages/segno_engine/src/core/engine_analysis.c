@@ -50,7 +50,7 @@ static const int32_t kBarCandidates[] = {1, 2, 4, 8, 16, 32, 64};
  * LE_ANALYSIS_ONSET_GAP_S are one. */
 #define LE_ANALYSIS_ENV_BIN 32
 #define LE_ANALYSIS_ENV_HOPS 4
-#define LE_ANALYSIS_GRID_EVERY 32
+#define LE_ANALYSIS_GRID_EVERY 16
 #define LE_ANALYSIS_GRID_MIN_S 1
 #define LE_ANALYSIS_GRID_SPAN 1024
 #define LE_ANALYSIS_GRID_K 8
@@ -58,6 +58,28 @@ static const int32_t kBarCandidates[] = {1, 2, 4, 8, 16, 32, 64};
 #define LE_ANALYSIS_GRID_LAGS 512
 #define LE_ANALYSIS_GRID_NEAR 0.8
 #define LE_ANALYSIS_ONSET_GAP_S 0.05
+
+/* The take's repeating pattern (SEG-226). A syncopated part has no even beat
+ * to fit, or a wrong one (a dotted note's), yet it repeats: its loop is the
+ * length whose half and quarters bring the same attacks back. The worker
+ * keeps the energy of the take's differences in LE_ANALYSIS_PAT_BINS bins a
+ * hop (1.3 ms each at 48 kHz) for the first LE_ANALYSIS_PAT_MAX_S, and every
+ * LE_ANALYSIS_GRID_EVERY hops scores the lengths a press could mean now. The
+ * score is a correlation: 1 for an exact repeat, near 0 for none. */
+#define LE_ANALYSIS_PAT_BINS 8
+#define LE_ANALYSIS_PAT_MAX_S 60
+#define LE_ANALYSIS_PAT_MIN_S 1.2
+#define LE_ANALYSIS_PAT_REACH_S 0.3
+#define LE_ANALYSIS_PAT_MIN_SCORE 0.4
+/* An attack is a rise over LE_ANALYSIS_PAT_RISE bins of at least a factor
+ * e^LE_ANALYSIS_PAT_STEP, spread over LE_ANALYSIS_PAT_SPREAD bins either way
+ * so a player's timing still lines up. */
+#define LE_ANALYSIS_PAT_RISE 6
+#define LE_ANALYSIS_PAT_STEP 0.7
+#define LE_ANALYSIS_PAT_SPREAD 12
+/* The beat agrees with the pattern when a whole number of beats ends this
+ * near its line: then the beat, which is finer, decides. */
+#define LE_ANALYSIS_PAT_AGREE_S 0.04
 
 struct le_analysis {
   int32_t sample_rate;
@@ -85,6 +107,11 @@ struct le_analysis {
    * (0: no grid). The period is stored first, the take released after. */
   _Atomic uint32_t a_grid_period_bits;
   _Atomic uint32_t a_grid_take;
+  /* Where the take's repeating pattern ends nearest its head, in frames, for
+   * the take numbered a_line_take (0: no pattern, or one the beat agrees
+   * with). Stored as the grid is. */
+  _Atomic int32_t a_line;
+  _Atomic uint32_t a_line_take;
 
   /* Worker state. */
   pthread_t thread;
@@ -107,6 +134,15 @@ struct le_analysis {
    * times in frames, the hops seen, and the sum of the onset strengths. */
   float* env;
   int32_t env_per_hop;
+  /* The pattern (SEG-226): the difference energy of the take's bins, the
+   * last sample seen, and the work buffers its curve is made in. */
+  float* pat;
+  int32_t pat_len;
+  int32_t pat_cap;
+  float pat_last;
+  float* pat_rise;
+  float* pat_curve;
+  double* pat_sum;
   double* onsets;
   int32_t onset_len;
   int32_t onset_cap;
@@ -361,6 +397,99 @@ int le_analysis_fit_grid(const double* onsets, int32_t n, double coarse,
   return 1;
 }
 
+/* The curve of the attacks in [energy] (n bins): each bin's log rise, spread
+ * over its neighbours, mean removed. A take starts out of silence, so its
+ * first sound is an attack. */
+static void le_pattern_curve(const float* energy, int32_t n, float* rise,
+                             float* curve) {
+  const int32_t w = LE_ANALYSIS_PAT_RISE, sp = LE_ANALYSIS_PAT_SPREAD;
+  float peak = 0.0f;
+  for (int32_t i = 0; i < n; ++i) {
+    if (energy[i] > peak) peak = energy[i];
+  }
+  /* Nothing 40 dB under the take's loudest attack counts. */
+  const double floor_e = peak * 1e-4 + 1e-10;
+  for (int32_t i = 0; i < n; ++i) {
+    double after = 0.0, before = 0.0;
+    for (int32_t k = 0; k < w; ++k) {
+      if (i + k < n) after += energy[i + k];
+      if (i - 2 * w + k >= 0) before += energy[i - 2 * w + k];
+    }
+    const double r = log((after / w + floor_e) / (before / w + floor_e));
+    rise[i] = r > LE_ANALYSIS_PAT_STEP ? (float)r : 0.0f;
+  }
+  double mean = 0.0;
+  for (int32_t i = 0; i < n; ++i) {
+    float sum = 0.0f;
+    for (int32_t k = -sp; k <= sp; ++k) {
+      if (i + k >= 0 && i + k < n) sum += rise[i + k] * (sp + 1 - abs(k));
+    }
+    curve[i] = sum;
+    mean += sum;
+  }
+  mean /= n > 0 ? n : 1;
+  for (int32_t i = 0; i < n; ++i) curve[i] -= (float)mean;
+}
+
+/* How well [x] (n bins, [sum] the running sum of its squares) repeats after
+ * [lag], comparing one bin in [step]: 1 exactly, 0 with less than a tenth of
+ * the take to compare. */
+static double le_pattern_acf(const float* x, const double* sum, int32_t n,
+                             int32_t lag, int32_t step) {
+  const int32_t m = n - lag;
+  if (lag <= 0 || m < n / 10) return 0.0;
+  const double e = sum[m] * (sum[n] - sum[lag]);
+  if (!(e > 0.0)) return 0.0;
+  double a = 0.0;
+  for (int32_t i = 0; i < m; i += step) a += (double)x[i] * x[i + lag];
+  return a * step / sqrt(e);
+}
+
+/* A loop of [len] bins is one the pattern repeats in when its half and its
+ * quarters both bring the attacks back. */
+static double le_pattern_score(const float* x, const double* sum, int32_t n,
+                               int32_t len, int32_t step) {
+  const double q1 = le_pattern_acf(x, sum, n, (len + 2) / 4, step);
+  const double q2 = le_pattern_acf(x, sum, n, (len + 1) / 2, step);
+  const double q3 = le_pattern_acf(x, sum, n, (3 * len + 2) / 4, step);
+  return 0.5 * q2 + 0.5 * (q1 + q2 + q3) / 3.0;
+}
+
+int32_t le_analysis_pattern_line(const float* energy, int32_t n, int32_t lo,
+                                 int32_t hi, float* rise, float* curve,
+                                 double* sum) {
+  if (energy == NULL || n < 16 || lo < 8 || hi < lo) return 0;
+  le_pattern_curve(energy, n, rise, curve);
+  sum[0] = 0.0;
+  for (int32_t i = 0; i < n; ++i) {
+    sum[i + 1] = sum[i] + (double)curve[i] * curve[i];
+  }
+  /* The curve is smooth over LE_ANALYSIS_PAT_SPREAD bins: every fourth
+   * length and bin finds the peak, and all of them place it. */
+  int32_t at = 0;
+  double best = -1.0;
+  for (int32_t len = lo; len <= hi; len += 4) {
+    const double s = le_pattern_score(curve, sum, n, len, 4);
+    if (s > best) {
+      best = s;
+      at = len;
+    }
+  }
+  const int32_t mid = at;
+  best = -1.0;
+  for (int32_t len = mid - 3; len <= mid + 3; ++len) {
+    if (len < lo || len > hi) continue;
+    const double s = le_pattern_score(curve, sum, n, len, 1);
+    if (s > best) {
+      best = s;
+      at = len;
+    }
+  }
+  /* A best at an end of the range is the side of a peak outside it. */
+  if (at == lo || at == hi) return 0;
+  return best >= LE_ANALYSIS_PAT_MIN_SCORE ? at : 0;
+}
+
 /* ---- the worker ---- */
 
 static void le_analysis_clear_estimate(le_analysis* a) {
@@ -399,13 +528,52 @@ static void le_analysis_clear_grid(le_analysis* a) {
   atomic_store_explicit(&a->a_grid_take, 0u, memory_order_relaxed);
 }
 
-/* Fits the take's grid again and publishes it, or withdraws it. */
+static void le_analysis_clear_line(le_analysis* a) {
+  atomic_store_explicit(&a->a_line_take, 0u, memory_order_relaxed);
+}
+
+/* Finds where the take's pattern ends near its head, or 0. */
+static int32_t le_analysis_find_line(le_analysis* a) {
+  const int64_t head = a->hops * a->hop;
+  const int32_t bin = a->hop / LE_ANALYSIS_PAT_BINS;
+  if (head < (int64_t)(LE_ANALYSIS_PAT_MIN_S * a->sample_rate) ||
+      a->pat_len < a->hops * LE_ANALYSIS_PAT_BINS) {
+    return 0;
+  }
+  /* What a press from now until the next look can reach. */
+  const int32_t reach =
+      (int32_t)(LE_ANALYSIS_PAT_REACH_S * a->sample_rate) / bin;
+  const int32_t line = le_analysis_pattern_line(
+      a->pat, a->pat_len, a->pat_len - reach,
+      a->pat_len + reach + LE_ANALYSIS_GRID_EVERY * LE_ANALYSIS_PAT_BINS,
+      a->pat_rise, a->pat_curve, a->pat_sum);
+  return line * bin;
+}
+
+/* Fits the take's grid again and publishes it, or withdraws it. A pattern
+ * the beat does not agree with replaces it: the beat found is then not the
+ * take's (a dotted note's, or an average of uneven strums). */
 static void le_analysis_grid_update(le_analysis* a) {
   const double coarse = le_analysis_coarse_beat(a->odf, a->odf_len, a->hop,
                                                 a->sample_rate);
   double period = 0.0;
-  if (coarse > 0.0 &&
-      le_analysis_fit_grid(a->onsets, a->onset_len, coarse, &period)) {
+  if (!(coarse > 0.0) ||
+      !le_analysis_fit_grid(a->onsets, a->onset_len, coarse, &period)) {
+    period = 0.0;
+  }
+  const int32_t line = le_analysis_find_line(a);
+  if (line > 0 &&
+      (!(period > 0.0) ||
+       fabs(line - (double)llround(line / period) * period) >
+           LE_ANALYSIS_PAT_AGREE_S * a->sample_rate)) {
+    le_analysis_clear_grid(a);
+    atomic_store_explicit(&a->a_line, line, memory_order_relaxed);
+    atomic_store_explicit(&a->a_line_take, a->take_seen,
+                          memory_order_release);
+    return;
+  }
+  le_analysis_clear_line(a);
+  if (period > 0.0) {
     atomic_store_explicit(&a->a_grid_period_bits, le_bits((float)period),
                           memory_order_relaxed);
     atomic_store_explicit(&a->a_grid_take, a->take_seen,
@@ -427,6 +595,20 @@ static void le_analysis_grid_hop(le_analysis* a, float strength) {
     const float* s = a->hop_buf + b * LE_ANALYSIS_ENV_BIN;
     for (int32_t i = 0; i < LE_ANALYSIS_ENV_BIN; ++i) e += (double)s[i] * s[i];
     a->env[(c * bph + b) % ring] = (float)e;
+  }
+  const int32_t pb = a->hop / LE_ANALYSIS_PAT_BINS;
+  if (a->pat_len + LE_ANALYSIS_PAT_BINS <= a->pat_cap) {
+    float last = a->pat_last;
+    for (int32_t b = 0; b < LE_ANALYSIS_PAT_BINS; ++b) {
+      float e = 0.0f;
+      for (int32_t i = 0; i < pb; ++i) {
+        const float s = a->hop_buf[b * pb + i];
+        e += (s - last) * (s - last);
+        last = s;
+      }
+      a->pat[a->pat_len++] = e / (float)pb;
+    }
+    a->pat_last = last;
   }
   a->hops++;
   a->odf_sum += strength;
@@ -471,7 +653,10 @@ static void le_analysis_new_take(le_analysis* a) {
   a->odf_sum = 0.0;
   memset(a->env, 0,
          (size_t)a->env_per_hop * LE_ANALYSIS_ENV_HOPS * sizeof(float));
+  a->pat_len = 0;
+  a->pat_last = 0.0f;
   le_analysis_clear_grid(a);
+  le_analysis_clear_line(a);
   le_onset_odf_free(a->odf_maker);
   a->odf_maker = le_onset_odf_new(a->win, a->hop);
   le_beat_tracker_free(a->tracker);
@@ -536,6 +721,7 @@ static void le_analysis_answer(le_analysis* a) {
   a->handled_end = seq;
   le_analysis_clear_estimate(a); /* the take is over: no estimate is live */
   le_analysis_clear_grid(a);
+  le_analysis_clear_line(a);
   atomic_store_explicit(&a->a_result_bars, bars, memory_order_relaxed);
   atomic_store_explicit(&a->a_result_seq, seq, memory_order_release);
 }
@@ -582,8 +768,17 @@ le_analysis* le_analysis_create(int32_t sample_rate, int32_t max_loop_frames) {
   /* At most one onset per LE_ANALYSIS_ONSET_GAP_S, so per hop. */
   a->onset_cap = a->odf_cap;
   a->onsets = (double*)calloc((size_t)a->onset_cap, sizeof(double));
+  const int32_t longest = LE_ANALYSIS_PAT_MAX_S * sample_rate;
+  a->pat_cap = (max_loop_frames < longest ? max_loop_frames : longest) /
+                   a->hop * LE_ANALYSIS_PAT_BINS +
+               LE_ANALYSIS_PAT_BINS;
+  a->pat = (float*)calloc((size_t)a->pat_cap, sizeof(float));
+  a->pat_rise = (float*)calloc((size_t)a->pat_cap, sizeof(float));
+  a->pat_curve = (float*)calloc((size_t)a->pat_cap, sizeof(float));
+  a->pat_sum = (double*)calloc((size_t)a->pat_cap + 1, sizeof(double));
   if (a->odf == NULL || a->hop_buf == NULL || a->chunk == NULL ||
-      a->env == NULL || a->onsets == NULL ||
+      a->env == NULL || a->onsets == NULL || a->pat == NULL ||
+      a->pat_rise == NULL || a->pat_curve == NULL || a->pat_sum == NULL ||
       !le_audio_ring_alloc(&a->ring, LE_ANALYSIS_RING)) {
     le_analysis_destroy(a);
     return NULL;
@@ -610,6 +805,10 @@ void le_analysis_destroy(le_analysis* a) {
   free(a->chunk);
   free(a->env);
   free(a->onsets);
+  free(a->pat);
+  free(a->pat_rise);
+  free(a->pat_curve);
+  free(a->pat_sum);
   le_rt_free(a);
 }
 
@@ -669,6 +868,18 @@ int le_analysis_grid(le_analysis* a, float* period) {
   *period = le_float(atomic_load_explicit(&a->a_grid_period_bits,
                                           memory_order_relaxed));
   return *period > 0.0f;
+}
+
+int le_analysis_line(le_analysis* a, int32_t* line) {
+  *line = 0;
+  if (a == NULL || a->dropped) return 0;
+  const uint32_t take = atomic_load_explicit(&a->a_take, memory_order_relaxed);
+  if (take == 0 ||
+      atomic_load_explicit(&a->a_line_take, memory_order_acquire) != take) {
+    return 0;
+  }
+  *line = atomic_load_explicit(&a->a_line, memory_order_relaxed);
+  return *line > 0;
 }
 
 void le_analysis_estimate(le_analysis* a, float* bpm, float* confidence) {

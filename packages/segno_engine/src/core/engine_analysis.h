@@ -47,6 +47,11 @@ int le_analysis_result(le_analysis* a, int32_t* bars);
  * that lost samples to a full ring. */
 int le_analysis_grid(le_analysis* a, float* period);
 
+/* Audio thread: 1 with where the repeating pattern of the take being recorded
+ * ends nearest its head in [*line] (frames), when it repeats clearly but has
+ * no beat, or one that does not fit it (SEG-226); 0 otherwise, as above. */
+int le_analysis_line(le_analysis* a, int32_t* line);
+
 /* Any thread: the live estimate of the take being recorded (#1936 part 5):
  * its tempo in BPM, 0 until the tracker has been confident and steady for
  * two seconds, and the tracker's confidence as it is; both 0 with no take
@@ -71,6 +76,12 @@ double le_analysis_coarse_beat(const float* odf, int32_t n, int32_t hop,
  * tightly on it and its first beat is at the take's start; 0 otherwise. */
 int le_analysis_fit_grid(const double* onsets, int32_t n, double coarse,
                          double* period);
+/* The loop length from [lo] to [hi] bins whose half and quarters best bring
+ * back the attacks in [energy] (n bins of the take so far), or 0 when none
+ * does clearly. [rise] and [curve] hold n values and [sum] n + 1. */
+int32_t le_analysis_pattern_line(const float* energy, int32_t n, int32_t lo,
+                                 int32_t hi, float* rise, float* curve,
+                                 double* sum);
 
 #ifdef __cplusplus
 }

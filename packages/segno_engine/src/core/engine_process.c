@@ -2387,25 +2387,42 @@ static void request_master_finalize(le_engine* e, le_track* t,
   }
 }
 
+/* SEG-226: a press nearer than this to where the pattern ends is as good as
+ * the pattern's own timing, which a player's hands move by about as much. */
+#define LE_TAKE_LINE_SLACK_S 0.035
+
 /* SEG-226: the length a free first take's close at [t]'s record head snaps
- * to, or 0 when it stands as pressed. The take is one the beat analysis is
- * hearing, the worker has a clear grid for it, and the press lands within a
- * third of a beat and 300 ms of a whole beat count of at least two, which
- * has room for the seam after it. */
+ * to, or 0 when it stands as pressed. A take whose pattern repeats without a
+ * beat that fits it closes where the pattern ends. Otherwise the take is one
+ * the beat analysis is hearing, the worker has a clear grid for it, and the
+ * press lands within a third of a beat and 300 ms of a whole beat count of
+ * at least two, which has room for the seam after it. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   if (!load_i32(&e->a_take_snap) || !e->ana_on || e->ana_track != ch ||
       !le_analysis_wanted(e, ch)) {
     return 0;
   }
+  const int32_t press = t->record_pos;
+  const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  int32_t end = 0;
+  if (le_analysis_line(e->analysis, &end)) {
+    /* Its beat is the half, quarter and so on nearest 120 BPM. */
+    double beat = end;
+    while (beat > 0.7071 * rate) beat *= 0.5;
+    const double off = fabs((double)end - press);
+    if (off < LE_TAKE_LINE_SLACK_S * rate || off > beat / 3.0 ||
+        (int64_t)end + seam_xfade_frames(e) > e->max_loop_frames) {
+      return 0;
+    }
+    return end;
+  }
   float period = 0.0f;
   if (!le_analysis_grid(e->analysis, &period) || !(period > 0.0f)) return 0;
-  const int32_t press = t->record_pos;
   const int64_t beats = llround((double)press / period);
   if (beats < 2) return 0;
   const int64_t line = llround((double)beats * period);
-  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
   double window = period / 3.0;
-  if (window > 0.3 * sr) window = 0.3 * sr;
+  if (window > 0.3 * rate) window = 0.3 * rate;
   const int64_t off = line - press;
   if (off == 0 || (double)(off < 0 ? -off : off) > window) return 0;
   if (line + seam_xfade_frames(e) > e->max_loop_frames) return 0;

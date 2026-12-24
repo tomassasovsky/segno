@@ -310,6 +310,17 @@ in its own spectral-flux curve, timed to 32-frame energy bins, takes a
 coarse beat from a comb over that curve, and fits a line through the
 onsets (`le_analysis_fit_grid`).
 
+Added 2026-12-24, after the owner's first try on the console: a repeating
+pattern. A syncopated part has no even beat, or gives a wrong one (a dotted
+note's), so the beat alone left such takes untrimmed and could trim one to
+the wrong place. The worker now also scores the lengths near the take's head
+by how well their half and quarters bring the same attacks back
+(`le_analysis_pattern_line`). A clear pattern the beat does not agree with
+replaces it: the take closes where the pattern ends, when the press is
+within a third of a beat of it (the beat being the half, quarter and so on
+nearest 120 BPM). A press within 35 ms of the pattern's end stands. With no
+clear pattern, or one the beat agrees with, the beat decides as before.
+
 
 1. `le_aubio.c/.h`: the beat flag and position from the tracker step.
 2. `engine_analysis.c/.h`: the beat times, the fit, the three atomics, and
