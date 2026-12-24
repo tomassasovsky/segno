@@ -268,9 +268,8 @@ typedef enum le_command_code {
   LE_CMD_SET_VOLUME = 7,/* arg_f = 0..LE_MAX_GAIN */
   LE_CMD_SET_MUTE = 8,  /* arg_f = 0 (unmute) or 1 (mute) */
   /* ---- tempo grid (D6/D7). SET_TEMPO / SET_TIME_SIGNATURE / TAP_TEMPO are
-   * REJECTED (no-op) while the tempo is locked: any track has content AND a
-   * grid exists (loop_bars > 0 or tempo_source != none). Only clearing every
-   * track releases the lock. */
+   * REJECTED (no-op) while the tempo is locked: any track has content AND
+   * there is a beat grid or a tempo the content used. */
   LE_CMD_SET_TEMPO = 9,  /* arg_f = bpm, clamped to 30..300; sets
                           * tempo_source = manual (last writer wins) */
   LE_CMD_SET_TIME_SIGNATURE = 10, /* arg_i = numerator, arg_f = denominator
@@ -2142,12 +2141,13 @@ typedef struct le_snapshot {
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
- * 4a). With no content the tempo is free. With content it retimes the shared
- * clock only on a bar grid (Multi, Sync or Band with a tempo) with at least
- * one track following, and never while a track records, overdubs, is armed
- * or launching, or a count-in runs. */
+ * 4a). With no content, or only loops recorded before any tempo was set
+ * (SEG-278), the tempo is free. With content that used the tempo it retimes
+ * the shared clock only on a bar grid (Multi, Sync or Band with a tempo)
+ * with at least one track following, and never while a track records,
+ * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
-  LE_TEMPO_FOLLOW_FREE = 0,        /* no content: the tempo changes freely */
+  LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
   LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
@@ -3098,11 +3098,18 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * default in place (no tempo ever set, quantize_div off, click mode off,
  * count-in 0) the engine behaves exactly like the tempo-free build.
  *
- * Tempo LOCK (D6): while any track has content AND a grid exists
- * (loop_bars > 0 or tempo_source != none), set_tempo / set_time_signature /
- * tap_tempo are accepted but IGNORED by the audio thread (the published state
- * is unchanged). Clearing every track releases the lock; the tempo VALUE and
- * its source survive the clear (a derived tempo outlives its source loop).
+ * Tempo LOCK (D6): while any track has content AND there is a beat grid
+ * (loop_beats > 0) or a tempo that content used, set_tempo /
+ * set_time_signature / tap_tempo are accepted but IGNORED by the audio thread
+ * (the published state is unchanged). A take or an overdub made while a tempo
+ * is set uses it, and so does an armed Record, except one that waits for the
+ * external clock. Loops recorded before any tempo was set use none (SEG-278):
+ * over them the tempo and the signature change, tap and clear freely, and
+ * their audio, length and position stay. A loaded session does not say which
+ * takes used its tempo, so all of them did. Undoing or clearing what used the
+ * tempo releases the lock, and bringing it
+ * back takes it again; the tempo VALUE and its source survive the clear (a
+ * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
  * set_tempo and tap_tempo when a following track plays on a bar grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
