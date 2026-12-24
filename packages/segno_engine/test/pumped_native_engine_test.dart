@@ -1274,6 +1274,13 @@ void main() {
       ], everyElement(TrackState.stopped));
     });
 
+    test('setRhythmTracks reaches the snapshot, track 1 by default '
+        '(SEG-203)', () {
+      expect(engine.snapshot().rhythmMask, 1);
+      expect(engine.setRhythmTracks(mask: 0x5), EngineResult.ok);
+      expect(engine.snapshot().rhythmMask, 0x5);
+    });
+
     test('looperModeUnfit names the take a mode cannot start with', () {
       expect(engine.looperModeUnfit(LooperMode.multi), isEmpty);
       // Free takes any lengths: 256 frames on track 1, 384 on track 2.

@@ -1400,6 +1400,12 @@ void main() {
         expect(engine.snapshot().primaryTrack, 2);
       });
 
+      test('setRhythmTracks surfaces in the snapshot', () {
+        expect(engine.snapshot().rhythmMask, 1);
+        expect(engine.setRhythmTracks(mask: 0x6), EngineResult.ok);
+        expect(engine.snapshot().rhythmMask, 0x6);
+      });
+
       test('crownPrimary rejects an out-of-range channel', () {
         engine.start(engine.defaultConfig);
         final outOfRange = engine.snapshot().tracks.length;

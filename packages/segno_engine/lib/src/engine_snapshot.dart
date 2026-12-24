@@ -1798,6 +1798,7 @@ class EngineSnapshot {
     this.countInBeatsLeft = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmMask = 1,
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
     this.recordedTempoBpm = 0,
@@ -1903,6 +1904,7 @@ class EngineSnapshot {
       countInBeatsLeft = 0,
       looperMode = LooperMode.multi,
       primaryTrack = -1,
+      rhythmMask = 1,
       speed = SpeedFactor.normal,
       transposeBypass = false,
       recordedTempoBpm = 0,
@@ -2020,6 +2022,7 @@ class EngineSnapshot {
       countInBeatsLeft: native.count_in_beats_left,
       looperMode: LooperMode.fromCode(native.looper_mode),
       primaryTrack: native.primary_track,
+      rhythmMask: native.rhythm_mask,
       speed: SpeedFactor.fromRatio(native.speed_numer, native.speed_denom),
       transposeBypass: native.transpose_bypass != 0,
       recordedTempoBpm: native.recorded_tempo_bpm,
@@ -2135,6 +2138,7 @@ class EngineSnapshot {
     int? countInBeatsLeft,
     LooperMode? looperMode,
     int? primaryTrack,
+    int? rhythmMask,
     SpeedFactor? speed,
     bool? transposeBypass,
     double? recordedTempoBpm,
@@ -2237,6 +2241,7 @@ class EngineSnapshot {
     countInBeatsLeft: countInBeatsLeft ?? this.countInBeatsLeft,
     looperMode: looperMode ?? this.looperMode,
     primaryTrack: primaryTrack ?? this.primaryTrack,
+    rhythmMask: rhythmMask ?? this.rhythmMask,
     speed: speed ?? this.speed,
     transposeBypass: transposeBypass ?? this.transposeBypass,
     recordedTempoBpm: recordedTempoBpm ?? this.recordedTempoBpm,
@@ -2577,6 +2582,10 @@ class EngineSnapshot {
   /// in-range channel, never back to `-1`, once first crowned.
   final int primaryTrack;
 
+  /// Band's rhythm tracks, bit n for track n: they play together, and every
+  /// other track is a section. Track 0 by default.
+  final int rhythmMask;
+
   /// The global Speed the callback applies to every recorded track (#1179).
   /// [SpeedFactor.normal] until a request lands.
   final SpeedFactor speed;
@@ -2829,6 +2838,7 @@ class EngineSnapshot {
           countInBeatsLeft == other.countInBeatsLeft &&
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
+          rhythmMask == other.rhythmMask &&
           speed == other.speed &&
           transposeBypass == other.transposeBypass &&
           recordedTempoBpm == other.recordedTempoBpm &&
@@ -2933,6 +2943,7 @@ class EngineSnapshot {
     countInBeatsLeft,
     looperMode,
     primaryTrack,
+    rhythmMask,
     speed,
     transposeBypass,
     recordedTempoBpm,

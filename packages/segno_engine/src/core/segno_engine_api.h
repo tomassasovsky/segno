@@ -176,11 +176,11 @@ typedef enum le_looper_mode {
    * also cover SONG (see free_clock's doc, engine_private.h) rather than
    * inventing a parallel mechanism. */
   LE_LOOPER_MODE_SONG = 2,
-  /* Band (B3): the primary plus one section at a time (#1323). A section is
-   * a non-primary track; a Play or a Record on one while another section
-   * sounds waits for that section's lap end and lands on the primary's next
-   * loop top, in phase with the primary. A start from a stopped rig resumes
-   * the primary, not the other sections. */
+  /* Band (B3): the rhythm tracks (le_engine_set_rhythm_tracks) plus one
+   * section at a time (#1323). A section is any other track; a Play or a
+   * Record on one while another section sounds waits for that section's lap
+   * end and lands on the shared loop's next top, in phase with it. A start
+   * from a stopped rig resumes the rhythm tracks, not the other sections. */
   LE_LOOPER_MODE_BAND = 3,
   LE_LOOPER_MODE_FREE = 4,  /* independent per-track clocks (B2b) */
 } le_looper_mode;
@@ -2075,14 +2075,14 @@ typedef struct le_snapshot {
    * its first take; it stays below 1 until the handoff clears it). */
   int32_t song_queued_track;
   float song_queue_progress;
-  /* Trailing (#1077): the Song or Band section (#1323; never Band's primary)
+  /* Trailing (#1077): the Song or Band section (#1323; never a rhythm track)
    * that sounded most recently, -1 for none. It survives a Stop; it is
    * forgotten when that track empties, on a mode switch and on configure,
    * and is never saved with a session. */
   int32_t song_last_section;
   /* Trailing (#1323): 1 when the waiting request is a Record (a new take,
    * or an overdub: from the section's top in Song, in phase with the
-   * primary in Band), 0 for a Play or with none. It,
+   * shared loop in Band), 0 for a Play or with none. It,
    * the track and the progress are decoded from ONE atomic word, so they
    * always describe the same request. */
   int32_t song_queue_record;
@@ -2140,6 +2140,9 @@ typedef struct le_snapshot {
    * that no length could hold, so they were cut; 0 when it kept them all. Read
    * with clock_losses. */
   uint32_t clock_cut_frames;
+  /* Trailing (SEG-203): Band's rhythm tracks, bit c for track c
+   * (le_engine_set_rhythm_tracks). Default 1: track 1. */
+  uint32_t rhythm_mask;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -2749,8 +2752,8 @@ LE_EXPORT int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
  * section sounds (plays, overdubs or records) it waits for that section's
  * next lap edge (le_snapshot.song_queued_track), then stops the sounding
  * section and starts the target from its beginning on the next sample.
- * Band does the same for a section (a non-primary track) while another
- * section sounds, landing on the primary's next loop top in phase with it.
+ * Band does the same for a section (a track not marked rhythm) while another
+ * section sounds, landing on the shared loop's next top in phase with it.
  * Requesting the waiting target again, or a playing section, cancels the
  * request, whatever its kind; another request replaces it. A capture on any
  * other section refuses it. Count-in launches keep their own rules. Other
@@ -3251,9 +3254,10 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
  * (SEG-200) — a multiple (1/2/4) plays like a fixed-multiple track; the
  * half division plays a repeating slice of
  * ITS OWN (shorter) buffer, phase-locked to the primary's loop top. Band
- * layers the SAME primary/multiple-division machinery, plus non-primary
- * "section" tracks, one sounding at a time, that switch through ordinary
- * Play and Record (#1323). Both are inert until a primary is crowned AND
+ * layers the SAME primary/multiple-division machinery, plus "section" tracks
+ * (every track not marked rhythm, le_engine_set_rhythm_tracks), one sounding
+ * at a time, that switch through ordinary Play and Record (#1323). The
+ * multiples and divisions are inert until a primary is crowned AND
  * that primary already has an established (single-base-loop) length; until
  * then Sync/Band's non-primary tracks start at the press and round up to 1,
  * 2 or 4 base loops (D16 fallback, SEG-200). */
@@ -3279,6 +3283,16 @@ LE_EXPORT int32_t le_engine_timing_track_gate(le_engine* engine,
  * completed take on its own and clears the crown when the session empties
  * (LE_CMD_CROWN_PRIMARY's doc). */
 LE_EXPORT int32_t le_engine_crown_primary(le_engine* engine, int32_t channel);
+
+/* Sets Band's rhythm tracks (SEG-203): bit c of [mask] marks track c. They
+ * play together under every section; each track left out is a section, one at
+ * a time. A setting in every mode, read only in Band, 1 (track 1) by default
+ * and kept across configure. It takes effect at the next block, changes no
+ * take and starts or stops nothing: a playing track that becomes a section
+ * beside another one stops at the next section change. The first completed
+ * take times the rig whether it is a section or not. 0 is allowed. */
+LE_EXPORT int32_t le_engine_set_rhythm_tracks(le_engine* engine,
+                                              uint32_t mask);
 
 /* ---- One Shot (B4, Sheeran manual §5.9.4; every mode since slice 2b) ----
  * "A track plays just once and then stops" — the manual's tool for a

@@ -96,6 +96,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   23: _addTrackNames,
   24: _addMonitorThrough,
   25: _addSpeedAndTranspose,
+  26: _addRhythmTracks,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -601,6 +602,36 @@ void _addSpeedAndTranspose(Map<String, dynamic> m, SessionMigrationContext c) {
     track['transposeSemitones'] = 0;
     c.note('tracks[${track['channel']}].transposeSemitones', 'defaulted to 0');
   }
+}
+
+/// 26 → 27: Band's rhythm tracks (SEG-203), as the older engine played the
+/// session: the crowned track (or the one it would crown, the lowest
+/// recorded) went on under the others, which took turns. In Band, when that
+/// track held no take of exactly one loop, every take played together. A
+/// take's loop is the one it was laid down on: a tempo change after it moves
+/// the session's loop and leaves the take's length.
+void _addRhythmTracks(Map<String, dynamic> m, SessionMigrationContext c) {
+  final recorded = m['recordedLengthFrames'] as int;
+  final loop = recorded > 0 ? recorded : m['baseLengthFrames'] as int;
+  final oneLoop = {
+    for (final track in _list(m, 'tracks').cast<Map<String, dynamic>>())
+      track['channel'] as int:
+          track['lengthFrames'] ==
+          switch (track['spanFrames'] as int) {
+            0 => loop,
+            final span => span,
+          },
+  };
+  final saved = m['primaryTrack'] as int;
+  final crown = saved >= 0
+      ? saved
+      : oneLoop.isEmpty
+      ? 0
+      : oneLoop.keys.reduce(math.min);
+  final together = m['looperMode'] == 'band' && oneLoop[crown] != true;
+  m['rhythmTracks'] = <int>{crown, if (together) ...oneLoop.keys}.toList()
+    ..sort();
+  c.note('rhythmTracks', 'the tracks that played under the others');
 }
 
 // ---- shared pieces ----

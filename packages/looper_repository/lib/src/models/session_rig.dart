@@ -200,6 +200,7 @@ class SessionRig {
     this.monitors = const [],
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.recordTiming = RecordTiming.immediately,
     this.overdubDecay = 0,
     this.defaultOneShot = false,
@@ -420,4 +421,7 @@ class SessionRig {
   /// gets the engine's own crown (its lowest recorded track) once the import
   /// commits.
   final int primaryTrack;
+
+  /// Band's rhythm tracks (SEG-203).
+  final Set<int> rhythmTracks;
 }

@@ -202,6 +202,7 @@ class SessionSettings {
     this.autoRecord = false,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.trackLevels = const {},
     this.trackPans = const {},
     this.laneMix = const {},
@@ -256,6 +257,7 @@ class SessionSettings {
       autoRecord = source.autoRecord,
       looperMode = source.looperMode,
       primaryTrack = source.primaryTrack,
+      rhythmTracks = Set.unmodifiable(source.rhythmTracks),
       trackLevels = Map.unmodifiable(source.trackLevels),
       trackPans = Map.unmodifiable(source.trackPans),
       laneMix = Map.unmodifiable(source.laneMix),
@@ -372,6 +374,9 @@ class SessionSettings {
 
   /// The crowned track, or minus one when none is crowned.
   final int primaryTrack;
+
+  /// Band's rhythm tracks (SEG-203).
+  final Set<int> rhythmTracks;
 
   /// Confirmed pan for every track, including tracks without recorded audio.
   final Map<int, double> trackPans;
@@ -3640,6 +3645,7 @@ class SessionRepository {
       primaryTrack: snapshot.isRunning
           ? snapshot.primaryTrack
           : settings.primaryTrack,
+      rhythmTracks: settings.rhythmTracks,
 
       backing: settings.backing,
       clickPan: settings.clickPan,

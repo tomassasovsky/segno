@@ -1532,27 +1532,26 @@ class _QueuedWhen extends StatelessWidget {
         synced ? l10n.stageQueueClockPlay : l10n.stageClockWaiting,
       );
     }
-    final grid = context.select<LooperBloc, (int, int, int, int, bool)>((bloc) {
+    final grid = context.select<LooperBloc, (int, int, int, bool)>((bloc) {
       final transport = bloc.state.transport;
       return (
         transport.tsNum,
         transport.currentBeat,
         transport.loopBeats,
-        transport.primaryTrack,
         transport.tempoBpm > 0 && transport.hasLoop,
       );
     });
-    final (tsNum, beat, loopBeats, primary, counting) = grid;
+    final (tsNum, beat, loopBeats, counting) = grid;
     final fallback = queueTimingLabel(l10n, timing);
     if (!counting) return builder(fallback);
     switch (timing) {
       case QueueTiming.bar when tsNum > 0:
         return builder(l10n.stageQueueStartsIn(tsNum - beat));
-      case QueueTiming.loopStart when loopBeats > 0 && primary >= 0:
+      case QueueTiming.loopStart when loopBeats > 0:
         return LivePlayhead<int>(
-          key: ValueKey((primary, loopBeats)),
+          key: ValueKey(loopBeats),
           select: (playhead) =>
-              math.max(1, ((1 - playhead.track(primary)) * loopBeats).ceil()),
+              math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
           builder: (context, left) => builder(l10n.stageQueueStartsIn(left)),
         );
       case _:

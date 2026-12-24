@@ -2558,6 +2558,7 @@ void main() {
 
       expect(states, hasLength(1));
       expect(playheads.map((p) => p.track(0)), [0.25, 0.5]);
+      expect(playheads.map((p) => p.loop), [0.25, 0.5]);
       expect(repo.playhead.track(0), 0.5);
       expect(repo.playhead.track(99), 0, reason: 'no such track');
     });
@@ -6984,6 +6985,24 @@ void main() {
       expect(engine.lastCrownedChannel, isNull);
     });
 
+    test('setRhythmTracks reaches the engine, the state and every later start '
+        '(SEG-203)', () {
+      final repo = buildRepo();
+      expect(repo.state.transport.rhythmTracks, {0});
+      expect(repo.setRhythmTracks({0, 2}), EngineResult.ok);
+      expect(engine.lastRhythmMask, 0x5);
+
+      engine.lastRhythmMask = null;
+      repo.startEngine(const EngineConfig());
+      expect(engine.lastRhythmMask, 0x5);
+      expect(repo.state.transport.rhythmTracks, {0, 2});
+
+      expect(repo.setRhythmTracks({8}), EngineResult.invalid);
+      expect(engine.lastRhythmMask, 0x5);
+      expect(repo.setRhythmTracks({}), EngineResult.ok);
+      expect(engine.lastRhythmMask, 0);
+    });
+
     test('setOneShot is deferred until running, then re-applied', () {
       final repo = buildRepo()..setOneShot(channel: 1, oneShot: true);
       expect(engine.trackOneShot, isEmpty); // not running yet
@@ -7784,12 +7803,14 @@ void main() {
           ],
           looperMode: LooperMode.band,
           primaryTrack: 1,
+          rhythmTracks: const {1, 2, 8},
         ),
         clearPollInterval: Duration.zero,
       );
 
       expect(engine.lastLooperMode, le.LooperMode.band);
       expect(engine.lastCrownedChannel, 1);
+      expect(engine.lastRhythmMask, 0x6);
     });
 
     test('pushes the looper mode BEFORE any content is imported, so a '
