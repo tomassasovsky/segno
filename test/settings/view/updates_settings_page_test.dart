@@ -786,9 +786,61 @@ void main() {
       final l10n = l10nOf(tester);
 
       expect(find.text(l10n.setupStable), findsOneWidget);
+      expect(find.text(l10n.setupUpdateChannelHelp), findsOneWidget);
       await tester.tap(find.byKey(const Key('updates_channel_experimental')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_experimental_ask')), findsOneWidget);
+      expect(find.text('Switch to Experimental?'), findsOneWidget);
+      expect(
+        find.text(
+          'Experimental builds may be unstable. Updates come from this '
+          'channel until you switch back.',
+        ),
+        findsOneWidget,
+      );
+      verifyNever(
+        () => update.setExperimentalChannel(value: any(named: 'value')),
+      );
+
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
       verify(() => update.setExperimentalChannel(value: true)).called(1);
+    });
+
+    testWidgets('Cancel stays on Stable', (tester) async {
+      await pump(tester, _running);
+      await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('console_confirm_cancel')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('updates_experimental_ask')), findsNothing);
+      verifyNever(
+        () => update.setExperimentalChannel(value: any(named: 'value')),
+      );
+    });
+
+    testWidgets('a check that ends under the question leaves the encoder '
+        'on it', (tester) async {
+      await pump(tester, _running.copyWith(phase: UpdatePhase.checking));
+      await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+      await tester.pumpAndSettle();
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+
+      await emit(
+        tester,
+        _running.copyWith(phase: UpdatePhase.available, available: _offer),
+      );
+      expect(focused(tester, 'console_confirm_cancel'), isTrue);
+    });
+
+    testWidgets('going back to Stable does not ask', (tester) async {
+      await pump(tester, _running.copyWith(channel: 'experimental'));
+      await tester.tap(find.byKey(const Key('updates_channel_production')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('updates_experimental_ask')), findsNothing);
+      verify(() => update.setExperimentalChannel(value: false)).called(1);
     });
 
     testWidgets('About and Controller firmware are rows on the page', (
