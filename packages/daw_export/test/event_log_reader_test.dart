@@ -43,6 +43,22 @@ List<int> _generic(int argI, double argF) {
   return b.buffer.asUint8List();
 }
 
+/// Packs a `live_log` payload (`LE_PLOG_LIVE_TRACK`): the track and the
+/// inputs heard through it.
+List<int> _live(int track, Set<int> inputs) {
+  var low = 0;
+  var high = 0;
+  for (final input in inputs) {
+    if (input < 32) low |= 1 << input;
+    if (input >= 32) high |= 1 << (input - 32);
+  }
+  final b = ByteData(16)
+    ..setInt32(0, track, Endian.little)
+    ..setUint32(8, low, Endian.little)
+    ..setUint32(12, high, Endian.little);
+  return b.buffer.asUint8List();
+}
+
 /// Packs a `lanef` payload (`LE_CMD_SET_LANE_VOLUME`/`_MUTE`):
 /// `{channel, lane, value}`.
 List<int> _lanef(int channel, int lane, double value) {
@@ -346,6 +362,39 @@ void main() {
       expect(values[0], closeTo(0.1, 1e-6));
       expect(values[1], closeTo(0.5, 1e-6));
       expect(values[2], closeTo(0.9, 1e-6));
+    });
+
+    test('readHeardThrough gives each input the tracks it was heard through, '
+        'to the end of the capture', () {
+      _writeLog('${dir.path}/events.log', 48000, [
+        (0, 337, _live(1, {0, 31, 33})),
+        (100, 337, _live(2, {0})),
+        (200, 337, _live(2, {0, 31})),
+        (300, 337, _live(-1, {})),
+        (400, 337, _live(1, {31})),
+        // Not in the capture: it ends at 500.
+        (500, 337, _live(3, {0})),
+      ]);
+      final entries = EventLogReader.readAll(dir.path)!;
+      expect(EventLogReader.readHeardThrough(entries, 0, 500), [
+        (channel: 1, from: 0, to: 100),
+        (channel: 2, from: 100, to: 300),
+      ]);
+      expect(EventLogReader.readHeardThrough(entries, 31, 500), [
+        (channel: 1, from: 0, to: 100),
+        (channel: 2, from: 200, to: 300),
+        (channel: 1, from: 400, to: 500),
+      ]);
+      expect(EventLogReader.readHeardThrough(entries, 33, 500), [
+        (channel: 1, from: 0, to: 100),
+      ]);
+      expect(EventLogReader.readHeardThrough(entries, 1, 500), isEmpty);
+    });
+
+    test('readHeardThrough is empty for a log from before it', () {
+      _writeLog('${dir.path}/events.log', 48000, [(0, 7, _generic(0, 1))]);
+      final entries = EventLogReader.readAll(dir.path)!;
+      expect(EventLogReader.readHeardThrough(entries, 0, 500), isEmpty);
     });
   });
 }

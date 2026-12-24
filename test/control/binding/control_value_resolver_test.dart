@@ -79,6 +79,7 @@ void main() {
       ),
     );
 
+    when(() => looper.inputChainRests(any())).thenReturn(false);
     when(() => looper.allMonitors()).thenAnswer(
       (_) => {
         for (final input in monitorChains.keys)

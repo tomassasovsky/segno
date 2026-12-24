@@ -62,8 +62,10 @@ typedef enum le_perf_log_code {
                                * captured nothing logs LE_PLOG_RECORD_ABORT
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
-                                     * — first record finalize, or a session
-                                     * commit/import. lock_log arm: len =
+                                     * — first record finalize, a session
+                                     * commit/import or a new timing track —
+                                     * or the clock goes on from the top after
+                                     * a hold (316). lock_log arm: len =
                                      * length in frames (aliases arg_i), and
                                      * position, where the clock goes on from
                                      * (events.log version 21, SEG-226; 0 in
@@ -262,6 +264,14 @@ typedef enum le_perf_log_code {
                              * tail's (#1400), each with the index it read
                              * last. The renderer's fades start from them; a
                              * track with none is at its gate. */
+  LE_PLOG_LIVE_TRACK = 337, /* live_log: the track whose chain the player hears
+                             * inputs through from this frame, and those inputs
+                             * (SEG-125, events.log version 28); -1 and none
+                             * when every input is on its ordinary path. At
+                             * every change, and at PERF_ARM for a track heard
+                             * then. The two paths crossfade over 10 ms from
+                             * here; the renderer has no live input and skips
+                             * it. */
   LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
                              * Start, Stop or Continue applied (#1228 Part 4,
                              * events.log version 25). After a Start or
@@ -409,6 +419,11 @@ typedef struct le_log_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

@@ -19,6 +19,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -137,6 +138,8 @@ void main() {
     recordStartRecovery = false;
     recordStartSettled = true;
     when(() => repository.sessionRevision).thenAnswer((_) => sessionRevision);
+    when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+        .thenReturn(LooperModeGate.open);
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.defaultOverdubDecay)
         .thenAnswer((_) => confirmedDecay);
@@ -2570,6 +2573,217 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_audio_pitch_follows')));
       await tester.pumpAndSettle();
       expect(confirmedPitch, PitchMode.followsSpeed);
+    });
+  });
+
+  group('Timing source (SEG-94)', () {
+    // Four beats, two beats and eight; track 4 is empty.
+    LooperState rig({
+      LooperMode mode = LooperMode.sync,
+      int primary = 0,
+      TrackState state = TrackState.playing,
+    }) => LooperState(
+      tracks: [
+        Track(state: state, lengthFrames: 96000),
+        Track(channel: 1, state: state, lengthFrames: 48000),
+        Track(channel: 2, state: state, lengthFrames: 192000),
+        const Track(channel: 3),
+      ],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        masterLengthFrames: 96000,
+        loopBars: 1,
+        loopBeats: 4,
+        looperMode: mode,
+        primaryTrack: primary,
+        primaryDesignation: primary,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
+    );
+
+    void gate(int channel, LooperModeGate gate) =>
+        when(() => repository.timingTrackGate(channel: channel))
+            .thenReturn(gate);
+
+    setUp(() {
+      when(() => repository.crownPrimary(channel: any(named: 'channel')))
+          .thenReturn(EngineResult.ok);
+    });
+
+    SetupOption option(WidgetTester tester, int channel) =>
+        tester.widget<SetupOption>(
+          find.descendant(
+            of: find.byKey(Key('loop_timing_track_$channel')),
+            matching: find.byType(SetupOption),
+          ),
+        );
+
+    testWidgets('lists each take in beats, and only what fits can be chosen', (
+      tester,
+    ) async {
+      gate(1, LooperModeGate.spans);
+      await pump(tester, state: rig(state: TrackState.stopped));
+      final l10n = l10nOf(tester);
+      expect(option(tester, 0).selected, isTrue);
+      expect(option(tester, 0).sub, l10n.stageBeatsFigure(4));
+      expect(option(tester, 1).sub, l10n.stageBeatsFigure(2));
+      expect(option(tester, 2).sub, l10n.stageBeatsFigure(8));
+      expect(option(tester, 3).sub, l10n.stageTrackEmpty);
+      expect(
+        [for (var i = 0; i < 4; i++) option(tester, i).enabled],
+        [false, false, true, false],
+      );
+      expect(
+        find.textContaining(l10n.loopTimingSourceRecordFirst),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(l10n.loopTimingSourceUnfitWhy),
+        findsOneWidget,
+      );
+      verifyNever(() => repository.timingTrackGate(channel: 3));
+
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_2')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TimingSourceSheet), findsNothing);
+      verify(() => repository.crownPrimary(channel: 2)).called(1);
+    });
+
+    testWidgets('while loops play it asks: Cancel changes nothing, Stop and '
+        'switch moves the timing', (tester) async {
+      gate(1, LooperModeGate.playing);
+      await pump(tester, state: rig(mode: LooperMode.band));
+      final l10n = l10nOf(tester);
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10n.loopTimingSwitchTitle(option(tester, 1).label)),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('loop_timing_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TimingSourceSheet), findsNothing);
+      verifyNever(
+        () => repository.crownPrimary(channel: any(named: 'channel')),
+      );
+
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_timing_switch')));
+      await tester.pumpAndSettle();
+      verify(() => repository.crownPrimary(channel: 1)).called(1);
+
+      states.add(
+        rig(mode: LooperMode.band, primary: 1, state: TrackState.stopped),
+      );
+      await tester.pumpAndSettle();
+      expect(option(tester, 0).selected, isFalse);
+      expect(option(tester, 1).selected, isTrue);
+    });
+
+    testWidgets('a take in progress locks it and says why; a take that ends '
+        'measures it again', (tester) async {
+      for (var i = 0; i < 3; i++) {
+        gate(i, LooperModeGate.capturing);
+      }
+      await pump(tester, state: rig());
+      final l10n = l10nOf(tester);
+      final block = find.byType(LoopTimingSourceBlock);
+      expect(option(tester, 2).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: block,
+          matching: find.text(l10n.loopModeReasonCapturing),
+        ),
+        findsOneWidget,
+      );
+      for (var i = 0; i < 3; i++) {
+        gate(i, LooperModeGate.queued);
+      }
+      states.add(rig(state: TrackState.stopped));
+      await tester.pumpAndSettle();
+      expect(option(tester, 2).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: block,
+          matching: find.text(l10n.loopModeReasonQueued),
+        ),
+        findsOneWidget,
+      );
+
+      // What was queued landed, and only the take's level moved with it.
+      for (var i = 0; i < 3; i++) {
+        gate(i, LooperModeGate.open);
+      }
+      final landed = rig(state: TrackState.stopped);
+      states.add(
+        LooperState(
+          tracks: [
+            const Track(
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+              volume: .5,
+            ),
+            ...landed.tracks.skip(1),
+          ],
+          transport: landed.transport,
+          status: landed.status,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(option(tester, 2).enabled, isTrue);
+    });
+
+    testWidgets('a take cleared while it asks is not used', (tester) async {
+      gate(1, LooperModeGate.playing);
+      await pump(tester, state: rig());
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_1')));
+      await tester.pumpAndSettle();
+      final before = rig();
+      states.add(
+        LooperState(
+          tracks: [
+            before.tracks.first,
+            const Track(channel: 1),
+            ...before.tracks.skip(2),
+          ],
+          transport: before.transport,
+          status: before.status,
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('loop_timing_switch')));
+      await tester.pumpAndSettle();
+      verifyNever(
+        () => repository.crownPrimary(channel: any(named: 'channel')),
+      );
+    });
+
+    testWidgets('a choice the engine turns down says so', (tester) async {
+      when(() => repository.crownPrimary(channel: 2))
+          .thenReturn(EngineResult.invalid);
+      await pump(tester, state: rig(state: TrackState.stopped));
+      await tapIn(tester, find.byKey(const Key('loop_timing_track_2')));
+      await tester.pump();
+      expect(said.titles, contains(l10nOf(tester).loopSettingsRefused));
+      await tester.pump(const Duration(seconds: 7)); // the notice leaves
+    });
+
+    testWidgets('Multi, Song, Free and a stopped engine have no timing '
+        'source', (tester) async {
+      for (final mode in [LooperMode.multi, LooperMode.song, LooperMode.free]) {
+        await pump(tester, state: rig(mode: mode));
+        expect(find.byType(LoopTimingSourceBlock), findsNothing);
+      }
+      await pump(
+        tester,
+        state: const LooperState(
+          transport: TransportState(looperMode: LooperMode.sync),
+        ),
+      );
+      expect(find.byType(LoopTimingSourceBlock), findsNothing);
     });
   });
 }

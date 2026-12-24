@@ -44,6 +44,12 @@ extension TempoSourceFromEngine on engine.TempoSource {
   TempoSource get toRepo => TempoSource.values.byName(name);
 }
 
+/// The speed for an engine factor.
+extension SpeedFactorFromEngine on engine.SpeedFactor {
+  /// The shared value.
+  SpeedFactor get toRepo => SpeedFactor.values.byName(name);
+}
+
 /// The engine's history kind for this value.
 extension HistoryKindEngine on HistoryKind {
   /// The engine value.

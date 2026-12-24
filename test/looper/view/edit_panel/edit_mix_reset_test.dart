@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -71,6 +72,18 @@ void main() {
     expect(sound.bloc.state.inputSetup.panOf(0), 0.5);
     await doubleTap(tester, 0);
     expect(sound.bloc.state.inputSetup.panOf(0), 0);
+  });
+
+  testWidgets('Hear it live is both inputs’ of a stereo pair', (tester) async {
+    await pump(tester, const InputMixTab(input: 0));
+    final repository = sound.repository;
+    expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+    await sound.settle(tester);
+    await tester.tap(find.text('Always'));
+    await sound.settle(tester);
+    expect(repository.monitorMode(0), MonitorMode.on);
+    expect(repository.monitorMode(1), MonitorMode.on);
+    expect(repository.monitorMode(2), MonitorMode.off);
   });
 
   testWidgets("a double tap resets an output's level and balance", (
