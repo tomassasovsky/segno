@@ -59,6 +59,22 @@ void main() {
       });
     }
 
+    testWidgets('a card as tall as its content centres both', (tester) async {
+      await _pump(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [SetupOption(label: '4/4', selected: true, onTap: () {})],
+        ),
+      );
+      final card = tester.getRect(find.byType(SetupOption)).center.dy;
+      expect(_tick(tester).center.dy, moreOrLessEquals(card, epsilon: 0.5));
+      expect(
+        tester.getRect(find.text('4/4')).center.dy,
+        moreOrLessEquals(card, epsilon: 0.5),
+      );
+    });
+
     testWidgets('a tall card, a sub and a picture keep it in the corner', (
       tester,
     ) async {
@@ -181,6 +197,49 @@ void main() {
       expectLevel();
       expect(feet(tester).first.height, LoopBlockFoot.height);
     });
+  });
+
+  testWidgets('LoopBlockRow: controls stay level when the tallest head leaves '
+      'less than one of them needs', (tester) async {
+    await _pump(
+      tester,
+      SizedBox(
+        width: 780,
+        height: 221,
+        child: LoopBlockRow(
+          children: [
+            LoopBlockSpan(
+              child: SetupBlock(
+                title: 'Length',
+                help: 'one two three ' * 4,
+                children: const [LoopBlockFoot(child: SizedBox.expand())],
+              ),
+            ),
+            const LoopBlockSpan(
+              child: SetupBlock(
+                title: 'Plays',
+                children: [LoopBlockFoot(child: SizedBox(key: Key('plays')))],
+              ),
+            ),
+            const LoopBlockSpan(
+              child: SetupBlock(
+                title: 'Layers',
+                children: [
+                  LoopBlockFoot(
+                    child: SizedBox(key: Key('layers'), height: 86),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final plays = tester.getRect(find.byKey(const Key('plays')));
+    final layers = tester.getRect(find.byKey(const Key('layers')));
+    expect(layers.height, 86);
+    expect(plays.top, layers.top);
+    expect(plays.bottom, layers.bottom);
   });
 
   testWidgets('Storage: the help under USB drive and the words under Free up '

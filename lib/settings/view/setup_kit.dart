@@ -671,6 +671,9 @@ class SetupOption extends StatelessWidget {
               ),
             ),
             child: Stack(
+              // In a card with no set height the words sit in the middle too,
+              // where the tick is.
+              alignment: AlignmentDirectional.centerStart,
               children: [
                 Padding(
                   padding: EdgeInsets.fromLTRB(

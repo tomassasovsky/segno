@@ -89,15 +89,7 @@ class _RenderFoot extends RenderShiftedBox {
     size = constraints.biggest;
     final child = this.child;
     if (child == null) return;
-    // Never less than the controls need: at a large text size a tall head
-    // can leave less than the row's slider takes.
-    final height = math.min(
-      math.max(
-        _row?._foot ?? LoopBlockFoot.height,
-        child.getMinIntrinsicHeight(size.width),
-      ),
-      size.height,
-    );
+    final height = math.min(_row?._foot ?? LoopBlockFoot.height, size.height);
     child.layout(BoxConstraints.tight(Size(size.width, height)));
     (child.parentData! as BoxParentData).offset = Offset(
       0,
@@ -124,7 +116,8 @@ class LoopBlockSpan extends StatelessWidget {
 /// A row of the Loop page's three-column grid: each [LoopBlockSpan] as wide
 /// as its columns and the gaps between them, as the board's grid places
 /// them, and as tall as the row. Every [LoopBlockFoot] in the row gets the
-/// same height: the board's, or what the tallest head leaves.
+/// same height: the board's, or what the tallest head leaves, and never less
+/// than the row's controls need.
 class LoopBlockRow extends MultiChildRenderObjectWidget {
   /// Creates a [LoopBlockRow].
   const new({required List<LoopBlockSpan> super.children, super.key});
@@ -190,7 +183,17 @@ class _RenderBlockRow extends RenderBox
       for (final (block, width) in blocks) block.getMinIntrinsicHeight(width),
     ].fold(0, math.max);
     final head = tallestHead();
-    final foot = (size.height - head).clamp(0.0, LoopBlockFoot.height);
+    // Never less than any of the row's controls need: at a large text size
+    // the tallest head can leave less than a slider takes. No control wraps,
+    // so the width does not matter.
+    final needed = [
+      for (final foot in _feet)
+        foot.child?.getMinIntrinsicHeight(double.infinity) ?? 0.0,
+    ].fold(0, math.max);
+    final foot = math.max(
+      needed,
+      math.min(size.height - head, LoopBlockFoot.height),
+    );
     if (foot != _foot) {
       invokeLayoutCallback<BoxConstraints>((_) {
         _foot = foot;
