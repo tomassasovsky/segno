@@ -22,9 +22,13 @@ import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
+import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/test_log.dart';
@@ -66,33 +70,6 @@ class _PedalSetupStore extends FakeKeyValueStore {
       failAfterSetupWrite = false;
       throw StateError('pedal setup write failed after storage');
     }
-  }
-}
-
-/// A real [PerformanceRepository] that additionally logs when
-/// [persistLiveLanes] runs, into a shared [log] list — proves the D-CLEAR
-/// ordering (persist-before-clear) without mocking file I/O, since the
-/// repository itself is not mock-friendly (real disk access).
-class _RecordingPerformanceRepository extends PerformanceRepository {
-  new({required this.log, required super.engine, required super.exportsRoot})
-    : super(
-        guards: GuardRegistry(),
-        storageIo: fakeStorageIo,
-        bootId: () => '',
-      );
-
-  final List<String> log;
-
-  /// When set, holds [persistLiveLanes] open until completed — lets a test
-  /// close the cubit while the D-CLEAR persist is still in flight.
-  Completer<void>? persistGate;
-
-  @override
-  Future<void> persistLiveLanes() async {
-    log.add('persistLiveLanes');
-    final gate = persistGate;
-    if (gate != null) await gate.future;
-    await super.persistLiveLanes();
   }
 }
 
@@ -218,12 +195,32 @@ void main() {
     late FakePedalLink transport;
     late PedalRepository pedal;
     late PerformanceRepository performance;
+    late FakeAudioEngine performanceEngine;
     late ControlCubit cubit;
     late SessionControls sessions;
     late RecordingLog recordedLog;
     late bool takeIsLocked;
     late Directory tempDir;
     late DateTime clock;
+
+    /// A recorder that answers [cubit]'s performance requests, as in the app.
+    PerformanceRecorderCubit wireRecorder({
+      StorageRepository? storage,
+      StorageDestination destination = const StorageDestination.internal(),
+      int? freeBytes,
+    }) {
+      final recorder = PerformanceRecorderCubit(
+        performance: performance,
+        now: () => clock,
+        freeSpaceBytes: (_) async => freeBytes,
+        storage: storage,
+        destination: () => destination,
+      );
+      addTearDown(recorder.close);
+      final toggles = answerPerformanceToggles(cubit, recorder);
+      addTearDown(toggles.cancel);
+      return recorder;
+    }
 
     /// The repository's remembered Track-chain intent, stubbed as real state
     /// (absence == enabled) so a stomp's read-modify-write behaves like the
@@ -261,6 +258,7 @@ void main() {
       registerFallbackValue(const FxAddress(stage: FxStage.track));
       when(() => looper.fxChainHeld(any())).thenReturn(false);
       when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.bounceRevision).thenReturn(0);
       when(() => looper.refusalNotices).thenReturn(0);
       when(() => looper.mixGeneration).thenReturn(0);
       when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
@@ -434,7 +432,7 @@ void main() {
       performance = PerformanceRepository(
         bootId: () => '',
         guards: GuardRegistry(),
-        engine: FakeAudioEngine(),
+        engine: performanceEngine = FakeAudioEngine(),
         exportsRoot: () async => tempDir.path,
         now: () => clock,
         storageIo: fakeStorageIo,
@@ -1351,6 +1349,7 @@ void main() {
         await pumpEventQueue();
         expect(cubit.state.activeBank, 1);
         expect(performance.armedDirectory, isNull);
+        wireRecorder();
 
         final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
         await hold(PedalButton.bank);
@@ -1371,6 +1370,24 @@ void main() {
           await pumpEventQueue();
         },
       );
+
+      test('a Record Hold that began by bringing a muted running track back '
+          'leaves its audio alone (SEG-141)', () async {
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, muted: true, lengthFrames: 48000),
+          ]),
+        );
+        await pumpEventQueue();
+        transport.press(PedalButton.recPlay, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.recPlay, down: false);
+        await pumpEventQueue();
+        verifyNever(() => looper.record());
+        verifyNever(() => looper.undo(channel: any(named: 'channel')));
+        verifyNever(() => looper.undo());
+      });
 
       test('Record Hold follows the new selection before it fires', () async {
         transport.press(PedalButton.recPlay, down: true);
@@ -1536,7 +1553,7 @@ void main() {
             expect(transport.lastFrame!.colorFor(PedalButton.track3), ledWhite);
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             await Future<void>.delayed(const Duration(milliseconds: 1000));
             expect(fills(), isEmpty);
             verifyNever(() => looper.clear(channel: any(named: 'channel')));
@@ -1695,11 +1712,11 @@ void main() {
             transport.press(PedalButton.track3, down: true);
             await pumpEventQueue();
             await Future<void>.delayed(const Duration(milliseconds: 450));
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             // Released early: the fill ends and the pill reads as before.
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             expect(fills().last, const ClearHoldMessage());
           },
         );
@@ -2189,11 +2206,11 @@ void main() {
         expect(await settings.loadPedalSetup(), now.encode());
       });
 
-      test('a press of a pedal lit in the pressed colour blinks dark, '
-          'whatever that colour is', () async {
+      test('a press of a pedal lit in the pressed colour keeps it lit in '
+          'that colour', () async {
         await cubit.load();
         cubit.changePedalLights(
-          (lights) => lights.withColour(PedalLight.pressed, ledGreen),
+          (lights) => lights.withColour(PedalLight.pressed, ledRed),
         );
         setEngine(
           _tracksWith(const [
@@ -2201,10 +2218,11 @@ void main() {
           ]),
         );
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledGreen);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: true);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledDark);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
       });
@@ -2643,70 +2661,182 @@ void main() {
         verifyNever(() => looper.undo(channel: any(named: 'channel')));
       });
 
-      test('assignment alone stays dark; live Mute state drives LED', () async {
+      test(
+        'an on/off function stays dark while off; live Mute drives LED',
+        () async {
+          await assign(
+            PedalButton.track1,
+            const ControlGesturePair(
+              press: TrackOperationAction(
+                operation: TrackOperation.mute,
+                scope: SelectedTrackScope(),
+              ),
+            ),
+          );
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+          setEngine(_tracksWith(const [Track(muted: true)]));
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
+          cubit.selectTrack(1);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        },
+      );
+
+      test('every assigned pedal lights in its own colour, dimmer where '
+          'it does its usual job, and an unassigned one stays dark', () async {
+        // The default map: transport, modes and one-off commands.
+        var setup = PedalSetup.fresh;
+        setup = setup.withCustom(
+          PedalButton.track4,
+          bank: 0,
+          pair: ControlGesturePair.empty,
+        );
+        await cubit.setPedalSetup(setup);
+        setEngine(_emptyTracks());
+        cubit.setMode(InteractionMode.custom);
+        await pumpEventQueue();
+        final frame = transport.lastFrame!;
+        for (final button in [
+          PedalButton.recPlay,
+          PedalButton.stop,
+          PedalButton.undo,
+          PedalButton.clear,
+          PedalButton.bank,
+          PedalButton.track1,
+          PedalButton.track2,
+          PedalButton.track3,
+        ]) {
+          expect(frame.isLit(button), isTrue, reason: button.name);
+          final own = const PedalColours().of(button)!;
+          final usual = const {
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.bank,
+          }.contains(button);
+          expect(
+            frame.colorFor(button),
+            usual ? PedalColor(own.r ~/ 2, own.g ~/ 2, own.b ~/ 2) : own,
+            reason: button.name,
+          );
+        }
+        expect(frame.isLit(PedalButton.track4), isFalse);
+      });
+
+      test('Record/Play shows the loop on whichever pedal it is', () async {
+        await assign(
+          PedalButton.track2,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPlay),
+          ),
+        );
+        for (final (state, colour) in [
+          (TrackState.recording, ledRed),
+          (TrackState.overdubbing, ledAmber),
+          (TrackState.playing, ledGreen),
+          (TrackState.stopped, ledGreen),
+          (TrackState.empty, const PedalColours().of(PedalButton.track2)!),
+        ]) {
+          setEngine(
+            _tracksWith([
+              Track(
+                state: state,
+                lengthFrames: state == TrackState.empty ? 0 : 48000,
+              ),
+            ]),
+          );
+          await pumpEventQueue();
+          expect(
+            transport.lastFrame!.colorFor(PedalButton.track2),
+            colour,
+            reason: state.name,
+          );
+        }
+      });
+
+      test('a Hold with no on and off leaves the Press on/off light', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
             press: TrackOperationAction(
               operation: TrackOperation.mute,
-              scope: SelectedTrackScope(),
+              scope: FixedTrackScope(0),
             ),
+            hold: CommandAction(ControlCommand.tapTempo),
           ),
         );
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        when(() => looper.tapTempo()).thenReturn(EngineResult.ok);
         setEngine(_tracksWith(const [Track(muted: true)]));
+        transport.press(PedalButton.track1, down: true);
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-        cubit.selectTrack(1);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        setEngine(_tracksWith(const [Track()]));
         await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+        expect(transport.lastFrame!.isLit(PedalButton.track1), isFalse);
       });
 
-      test('refused Custom Record/Play lights only while held', () async {
-        await assign(
-          PedalButton.stop,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.recordPlay),
-          ),
-        );
-        when(() => looper.record(channel: any(named: 'channel')))
-            .thenReturn(EngineResult.notReady);
+      test(
+        'a refused Custom Record/Play goes back to the pedal own colour',
+        () async {
+          await assign(
+            PedalButton.stop,
+            const ControlGesturePair(
+              press: CommandAction(ControlCommand.recordPlay),
+            ),
+          );
+          when(() => looper.record(channel: any(named: 'channel')))
+              .thenReturn(EngineResult.notReady);
 
-        transport.press(PedalButton.stop, down: true);
-        await pumpEventQueue();
+          transport.press(PedalButton.stop, down: true);
+          await pumpEventQueue();
 
-        verify(() => looper.record(channel: any(named: 'channel'))).called(1);
-        // Every press lights at once, refused or not; release darkens it.
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-        transport.press(PedalButton.stop, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
-      });
+          verify(() => looper.record(channel: any(named: 'channel'))).called(1);
+          // Every press lights at once, refused or not.
+          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+          transport.press(PedalButton.stop, down: false);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(
+            transport.lastFrame?.colorFor(PedalButton.stop),
+            const PedalColours().of(PedalButton.stop),
+          );
+        },
+      );
 
-      test('refused Custom Clear All lights only while held', () async {
-        await assign(
-          PedalButton.stop,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.clearAll),
-          ),
-        );
-        setEngine(
-          _tracksWith(const [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-          ]),
-        );
-        when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
+      test(
+        'a refused Custom Clear All goes back to the pedal own colour',
+        () async {
+          await assign(
+            PedalButton.stop,
+            const ControlGesturePair(
+              press: CommandAction(ControlCommand.clearAll),
+            ),
+          );
+          setEngine(
+            _tracksWith(const [
+              Track(state: TrackState.playing, lengthFrames: 48000),
+            ]),
+          );
+          when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
 
-        transport.press(PedalButton.stop, down: true);
-        await pumpEventQueue();
+          transport.press(PedalButton.stop, down: true);
+          await pumpEventQueue();
 
-        verify(() => looper.clearAll([0])).called(1);
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-        transport.press(PedalButton.stop, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
-      });
+          verify(() => looper.clearAll([0])).called(1);
+          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+          transport.press(PedalButton.stop, down: false);
+          await pumpEventQueue();
+          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(
+            transport.lastFrame?.colorFor(PedalButton.stop),
+            const PedalColours().of(PedalButton.stop),
+          );
+        },
+      );
 
       test(
         'normal Stop lights while held, refused or not; link loss clears it',
@@ -3319,8 +3449,8 @@ void main() {
         );
         cubit
           ..setMode(InteractionMode.custom)
-          ..toggleBank();
-        unawaited(cubit.clearAll());
+          ..toggleBank()
+          ..clearAll();
         expect(cubit.state.mode, InteractionMode.record);
         expect(await bank(), 0);
         expect(cubit.state.customBank, 1);
@@ -3399,7 +3529,8 @@ void main() {
         },
       );
 
-      test('unmutes and overdubs a muted, still-running track', () {
+      test('unmutes a muted, still-running track without recording, and a '
+          'second press overdubs', () {
         setEngine(
           _tracksWith(const [
             Track(state: TrackState.playing, muted: true, lengthFrames: 48000),
@@ -3407,8 +3538,56 @@ void main() {
         );
         cubit.recPlay();
         verify(() => looper.setMute(muted: false)).called(1);
+        verifyNever(() => looper.record(channel: any(named: 'channel')));
+        verifyNever(() => looper.play(channel: any(named: 'channel')));
+
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
+        cubit.recPlay();
         verify(() => looper.record()).called(1);
       });
+
+      test('unmuting a running track calls off its queued overdub', () {
+        setEngine(
+          _tracksWith(const [
+            Track(
+              state: TrackState.playing,
+              muted: true,
+              pending: true,
+              lengthFrames: 48000,
+            ),
+          ]),
+        );
+        cubit.recPlay();
+        verify(() => looper.setMute(muted: false)).called(1);
+        // The stop ends a pass the arm started since the last poll.
+        verifyInOrder([
+          () => looper.cancelArm(channel: 0),
+          () => looper.stopRecordControl(channel: 0),
+        ]);
+        verifyNever(() => looper.record(channel: any(named: 'channel')));
+      });
+
+      test('a press on a muted empty track unmutes it and records', () {
+        setEngine(_tracksWith(const [Track(muted: true)]));
+        cubit.recPlay();
+        verify(() => looper.setMute(muted: false)).called(1);
+        verify(() => looper.record()).called(1);
+      });
+
+      // A capturing track is never muted (`capturing-never-muted`).
+      for (final capturing in [TrackState.recording, TrackState.overdubbing]) {
+        test('a press while ${capturing.name} closes the pass', () {
+          setEngine(
+            _tracksWith([Track(state: capturing, lengthFrames: 48000)]),
+          );
+          cubit.recPlay();
+          verify(() => looper.record()).called(1);
+        });
+      }
 
       test('resumes a muted, parked track without overdub', () {
         setEngine(
@@ -3512,8 +3691,7 @@ void main() {
         );
         addTearDown(locked.close);
         locked.togglePerformanceRecord();
-        await pumpEventQueue();
-        expect(performance.armedDirectory, isNull);
+        expect(locked.state.performanceToggleRequest, 0);
       });
 
       test('takeLocked suppresses pedal Clear', () async {
@@ -4914,8 +5092,8 @@ void main() {
           );
           cubit
             ..toggleMode()
-            ..selectTrack(5);
-          unawaited(cubit.clearAll());
+            ..selectTrack(5)
+            ..clearAll();
 
           // One grouped edit: content AND the redo-able track, nothing else.
           verify(() => looper.clearAll([0, 1])).called(1);
@@ -4934,165 +5112,6 @@ void main() {
           await Future<void>.delayed(Duration.zero);
           expect(await settings.loadLaneMute(0, 0), isFalse);
           expect(await settings.loadLaneMute(1, 0), isFalse);
-        },
-      );
-
-      test(
-        'while armed, persistLiveLanes runs BEFORE any looper.clear (D-CLEAR)',
-        () async {
-          final log = <String>[];
-          final recordingPerformance = _RecordingPerformanceRepository(
-            log: log,
-            engine: FakeAudioEngine(),
-            exportsRoot: () async => tempDir.path,
-          );
-          addTearDown(recordingPerformance.dispose);
-          final ownedFade = testFadeSettings();
-          final armedCubit = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: recordingPerformance,
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(armedCubit.close);
-
-          await recordingPerformance.arm();
-          await pumpEventQueue(); // deliver captureStatus.armed to the cubit
-
-          setEngine(
-            _tracksWith(const [
-              Track(state: TrackState.playing, lengthFrames: 48000),
-            ]),
-          );
-          when(() => looper.clearAll(any())).thenAnswer((_) {
-            log.add('looper.clearAll');
-            return EngineResult.ok;
-          });
-
-          await armedCubit.clearAll();
-
-          expect(log, ['persistLiveLanes', 'looper.clearAll']);
-        },
-      );
-
-      test('while NOT armed, clearAll never calls persistLiveLanes', () async {
-        setEngine(
-          _tracksWith(const [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-          ]),
-        );
-        final log = <String>[];
-        final unarmedPerformance = _RecordingPerformanceRepository(
-          log: log,
-          engine: FakeAudioEngine(),
-          exportsRoot: () async => tempDir.path,
-        );
-        addTearDown(unarmedPerformance.dispose);
-        final ownedFade = testFadeSettings();
-        final unarmedCubit = ControlCubit(
-          sessions: SessionControls(),
-          log: silentLog,
-          fxPersistence: FxChainPersistence(looper: looper),
-          looper: looper,
-          mixSettings: testMixSettings(looper),
-          pedal: pedal,
-          settings: settings,
-          performance: unarmedPerformance,
-          fadeSettings: ownedFade,
-          ownedValues: OwnedValuePort(
-            looper: looper,
-            clickVolume: FakeClickVolumeControl(),
-            clickMode: FakeClickModeControl(),
-            recordStart: FakeRecordStartControl(),
-            decay: FakeDecayControl(),
-            oneShot: FakeOneShotControl(),
-            recordLength: FakeRecordLengthControl(),
-            recordTiming: FakeRecordTimingControl(),
-            fade: ownedFade,
-          ),
-          tunerSettings: TunerSettings(settings: settings),
-        );
-        addTearDown(unarmedCubit.close);
-
-        await unarmedCubit.clearAll();
-
-        expect(log, isEmpty);
-        verify(() => looper.clearAll([0])).called(1);
-      });
-
-      // The armed path is the only one that awaits, so it is the only one whose
-      // emit can land on a closed cubit. The engine clear still has to happen —
-      // it is what the user asked for, and the looper outlives the console.
-      test(
-        'while armed, clearAll survives the console closing mid-persist',
-        () async {
-          final log = <String>[];
-          final recordingPerformance = _RecordingPerformanceRepository(
-            log: log,
-            engine: FakeAudioEngine(),
-            exportsRoot: () async => tempDir.path,
-          );
-          addTearDown(recordingPerformance.dispose);
-          final ownedFade = testFadeSettings();
-          final armedCubit = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: recordingPerformance,
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(armedCubit.close);
-
-          await recordingPerformance.arm();
-          await pumpEventQueue(); // deliver captureStatus.armed to the cubit
-
-          setEngine(
-            _tracksWith(const [
-              Track(state: TrackState.playing, lengthFrames: 48000),
-            ]),
-          );
-
-          recordingPerformance.persistGate = Completer<void>();
-          final pending = armedCubit.clearAll();
-          await pumpEventQueue();
-          await armedCubit.close();
-          recordingPerformance.persistGate!.complete();
-
-          await expectLater(pending, completes);
-          verify(() => looper.clearAll([0])).called(1);
         },
       );
     });
@@ -5140,7 +5159,7 @@ void main() {
           );
           final before = cubit.state.clearAllPulse;
 
-          await cubit.clearAll();
+          cubit.clearAll();
 
           // The pulse is the cue the tracks view's undo toast listens for.
           expect(cubit.state.clearAllPulse, before + 1);
@@ -5153,7 +5172,7 @@ void main() {
           setEngine(_emptyTracks());
           final before = cubit.state.clearAllPulse;
 
-          await cubit.clearAll();
+          cubit.clearAll();
 
           expect(cubit.state.clearAllPulse, before);
         },
@@ -5181,7 +5200,7 @@ void main() {
             Track(channel: 2, state: TrackState.playing, lengthFrames: 48000),
           ]),
         );
-        await target.clearAll();
+        target.clearAll();
         verify(() => looper.clearAll([2])).called(1);
         setEngine(_tracksWith(const [Track(channel: 2, clearRestore: true)]));
       }
@@ -5266,9 +5285,17 @@ void main() {
     });
 
     group('performance recording (D-PEDAL)', () {
+      Future<void> holdBank() async {
+        transport.press(PedalButton.bank, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.bank, down: false);
+      }
+
       test('togglePerformanceRecord arms the repository when unarmed, then '
           'disarms it on a second call', () async {
         expect(performance.armedDirectory, isNull);
+        wireRecorder();
 
         final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
         cubit.togglePerformanceRecord();
@@ -5291,71 +5318,110 @@ void main() {
         expect(performance.armedDirectory, isNull);
       });
 
-      test(
-        'the pedal arm stamps the provider chains into the snapshot',
-        () async {
-          // The pedal gesture must record the same rig the toolbar path does —
-          // before this was wired both armed with an empty chain set, so a
-          // capture documented no FX at all.
-          final ownedFade = testFadeSettings();
-          final wired = ControlCubit(
-            sessions: SessionControls(),
-            log: silentLog,
-            fxPersistence: FxChainPersistence(looper: looper),
-            looper: looper,
-            mixSettings: testMixSettings(looper),
-            pedal: pedal,
-            settings: settings,
-            performance: performance,
-            currentChains: () => const PerformanceChains(
-              monitors: [
-                PerformanceMonitorState(
-                  input: 1,
-                  enabled: true,
-                  outputMask: 0x2,
-                  volume: 1,
-                  muted: false,
-                  effects: [],
-                ),
-              ],
-              limiterEnabled: true,
-              limiterCeiling: 0.8,
+      test('a Bank hold with a USB drive chosen records on the drive, and a '
+          'second hold stops the take', () async {
+        final mount = '${tempDir.path}/media/1-SEGNO_USB';
+        Directory(mount).createSync(recursive: true);
+        final client = FakeUsbStorageClient(
+          initial: [
+            RemovableVolumeRecord(
+              generation: 1,
+              kname: 'sda1',
+              fingerprint: 'SanDisk_Ultra_4C530001-1A2B-3C4D',
+              label: 'SEGNO USB',
+              fsType: 'exfat',
+              mountPoint: mount,
+              sizeBytes: 32000000000,
+              status: RemovableVolumeRecordStatus.mounted,
+              readOnly: false,
+              writeBytesPerSecond: 16777216,
             ),
-            fadeSettings: ownedFade,
-            ownedValues: OwnedValuePort(
-              looper: looper,
-              clickVolume: FakeClickVolumeControl(),
-              clickMode: FakeClickModeControl(),
-              recordStart: FakeRecordStartControl(),
-              decay: FakeDecayControl(),
-              oneShot: FakeOneShotControl(),
-              recordLength: FakeRecordLengthControl(),
-              recordTiming: FakeRecordTimingControl(),
-              fade: ownedFade,
-            ),
-            tunerSettings: TunerSettings(settings: settings),
-          );
-          addTearDown(wired.close);
+          ],
+        );
+        addTearDown(client.dispose);
+        final storage = StorageRepository(
+          guards: GuardRegistry(),
+          client: client,
+          exportsRoot: () async => tempDir.path,
+          volumeSpace: (_) => null,
+          storageIo: const le.NativeStorageIo(),
+        );
+        addTearDown(storage.dispose);
+        await pumpEventQueue();
+        wireRecorder(
+          storage: storage,
+          destination: const StorageDestination.removable(1),
+        );
 
-          final armed = awaitStatus(
-            performance,
-            PerformanceCaptureStatus.armed,
-          );
-          wired.togglePerformanceRecord();
-          await armed;
+        final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
+        await holdBank();
+        await armed;
+        await pumpEventQueue();
+        expect(
+          performance.armedDirectory,
+          startsWith(
+            '$mount/${PerformanceRecorderCubit.usbPerformancesDirectory}/',
+          ),
+        );
+        expect(transport.lastFrame?.performanceArmed, isTrue);
 
-          final snapshot = jsonDecode(
-            File('${performance.armedDirectory}/arm-snapshot.json')
-                .readAsStringSync(),
-          ) as Map<String, dynamic>;
-          expect(snapshot['limiterOn'], isTrue);
-          expect(snapshot['limiterCeiling'], 0.8);
-          expect(
-            (snapshot['monitors'] as List).single,
-            containsPair('input', 1),
-          );
-        },
-      );
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        final stopped = awaitStatus(performance, PerformanceCaptureStatus.done);
+        await holdBank();
+        await stopped;
+        expect(performance.armedDirectory, isNull);
+        expect(cubit.state.assignedActionFailure, 0);
+      });
+
+      test('a stop the engine refuses adds no notice to the one the stage '
+          'shows, and the take goes on', () async {
+        final recorder = wireRecorder();
+        final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
+        await holdBank();
+        await armed;
+        await pumpEventQueue();
+
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        performanceEngine.perfDisarmResult = le.EngineResult.device;
+        await holdBank();
+        await pumpEventQueue();
+        expect(recorder.state, isA<PerformanceRecorderArmed>());
+        expect(cubit.state.assignedActionFailure, 0);
+        expect(transport.lastFrame?.performanceArmed, isTrue);
+        performanceEngine.perfDisarmResult = le.EngineResult.ok;
+      });
+
+      test('a Bank hold on a nearly full disk is refused with the low-disk '
+          'notice alone', () async {
+        final recorder = wireRecorder(freeBytes: 1);
+        await holdBank();
+        await pumpEventQueue();
+        expect(performance.armedDirectory, isNull);
+        expect(
+          recorder.state,
+          const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1),
+        );
+        expect(cubit.state.assignedActionFailure, 0);
+        expect(transport.lastFrame?.performanceArmed, isFalse);
+      });
+
+      test('a Bank hold the engine refuses says so once', () async {
+        performanceEngine.perfArmResult = le.EngineResult.invalid;
+        final recorder = wireRecorder();
+        final refused = cubit.stream
+            .firstWhere((state) => state.assignedActionFailure > 0)
+            .timeout(const Duration(seconds: 5));
+        await holdBank();
+        await refused;
+        await pumpEventQueue();
+        expect(cubit.state.assignedActionFailure, 1);
+        expect(
+          cubit.state.assignedActionRefusal,
+          const CommandAction(ControlCommand.recordPerformance),
+        );
+        expect(recorder.state, const PerformanceRecorderIdle());
+        expect(transport.lastFrame?.performanceArmed, isFalse);
+      });
 
       test(
         '_onPerformanceStatus reactivity: an external arm() (bypassing '
@@ -5600,6 +5666,7 @@ void main() {
         test(
           'Bank Hold arms then disarms performance without paging',
           () async {
+            wireRecorder();
             final armed = awaitStatus(
               performance,
               PerformanceCaptureStatus.armed,
@@ -5802,6 +5869,17 @@ void main() {
             expect(chainEnabled, isEmpty);
           },
         );
+
+        test('a press that waited through a Bounce still acts', () async {
+          // Only a Record over a source it cleared is refused.
+          var bounces = 0;
+          when(() => looper.bounceRevision).thenAnswer((_) => bounces);
+          await assign();
+          await press(PedalButton.track1);
+          bounces = 1;
+          await release(PedalButton.track1);
+          expect(chainEnabled, isNotEmpty);
+        });
 
         test(
           'selected momentary restores its fired track after cursor moves',
@@ -6665,35 +6743,21 @@ void main() {
             PedalButton.track3,
             PedalButton.mode,
           ]) {
-            final before = transport.lastFrame!;
             transport.press(button, down: true);
             await pumpEventQueue();
             final held = transport.lastFrame!;
             transport.press(button, down: false);
             await pumpEventQueue();
-            bool litWhite(PedalStateFrame frame) =>
-                frame.isLit(button) &&
-                hidesPressFlash(frame.colorFor(button), ledWhite);
             expect(held.isLit(button), isTrue, reason: '$mode $button');
-            expect(
-              held.colorFor(button),
-              // A pedal lit white before the press blinks dark.
-              litWhite(before) ? ledDark : ledWhite,
-              reason: '$mode $button',
-            );
+            expect(held.colorFor(button), ledWhite, reason: '$mode $button');
           }
         }
-        // MODE is always lit, white in Tracks; its press blinks dark, then
-        // shows its white again while held.
+        // MODE is always lit, red in Tracks; its press flashes white.
         cubit.setMode(InteractionMode.record);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
+        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledRed);
         transport.press(PedalButton.mode, down: true);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledDark);
-        await Future<void>.delayed(
-          ControlCubit.pressBlinkTime + const Duration(milliseconds: 40),
-        );
         expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
         transport.press(PedalButton.mode, down: false);
         await pumpEventQueue();

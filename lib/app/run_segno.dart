@@ -52,7 +52,6 @@ import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -162,8 +161,6 @@ Future<void> runSegno(
     log: AppLog.warn,
     storageIo: NativeStorageIo.new,
     bootId: readKernelBootId,
-    // The completion sheet's Show in Finder: the host's file manager.
-    revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;

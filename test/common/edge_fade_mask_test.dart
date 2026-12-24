@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +41,75 @@ void main() {
       final after = tester.state<ScrollableState>(find.byType(Scrollable));
       expect(after, same(list));
       expect(after.position.pixels, scrolled);
+    });
+
+    testWidgets('paints what is behind over the ends instead, looking the '
+        'same without a mask', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(200, 60);
+      addTearDown(tester.view.reset);
+      // Behind: brighter to the bottom, as the Sound page's floor varies.
+      Color behind(Offset place) =>
+          Color.fromARGB(255, 10 + place.dy.round(), 10, 12);
+      const picture = Key('picture');
+      Future<ByteData> pixels({required bool paints}) async {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: RepaintBoundary(
+              key: picture,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF0A0A0C), Color(0xFF460A0C)],
+                  ),
+                ),
+                child: Theme(
+                  data: AppTheme.neon,
+                  child: EdgeFadeMask(
+                    start: 1,
+                    end: 0.5,
+                    axis: Axis.horizontal,
+                    reach: 64,
+                    behind: paints ? behind : null,
+                    child: const Center(
+                      child: SizedBox(
+                        width: 200,
+                        height: 30,
+                        child: ColoredBox(color: Color(0xFFF3F4F7)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester.layers.whereType<ShaderMaskLayer>(),
+          hasLength(paints ? 0 : 1),
+        );
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(picture),
+        );
+        return (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = await image.toByteData();
+          image.dispose();
+          return bytes!;
+        }))!;
+      }
+
+      final masked = await pixels(paints: false);
+      final painted = await pixels(paints: true);
+      var most = 0;
+      for (var i = 0; i < masked.lengthInBytes; i++) {
+        most = math.max(most, (masked.getUint8(i) - painted.getUint8(i)).abs());
+      }
+      expect(most, lessThanOrEqualTo(3));
     });
   });
 }
