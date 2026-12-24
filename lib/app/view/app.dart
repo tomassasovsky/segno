@@ -311,6 +311,17 @@ class _AppState extends State<App> {
     );
   }
 
+  /// Loads the MIDI clock settings after the saved tempo: the engine refuses
+  /// a tempo once another device sets it.
+  Future<void> _loadMidiSync(MidiSyncCubit cubit) async {
+    try {
+      await _runtime.tempo.load();
+    } on Object catch (_) {
+      // The runtime's start reports it.
+    }
+    await cubit.load();
+  }
+
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
@@ -910,6 +921,21 @@ class _AppState extends State<App> {
             create: (context) => MidiSetupCubit(
               repository: context.read<MidiDeviceRepository>(),
             ),
+          ),
+          // The MIDI clock, sent and followed from launch.
+          BlocProvider(
+            lazy: false,
+            create: (context) {
+              final cubit = MidiSyncCubit(
+                settings: context.read<SettingsRepository>(),
+                looper: context.read<LooperRepository>(),
+                devices: context.read<MidiDeviceRepository>(),
+                instruments: widget.instrumentRepository,
+                log: AppLog.sink,
+              );
+              unawaited(_loadMidiSync(cubit));
+              return cubit;
+            },
           ),
           BlocProvider<PowerCubit>.value(value: _runtime.power),
           BlocProvider<ControlCubit>.value(value: _runtime.control),

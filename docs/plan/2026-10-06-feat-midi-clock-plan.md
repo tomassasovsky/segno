@@ -1652,6 +1652,26 @@ Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
   otherwise be listed as an input, and as a clock source.
 - `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.
 
+#### As built, Part 8b (settings, ports, outputs and the cubit)
+
+- `InstrumentRepository` stays the owner of the engine's MIDI input ports.
+  `keepMidiInputs` keeps one for the source, also while it is away, and for the
+  DIN input while Thru is on; `midiPortOf` names it. A capture can be on one
+  port only, so a second owner would take it from the instruments.
+- A new synth epoch no longer attaches the captures again. The engine keeps
+  them through a reconfigure, and a rebind of the source is a lost clock (M9).
+- `MidiDeviceRepository` lists the outputs in its poll and opens those in use.
+  `ClockOutputs` in `looper_repository` gives each open one an engine slot.
+- `MidiSyncCubit` saves first and then applies. A source the engine refuses
+  puts the saved settings back. At launch it asks again until the looper takes
+  the source: an engine start or a Session load may be in the way.
+- The notices are in the cubit's state (`MidiSyncNoticeKind`). Their toasts are
+  drawn with the pages, 9a and 9b, as their text has not been seen yet.
+- An offset is a draft until it is committed, and is not heard before.
+- The source is applied after the saved tempo at launch, as the engine refuses
+  a tempo under it. The tempo panel is locked from when a source is selected,
+  not from its first pulse.
+
 ### Part 9a. Clock & sync page, Internal source: Send sync, offsets, Thru and the tabs (about 450 production lines)
 
 Ships after Parts 6, 7 and 8, without waiting on any receive part or 4a
