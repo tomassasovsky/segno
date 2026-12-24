@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
@@ -12,7 +13,10 @@ import 'package:segno/library/view/library_glyphs.dart';
 import 'package:segno/library/view/library_sheet_route.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/view/edit_panel/edit_choices.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -28,6 +32,7 @@ Future<void> startNewLoop(BuildContext context) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
   final trackNames = context.read<TracksCubit>().state.names;
+  final inputNames = context.read<InputsCubit>().state.names;
   final confirmed = await Navigator.of(context).push(
     LibrarySheetRoute<NewLoopConfirmation>(
       barrierLabel: context.l10n.cancel,
@@ -35,10 +40,12 @@ Future<void> startNewLoop(BuildContext context) async {
         create: (_) => NewLoopCubit(
           catalogue: context.read<FxCatalogueRepository>(),
           looper: context.read<LooperRepository>(),
+          inputNames: inputNames,
         ),
         child: NewLoopSheet(
           currentName: session.state.currentSessionName,
           trackNames: trackNames,
+          inputNames: inputNames,
         ),
       ),
     ),
@@ -52,9 +59,10 @@ Future<void> startNewLoop(BuildContext context) async {
   );
 }
 
-/// The height the New session sheet keeps for its lines under the toggle:
-/// one line, then two lines and two lines more, 14 apart, in 22 at 1.35.
-const double kNewLoopLinesHeight = 30 + 14 + 60 + 14 + 60;
+/// The height the New session sheet keeps under the toggle: one line and two
+/// lines more, 14 apart, in 22 at 1.35, then the two rows of inputs 22 below.
+const double kNewLoopLinesHeight =
+    30 + 14 + 60 + 22 + 2 * EditChoiceGrid.cellHeight + EditChoiceGrid.gap;
 
 /// The New session sheet (LibNewSong): `Start with` Empty tracks or Ed's
 /// setup, whether the effects, tempo and pedal setup stay, and that the
@@ -62,14 +70,22 @@ const double kNewLoopLinesHeight = 30 + 14 + 60 + 14 + 60;
 /// `Start new session` and null on `Cancel`.
 class NewLoopSheet extends StatelessWidget {
   /// Creates the sheet for the current session [currentName], whose tracks
-  /// are named [trackNames].
-  const new({required this.currentName, required this.trackNames, super.key});
+  /// are named [trackNames], on an interface whose inputs are [inputNames].
+  const new({
+    required this.currentName,
+    required this.trackNames,
+    required this.inputNames,
+    super.key,
+  });
 
   /// The current session's name, or null while it has none yet.
   final String? currentName;
 
   /// The track names, by channel, which Ed's setup replaces on tracks 1 to 4.
   final List<String> trackNames;
+
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
 
   @override
   Widget build(BuildContext context) {
@@ -129,8 +145,9 @@ class NewLoopSheet extends StatelessWidget {
             const SizedBox(height: 28),
             // The sheet keeps one size whichever start is chosen: the lines
             // under the toggle have room for their longest case (the kept
-            // line, a two-line Ed's setup status and two lines of names),
-            // and fill it from the top.
+            // line, two lines of names and the two rows of inputs). The lines
+            // fill it from the top, and the rows stay at the bottom. Why Ed's
+            // setup cannot start takes the rows' place.
             SizedBox(
               key: const Key('new_loop_lines'),
               height: kNewLoopLinesHeight,
@@ -138,13 +155,31 @@ class NewLoopSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   NewLoopKeptLine(name: currentName, style: muted),
-                  if (eds && edsStatus != EdsSetupStatus.ready) ...[
-                    const SizedBox(height: 14),
-                    NewLoopEdsLine(status: edsStatus, style: muted),
-                  ],
                   if (eds) ...[
                     const SizedBox(height: 14),
                     NewLoopNamesLine(trackNames: trackNames, style: muted),
+                    if (edsStatus != EdsSetupStatus.ready) ...[
+                      const SizedBox(height: 14),
+                      NewLoopEdsLine(status: edsStatus, style: muted),
+                    ] else if (state.inputs.length > 1) ...[
+                      const Spacer(),
+                      for (final part in EdsInput.values) ...[
+                        if (part != EdsInput.values.first)
+                          const SizedBox(height: EditChoiceGrid.gap),
+                        NewLoopInputRow(
+                          key: Key('new_loop_input_${part.name}'),
+                          part: part,
+                          inputNames: inputNames,
+                        ),
+                      ],
+                    ] else ...[
+                      const SizedBox(height: 14),
+                      NewLoopOneInputLine(
+                        input: state.inputs.firstOrNull,
+                        inputNames: inputNames,
+                        style: muted,
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -472,6 +507,161 @@ class NewLoopEdsLine extends StatelessWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
+    );
+  }
+}
+
+/// One input to pick for Ed's setup (SEG-280): what plugs in there and the
+/// tracks that record it, then a cell per input, the chosen one white.
+class NewLoopInputRow extends StatefulWidget {
+  /// Creates the row that picks the input of [part].
+  const new({required this.part, required this.inputNames, super.key});
+
+  /// What the row picks the input of.
+  final EdsInput part;
+
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
+
+  @override
+  State<NewLoopInputRow> createState() => _NewLoopInputRowState();
+}
+
+class _NewLoopInputRowState extends State<NewLoopInputRow> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // With more inputs than fit, the row opens with the chosen one second,
+    // clear of the soft edge.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final state = context.read<NewLoopCubit>().state;
+      final at = state.inputs.indexOf(_chosen(state.edsInputs!));
+      _scroll.jumpTo(
+        ((at - 1) * (EditChoiceGrid.leastWidth + EditChoiceGrid.gap)).clamp(
+          0,
+          _scroll.position.maxScrollExtent,
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  SoundSource _chosen(EdsInputs inputs) => switch (widget.part) {
+    EdsInput.guitar => inputs.guitar,
+    EdsInput.mic => inputs.mic,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<NewLoopCubit>();
+    final state = context.watch<NewLoopCubit>().state;
+    final label = switch (widget.part) {
+      EdsInput.guitar => l10n.libraryNewLoopEdsGuitar,
+      EdsInput.mic => l10n.libraryNewLoopEdsMic,
+    };
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 180,
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppText(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  FitText(
+                    [
+                      for (final track in edsSetup)
+                        if (track.records.contains(widget.part)) track.name,
+                    ].join(', '),
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 18,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: EditChoiceGrid(
+              controller: _scroll,
+              columns: 2,
+              rows: 1,
+              choices: [
+                for (final source in state.inputs)
+                  EditChoice(
+                    id: source.input,
+                    label: l10n.inputName(widget.inputNames, source.input),
+                    on: source == _chosen(state.edsInputs!),
+                    onTap: () => cubit.chooseInput(widget.part, source),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What Ed's setup records when there is nothing to pick: the interface's one
+/// [input], or with none the inputs the tracks have.
+class NewLoopOneInputLine extends StatelessWidget {
+  /// Creates the line for [input] in [style].
+  const new({
+    required this.input,
+    required this.inputNames,
+    required this.style,
+    super.key,
+  });
+
+  /// The only input, or null with none to record.
+  final SoundSource? input;
+
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
+
+  /// The line's style.
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final input = this.input;
+    return AppText(
+      input == null
+          ? l10n.libraryNewLoopEdsNoInputs
+          : l10n.libraryNewLoopEdsOneInput(
+              l10n.inputName(inputNames, input.input),
+            ),
+      key: const Key('new_loop_one_input'),
+      style: style,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

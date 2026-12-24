@@ -481,6 +481,13 @@ class FakeSessionEngine
     return EngineResult.ok;
   }
 
+  /// Each seeded image is its own content: the key is the PCM's identity.
+  @override
+  List<int> exportImageKeys(int channel) => [
+    for (final pcm in _tracks[channel].lanes.first.layers)
+      identityHashCode(pcm),
+  ];
+
   @override
   TrackHistory exportHistory(int channel) => TrackHistory(
     _tracks[channel].history,

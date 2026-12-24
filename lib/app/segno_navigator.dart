@@ -37,6 +37,47 @@ import 'package:settings_repository/settings_repository.dart';
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
 
+/// What is over the stage on the root navigator: pages, sheets and dialogs,
+/// however they were opened. Notifies when that changes, so a message that
+/// waits for the stage hears it come back.
+class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
+  final List<Route<dynamic>> _stack = [];
+
+  /// Whether the message bar cannot be read or pressed: something without a
+  /// bar of its own is on top. The Library draws one.
+  bool get coversMessageBar =>
+      _stack.length > 1 && _stack.last.settings.name != segnoLibraryRouteName;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // The first route of a navigator: whatever an earlier one held is gone.
+    if (previousRoute == null) _stack.clear();
+    _stack.add(route);
+    notifyListeners();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didRemove(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    notifyListeners();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at < 0 || newRoute == null) return;
+    _stack[at] = newRoute;
+    notifyListeners();
+  }
+}
+
+/// The root navigator's [SegnoRouteStack].
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
+
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
 
