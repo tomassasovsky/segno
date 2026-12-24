@@ -493,8 +493,8 @@ void main() {
       Future<Map<String, List<int>>> filesOf(SessionId id) async {
         final path = await sessions.bundlePathOf(id);
         return {
-          for (final file in Directory(path).listSync().whereType<File>())
-            file.path: file.readAsBytesSync(),
+          for (final entity in Directory(path).listSync(recursive: true))
+            if (entity is File) entity.path: entity.readAsBytesSync(),
         };
       }
 
@@ -891,6 +891,7 @@ void main() {
       test('Back up to USB of a cleared rig: the drive gets the session as '
           'it was kept, and the rig a session of its own', () async {
         final id = await twoTakesSaved();
+        final path = await sessions.bundlePathOf(id);
         final files = await filesOf(id);
         await clearAll();
         Directory('${directory.path}/usb').createSync();
@@ -924,12 +925,14 @@ void main() {
         final copy = Directory('${drive.mount}/Segno/Sessions/$id');
         expect(
           {
-            for (final file in copy.listSync().whereType<File>())
-              file.uri.pathSegments.last: file.readAsBytesSync(),
+            for (final entity in copy.listSync(recursive: true))
+              if (entity is File)
+                entity.path.substring(copy.path.length): entity
+                    .readAsBytesSync(),
           },
           {
             for (final MapEntry(:key, :value) in files.entries)
-              key.split('/').last: value,
+              key.substring(path.length): value,
           },
         );
       });
