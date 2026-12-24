@@ -17,6 +17,8 @@
  * in CMake; the two that don't match the build target compile to near-empty
  * objects (like engine_{linux,apple,windows}.c), and le_midi_select_backend
  * references only the matching one, so the others' factories need not link.
+ * midi_backend_serial.c, the console's DIN sockets, is there on every host and
+ * takes the ids that begin with "din:".
  *
  * Purely internal: NOT part of the FFI surface (segno_engine_api.h) or ffigen.
  */
@@ -83,6 +85,9 @@ void le_midi_input(le_midi* m, uint8_t status, uint8_t data1, uint8_t data2,
  * dropped. Used by the CoreMIDI backend. */
 void le_midi_split(le_midi* m, const uint8_t* data, size_t len, uint64_t t_ns);
 
+/* The data-byte count of a status byte below 0xF8; 0 for SysEx. */
+int le_midi_data_len(uint8_t status);
+
 /* Marks a gap on the bound engine port: the OS dropped messages before the
  * backend could read them (ALSA's -ENOSPC input overrun). Safe from the
  * backend's own thread. */
@@ -118,6 +123,9 @@ const le_midi_backend* le_midi_apple_backend(void);
 const le_midi_backend* le_midi_linux_backend(void);
 const le_midi_backend* le_midi_windows_backend(void);
 
+/* The serial (DIN) port, on every host: midi_backend_serial.c. */
+const le_midi_backend* le_midi_serial_backend(void);
+
 /* ---- MIDI output backend seam --------------------------------------------- *
  *
  * The send-side counterpart of le_midi_backend, kept entirely separate: output
@@ -142,6 +150,9 @@ typedef struct le_midi_out_backend {
    * Returns LE_OK, or LE_ERR_DEVICE when nothing is open / the OS rejects it. */
   int32_t (*send)(le_midi_out* m, const uint8_t* data, int32_t len);
 } le_midi_out_backend;
+
+/* The serial port's output (midi_backend_serial.c). */
+const le_midi_out_backend* le_midi_serial_out_backend(void);
 
 /* Per-handle output backend state slot (the backend's own OS structs). */
 void le_midi_out_set_backend_state(le_midi_out* m, void* state);

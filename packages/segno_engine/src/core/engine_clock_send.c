@@ -8,6 +8,7 @@
  *     course; between those the scheduler reads on along the line it has.
  *   - MIDI input: le_midi_port_relay puts the source's messages into that
  *     port's relay ring and wakes the scheduler.
+ *     le_midi_sink_thru does the same with a serial port's bytes.
  *   - scheduler: le_clock_send_pass, under `lock`.
  *   - control: the output table, under `lock`. The mutex passes its
  *     priority on, so a control thread that holds it cannot be held up by
@@ -270,6 +271,18 @@ static int le_cs_is_source(le_clock_send* s, const le_clock_send_slot* sl,
   return source >= 0 && strcmp(sl->out->device, s->input_device[source]) == 0;
 }
 
+/* Whether the output repeats its own device's input, a serial port's. It
+ * then gets nothing else: the two streams would mix. That does not depend on
+ * the input being there, or the clock would begin whenever it closed. */
+static int le_cs_thru(const le_clock_send_slot* sl) {
+  return sl->thru && sl->out != NULL && le_midi_is_din(sl->out->device);
+}
+
+/* What the output is sent of Segno's own. */
+static le_clock_out_config le_cs_config(const le_clock_send_slot* sl) {
+  return le_cs_thru(sl) ? (le_clock_out_config){0, 0, 0} : sl->config;
+}
+
 /* Passes one of the source's messages on, as it came. */
 static void le_cs_relay(le_clock_send* s, int32_t source,
                         const le_midi_port_event* ev) {
@@ -278,7 +291,7 @@ static void le_cs_relay(le_clock_send* s, int32_t source,
   const uint8_t b[3] = {ev->status, ev->data1, ev->data2};
   for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
     le_clock_send_slot* sl = &s->slots[i];
-    if (sl->out == NULL || !sl->config.clock ||
+    if (sl->out == NULL || !le_cs_config(sl).clock ||
         le_cs_is_source(s, sl, source)) {
       continue;
     }
@@ -292,6 +305,56 @@ static void le_cs_relay(le_clock_send* s, int32_t source,
     }
     le_cs_write(sl, b, ev->status == LE_MIDI_CLOCK_SONG_POSITION ? 3 : 1);
   }
+}
+
+/* Thru ends: the Note Offs of what is still held will not come. Pedal up and
+ * All Notes Off, on every channel that played. */
+static void le_cs_thru_end(le_clock_send_slot* sl) {
+  for (int ch = 0; ch < 16; ++ch) {
+    if (!(sl->thru_notes >> ch & 1)) continue;
+    const uint8_t cc = (uint8_t)(0xB0 | ch);
+    const uint8_t b[6] = {cc, 64, 0, cc, 123, 0};
+    le_cs_write(sl, b, sizeof(b));
+  }
+  sl->thru_notes = 0;
+}
+
+static void le_cs_thru_end_port(le_clock_send* s, int32_t p) {
+  for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+    if (s->slots[i].thru_port == p) le_cs_thru_end(&s->slots[i]);
+  }
+}
+
+static void le_cs_thru_forget(le_midi_port* port) {
+  uint8_t b;
+  while (le_midi_port_thru_pop(port, &b, 1) > 0) {
+  }
+}
+
+/* Repeats what came in on the port; with no output for it, forgets it. */
+static void le_cs_pass_thru(le_clock_send* s, int32_t p, le_midi_port* port) {
+  uint8_t b[256];
+  size_t n;
+  /* Looked at first: with no owner nothing more comes in after this. */
+  const int gone =
+      atomic_load_explicit(&port->a_owner, memory_order_acquire) == NULL;
+  while ((n = le_midi_port_thru_pop(port, b, sizeof(b))) > 0) {
+    for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+      le_clock_send_slot* sl = &s->slots[i];
+      if (le_cs_thru(sl) &&
+          strcmp(sl->out->device, s->input_device[p]) == 0) {
+        le_cs_write(sl, b, (int32_t)n);
+        sl->thru_port = p;
+        for (size_t k = 0; k < n; ++k) {
+          const uint8_t kind = b[k] & 0xF0; /* 0xB0: it may be the pedal */
+          if (kind == 0x90 || kind == 0xB0) {
+            sl->thru_notes |= (uint16_t)(1u << (b[k] & 0x0F));
+          }
+        }
+      }
+    }
+  }
+  if (gone) le_cs_thru_end_port(s, p);
 }
 
 uint64_t le_clock_send_pass(le_engine* e) {
@@ -311,8 +374,9 @@ uint64_t le_clock_send_pass(le_engine* e) {
       sl->relay_started = 0;
       continue;
     }
-    if (!sl->config.clock || !sl->config.play_stop) {
-      if (sl->relay_started && !sl->config.clock) {
+    le_clock_out_config c = le_cs_config(sl);
+    if (!c.clock || !c.play_stop) {
+      if (sl->relay_started && !c.clock) {
         le_cs_byte(sl, LE_MIDI_CLOCK_STOP);
       }
       sl->relay_started = 0;
@@ -320,7 +384,6 @@ uint64_t le_clock_send_pass(le_engine* e) {
       sl->relay_started = 0; /* nothing passes that source's Stop on now */
       le_cs_byte(sl, LE_MIDI_CLOCK_STOP);
     }
-    le_clock_out_config c = sl->config;
     if (source >= 0) c.clock = 0;
     const uint32_t before = sl->place.late;
     uint64_t at = UINT64_MAX;
@@ -346,6 +409,7 @@ uint64_t le_clock_send_pass(le_engine* e) {
         le_cs_relay(s, p, &ev);
       }
     }
+    le_cs_pass_thru(s, p, port);
     if (atomic_load_explicit(&port->a_relay_lost, memory_order_relaxed)) {
       late += atomic_exchange_explicit(&port->a_relay_lost, 0u,
                                        memory_order_relaxed);
@@ -411,22 +475,42 @@ void le_clock_send_destroy(le_engine* e) {
   pthread_mutex_destroy(&e->clock_send.lock);
 }
 
+/* Under the lock: whether anything sends clock, and which inputs an output
+ * repeats, for the other threads. */
+static void le_cs_refresh(le_engine* e) {
+  le_clock_send* s = &e->clock_send;
+  int32_t on = 0;
+  for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+    on |= s->slots[i].out != NULL && le_cs_config(&s->slots[i]).clock;
+  }
+  store_i32(&s->a_on, on);
+  for (int32_t p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
+    _Atomic uint32_t* a = &e->midi_ports[p].a_thru;
+    uint32_t thru = 0;
+    for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+      thru |= le_cs_thru(&s->slots[i]) &&
+              strcmp(s->slots[i].out->device, s->input_device[p]) == 0;
+    }
+    if (thru) {
+      thru = atomic_load_explicit(a, memory_order_relaxed);
+      if (thru == 0u) thru = ++s->thru_begun;
+    }
+    atomic_store_explicit(a, thru, memory_order_relaxed);
+  }
+}
+
 void le_clock_send_input_device(le_engine* e, int32_t port,
                                 const char* device) {
   le_clock_send* s = &e->clock_send;
   pthread_mutex_lock(&s->lock);
   strncpy(s->input_device[port], device, LE_MIDI_DEVICE_CHARS - 1);
   s->input_device[port][LE_MIDI_DEVICE_CHARS - 1] = '\0';
+  /* The port is unbound: what is left in it came from the device before. */
+  le_cs_thru_forget(&e->midi_ports[port]);
+  le_cs_thru_end_port(s, port);
+  atomic_store_explicit(&e->midi_ports[port].a_thru, 0u, memory_order_relaxed);
+  le_cs_refresh(e);
   pthread_mutex_unlock(&s->lock);
-}
-
-/* Under the lock: whether anything sends clock, for the other threads. */
-static void le_cs_refresh(le_clock_send* s) {
-  int32_t on = 0;
-  for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
-    on |= s->slots[i].out != NULL && s->slots[i].config.clock;
-  }
-  store_i32(&s->a_on, on);
 }
 
 static void le_cs_detach_port(le_midi_out_port* p) {
@@ -454,6 +538,7 @@ int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
     for (int32_t i = 0; i < LE_MAX_MIDI_PORTS; ++i) {
       while (le_midi_port_relay_pop(&engine->midi_ports[i], &ev)) {
       }
+      le_cs_thru_forget(&engine->midi_ports[i]);
     }
   }
   if (!s->running && engine->now_fn == NULL) {
@@ -472,7 +557,7 @@ int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
   memset(&sl->place, 0, sizeof(sl->place));
   sl->relay_started = 0;
   sl->out = p;
-  le_cs_refresh(s);
+  le_cs_refresh(engine);
   pthread_mutex_unlock(&s->lock);
   le_cs_wake(engine);
   return LE_OK;
@@ -491,11 +576,12 @@ int32_t le_engine_detach_midi_out(le_engine* engine, int32_t slot) {
     if (sl->place.started || sl->relay_started) {
       le_cs_byte(sl, LE_MIDI_CLOCK_STOP);
     }
+    le_cs_thru_end(sl);
     sl->out->detach = NULL;
     sl->out->engine = NULL;
     sl->out = NULL;
   }
-  le_cs_refresh(s);
+  le_cs_refresh(engine);
   for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
     attached |= s->slots[i].out != NULL;
   }
@@ -521,7 +607,29 @@ int32_t le_engine_set_clock_output(le_engine* engine, int32_t slot,
   le_clock_send* s = &engine->clock_send;
   pthread_mutex_lock(&s->lock);
   s->slots[slot].config = (le_clock_out_config){clock, play_stop, offset_ms};
-  le_cs_refresh(s);
+  le_cs_refresh(engine);
+  pthread_mutex_unlock(&s->lock);
+  le_cs_wake(engine);
+  return LE_OK;
+}
+
+int32_t le_engine_set_midi_thru(le_engine* engine, int32_t slot,
+                                int32_t enabled) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_MIDI_OUTS ||
+      (enabled != 0 && enabled != 1)) {
+    return LE_ERR_INVALID;
+  }
+  le_clock_send* s = &engine->clock_send;
+  pthread_mutex_lock(&s->lock);
+  le_clock_send_slot* sl = &s->slots[slot];
+  if (!enabled && le_cs_thru(sl)) {
+    for (int32_t p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
+      le_cs_thru_forget(&engine->midi_ports[p]);
+    }
+    le_cs_thru_end(sl);
+  }
+  sl->thru = enabled;
+  le_cs_refresh(engine);
   pthread_mutex_unlock(&s->lock);
   le_cs_wake(engine);
   return LE_OK;

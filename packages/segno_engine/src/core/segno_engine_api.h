@@ -3370,6 +3370,19 @@ LE_EXPORT int32_t le_engine_set_clock_output(le_engine* engine, int32_t slot,
                                              int32_t clock, int32_t play_stop,
                                              int32_t offset_ms);
 
+/* Thru: with `enabled` 1, output `slot` repeats every byte that arrives at the
+ * input of the same serial port (le_midi_set_serial_port), as it came, while
+ * that input is attached (le_engine_attach_midi_input). It gets no clock,
+ * Segno's own or a passed-on one, also while the input is not attached: it is
+ * sent the Stop it is owed first. For any
+ * other output it changes nothing. When Thru ends, by this call or because its
+ * input or output is closed or detached, the output is sent pedal up and All
+ * Notes Off on the channels it repeated notes or controls of. Belongs to the slot, as
+ * le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
+ * or LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_set_midi_thru(le_engine* engine, int32_t slot,
+                                          int32_t enabled);
+
 /* Selects the tempo source: `source_port` -1 for Internal, or an input port
  * 0..LE_MAX_MIDI_PORTS-1 whose capture is (or will be) attached.
  * `follow_transport` (0/1) and `loss_policy` (le_clock_loss_policy) are
@@ -5145,7 +5158,8 @@ LE_EXPORT int32_t le_engine_commands_settled(le_engine* engine);
 /* A MIDI input port discovered by le_midi_enumerate.
  *
  * `id` is a per-OS stable token for re-selecting the same device across replug:
- * the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM).
+ * the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM),
+ * or "din:<path>" for the serial port (le_midi_set_serial_port).
  * `name` is the human-readable label. `is_default` marks a system-preferred
  * input where the OS exposes one (always 0 on ALSA/WinMM, which have none). */
 typedef struct le_midi_info {
@@ -5184,6 +5198,15 @@ LE_EXPORT void le_midi_destroy(le_midi* m);
  * transient OS handle, so it is safe to call while a port is open. */
 LE_EXPORT int32_t le_midi_enumerate(le_midi_info* out, int32_t max,
                                     int32_t* count);
+
+/* Names the serial port behind the DIN sockets, e.g. "/dev/ttyAMA0"; "" or
+ * NULL for none, as at first. Once named, and while it exists, both
+ * enumerations list it first, as the input "MIDI In" and the output
+ * "MIDI Out", both with the id "din:<path>". It runs at 31250 baud, and only
+ * one input handle at a time can have it open. A port that is open stays open.
+ * Call it on the thread that opens MIDI ports. Returns LE_OK, or
+ * LE_ERR_INVALID for a path that is too long. */
+LE_EXPORT int32_t le_midi_set_serial_port(const char* path);
 
 /* Opens the input port whose `id` matches an `id` from le_midi_enumerate and
  * begins capture, delivering messages to `cb`. Re-opening switches the device

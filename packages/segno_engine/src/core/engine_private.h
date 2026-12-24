@@ -2853,6 +2853,9 @@ typedef struct le_track_bridge {
 typedef struct le_clock_send_slot {
   le_midi_out_port* out; /* NULL when nothing is attached */
   le_clock_out_config config; /* kept while nothing is attached */
+  int32_t thru;               /* repeats its own device's input; kept too */
+  int32_t thru_port;          /* the input port it last repeated, and... */
+  uint16_t thru_notes;        /* ...the channels of the notes and controls */
   le_clock_out place;
   int32_t relay_started; /* 1 + the source port whose Start or Continue was
                           * passed on, 0 after its Stop */
@@ -2903,6 +2906,7 @@ typedef struct le_clock_send {
   pthread_mutex_t lock;
   le_clock_send_slot slots[LE_MAX_MIDI_OUTS];
   char input_device[LE_MAX_MIDI_PORTS][LE_MIDI_DEVICE_CHARS];
+  uint32_t thru_begun; /* the last number given to a port's a_thru */
 } le_clock_send;
 
 struct le_engine {

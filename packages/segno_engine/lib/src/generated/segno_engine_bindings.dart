@@ -2747,6 +2747,23 @@ external int le_engine_set_master_gain(
   double gain,
 );
 
+/// Thru: with `enabled` 1, output `slot` repeats every byte that arrives at the
+/// input of the same serial port (le_midi_set_serial_port), as it came, while
+/// that input is attached (le_engine_attach_midi_input). It gets no clock,
+/// Segno's own or a passed-on one, also while the input is not attached: it is
+/// sent the Stop it is owed first. For any
+/// other output it changes nothing. When Thru ends, by this call or because its
+/// input or output is closed or detached, the output is sent pedal up and All
+/// Notes Off on the channels it repeated notes or controls of. Belongs to the slot, as
+/// le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
+/// or LE_ERR_INVALID.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_midi_thru(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int enabled,
+);
+
 /// Opaque engine handle.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Pointer<le_mix_settings>)
@@ -4078,6 +4095,16 @@ external int le_midi_out_send(
 /// open, or a backend whose OS owns the thread, as CoreMIDI does).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
 external int le_midi_priority_state(ffi.Pointer<le_midi> m);
+
+/// Names the serial port behind the DIN sockets, e.g. "/dev/ttyAMA0"; "" or
+/// NULL for none, as at first. Once named, and while it exists, both
+/// enumerations list it first, as the input "MIDI In" and the output
+/// "MIDI Out", both with the id "din:<path>". It runs at 31250 baud, and only
+/// one input handle at a time can have it open. A port that is open stays open.
+/// Call it on the thread that opens MIDI ports. Returns LE_OK, or
+/// LE_ERR_INVALID for a path that is too long.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>()
+external int le_midi_set_serial_port(ffi.Pointer<ffi.Char> path);
 
 /// Arms performance-recording capture: allocates the master + per-monitor
 /// rings, freezes the captured input set from whichever inputs are currently
@@ -7936,7 +7963,8 @@ typedef Dartle_midi_event_cbFunction = void Function(
 /// A MIDI input port discovered by le_midi_enumerate.
 ///
 /// `id` is a per-OS stable token for re-selecting the same device across replug:
-/// the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM).
+/// the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM),
+/// or "din:<path>" for the serial port (le_midi_set_serial_port).
 /// `name` is the human-readable label. `is_default` marks a system-preferred
 /// input where the OS exposes one (always 0 on ALSA/WinMM, which have none).
 final class le_midi_info extends ffi.Struct {

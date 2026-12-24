@@ -116,6 +116,8 @@ add_library(segno_engine SHARED
   midi/midi.c
   midi/midi_backend_linux.c
   midi/midi_backend_apple.c
+  # The console's DIN sockets, a serial port (#1228 Part 7).
+  midi/midi_backend_serial.c
   # le_clock_send.c (#1228) says when each MIDI output is due its clock: pure
   # values, and an engine dependency (core/engine_clock_send.c), not an OS
   # MIDI backend.
