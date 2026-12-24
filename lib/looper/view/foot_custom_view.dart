@@ -9,28 +9,20 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/performance/performance.dart';
 
-/// The notice for a refused assigned [action]: the recorder's low-disk words
-/// when that was the cause ([lowDisk]), a plain sentence for an action this
-/// build cannot run (its saved key is never shown), else the catalogue name.
+/// The notice for a refused assigned [action]: a plain sentence for an action
+/// this build cannot run (its saved key is never shown), else the catalogue
+/// name.
 String assignedActionRefusedText(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
   Map<String, String> instruments = const {},
-  bool lowDisk = false,
-}) => lowDisk
-    ? l10n.perfLowDiskBlocked
-    : switch (action) {
-        UnavailableAction() => l10n.assignedActionUnknownRefused,
-        _ => l10n.assignedActionRefused(
-          controlActionLabel(
-            l10n,
-            trackNames,
-            action,
-            instruments: instruments,
-          ),
-        ),
-      };
+}) => switch (action) {
+  UnavailableAction() => l10n.assignedActionUnknownRefused,
+  _ => l10n.assignedActionRefused(
+    controlActionLabel(l10n, trackNames, action, instruments: instruments),
+  ),
+};
 
 /// A caption for a pedal: an action this build cannot run reads as such,
 /// never as its saved key, and a wrapped catalogue label keeps its separator
@@ -152,7 +144,13 @@ class FootCustomView extends StatelessWidget {
                 )
               : footPedalName(l10n, pedal.button),
           hold: hold == null ? null : label(hold),
-          kind: _actsAsInTracks(pedal) ? FootPedalKind.same : FootPedalKind.lit,
+          kind:
+              ControlGesturePair(
+                press: press,
+                hold: hold,
+              ).isUsualFor(pedal.button)
+              ? FootPedalKind.same
+              : FootPedalKind.lit,
         ),
       };
     }
@@ -196,25 +194,6 @@ class FootCustomView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Whether [pedal] does in Custom what it does in Tracks: Rec/Play records
-/// and plays, Stop stops, Undo undoes (a hold redoes).
-bool _actsAsInTracks(FootCustomPedal pedal) {
-  final press = pedal.press;
-  final hold = pedal.hold;
-  return switch (pedal.button) {
-    PedalButton.recPlay =>
-      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
-    PedalButton.stop =>
-      press == const CommandAction(ControlCommand.stop) && hold == null,
-    PedalButton.undo =>
-      press == const CommandAction(ControlCommand.undo) &&
-          (hold == null || hold == const CommandAction(ControlCommand.redo)),
-    PedalButton.bank =>
-      press == const CommandAction(ControlCommand.nextBank) && hold == null,
-    _ => false,
-  };
 }
 
 class _CustomColumn extends StatelessWidget {

@@ -2028,10 +2028,10 @@ static void test_clock_transport_first_take_render(void) {
                         load_i32((_Atomic int32_t*)&ln->a_len), 48000);
     char tracks[300];
     snprintf(tracks, sizeof(tracks),
-             "[{\"channel\":0,\"volume\":1,\"lanes\":[{\"lane\":0,"
-             "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]",
+             "{\"tracks\":[{\"channel\":0,\"volume\":1,\"lanes\":[{\"lane\":0,"
+             "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]}",
              take);
-    fade_finalize_manifest_with(dir,
+    fade_finalize_manifest_both(dir,
       "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}", tracks);
     CHECK(le_perf_render_begin(e, dir) == LE_OK);
     test_wait_for_render(e, 5000);
@@ -2317,10 +2317,10 @@ static void test_clock_transport_render_matches_live(void) {
                       LEN, 48000);
   char tracks[300];
   snprintf(tracks, sizeof(tracks),
-           "[{\"channel\":1,\"volume\":1,\"lanes\":[{\"lane\":0,"
-           "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]",
+           "{\"tracks\":[{\"channel\":1,\"volume\":1,\"lanes\":[{\"lane\":0,"
+           "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]}",
            take);
-  fade_finalize_manifest_with(dir,
+  fade_finalize_manifest_both(dir,
     "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,\"volume\":1,"
     "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}",
     tracks);

@@ -61,5 +61,62 @@ void main() {
         expect(keyOf(below).top - keyOf(first).bottom, OnScreenKeyboard.keyGap);
       });
     }
+
+    for (final showNumberRow in [true, false]) {
+      testWidgets('types every printable ASCII character '
+          '${showNumberRow ? 'with' : 'without'} the number row (SEG-172)', (
+        tester,
+      ) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final typed = <String>{};
+        await tester.pumpApp(
+          Center(
+            child: SizedBox(
+              width: 1392,
+              child: OnScreenKeyboard(
+                layout: OnScreenKeyboardLayout.text,
+                showNumberRow: showNumberRow,
+                onKey: typed.add,
+                onBackspace: () {},
+                onDone: () {},
+                doneLabel: 'Set',
+              ),
+            ),
+          ),
+        );
+
+        Future<void> tapShown(Iterable<String> characters) async {
+          for (final character in characters) {
+            final key = find.text(character);
+            if (key.evaluate().isEmpty) continue;
+            await tester.tap(key.first);
+            await tester.pump();
+          }
+        }
+
+        final letters = [
+          for (var c = 0x61; c <= 0x7A; c++) String.fromCharCode(c),
+        ];
+        await tapShown(letters);
+        await tester.tap(find.byKey(const Key('keyboard_shift')));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.byKey(const Key('keyboard_shift')));
+        await tester.pump();
+        await tapShown(letters.map((letter) => letter.toUpperCase()));
+        await tester.tap(find.byKey(const Key('keyboard_space')));
+        await tester.tap(find.byKey(const Key('keyboard_layer')));
+        await tester.pump();
+        final printable = [
+          for (var c = 0x20; c <= 0x7E; c++) String.fromCharCode(c),
+        ];
+        await tapShown(printable);
+
+        expect(printable.where((c) => !typed.contains(c)), isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

@@ -501,6 +501,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   /* Collect retired per-pass undo layers (and replenish shadow spares) on the
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
+  le_arms_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;

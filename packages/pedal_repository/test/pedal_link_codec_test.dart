@@ -494,7 +494,7 @@ void main() {
     });
 
     test('ambient refuses an unknown sensor or a level without one', () {
-      expect(PedalLinkCodec.decode(PedalLinkCodec.typeAmbient, [3, 0]), isNull);
+      expect(PedalLinkCodec.decode(PedalLinkCodec.typeAmbient, [2, 0]), isNull);
       expect(PedalLinkCodec.decode(PedalLinkCodec.typeAmbient, [0, 1]), isNull);
       expect(PedalLinkCodec.decode(PedalLinkCodec.typeAmbient, [1]), isNull);
       expect(
@@ -503,19 +503,14 @@ void main() {
       );
     });
 
-    test('the level reads back as ADC counts', () {
-      expect(
-        const PedalAmbientLight(
-          sensor: PedalLightSensor.reading,
-          level: 160,
-        ).counts,
-        1024,
-      );
-      expect(
-        const PedalAmbientLight(sensor: PedalLightSensor.reading).counts,
-        1,
-      );
-      expect(PedalAmbientLight.none.counts, 0);
+    test('the level reads back as lux', () {
+      double luxOf(int level) =>
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: level).lux;
+      expect(luxOf(0), 0);
+      expect(luxOf(64), 1);
+      expect(luxOf(160), 64);
+      expect(luxOf(255), closeTo(3922, 1));
+      expect(PedalAmbientLight.none.lux, 0);
     });
 
     test('LED level is one byte and refuses dark', () {
