@@ -5581,6 +5581,48 @@ void main() {
       expect(undoJob(), 'Undo');
     });
 
+    testWidgets("in Custom the readout's Undo drops the track's name once a "
+        'Bounce cleared its sources (SEG-64)', (tester) async {
+      _console(tester);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      final control = tester
+          .element(find.byType(LooperPage))
+          .read<ControlCubit>();
+      control
+        ..emit(
+          control.state.copyWith(
+            pedalSetup: control.state.pedalSetup.withCustom(
+              PedalButton.undo,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.undo),
+              ),
+            ),
+          ),
+        )
+        ..setMode(InteractionMode.custom);
+      await tester.pump(const Duration(milliseconds: 40));
+      String undoJob() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Undo')
+          .job;
+      expect(undoJob(), 'Undo TRACK 1');
+
+      engine.bounceGroups[(0, redo: false)] = const le.BounceGroup(
+        destination: 2,
+        sources: {0, 1},
+        whole: true,
+      );
+      ticks.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(undoJob(), 'Undo');
+    });
+
     testWidgets('the readout knows when the console is dimmed (#1654)', (
       tester,
     ) async {

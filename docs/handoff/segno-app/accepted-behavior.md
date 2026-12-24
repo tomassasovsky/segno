@@ -325,8 +325,9 @@ Sources:
    Custom mode Record / Play, Stop, Undo and Redo act on the selected track,
    and their pedals name it (`Stop GUITAR`), on the main screen and the 7-inch
    readout; selecting another track changes the name (SEG-167). While Undo or
-   Redo would restore or repeat a Clear all, or Undo would restore another
-   track's clear, that pedal says only Undo or Redo. The
+   Redo would restore or repeat a Clear all, or a Bounce that cleared its
+   sources (SEG-64), or Undo would restore another track's clear, that pedal
+   says only Undo or Redo. The
    Clear custom assignments dialog also offers Use default assignments, which
    puts that map in the draft; Restore covers it as it covers a Clear.
 3. Press/Hold are separate actions. Holding a navigation/control pair must not
