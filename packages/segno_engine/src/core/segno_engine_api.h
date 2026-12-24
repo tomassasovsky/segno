@@ -422,8 +422,10 @@ typedef enum le_command_code {
    * Designates track [arg_i] the "crowned" primary track for Sync/Band's
    * multiple-or-division sync (a_primary_track) — the explicit TIMING
    * HANDOFF. Accepted in ANY mode (the crown is a persistent per-session
-   * designation per D18 — it simply has no effect outside Sync/Band);
-   * rejected only for an out-of-range channel. There is no "un-crown"
+   * designation per D18 — it simply has no effect outside Sync/Band). In
+   * Sync/Band a track with a take becomes the shared loop, the playing tracks
+   * stopped first (le_engine_crown_primary); ignored for an out-of-range
+   * channel and while le_engine_timing_track_gate refuses it. There is no "un-crown"
    * command: the engine itself clears the designation when every track is
    * empty, and crowns the first completed take while nothing is crowned
    * (le_primary_reconcile, engine_process.c — the accepted-design rule
@@ -3256,10 +3258,24 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
  * then Sync/Band's non-primary tracks start at the press and round up to 1,
  * 2 or 4 base loops (D16 fallback, SEG-200). */
 
+/* What le_engine_crown_primary would do with [channel] right now: one of
+ * le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
+ * LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
+ * 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+ * one holds a fraction of a bar.
+ * PLAYING is what a "stop and switch" confirmation stands for. OPEN for
+ * today's timing track, for a track with no take, and outside Sync/Band. */
+LE_EXPORT int32_t le_engine_timing_track_gate(le_engine* engine,
+                                              int32_t channel);
+
 /* Crowns [channel] the primary track — the explicit timing handoff (D18).
- * Rejects only an out-of-range channel; accepted in every looper mode (the
- * crown persists regardless of mode) though it only gates timing in
- * Sync/Band. There is no "un-crown" call: the engine crowns the first
+ * Accepted in every looper mode (the crown persists regardless of mode)
+ * though it only gates timing in Sync/Band. There, a track with a take
+ * becomes the shared loop: every playing track is stopped and stays stopped,
+ * the other takes keep their audio and length and are counted as 1/2, 1, 2 or
+ * 4 of it, and the tempo stays. LE_ERR_INVALID, changing nothing, for an
+ * out-of-range channel and while the gate above reads CAPTURING, QUEUED or
+ * SPANS. There is no "un-crown" call: the engine crowns the first
  * completed take on its own and clears the crown when the session empties
  * (LE_CMD_CROWN_PRIMARY's doc). */
 LE_EXPORT int32_t le_engine_crown_primary(le_engine* engine, int32_t channel);
@@ -4633,6 +4649,20 @@ LE_EXPORT int32_t le_fs_sync_volume_errno(const char* path,
  * with *out_errno set to the OS error otherwise, EEXIST when `to` is taken. */
 LE_EXPORT int32_t le_fs_rename_noreplace(const char* from, const char* to,
                                          int32_t* out_errno);
+
+/* Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+ * file under two names, which stays while either is left. A session save
+ * takes over the unchanged recordings of the save before it this way, without
+ * writing them again (SEG-58). `to` must be free and on the same volume; make
+ * it durable with le_fs_sync_dir on its directory.
+ *
+ * Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+ * or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+ * otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+ * has no hard links. */
+LE_EXPORT int32_t le_fs_link(const char* from, const char* to,
+                             int32_t* out_errno);
+
 /* Repairs a float WAV part the engine's writer opened but never sealed (a
  * power cut or a crash), or cuts one back to a trusted length, for the
  * recording recovery (#1198) and anything else that salvages a part: keeps

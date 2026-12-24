@@ -71,6 +71,8 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
+class _MockStorage extends Mock implements StorageRepository;
+
 class _MockBackingCubit extends MockCubit<BackingCubitState>
     implements BackingCubit;
 
@@ -729,6 +731,18 @@ void main() {
       ),
     );
     addTearDown(() => unawaited(tuner.close()));
+    final storage = _MockStorage();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     return tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -741,6 +755,8 @@ void main() {
               value:
                   wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
             ),
+            RepositoryProvider(create: (_) => GuardRegistry()),
+            RepositoryProvider<StorageRepository>.value(value: storage),
             RepositoryProvider<LooperRepository>.value(value: rig.looper),
             RepositoryProvider.value(
               value: const DisplayOutputsRepository(
@@ -1343,6 +1359,41 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_updates_downloading.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, staged from a USB drive', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.staged,
+        stagedDrive: 1,
+        available: UpdateManifest(
+          version: Version.parse('0.1.1'),
+          bundle: 'b',
+          channel: 'experimental',
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_staged_usb.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, while a USB package copies', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.upToDate,
+        usbInstalling: true,
+      ),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_usb_running.png'),
     );
   }, skip: !rendersScreenshots);
 

@@ -847,6 +847,8 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars) =>
       EngineResult.ok;
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+  @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;
   @override
   EngineResult setOneShot({required int channel, required bool oneShot}) =>

@@ -234,9 +234,15 @@ void main() {
         when(() => looper.fxChainHeld(_track5)).thenReturn(true);
         expect(looper.bindingLit(delay), isFalse);
 
-        // A rack and a chain light with their own switches.
+        // The held chain reads off too, though its own switch is on. A rack
+        // lights with its own switch.
+        const chain = FxChainTarget(_track5);
+        expect(looper.bindingLit(chain), isFalse);
+        expect(looper.bindingOn(chain), isFalse);
+        expect(looper.bindingEnabled(chain), isTrue);
         expect(looper.bindingLit(firstRack), isTrue);
-        expect(looper.bindingLit(const FxChainTarget(_track5)), isTrue);
+        when(() => looper.fxChainHeld(_track5)).thenReturn(false);
+        expect(looper.bindingLit(chain), isTrue);
         expect(
           looper.bindingLit(
             const FxSlotTarget(address: _track5, slotId: 'gone'),

@@ -8,6 +8,9 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_sounds_cubit.dart';
+import 'package:segno/library/view/library_audio_sheets.dart';
+import 'package:segno/library/view/library_drive_sheet.dart';
+import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_sounds_card.dart';
 import 'package:segno/library/view/library_widgets.dart';
@@ -138,15 +141,21 @@ class LibraryProgressLine extends StatelessWidget {
   );
 }
 
-/// Asks what to do about [backup]: one of its name on the drive, or a copy
-/// that stopped (or, with no drive at all, `Connect a USB drive`), and hands
-/// the answer to the Library cubit. Dismissing it is Cancel.
+/// Asks what to do about [backup]: which drive, one of its name on it, or a
+/// copy that stopped (or, with no drive at all, `Connect a USB drive`), and
+/// hands the answer to the Library cubit. Dismissing it is Cancel.
 Future<void> showLibraryBackupQuestion(
   BuildContext context,
   LibraryBackup backup,
 ) async {
   final cubit = context.read<LibraryCubit>();
   switch (backup) {
+    case LibraryBackupChoosingDrive():
+      final drive = await askLibraryDrive(context);
+      if (cubit.isClosed) return;
+      drive == null
+          ? cubit.cancelBackup()
+          : await cubit.chooseBackupDrive(drive);
     case LibraryBackupInterrupted(:final problem, :final blockedBy):
       final l10n = context.l10n;
       final again = await showSystemSheet<bool>(
@@ -459,7 +468,7 @@ class LibraryBackupList extends StatelessWidget {
     final l10n = context.l10n;
     final state = context.watch<LibraryCubit>().state;
     final cubit = context.read<LibraryCubit>();
-    final drive = state.volumes.where((v) => v.readable).firstOrNull;
+    final drive = state.backupsVolume;
     final free = state.driveFreeBytes;
     final restoreLine = switch (state.restoreError) {
       null => l10n.libraryRestoreAdds,
@@ -472,6 +481,13 @@ class LibraryBackupList extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (state.readableVolumes.length > 1) ...[
+          LibraryBackupDrives(
+            drives: state.readableVolumes,
+            shown: drive?.generation,
+          ),
+          const SizedBox(height: 14),
+        ],
         Row(
           children: [
             Expanded(
@@ -573,6 +589,37 @@ class LibraryBackupList extends StatelessWidget {
             ],
           ),
       ],
+    );
+  }
+}
+
+/// A chip per drive, for whose backups show when two are in.
+class LibraryBackupDrives extends StatelessWidget {
+  /// Creates the chips of [drives], [shown] being down.
+  const new({required this.drives, required this.shown, super.key});
+
+  /// The readable drives.
+  final List<RemovableVolume> drives;
+
+  /// The one whose backups show ([RemovableVolume.generation]).
+  final int? shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<LibraryCubit>();
+    return SizedBox(
+      height: LibraryChip.height,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: drives.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, i) => LibraryChip(
+          key: Key('library_backups_drive_${drives[i].generation}'),
+          label: libraryDriveName(context.l10n, drives[i].label),
+          selected: drives[i].generation == shown,
+          onTap: () => cubit.showBackupsOn(drives[i].generation),
+        ),
+      ),
     );
   }
 }

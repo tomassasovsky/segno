@@ -10,6 +10,7 @@ import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_manage.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
@@ -182,7 +183,8 @@ class LibraryPreviewBody extends StatelessWidget {
 }
 
 /// `Backed up to USB.` under the saved line once a backup of session [id]
-/// finished, 22 in the muted colour; nothing otherwise.
+/// finished, 22 in the muted colour, with Eject beside it; nothing
+/// otherwise.
 class LibraryBackedUpLine extends StatelessWidget {
   /// Creates the line for session [id].
   const new({required this.id, super.key});
@@ -192,23 +194,36 @@ class LibraryBackedUpLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final done = context.select<LibraryCubit, bool>(
+    final drive = context.select<LibraryCubit, int?>(
       (c) => switch (c.state.backup) {
-        LibraryBackupDone(id: final backedUp) => backedUp == id,
-        _ => false,
+        LibraryBackupDone(id: final backedUp, :final generation)
+            when backedUp == id =>
+          generation,
+        _ => null,
       },
     );
-    if (!done) return const SizedBox.shrink();
-    return Semantics(
-      liveRegion: true,
-      child: AppText(
-        context.l10n.libraryBackedUp,
-        key: const Key('library_backed_up'),
-        style: TextStyle(
-          color: context.stagePalette.muted,
-          fontSize: 22,
-          height: 1.4,
-        ),
+    if (drive == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('library_backed_up'),
+      padding: const EdgeInsets.only(top: 12),
+      // The button's height: the line stays put when Eject goes.
+      constraints: const BoxConstraints(minHeight: 12 + 64),
+      child: Row(
+        children: [
+          Flexible(
+            child: LibraryEjectLine(
+              generation: drive,
+              done: context.l10n.libraryBackedUp,
+              style: TextStyle(
+                color: context.stagePalette.muted,
+                fontSize: 22,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(width: 20),
+          LibraryEjectButton(generation: drive),
+        ],
       ),
     );
   }
@@ -415,7 +430,7 @@ class LibraryTrackCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final names = context.select<TracksCubit, List<String>>(
-      (c) => c.state.names,
+      (c) => c.state.namesIn(preview.trackNames),
     );
     final peaks = context.select<LibraryCubit, Map<int, List<double>>>(
       (c) => c.state.peaks,

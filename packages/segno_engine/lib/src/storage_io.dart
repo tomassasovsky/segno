@@ -127,6 +127,12 @@ abstract interface class StorageIo {
   /// [FileSystemException] carrying the OS error for any other failure.
   RenameOutcome renameWithoutReplacing(String from, String to);
 
+  /// Gives the file at [from] the second name [to] on the same volume (a hard
+  /// link), so it stays whole while either name is left. Returns whether it
+  /// did: false, with nothing changed, when [to] is taken, [from] is missing
+  /// or the filesystem has no hard links. The caller then copies.
+  bool linkFile(String from, String to);
+
   /// What is at [path], following links: a file, a directory, a link that
   /// leads nowhere, or [FileSystemEntityType.notFound].
   FileSystemEntityType typeOf(String path);
@@ -379,6 +385,22 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
         case _:
           throw FileSystemException('could not rename to $to', from);
       }
+    } finally {
+      calloc.free(errorPtr);
+      malloc
+        ..free(toPtr)
+        ..free(fromPtr);
+    }
+  }
+
+  @override
+  bool linkFile(String from, String to) {
+    final fromPtr = from.toNativeUtf8();
+    final toPtr = to.toNativeUtf8();
+    final errorPtr = calloc<Int32>();
+    try {
+      final code = le_fs_link(fromPtr.cast(), toPtr.cast(), errorPtr);
+      return EngineResult.fromCode(code).isOk;
     } finally {
       calloc.free(errorPtr);
       malloc

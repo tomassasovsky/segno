@@ -16,6 +16,7 @@ class SessionPreview {
     required this.tracks,
     required this.fxCount,
     required this.sampleRate,
+    this.trackNames,
     this.backingCount = 0,
     this.hasMixdown = false,
     this.looperMode = LooperMode.multi,
@@ -35,6 +36,11 @@ class SessionPreview {
 
   /// The populated tracks, in channel order.
   final List<SessionPreviewTrack> tracks;
+
+  /// The names the session gives its tracks, by channel; a track with its
+  /// default name is not in it. Null when the session was saved before
+  /// sessions carried names (schema 24).
+  final Map<int, String>? trackNames;
 
   /// Effect entries across every chain stage.
   final int fxCount;

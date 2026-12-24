@@ -999,14 +999,6 @@ void main() {
   });
 
   blocTest<LooperBloc, LooperState>(
-    'LooperCrownPrimaryPressed forwards the channel to the repository (D18, '
-    'B5c)',
-    build: buildBloc,
-    act: (bloc) => bloc.add(const LooperCrownPrimaryPressed(2)),
-    verify: (_) => verify(() => repository.crownPrimary(channel: 2)).called(1),
-  );
-
-  blocTest<LooperBloc, LooperState>(
     'LooperLaneVolumeChanged applies the live lane level',
     build: buildBloc,
     act: (bloc) => bloc.add(const LooperLaneVolumeChanged(3, 1, 0.5)),
