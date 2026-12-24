@@ -909,13 +909,18 @@ class PerformanceRepository {
     return EngineResult.ok;
   }
 
+  /// The takes a sync failed on. The system reports a failed write-back once
+  /// and then drops the data, so a later sync that succeeds says nothing.
+  final _writeFailed = <String>{};
+
   /// Completes once the finished take in [dir] is whole on its drive: its
   /// sidecar reads as finalized, every part it lists is there at its size,
   /// and the volume has written everything back. A restart or a shutdown asks
   /// this before it goes on, as a stop alone does not say so: a finalize that
   /// cannot tell what the take holds leaves it for the next start, and one
   /// whose last sync failed still ends (#1801). Throws
-  /// [PerformanceTakeNotSaved] otherwise.
+  /// [PerformanceTakeNotSaved] otherwise; once a sync of the take failed, every
+  /// time.
   Future<void> confirmTake(String dir) async {
     final manifest = readManifest(dir);
     if (manifest == null || !manifest.finalized) {
@@ -931,12 +936,16 @@ class PerformanceRepository {
         });
     if (!whole) throw PerformanceTakeNotSaved(dir);
     final storageIo = _storageIo;
+    if (_writeFailed.contains(dir)) {
+      throw PerformanceTakeNotSaved(dir, writeFailed: true);
+    }
     try {
       // Off the UI isolate: a slow stick takes seconds.
       await Isolate.run(() => storageIo().syncVolume(dir));
     } on Object catch (error) {
       _warn(dir, 'not confirmed on its drive: $error');
-      throw PerformanceTakeNotSaved(dir);
+      _writeFailed.add(dir);
+      throw PerformanceTakeNotSaved(dir, writeFailed: true);
     }
   }
 
@@ -1988,7 +1997,7 @@ class PerformanceRepository {
     // A failed directory sync does not undo the finalize: the manifest is
     // in place, and if a power cut takes it back the next start finalizes
     // the take again.
-    await _publishManifest(dir, manifest);
+    if (!await _publishManifest(dir, manifest)) _writeFailed.add(dir);
     if (armFile.existsSync()) armFile.deleteSync();
 
     // Kick off the offline render (dry stems, wet stems, master

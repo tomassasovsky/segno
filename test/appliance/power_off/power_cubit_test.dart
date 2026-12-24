@@ -889,7 +889,6 @@ void main() {
         currentSessionName: 'set',
       );
       const ending = PowerSnapshot(
-        takeInFlight: true,
         recordingEnding: true,
         currentSessionName: 'set',
       );
@@ -991,9 +990,14 @@ void main() {
           const PerformanceTakeNotSaved('/usb/take', driveLost: true),
           PowerFailure.recordingDrive,
         ),
+        (
+          'its drive did not write',
+          const PerformanceTakeNotSaved('/usb/take', writeFailed: true),
+          PowerFailure.recordingIncomplete,
+        ),
       ]) {
         test('a recording that $name keeps Segno on, nothing else touched; '
-            'Retry tries it again', () async {
+            'Retry tries again only what can end better', () async {
           var broken = true;
           final cubit = build()
             ..press(recording)
@@ -1014,8 +1018,13 @@ void main() {
           broken = false;
           cubit.retry(recording, save: save);
           await pumpEventQueue();
-          expect(log.where((e) => e == 'finish'), hasLength(2));
-          expect(log.last, 'powerOff');
+          if (failure.canRetry) {
+            expect(log.where((e) => e == 'finish'), hasLength(2));
+            expect(log.last, 'powerOff');
+          } else {
+            expect(log, ['finish']);
+            expect(cubit.state.phase, PowerPhase.saveFailed);
+          }
           await cubit.close();
         });
       }
@@ -1031,7 +1040,7 @@ void main() {
             );
           async.elapse(PowerCubit.recordingLimit);
           expect(cubit.state.phase, PowerPhase.saveFailed);
-          expect(cubit.state.failure, PowerFailure.recording);
+          expect(cubit.state.failure, PowerFailure.recordingSlow);
           expect(log, ['finish']);
           unawaited(cubit.close());
           async.flushMicrotasks();
@@ -1053,6 +1062,12 @@ void main() {
         expect(log, ['finish', 'stop', 'flush', 'save']);
         cubit.retry(ending, save: save);
         expect(cubit.state.phase, PowerPhase.saving);
+        expect(
+          cubit.state.step,
+          PowerStep.saveSettings,
+          reason: 'the recording is saved already',
+        );
+        expect(log.where((e) => e == 'finish'), hasLength(1));
         await pumpEventQueue();
         expect(log, isNot(contains('powerOff')));
         await cubit.close();
@@ -1082,6 +1097,35 @@ void main() {
         await pumpEventQueue();
         expect(log.last, 'powerOff');
         await cubit.close();
+      });
+
+      test('one that starts behind Power options refuses a shutdown without '
+          'saving, touching nothing', () async {
+        final cubit = build()..press(named);
+        now = now.add(PowerCubit.turnedHold);
+        await clocked(() async {
+          cubit.askToDiscard();
+          now = now.add(PowerCubit.turnedHold);
+          cubit.shutDownWithoutSaving(recording);
+        });
+        expect(cubit.state.refusal, PowerRefusal.take);
+        expect(log, isEmpty);
+        await cubit.close();
+      });
+
+      test('a loop take refuses the answer too, while the recording is saved '
+          'or not', () async {
+        for (final snapshot in const [
+          PowerSnapshot(recording: true, takeInFlight: true),
+          PowerSnapshot(recordingEnding: true, takeInFlight: true),
+        ]) {
+          final cubit = build()
+            ..press(recording)
+            ..saveRecording(snapshot, save: save, recording: performance());
+          expect(cubit.state.refusal, PowerRefusal.take);
+          expect(log, isEmpty);
+          await cubit.close();
+        }
       });
 
       test('a loop take, an update and a transfer still refuse', () async {

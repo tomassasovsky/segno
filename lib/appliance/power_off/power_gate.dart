@@ -20,8 +20,8 @@ class PowerSnapshot extends Equatable {
   });
 
   /// A take that must not be discarded: capture, punch-tail, count-in, or
-  /// an in-flight / recovering performance write. Not a performance being
-  /// recorded: [recording].
+  /// a performance being recovered. Not a performance being recorded or
+  /// saved: [recording], [recordingEnding].
   final bool takeInFlight;
 
   /// A performance is being recorded. It does not refuse: power off asks,
@@ -29,8 +29,8 @@ class PowerSnapshot extends Equatable {
   final bool recording;
 
   /// A performance that just stopped is being saved, or its stems written.
-  /// It counts in [takeInFlight]; a commit that has chosen to finish the
-  /// recording waits for it instead.
+  /// It refuses as [takeInFlight] does; a commit that has chosen to finish
+  /// the recording waits for it instead.
   final bool recordingEnding;
 
   /// A write to a storage destination (export, backup, copy) or a USB eject
@@ -99,7 +99,9 @@ enum PowerRefusal {
 /// save). A take comes first, then an update, then a transfer: a USB update
 /// package's copy is both an update and a transfer, and reads as the update.
 PowerRefusal? powerRefusal(PowerSnapshot snapshot) {
-  if (snapshot.takeInFlight) return PowerRefusal.take;
+  if (snapshot.takeInFlight || snapshot.recordingEnding) {
+    return PowerRefusal.take;
+  }
   if (snapshot.updateInFlight) return PowerRefusal.update;
   if (snapshot.transferInFlight) return PowerRefusal.transfer;
   return null;

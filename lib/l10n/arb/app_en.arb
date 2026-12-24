@@ -2047,6 +2047,14 @@
     "@powerRecordingDriveLostBody": {
         "description": "First line of Segno is staying on, when the USB drive the performance was recorded to is gone."
     },
+    "powerRecordingSlowBody": "The recording is still being saved, so nothing was switched off.",
+    "@powerRecordingSlowBody": {
+        "description": "First line of Segno is staying on, when the performance recording takes too long to save."
+    },
+    "powerRecordingIncompleteBody": "The drive could not write the whole recording.",
+    "@powerRecordingIncompleteBody": {
+        "description": "First line of Segno is staying on, when the drive reported that it did not write all of the performance recording."
+    },
     "powerStepFinishRecording": "Saving the recording",
     "@powerStepFinishRecording": {
         "description": "Saving face step while the performance recording is stopped and saved."

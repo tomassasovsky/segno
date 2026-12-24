@@ -254,8 +254,17 @@ void main() {
         );
       }, skip: !rendersScreenshots);
     }
-    for (final driveLost in [false, true]) {
-      final name = 'power_recording_${driveLost ? 'drive_lost' : 'failed'}';
+    for (final (name, error) in const [
+      ('power_recording_failed', PerformanceTakeNotSaved('take')),
+      (
+        'power_recording_drive_lost',
+        PerformanceTakeNotSaved('take', driveLost: true),
+      ),
+      (
+        'power_recording_incomplete',
+        PerformanceTakeNotSaved('take', writeFailed: true),
+      ),
+    ]) {
       testWidgets('$name$suffix', (tester) async {
         final power = cubit()
           ..press(recording)
@@ -263,8 +272,7 @@ void main() {
             recording,
             save: () async {},
             recording: PowerRecording(
-              finish: () async =>
-                  throw PerformanceTakeNotSaved('take', driveLost: driveLost),
+              finish: () async => throw error,
               deliver: (_) async {},
             ),
           );

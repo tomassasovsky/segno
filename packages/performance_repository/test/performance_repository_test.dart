@@ -1561,10 +1561,12 @@ void main() {
         await expectLater(repo.confirmTake(dir), notSaved);
       });
 
-      test('refuses a take whose drive cannot write back', () async {
+      test('refuses a take whose drive did not write back, also once a sync '
+          'succeeds: the system reports it once', () async {
+        final flag = File('${tempDir.path}/failed-once').path;
         final broken = PerformanceRepository(
           bootId: () => '',
-          storageIo: unsyncableStorageIo,
+          storageIo: () => _FailVolumeSyncOnce(flag),
           guards: GuardRegistry(),
           engine: engine,
           exportsRoot: () async => '${tempDir.path}/exports',
@@ -1574,6 +1576,33 @@ void main() {
         await armAndSeedNative(engine, broken);
         final dir = broken.armedDirectory!;
         await broken.disarmAndFinalize();
+        final writeFailed = throwsA(
+          isA<PerformanceTakeNotSaved>().having(
+            (e) => e.writeFailed,
+            'writeFailed',
+            isTrue,
+          ),
+        );
+        await expectLater(broken.confirmTake(dir), writeFailed);
+        await expectLater(broken.confirmTake(dir), writeFailed);
+      });
+
+      test('refuses a take whose finalize could not sync', () async {
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: _syncAlwaysFails,
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await broken.arm();
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        final dir = broken.armedDirectory!;
+        writeNativeSidecar(dir, takeId: null);
+        await broken.disarmAndFinalize();
+        expect(broken.readManifest(dir)!.finalized, isTrue);
         await expectLater(broken.confirmTake(dir), notSaved);
       });
     });
@@ -4547,6 +4576,17 @@ class _FailSecondSync extends FakeStorageIo {
     calls++;
     if (calls == 2) throw FileSystemException('sync failed', path);
     super.syncDirectory(path);
+  }
+}
+
+/// Fails the first volume sync, on any isolate: [flag] is the file that says
+/// it did.
+class _FailVolumeSyncOnce(final String flag) extends FakeStorageIo {
+  @override
+  void syncVolume(String path) {
+    if (File(flag).existsSync()) return;
+    File(flag).createSync();
+    throw FileSystemException('sync failed', path);
   }
 }
 

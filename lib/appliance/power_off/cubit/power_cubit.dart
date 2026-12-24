@@ -75,6 +75,10 @@ class PowerCubit({
   /// kept for Retry.
   PowerRecording? _recording;
 
+  /// Whether [_recording] is finished and whole on its drive: a Retry then
+  /// goes on to the session, which is what failed.
+  bool _recordingSaved = false;
+
   OperationGuard? _guard;
 
   /// When the panel last turned into another with a button that switches off
@@ -88,7 +92,8 @@ class PowerCubit({
   static const Duration storageSettleLimit = Duration(seconds: 30);
 
   /// How long the recording has to be stopped and whole on its drive, so a
-  /// drive that hangs cannot hold the Saving face forever.
+  /// drive that hangs cannot hold the Saving face forever. Segno then stays
+  /// on, and Retry waits for the same save.
   static const Duration recordingLimit = Duration(minutes: 2);
 
   /// How long the save runs before the Saving face shows (owner, #1553). A
@@ -108,7 +113,7 @@ class PowerCubit({
   /// recorded. No-op while any power UI is up.
   void press(PowerSnapshot snapshot) {
     if (state.isUiUp) return;
-    if (_refused(snapshot)) return;
+    if (_refused(snapshot, asks: true)) return;
     if (snapshot.recording) {
       _askRecording(PowerAction.shutDown);
       return;
@@ -119,7 +124,8 @@ class PowerCubit({
   /// The update install ended. The refusal that was waiting for it turns
   /// into Power options, or into whatever else [snapshot] refuses on.
   void updateEnded(PowerSnapshot snapshot) {
-    if (state.refusal != PowerRefusal.update || _refused(snapshot)) return;
+    if (state.refusal != PowerRefusal.update) return;
+    if (_refused(snapshot, asks: true)) return;
     if (snapshot.recording) {
       _askRecording(PowerAction.shutDown);
       return;
@@ -171,7 +177,7 @@ class PowerCubit({
     if (state.phase != PowerPhase.confirmRecording || _justTurned) return;
     _turnedAt = null;
     final action = state.action!;
-    if (_refused(snapshot, ending: true)) return;
+    if (_refused(snapshot, asks: true, finishes: true)) return;
     _recording = recording;
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
@@ -223,7 +229,15 @@ class PowerCubit({
       return;
     }
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
-    if (_refused(snapshot, ending: _recording != null)) return;
+    if (!state.failure.canRetry) return;
+    final finishes = _recording != null;
+    if (_refused(
+      snapshot,
+      asks: finishes && !_recordingSaved,
+      finishes: finishes,
+    )) {
+      return;
+    }
     final action = state.action!;
     if (_save == _nothingToSave) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
@@ -239,7 +253,7 @@ class PowerCubit({
     }
     if (_justTurned) return;
     _turnedAt = null;
-    if (_refused(snapshot)) return;
+    if (_refused(snapshot, asks: true)) return;
     if (snapshot.recording) {
       _askRecording(action);
       return;
@@ -270,15 +284,22 @@ class PowerCubit({
   /// [_nothingToSave], so a Retry keeps the player's answer.
   static Future<void> _discard() async {}
 
-  /// Whether [snapshot] refuses. [ending]: the commit waits for a performance
-  /// that is being saved, so that does not refuse it.
-  bool _refused(PowerSnapshot snapshot, {bool ending = false}) {
+  /// Whether [snapshot] refuses. A performance being recorded does, unless
+  /// the caller [asks] about it or has; one being saved does, unless the
+  /// commit [finishes] it and so waits for it.
+  bool _refused(
+    PowerSnapshot snapshot, {
+    bool asks = false,
+    bool finishes = false,
+  }) {
     // The leases are read now, at the press, not cached: one can be taken
     // between two of the Storage page's reads.
     final refusal = powerRefusal(
       PowerSnapshot(
         takeInFlight:
-            snapshot.takeInFlight && !(ending && snapshot.recordingEnding),
+            snapshot.takeInFlight ||
+            (snapshot.recording && !asks) ||
+            (snapshot.recordingEnding && !finishes),
         transferInFlight:
             snapshot.transferInFlight || _storage.transferBesidesRecording,
         updateInFlight: snapshot.updateInFlight,
@@ -296,6 +317,7 @@ class PowerCubit({
     _save = null;
     _session = null;
     _recording = null;
+    _recordingSaved = false;
   }
 
   /// The commit's save wrote the session as [name], not under the name it
@@ -330,19 +352,25 @@ class PowerCubit({
       slow = true;
       reach(state.step!);
     });
-    if (recording != null) {
+    if (recording != null && !_recordingSaved) {
       reach(PowerStep.finishRecording);
       // Before the transport stops, so the recording ends as it was playing.
       try {
         await recording.finish().timeout(recordingLimit);
+        _recordingSaved = true;
       } on Object catch (error, stack) {
         _log.error('power: recording failed', error: error, stack: stack);
         if (isClosed) return;
         _set(
           PowerPhase.saveFailed,
-          failure: error is PerformanceTakeNotSaved && error.driveLost
-              ? PowerFailure.recordingDrive
-              : PowerFailure.recording,
+          failure: switch (error) {
+            TimeoutException() => PowerFailure.recordingSlow,
+            PerformanceTakeNotSaved(driveLost: true) =>
+              PowerFailure.recordingDrive,
+            PerformanceTakeNotSaved(writeFailed: true) =>
+              PowerFailure.recordingIncomplete,
+            _ => PowerFailure.recording,
+          },
         );
         return;
       }

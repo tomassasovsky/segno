@@ -14,6 +14,10 @@ void main() {
         powerRefusal(const PowerSnapshot(takeInFlight: true)),
         PowerRefusal.take,
       );
+      expect(
+        powerRefusal(const PowerSnapshot(recordingEnding: true)),
+        PowerRefusal.take,
+      );
     });
 
     test('an update in flight refuses', () {
@@ -105,8 +109,8 @@ void main() {
       );
     });
 
-    test('Finalizing / Rendering / recovering are in-flight; a recording '
-        'asks instead (SEG-275)', () {
+    test('recovering is in-flight; Finalizing / Rendering refuse as a take, '
+        'and a recording asks instead (SEG-275)', () {
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
@@ -133,7 +137,7 @@ void main() {
           recorder: const PerformanceRecorderFinalizing(),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
       expect(
@@ -142,7 +146,7 @@ void main() {
           recorder: const PerformanceRecorderRendering(percent: 10),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
     });

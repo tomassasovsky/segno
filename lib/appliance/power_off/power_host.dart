@@ -49,18 +49,16 @@ PowerSnapshot powerSnapshotOf({
       backing == null ||
       backing.prepared.isNotEmpty ||
       backing.loaded != null;
-  final ending =
-      recorder is PerformanceRecorderFinalizing ||
-      recorder is PerformanceRecorderRendering;
   return PowerSnapshot(
     recording: recorder is PerformanceRecorderArmed,
-    recordingEnding: ending,
+    recordingEnding:
+        recorder is PerformanceRecorderFinalizing ||
+        recorder is PerformanceRecorderRendering,
     takeInFlight:
         looper.tracks.any(
           (track) => track.isCapturing || track.pending || track.layerInFlight,
         ) ||
         looper.transport.countingIn ||
-        ending ||
         (recorder is PerformanceRecorderIdle && recorder.recovering),
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,

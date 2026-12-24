@@ -46,6 +46,17 @@ enum PowerFailure {
   /// Finishing the performance being recorded.
   recording,
 
-  /// The same, with the USB drive it was going to gone.
+  /// The performance being recorded is still being saved after
+  /// `PowerCubit.recordingLimit`.
+  recordingSlow,
+
+  /// The USB drive the performance was going to is gone.
   recordingDrive,
+
+  /// The performance's drive reported that it did not write all of it.
+  recordingIncomplete;
+
+  /// Whether the same steps can end better. Not when what is missing of the
+  /// recording cannot come back.
+  bool get canRetry => this != recordingDrive && this != recordingIncomplete;
 }

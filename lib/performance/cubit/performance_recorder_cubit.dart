@@ -165,6 +165,10 @@ class PerformanceRecorderCubit({
   String? _takeDir;
   HeldLease? _takeLease;
 
+  /// The [finishTake] in flight, and the take it is for: a second call shares
+  /// it, so one that takes long is not started twice.
+  ({String dir, Future<void> done})? _finishing;
+
   /// Whether [finishTake] is ending the take: it is then kept however short.
   bool _keepTake = false;
 
@@ -424,15 +428,27 @@ class PerformanceRecorderCubit({
   /// already ending is waited for. Throws when the take could not be stopped
   /// or saved, with every file of it kept; calling it again then tries again.
   /// Its stems may still be rendering: [takeDelivered].
-  Future<void> finishTake() async {
+  Future<void> finishTake() {
     final dir = _takeDir;
     final current = state;
     if (dir == null ||
         (current is PerformanceRecorderCompleted && current.discarded)) {
-      return;
+      return Future.value();
     }
+    if (_finishing case (dir: final running, :final done) when running == dir) {
+      return done;
+    }
+    final done = _finish(dir);
+    _finishing = (dir: dir, done: done);
+    return done.whenComplete(() {
+      if (_finishing?.done == done) _finishing = null;
+    });
+  }
+
+  Future<void> _finish(String dir) async {
+    final lease = _takeLease;
     _keepTake = true;
-    bool driveLost() => _takeLease?.isLost ?? false;
+    bool driveLost() => lease?.isLost ?? false;
     try {
       if (_performance.armedDirectory != null) {
         final result = await _performance.disarmAndFinalize();

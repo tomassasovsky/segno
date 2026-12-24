@@ -35,13 +35,16 @@ class PerformanceCaptureBusy extends PerformanceException {
 /// kept.
 class PerformanceTakeNotSaved extends PerformanceException {
   /// Creates a [PerformanceTakeNotSaved] for the take in [dir].
-  const new(this.dir, {this.driveLost = false});
+  const new(this.dir, {this.driveLost = false, this.writeFailed = false});
 
   /// The take's directory.
   final String dir;
 
   /// Whether the USB drive it was being recorded to went away.
   final bool driveLost;
+
+  /// Whether the drive reported that it did not write all of the take.
+  final bool writeFailed;
 
   @override
   String toString() =>

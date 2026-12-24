@@ -142,6 +142,7 @@ class PowerDialog extends StatelessWidget {
               return _StayingOnSheet(
                 snapshot: snapshot,
                 save: save,
+                canRetry: state.failure.canRetry,
                 child: _SaveFailedLines(
                   session: state.session,
                   failure: state.failure,
@@ -386,11 +387,17 @@ class _PowerOptionsBody extends StatelessWidget {
 /// "Segno is staying on", over what failed: Retry, and Stay on filled (the
 /// SysSaveFailed board).
 class _StayingOnSheet extends StatelessWidget {
-  const new({required this.snapshot, required this.save, required this.child});
+  const new({
+    required this.snapshot,
+    required this.save,
+    required this.child,
+    this.canRetry = true,
+  });
 
   final PowerSnapshot Function() snapshot;
   final Future<void> Function() save;
   final Widget child;
+  final bool canRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -401,11 +408,12 @@ class _StayingOnSheet extends StatelessWidget {
       title: l10n.powerSaveFailedTitle,
       actions: [
         const Spacer(),
-        SystemButton(
-          key: const Key('power_retry'),
-          label: l10n.powerRetry,
-          onPressed: () => cubit.retry(snapshot(), save: save),
-        ),
+        if (canRetry)
+          SystemButton(
+            key: const Key('power_retry'),
+            label: l10n.powerRetry,
+            onPressed: () => cubit.retry(snapshot(), save: save),
+          ),
         SystemButton(
           key: const Key('power_stay_on'),
           label: l10n.powerStayOn,
@@ -498,7 +506,9 @@ class _SaveFailedLines extends StatelessWidget {
     );
     final body = switch (failure) {
       PowerFailure.recording => l10n.powerRecordingFailedBody,
+      PowerFailure.recordingSlow => l10n.powerRecordingSlowBody,
       PowerFailure.recordingDrive => l10n.powerRecordingDriveLostBody,
+      PowerFailure.recordingIncomplete => l10n.powerRecordingIncompleteBody,
       PowerFailure.session when session == null => l10n.powerSettingsFailedBody,
       PowerFailure.session => l10n.powerSaveFailedBody,
     };
