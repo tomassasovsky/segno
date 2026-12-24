@@ -144,10 +144,13 @@ class SessionModeMismatch extends SessionException {
 /// never silently overwrites, so the caller must pick another name.
 class SessionNameCollision extends SessionException {
   /// Creates a [SessionNameCollision] for the colliding [slug].
-  const new({required this.slug});
+  const new({required this.slug, this.folder = false});
 
   /// The sanitized name that already exists.
   final String slug;
+
+  /// Whether a folder was to have the name, rather than a session.
+  final bool folder;
 
   @override
   String toString() => 'a session named "$slug" already exists';

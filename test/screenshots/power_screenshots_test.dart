@@ -52,15 +52,18 @@ void main() {
     );
   }
 
-  PowerCubit cubit() => PowerCubit(
+  PowerCubit cubit({bool resetFails = false}) => PowerCubit(
     log: silentLog,
     stopTransport: () {},
     flush: ({required retry}) {},
     storage: PowerStorage(),
     guards: GuardRegistry(),
     pedalGoodbye: () {},
+    pedalResume: () {},
     powerOff: () async {},
-    reboot: () async {},
+    reboot: () async {
+      if (resetFails) throw StateError('helper');
+    },
     updateInstalling: () async => false,
     markHold: Duration.zero,
   );
@@ -71,6 +74,7 @@ void main() {
     WidgetTester tester,
     PowerCubit power, {
     String? stagedUpdate,
+    UpdateInstall? updateInstall,
     StorageCubit? storage,
   }) async {
     await pumpFace(
@@ -95,7 +99,8 @@ void main() {
         tester.element(find.byKey(const Key('power_ground'))),
         snapshot: _snapshot,
         save: () async {},
-        stagedUpdate: stagedUpdate,
+        stagedUpdate: () => stagedUpdate,
+        updateInstall: () => updateInstall,
       ),
     );
   }
@@ -124,6 +129,23 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  for (final (name, install) in [
+    ('power_update_refusal', (version: '1.1.0', percent: 62)),
+    ('power_update_refusal_no_progress', null),
+  ]) {
+    testWidgets(name, (tester) async {
+      final power = cubit()..press(const PowerSnapshot(updateInFlight: true));
+      addTearDown(power.close);
+      await openSheet(tester, power, updateInstall: install);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Save failed: Segno is staying on', (tester) async {
     final power = cubit()
       ..shutDown(_snapshot(), save: () async => throw StateError('disk full'));
@@ -135,6 +157,20 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/power_save_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Restart failed: Segno is staying on', (tester) async {
+    final power = cubit(resetFails: true)
+      ..restart(_snapshot(), save: () async {});
+    addTearDown(power.close);
+    await openSheet(tester, power);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(power.state.phase, PowerPhase.resetFailed);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_reset_failed.png'),
     );
   }, skip: !rendersScreenshots);
 

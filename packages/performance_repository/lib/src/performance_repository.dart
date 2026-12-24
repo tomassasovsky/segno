@@ -119,9 +119,8 @@ class PerformanceRepository {
       StreamController<PerformanceArmRefusal>.broadcast();
 
   /// Every refused [arm], with why: a take finalizing or recovering, a render
-  /// in progress, or the guard table. The pedal and MIDI controls call [arm]
-  /// with nothing in front of it, so the reason goes here for every caller
-  /// alike, and the recorder cubit listens (#1633).
+  /// in progress, or the guard table. The recorder cubit listens and says why
+  /// (#1633).
   Stream<PerformanceArmRefusal> get armRefusals => _armRefusals.stream;
 
   /// The work in flight that refuses [arm] right now, or null when none
@@ -222,11 +221,7 @@ class PerformanceRepository {
   PerformanceArmSnapshot? _armSnapshot;
 
   /// When the current capture was armed, or `null` when not armed. Backs
-  /// [disarm]'s double-press guard (D-PEDAL/D-GUARD) — centralized here
-  /// rather than in a caller, since arm/disarm now has more than one caller
-  /// (the toolbar's `PerformanceRecorderCubit` and the pedal's `ControlCubit`
-  /// MODE long-press) and both must share one guard rather than risk drift
-  /// between two separately-tuned copies.
+  /// [disarm]'s double-press guard (D-PEDAL/D-GUARD).
   DateTime? _armedAt;
 
   /// Whether an [arm] call is currently in flight (past its entry gate but
@@ -453,8 +448,7 @@ class PerformanceRepository {
   /// recovers, or a render is in flight (#671), and when the guard table
   /// refuses the take at its commit: arming then would yank that
   /// in-progress finalize/render out from under whoever is watching it (the
-  /// render's result dialog), and the pedal and MIDI controls call this
-  /// directly with no cubit-level gate in front of it. Every such refusal is
+  /// render's result dialog). Every such refusal is
   /// published on [armRefusals] with its reason, so the player is told why
   /// whichever control was pressed (#1633).
   ///
@@ -739,7 +733,7 @@ class PerformanceRepository {
   }
 
   /// Disarms performance-recording capture — the **toggle-gesture** path
-  /// (toolbar click, pedal MODE long-press): a disarm within
+  /// (toolbar click, pedal Bank hold): a disarm within
   /// [disarmGuardWindow] of the matching [arm] is ignored, capture stays
   /// armed (D-GUARD; a fat-fingered re-press of the same physical control,
   /// not a deliberate disarm). Programmatic disarms that have nothing to do
@@ -1479,13 +1473,16 @@ class PerformanceRepository {
   /// finalized (a crash the boot salvage has not finished), and any bundle
   /// still carrying [recoveryMarkerName] (salvage output that has not moved
   /// yet). An unreadable sidecar leaves its bundle out; a missing root lists
-  /// nothing.
+  /// nothing, and one that does not read throws [FileSystemException]. A
+  /// recovered folder that does not read leaves only its own takes out.
   Future<List<CaptureSummary>> listCaptures() async {
     final root = await _exportsRoot();
-    final out = <CaptureSummary>[
-      ..._capturesIn(root, recovered: false),
-      ..._capturesIn('$root/$recoveredDirName', recovered: true),
-    ];
+    final out = <CaptureSummary>[..._capturesIn(root, recovered: false)];
+    try {
+      out.addAll(_capturesIn('$root/$recoveredDirName', recovered: true));
+    } on FileSystemException {
+      // The takes in the root still list.
+    }
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     out.sort((a, b) {
       final byTime = (b.startedAt ?? epoch).compareTo(a.startedAt ?? epoch);
@@ -1495,14 +1492,10 @@ class PerformanceRepository {
   }
 
   List<CaptureSummary> _capturesIn(String dir, {required bool recovered}) {
-    final List<FileSystemEntity> entries;
-    try {
-      entries = Directory(dir).listSync();
-    } on FileSystemException {
-      return const [];
-    }
+    final listed = Directory(dir);
+    if (!listed.existsSync()) return const [];
     return [
-      for (final entity in entries)
+      for (final entity in listed.listSync())
         // The take being recorded is never finalized, so it is left out
         // with the crashed ones.
         if (entity is Directory &&

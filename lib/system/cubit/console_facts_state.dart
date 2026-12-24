@@ -25,8 +25,6 @@ class ConsoleFactsState extends Equatable {
     this.storage = const StorageUsage.unknown(),
     this.facts = ConsoleFacts.unknown,
     this.givenName = '',
-    this.busy = false,
-    this.actionFailed = false,
   });
 
   /// Whether this build can read any of it.
@@ -48,23 +46,11 @@ class ConsoleFactsState extends Equatable {
   /// What the About face calls this console.
   String get consoleName => givenName.isEmpty ? facts.name : givenName;
 
-  /// Whether a housekeeping action is running.
-  final bool busy;
-
-  /// Whether the last housekeeping action failed.
-  ///
-  /// Separate from [status], and that separation is the whole point: a write
-  /// that fails says nothing about whether the READ was good. Folding the two
-  /// together made a refused export claim the disk was unreadable and take
-  /// five correct figures off the screen with it.
-  final bool actionFailed;
-
   /// Whether the Storage face can draw figures at all.
   ///
   /// A supported build whose READ threw is not usable: zeroes drawn as facts
   /// would be worse than saying nothing, so the face replaces the whole card
-  /// with one that says it cannot read the disk. A failed housekeeping WRITE
-  /// is not that — see [actionFailed].
+  /// with one that says it cannot read the disk.
   bool get hasStorage => storage.known && status != ConsoleFactsStatus.failed;
 
   /// Whether the read has come back at all, either way.
@@ -82,26 +68,14 @@ class ConsoleFactsState extends Equatable {
     StorageUsage? storage,
     ConsoleFacts? facts,
     String? givenName,
-    bool? busy,
-    bool? actionFailed,
   }) => ConsoleFactsState(
     supported: supported ?? this.supported,
     status: status ?? this.status,
     storage: storage ?? this.storage,
     facts: facts ?? this.facts,
     givenName: givenName ?? this.givenName,
-    busy: busy ?? this.busy,
-    actionFailed: actionFailed ?? this.actionFailed,
   );
 
   @override
-  List<Object?> get props => [
-    supported,
-    status,
-    storage,
-    facts,
-    givenName,
-    busy,
-    actionFailed,
-  ];
+  List<Object?> get props => [supported, status, storage, facts, givenName];
 }

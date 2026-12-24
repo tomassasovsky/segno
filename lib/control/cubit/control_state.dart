@@ -27,13 +27,13 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
     this.trackClearHold = TrackClearHold.none,
     this.assignedActionFailure = 0,
     this.assignedActionRefusal,
-    this.assignedActionLowDisk = false,
     this.footTuner = const FootTunerSelection(),
     this.footSessions = const FootSessionsSelection(),
     this.sessionCatalogue = const FootSessionCatalogue(),
@@ -60,6 +60,7 @@ class ControlState extends Equatable {
     this.globalBindings = PedalBindingSet.empty,
     this.heldMomentary = const <PedalBindingKey>{},
     this.clearAllPulse = 0,
+    this.performanceToggleRequest = 0,
     this.midiMappings = MidiMappingSet.empty,
     this.midiControlEnabled = true,
     this.midiLoaded = false,
@@ -170,6 +171,10 @@ class ControlState extends Equatable {
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
 
+  /// The layers peeled on this visit to Peel, oldest first: what its Undo
+  /// brings back.
+  final List<FootPeeled> footPeeled;
+
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
   final int footPeelFailure;
@@ -195,10 +200,6 @@ class ControlState extends Equatable {
 
   /// The action the latest [assignedActionFailure] refused.
   final ControlAction? assignedActionRefusal;
-
-  /// Whether the latest [assignedActionFailure] was a Record performance
-  /// refused for want of disk room, which says so in the recorder's words.
-  final bool assignedActionLowDisk;
 
   /// The foot Tuner's transient page and mute while the mode is up (#1229).
   /// Reset on every Tuner entry; never stored.
@@ -343,6 +344,11 @@ class ControlState extends Equatable {
   /// Never invalidated — a sequence number, only ever incremented.
   final int clearAllPulse;
 
+  /// The number of the latest request to start or stop a performance take, a
+  /// one-shot cue like [clearAllPulse]: the app passes each to the recorder
+  /// and its answer to [ControlCubit.answerPerformanceToggle] (SEG-147).
+  final int performanceToggleRequest;
+
   /// The remap in force: the console's, the only one. A session carries no
   /// pedal map (SEG-197).
   PedalBindingSet get bindings => globalBindings;
@@ -382,6 +388,7 @@ class ControlState extends Equatable {
     activeBank: next == InteractionMode.custom ? customBank : trackBank,
     excluded: const <int>{},
     parkedResume: const <int>{},
+    footPeeled: const [],
   );
 
   /// This state with [bank] in view, remembered where [mode] keeps its bank.
@@ -423,13 +430,13 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
     TrackClearHold? trackClearHold,
     int? assignedActionFailure,
     ControlAction? assignedActionRefusal,
-    bool? assignedActionLowDisk,
     FootTunerSelection? footTuner,
     FootSessionsSelection? footSessions,
     FootSessionCatalogue? sessionCatalogue,
@@ -456,6 +463,7 @@ class ControlState extends Equatable {
     PedalBindingSet? globalBindings,
     Set<PedalBindingKey>? heldMomentary,
     int? clearAllPulse,
+    int? performanceToggleRequest,
     MidiMappingSet? midiMappings,
     bool? midiControlEnabled,
     bool? midiLoaded,
@@ -486,13 +494,13 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
     trackClearHold: trackClearHold ?? this.trackClearHold,
     assignedActionFailure: assignedActionFailure ?? this.assignedActionFailure,
     assignedActionRefusal: assignedActionRefusal ?? this.assignedActionRefusal,
-    assignedActionLowDisk: assignedActionLowDisk ?? this.assignedActionLowDisk,
     footTuner: footTuner ?? this.footTuner,
     footSessions: footSessions ?? this.footSessions,
     sessionCatalogue: sessionCatalogue ?? this.sessionCatalogue,
@@ -519,6 +527,8 @@ class ControlState extends Equatable {
     globalBindings: globalBindings ?? this.globalBindings,
     heldMomentary: heldMomentary ?? this.heldMomentary,
     clearAllPulse: clearAllPulse ?? this.clearAllPulse,
+    performanceToggleRequest:
+        performanceToggleRequest ?? this.performanceToggleRequest,
     midiMappings: midiMappings ?? this.midiMappings,
     midiControlEnabled: midiControlEnabled ?? this.midiControlEnabled,
     midiLoaded: midiLoaded ?? this.midiLoaded,
@@ -550,13 +560,13 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footPeeled,
     footPeelFailure,
     footPeelRefusal,
     customLit,
     trackClearHold,
     assignedActionFailure,
     assignedActionRefusal,
-    assignedActionLowDisk,
     footTuner,
     footSessions,
     sessionCatalogue,
@@ -583,6 +593,7 @@ class ControlState extends Equatable {
     globalBindings,
     heldMomentary,
     clearAllPulse,
+    performanceToggleRequest,
     midiMappings,
     midiControlEnabled,
     midiLoaded,
