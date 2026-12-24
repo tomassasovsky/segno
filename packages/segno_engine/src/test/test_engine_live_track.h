@@ -1083,7 +1083,7 @@ static int32_t lt_part(const char* name, int32_t ch, float* out, int32_t cap) {
   return (int32_t)n;
 }
 
-/* A capture (events.log 24): the live track and its inputs at the arm, and at
+/* A capture (events.log 28): the live track and its inputs at the arm, and at
  * every change at its exact frame, a selection with no take among them. The
  * master is what came out, and the input's own two files are the same with
  * the setting on and off. */

@@ -93,7 +93,7 @@ abstract final class EventLogReader {
   /// When the player heard [input] through a looper track's effects
   /// (`LE_PLOG_LIVE_TRACK`, SEG-125): the track's channel and the frames, in
   /// order, the last one ending with the capture at [captureFrames]. Empty
-  /// for a log from before version 24, which had no such sound.
+  /// for a log from before version 28, which had no such sound.
   static List<({int channel, int from, int to})> readHeardThrough(
     List<RawLogEntry> entries,
     int input,
