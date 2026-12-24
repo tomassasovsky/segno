@@ -1072,7 +1072,7 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  *     published by recipe (SEG-199);
                                  * 23: LE_PLOG_TRACK_GATE, a track's fades at
                                  *     the arm (SEG-70);
-                                 * 24, 26: taken by other changes;
+                                 * 24: never written; 26: taken by another change;
                                  * 25: LE_PLOG_CLOCK_TRANSPORT, an external
                                  *     clock's Start, Stop or Continue
                                  *     (#1228);
