@@ -938,6 +938,82 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // Another device's MIDI clock (#1228): what the band says of it, a Record
+  // waiting for it, the locked tempo panel and what a loss says.
+  for (final (scene, state, locale) in const [
+    ('waiting', ClockState.waiting, 'en'),
+    ('waiting', ClockState.waiting, 'es'),
+    ('waiting_play', ClockState.synced, 'en'),
+    ('synced', ClockState.synced, 'en'),
+    ('panel', ClockState.synced, 'en'),
+    ('panel', ClockState.synced, 'es'),
+    ('lost', ClockState.lost, 'en'),
+    ('lost_notice', ClockState.lost, 'en'),
+    ('lost_notice', ClockState.lost, 'es'),
+  ]) {
+    testWidgets('a MIDI clock: $scene $locale', (tester) async {
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: state, bpm: 124),
+          ),
+          tracks: [
+            if (scene.startsWith('waiting'))
+              const Track(pending: true, pendingTrigger: ArmTrigger.clock)
+            else
+              const Track(state: TrackState.playing, lengthFrames: 96000),
+            const Track(channel: 1),
+            const Track(channel: 2),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester, locale: Locale(locale));
+      if (scene == 'panel') {
+        await tester.tap(find.byKey(const Key('stage_band_bpm')));
+      }
+      if (scene == 'lost_notice') {
+        notices.show(
+          Notice(
+            id: AppNoticeId.midiClockLost,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.midiClockLostTitle,
+            body: (l10n) => l10n.midiClockLostEnded,
+          ),
+        );
+      }
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+      if (scene == 'lost_notice') {
+        // The clock's readout made way, so what became of the take is said.
+        final l10n = lookupAppLocalizations(Locale(locale));
+        expect(
+          find.textContaining(l10n.midiClockLostEnded, findRichText: true),
+          findsOneWidget,
+        );
+      }
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/tracks_clock_$scene${locale == 'es' ? '_es' : ''}.png',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 12));
+    }, skip: !rendersScreenshots);
+  }
+
   // Foot Peel (the pen lists the mode, "Remove an overdub layer", but has no
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish

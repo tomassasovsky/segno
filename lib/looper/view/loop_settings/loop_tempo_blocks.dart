@@ -30,7 +30,7 @@ double liveTempoBpm(BuildContext context) {
 }
 
 /// A tempo as the page writes it: whole, or with the hundredths it has.
-String _bpmText(double bpm) {
+String tempoFigure(double bpm) {
   final whole = bpm.roundToDouble();
   return (bpm - whole).abs() < 0.005
       ? whole.toStringAsFixed(0)
@@ -103,8 +103,11 @@ class LoopTempoBlock extends StatelessWidget {
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
       help: [
-        tempoLockLine(l10n, clockOwns: lock.clockOwns, follow: lock.follow) ??
-            l10n.setupLoopTempoHelp,
+        if (lock.clockOwns)
+          l10n.setupLoopTempoClockHelp
+        else
+          tempoLockLine(l10n, clockOwns: false, follow: lock.follow) ??
+              l10n.setupLoopTempoHelp,
         // A count-in over empty tracks holds the signature too, with nothing
         // to clear.
         if (lock.signature && lock.hasLoops) l10n.setupLoopSignatureLocked,
@@ -126,7 +129,7 @@ class LoopTempoBlock extends StatelessWidget {
                     enabled: !lock.tempo,
                     label: l10n.loopTempoEdit,
                     value: bpm > 0
-                        ? '${_bpmText(bpm)} ${l10n.loopTempoBpmUnit}'
+                        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
                         : l10n.loopTempoUnset,
                     excludeSemantics: true,
                     child: SetupFocusable(
@@ -198,7 +201,7 @@ class LoopTempoReadout extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          _bpmText(bpm),
+          tempoFigure(bpm),
           key: const Key('loop_tempo_readout'),
           style: TextStyle(
             fontSize: 76,
@@ -401,6 +404,10 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     return _fine ? (bpm * 100).round() / 100 : bpm.roundToDouble();
   }
 
+  void _dropDraft() {
+    if (mounted) setState(() => _draft = null);
+  }
+
   /// Sets [bpm] and drops the drag's draft. The slider tells of a touch's
   /// end while dimmed too, with no draft; the lock is read again for one
   /// that landed since the last frame.
@@ -425,7 +432,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
         ? 0.0
         : ((bpm - _min) / (_max - _min)).clamp(0.0, 1.0);
     String words(double bpm) => bpm > 0
-        ? '${_bpmText(bpm)} ${l10n.loopTempoBpmUnit}'
+        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
         : l10n.loopTempoUnset;
     return SetupBlock(
       title: l10n.setupLoopTempoMoveTitle,
@@ -460,6 +467,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                   ? null
                   : (fraction) => setState(() => _draft = _bpmOf(fraction)),
               onChangeEnd: (_) => _commit(_draft),
+              onChangeCancel: _dropDraft,
               onDoubleTap: () => _commit(_opening),
             ),
           ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
@@ -28,6 +29,25 @@ const ({String id, String name}) dinPort = (id: dinId, name: 'MIDI Out');
 const ({String id, String name}) drumsPort = (
   id: 'drums',
   name: 'Drum machine',
+);
+
+/// The console's DIN input, as the console lists it.
+const le.MidiInputPort dinInput = (
+  id: dinId,
+  name: 'MIDI In',
+  isDefault: false,
+);
+
+/// The drum machine's MIDI input.
+const le.MidiInputPort drumsInput = (
+  id: 'drums',
+  name: 'Drum machine',
+  isDefault: false,
+);
+
+/// The settings that make the drum machine set the tempo.
+const followsDrums = MidiSyncSettings(
+  source: (id: 'drums', name: 'Drum machine'),
 );
 
 /// A store whose writes a test can refuse.
@@ -60,6 +80,11 @@ class MidiSyncHarness {
   /// The page's cubit.
   late MidiSyncCubit cubit;
 
+  /// The simulated engine, for what the clock does and what it refuses.
+  final FakeAudioEngine engine = FakeAudioEngine();
+
+  final _ticks = StreamController<void>.broadcast(sync: true);
+
   late FakeMidiOutputBindings _bindings;
   late MidiDeviceRepository _devices;
 
@@ -73,6 +98,28 @@ class MidiSyncHarness {
     await tester.pumpAndSettle();
   }
 
+  /// Publishes what the other device's clock does.
+  Future<void> clock(
+    WidgetTester tester,
+    le.ClockState state, {
+    double bpm = 0,
+    bool outOfRange = false,
+    bool tempoHeld = false,
+    int losses = 0,
+  }) async {
+    engine.simulatedClock = le.ClockSyncSnapshot(
+      state: state,
+      applied: engine.simulatedClock.applied,
+      receipt: engine.simulatedClock.receipt,
+      bpm: bpm,
+      outOfRange: outOfRange,
+      tempoHeld: tempoHeld,
+      losses: losses,
+    );
+    _ticks.add(null);
+    await tester.pumpAndSettle();
+  }
+
   /// The last notice's kind.
   MidiSyncNoticeKind? get notice => cubit.state.notice?.kind;
 
@@ -81,11 +128,13 @@ class MidiSyncHarness {
   Future<void> pump(
     WidgetTester tester, {
     List<({String id, String name})> outputs = const [dinPort, drumsPort],
+    List<le.MidiInputPort> inputs = const [drumsInput, dinInput],
     MidiSyncSettings saved = const MidiSyncSettings(),
     TransportState transport = const TransportState(
       tempoBpm: 120,
       tempoSource: TempoSource.manual,
     ),
+    List<Track> tracks = const [],
     Widget home = const MidiSyncPage(),
     Locale locale = const Locale('en'),
     bool largeText = false,
@@ -96,15 +145,38 @@ class MidiSyncHarness {
     await settings.saveMidiSync(saved);
     final open = OpenMidiOutputs();
     final looper = LooperRepository(
-      engine: FakeAudioEngine(),
-      ticker: const Stream.empty(),
+      engine: engine,
+      ticker: _ticks.stream,
       midiOutputs: open,
+    );
+    final captures = OpenMidiCaptures();
+    final snapshots = StreamController<le.EngineSnapshot>.broadcast(sync: true);
+    final instruments = InstrumentRepository(
+      engine: engine,
+      snapshots: snapshots.stream,
+      midiCaptures: captures,
+    );
+    looper.startEngine(const EngineConfig());
+    // The first epoch: the MIDI inputs get their ports from here.
+    snapshots.add(
+      const le.EngineSnapshot.initial().copyWith(
+        instruments: const le.InstrumentsSnapshot(
+          patches: [-1, -1, -1, -1, -1, -1, -1, -1],
+          voices: [0, 0, 0, 0, 0, 0, 0, 0],
+          peaks: [0, 0, 0, 0, 0, 0, 0, 0],
+          monitorPeaks: [0, 0, 0, 0, 0, 0, 0, 0],
+          synthEpoch: 1,
+        ),
+      ),
     );
     _bindings = FakeMidiOutputBindings(devices: outputs)
       ..openResult = openResult;
     final devices = _devices = MidiDeviceRepository(
       captures: nativeMidiCaptures(
-        client: () => le.MidiClient(bindings: FakeMidiBindings()),
+        client: () => le.MidiClient(
+          bindings: FakeMidiBindings(devices: inputs),
+          captures: captures,
+        ),
       ),
       outputs: nativeMidiOutputs(
         client: () => le.MidiOutputClient(bindings: _bindings, outputs: open),
@@ -117,18 +189,22 @@ class MidiSyncHarness {
       settings: settings,
       looper: looper,
       devices: devices,
-      instruments: null,
+      instruments: instruments,
       log: silentLog,
     );
     await cubit.load();
+    _ticks.add(null);
     addTearDown(() {
       unawaited(cubit.close());
       unawaited(devices.dispose());
+      unawaited(instruments.dispose());
       unawaited(looper.dispose());
+      unawaited(snapshots.close());
+      unawaited(_ticks.close());
     });
     await destination.pump(
       tester,
-      looperState: LooperState(transport: transport),
+      looperState: LooperState(transport: transport, tracks: tracks),
       largeText: largeText,
       home: BlocProvider<MidiSyncCubit>.value(value: cubit, child: home),
     );
