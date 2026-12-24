@@ -270,7 +270,8 @@ class BoardThroughMenu extends StatelessWidget {
         ),
         Container(
           height: 61,
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+          // Room for one line at its own size, or two at the smallest.
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
           alignment: Alignment.centerLeft,
           child: Semantics(
             liveRegion: true,
@@ -287,6 +288,7 @@ class BoardThroughMenu extends StatelessWidget {
               child: FitText(
                 key: ValueKey(words),
                 words,
+                lines: 2,
                 style: TextStyle(
                   color: refused || status.doesNothing
                       ? palette.warning

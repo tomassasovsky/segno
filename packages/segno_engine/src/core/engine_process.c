@@ -5709,12 +5709,14 @@ static void le_bounce_gates_settle(le_engine* e, le_track* t) {
   e->trk_gate_stale[ch] = 1;
 }
 
-/* Sets [t]'s mutes to `mask`, for the listener and the log. */
+/* Sets [t]'s mutes to `mask`, for the listener and the log. All of them are
+ * ordinary from here, also one Stop made that stays (le_track::stop_muted). */
 static void le_bounce_set_mutes(le_engine* e, le_track* t, uint32_t mask,
                                 uint64_t frame) {
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const int32_t muted = (mask >> l) & 1u;
     t->lanes[l].pending_mute = 0;
+    t->stop_muted &= ~(1u << l);
     if (load_i32(&t->lanes[l].a_muted) == muted) continue;
     le_lane_store_muted(t, l, muted);
     le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_MUTE,

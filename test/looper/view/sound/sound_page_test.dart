@@ -1,9 +1,11 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -321,6 +323,39 @@ void main() {
         }
       });
     }
+
+    testSound('the menu of Monitor through track names every input in full', (
+      tester,
+      sound,
+    ) async {
+      when(sound.repository.allMonitors)
+          .thenReturn({for (var i = 0; i < 4; i++) i: InputMonitor(input: i)});
+      await sound.pump(
+        tester,
+        rig: soundThroughRig(
+          armedTrack: 0,
+          change: (track) => soundTrackWith(track, inputs: const [0, 1, 2, 3]),
+        ),
+        cursor: 0,
+        locale: const Locale('es'),
+      );
+      final names = tester.element(find.byType(SoundPage)).read<InputsCubit>();
+      for (var i = 0; i < 4; i++) {
+        await names.rename(i, 'Vocal microphone ${i + 1}');
+      }
+      await tap(tester, key('board_through'));
+      expect(
+        find.descendant(
+          of: find.byType(BoardThroughMenu),
+          matching: find.textContaining('Vocal microphone 4'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        clippedTexts(tester, within: find.byType(BoardThroughMenu)),
+        isEmpty,
+      );
+    });
 
     testSound('Monitor through track is read out with what it does now', (
       tester,

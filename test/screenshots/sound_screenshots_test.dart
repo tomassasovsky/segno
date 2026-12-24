@@ -368,6 +368,15 @@ throughStates = [
     const {0: InputMonitor(input: 0)},
   ),
   (
+    'never_many',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) =>
+          soundTrackWith(track, inputs: const [0, 1, 2, 3, 4, 5]),
+    ),
+    {for (var i = 0; i < 6; i++) i: InputMonitor(input: i)},
+  ),
+  (
     'needs_always',
     () => soundThroughRig(armedTrack: 0),
     const {0: InputMonitor(input: 0, mode: MonitorMode.auto)},
