@@ -15,15 +15,22 @@ import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
-PowerCubit _cubit({List<String>? log}) => PowerCubit(
+PowerCubit _cubit({List<String>? log, bool resetFails = false}) => PowerCubit(
   log: silentLog,
   stopTransport: () {},
   flush: ({required retry}) {},
   storage: PowerStorage(),
   guards: GuardRegistry(),
   pedalGoodbye: () {},
-  powerOff: () async => log?.add('powerOff'),
-  reboot: () async => log?.add('reboot'),
+  pedalResume: () {},
+  powerOff: () async {
+    log?.add('powerOff');
+    if (resetFails) throw StateError('helper');
+  },
+  reboot: () async {
+    log?.add('reboot');
+    if (resetFails) throw StateError('helper');
+  },
   updateInstalling: () async => false,
   markHold: Duration.zero,
 );
@@ -427,6 +434,35 @@ void main() {
       await tester.pump();
       expect(log, ['save', 'save', 'powerOff']);
     });
+
+    for (final (button, line, reset) in [
+      ('power_restart', 'Segno could not restart.', 'reboot'),
+      ('power_shut_down', 'Segno could not switch off.', 'powerOff'),
+    ]) {
+      testWidgets('a reset that fails: "$line", Retry and Stay on', (
+        tester,
+      ) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log, resetFails: true);
+        addTearDown(cubit.close);
+        await _pump(tester, cubit, save: () async => log.add('save'));
+        await tester.tap(find.byKey(Key(button)));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(find.text(line), findsOneWidget);
+        expect(find.text('Your loops are still here.'), findsNothing);
+        expect(log, ['save', reset]);
+
+        await tester.tap(find.byKey(const Key('power_retry')));
+        await tester.pumpAndSettle();
+        expect(log, ['save', reset, reset]);
+
+        await tester.tap(find.byKey(const Key('power_stay_on')));
+        await tester.pumpAndSettle();
+        expect(cubit.state.phase, PowerPhase.idle);
+      });
+    }
 
     testWidgets('a failed save says when Internal is nearly full, and only '
         'then', (tester) async {
