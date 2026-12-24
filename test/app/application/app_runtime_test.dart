@@ -22,6 +22,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -249,6 +250,14 @@ void main() {
     final armed = performance.captureStatus.firstWhere(
       (s) => s == PerformanceCaptureStatus.armed,
     );
+    final recorder = PerformanceRecorderCubit(
+      performance: performance,
+      currentChains: runtime.currentChains,
+      currentNames: runtime.currentNames,
+    );
+    addTearDown(recorder.close);
+    final toggles = answerPerformanceToggles(runtime.control, recorder);
+    addTearDown(toggles.cancel);
     runtime.control.togglePerformanceRecord();
     await armed;
 

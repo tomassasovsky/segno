@@ -34,7 +34,7 @@ class StorageUsage extends Equatable {
   /// Recorded sessions and their takes.
   final int sessionBytes;
 
-  /// Rendered captures — exports and stems.
+  /// Captures: performance recordings and the backing-track store.
   final int captureBytes;
 
   /// Installed plugin bundles.

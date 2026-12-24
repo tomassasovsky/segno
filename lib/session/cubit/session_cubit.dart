@@ -96,6 +96,7 @@ class SessionCubit({
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
   List<String> _pendingUnavailable = const [];
+  _Outgoing? _pendingOutgoing;
   final _activeOperations = <Future<void>>{};
   Future<void>? _closingFuture;
   bool _closing = false;
@@ -126,6 +127,7 @@ class SessionCubit({
         error: state.error,
         errorMessage: state.errorMessage,
         failedSessionId: state.failedSessionId,
+        takenName: state.takenName,
         conversion: state.conversion,
         refusedBy: state.refusedBy,
       ),
@@ -207,6 +209,53 @@ class SessionCubit({
           SessionOutcome.saved,
           sessions: await _repository.listSessions(),
           droppedAudio: dropped,
+        );
+      }),
+    );
+  }
+
+  /// Saves for something that asks the player nothing about it, a restart, a
+  /// shutdown or a backup (SEG-138): as [save], except that a rig that no
+  /// longer holds all the audio of the open session's bundle is saved under
+  /// the next automatic name instead, and the bundle stays as it was. The
+  /// outcome is then [SessionOutcome.savedAs], with
+  /// [SessionState.savedApart].
+  Future<void> saveKeepingAudio() {
+    if (_closing || isClosed) return Future<void>.value();
+    final id = state.currentSessionId;
+    final name = state.currentSessionName;
+    if (id == null) return _saveNew(null);
+    final revision = _looper.sessionRevision;
+    final generation = _looper.mixGeneration;
+    final device = _looper.state.status.deviceName;
+    final outgoing = _Outgoing();
+    return _run(
+      outgoing: outgoing,
+      () => _captureSettings.runExclusive(() async {
+        if (await _saveOpenKeepingAudio(
+          id,
+          name,
+          revision,
+          generation,
+          device,
+        )) {
+          return _ActionResult(
+            SessionOutcome.saved,
+            sessions: await _repository.listSessions(),
+          );
+        }
+        final written = await _writeNew(
+          null,
+          revision: revision,
+          generation: generation,
+          device: device,
+        );
+        outgoing.apart = (session: name ?? id, changes: written.slug);
+        return _ActionResult(
+          SessionOutcome.savedAs,
+          currentId: written.id,
+          currentName: written.slug,
+          sessions: written.sessions,
         );
       }),
     );
@@ -422,9 +471,14 @@ class SessionCubit({
   /// back, and is otherwise left as it is: an Open that resolves a recovery
   /// notice stays possible, and an untouched rig is not saved.
   ///
-  /// Returns the name the rig was saved under, or null when it was not
+  /// The save never takes audio away from the open session (SEG-138): a rig
+  /// that no longer holds all its bundle does is saved under the next automatic
+  /// name instead, which then becomes current, and the bundle stays as it
+  /// was; [outgoing] then names both.
+  ///
+  /// Returns the name of the session that was kept, or null when nothing was
   /// saved.
-  Future<String?> _preserveOutgoing() async {
+  Future<String?> _preserveOutgoing(_Outgoing outgoing) async {
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
@@ -445,19 +499,51 @@ class SessionCubit({
     final id = state.currentSessionId;
     if (id != null) {
       final name = state.currentSessionName;
-      _savedFingerprint = (await _asSaveFailure(
-        () async => await _saveCurrentRig(
-          await _repository.bundlePathOf(id),
-          name,
-          revision,
-          generation,
-          device,
-        ),
-      )).fingerprint;
       // A bundle saved before names were metadata is named by its id, as
       // the catalog shows it.
-      return name ?? id;
+      final stored = name ?? id;
+      if (await _saveOpenKeepingAudio(id, name, revision, generation, device)) {
+        return stored;
+      }
+      final changes = await _preserveAsNew(revision, generation, device);
+      outgoing.apart = (session: stored, changes: changes);
+      return stored;
     }
+    return await _preserveAsNew(revision, generation, device);
+  }
+
+  /// Saves the live rig to the open session [id], unless that would take
+  /// recorded audio away from it (SEG-138): then its bundle is left alone and
+  /// the result is false. Runs inside `runExclusive`.
+  Future<bool> _saveOpenKeepingAudio(
+    SessionId id,
+    String? name,
+    int revision,
+    int generation,
+    String device,
+  ) async {
+    final saved = await _asSaveFailure(
+      () async => await _writeCurrentRig(
+        await _repository.bundlePathOf(id),
+        name,
+        revision,
+        generation,
+        device,
+        write: _repository.saveKeepingAudio,
+      ),
+    );
+    if (saved.written == null) return false;
+    _savedFingerprint = saved.fingerprint;
+    return true;
+  }
+
+  /// Saves the outgoing rig under the next automatic name, which becomes
+  /// current, and returns that name. Runs inside `runExclusive`.
+  Future<String> _preserveAsNew(
+    int revision,
+    int generation,
+    String device,
+  ) async {
     final saved = await _asSaveFailure(
       () => _writeNew(
         null,
@@ -520,9 +606,9 @@ class SessionCubit({
     }
   }
 
-  /// Records the just-opened rig's fingerprint; when it cannot be taken it
-  /// is unknown, and the next Open preserves (the safe side).
-  Future<void> _recordOpenedFingerprint() async {
+  /// Records the just-opened rig's fingerprint; when it cannot be taken it is
+  /// unknown, and the next Open preserves (the safe side).
+  Future<void> _recordOpened() async {
     try {
       _savedFingerprint = await _liveFingerprint();
     } on Object {
@@ -561,6 +647,33 @@ class SessionCubit({
     int generation,
     String device,
   ) async {
+    final (:fingerprint, :written) = await _writeCurrentRig(
+      directory,
+      name,
+      revision,
+      generation,
+      device,
+      write: _repository.save,
+    );
+    return (fingerprint: fingerprint, hasAudio: written.tracks.isNotEmpty);
+  }
+
+  /// [_saveCurrentRig]'s capture, written through [write].
+  Future<({String fingerprint, T written})> _writeCurrentRig<T>(
+    String directory,
+    String? name,
+    int revision,
+    int generation,
+    String device, {
+    required Future<T> Function(
+      String directory, {
+      required SessionSettings settings,
+      SessionChains chains,
+      String? name,
+      bool Function()? captureStillValid,
+    })
+    write,
+  }) async {
     bool stillOwned() =>
         !isClosed &&
         revision == _looper.sessionRevision &&
@@ -574,14 +687,14 @@ class SessionCubit({
       settings: captured.settings,
       chains: captured.chains,
     );
-    final written = await _repository.save(
+    final written = await write(
       directory,
       chains: captured.chains,
       settings: captured.settings,
       name: name,
       captureStillValid: stillOwned,
     );
-    return (fingerprint: fingerprint, hasAudio: written.tracks.isNotEmpty);
+    return (fingerprint: fingerprint, written: written);
   }
 
   /// Opens the session [id] into the engine through the looper repository
@@ -631,8 +744,12 @@ class SessionCubit({
 
   // A [copy] that is refused is deleted, so its failure is shown on no
   // session. One made from an older schema was converted as it was made.
-  Future<void> _open(SessionId id, {SessionCopy? copy}) =>
-      _run(subject: copy == null ? id : null, () async {
+  Future<void> _open(SessionId id, {SessionCopy? copy}) {
+    final outgoing = _Outgoing();
+    return _run(
+      subject: copy == null ? id : null,
+      outgoing: outgoing,
+      () async {
         try {
           return await _captureSettings.runExclusive(() async {
             // The target is read and validated first (read-only: a refusal
@@ -646,7 +763,7 @@ class SessionCubit({
             );
             _endListen();
             await _endCaptures();
-            await _preserveOutgoing();
+            await _preserveOutgoing(outgoing);
             // The header shows the manifest's name; a bundle saved before names
             // were metadata shows its directory name, as the catalog does.
             final loadedName = bundle.session.name ?? id;
@@ -675,7 +792,7 @@ class SessionCubit({
                 ),
               },
             );
-            await _recordOpenedFingerprint();
+            await _recordOpened();
             return _ActionResult(
               SessionOutcome.loaded,
               currentId: id,
@@ -698,7 +815,10 @@ class SessionCubit({
           _fxPersistence.cancelSessionLoad();
           rethrow;
         }
-      }, reserveSessionLoad: true);
+      },
+      reserveSessionLoad: true,
+    );
+  }
 
   /// Starts a new session (plan D9): saves the outgoing rig first when it has
   /// changed (plan D7), clears every track and its history, keeps the
@@ -729,103 +849,104 @@ class SessionCubit({
     NewLoopTemplate? template,
     bool keepSetup = true,
     bool announceKept = false,
-  }) => _run(() async {
-    SessionId? reserved;
-    var applied = false;
-    try {
-      return await _captureSettings.runExclusive(() async {
-        _endListen();
-        await _endCaptures();
-        final kept = await _preserveOutgoing();
-        // Checked before anything on the live rig changes, on the chains
-        // as they are now: ending a take can have copied an input chain
-        // onto a lane since the sheet checked.
-        // Without the live setup, only the template's own chains remain,
-        // which the sheet's budget check has no live chains to add to.
-        if (template != null &&
-            keepSetup &&
-            !newLoopTemplateFits(_looper, template)) {
-          throw const _SessionRefusal(SessionError.templateDoesNotFit);
-        }
-        // A held momentary belongs to the outgoing rig, not to the chains
-        // the new session keeps.
-        _controls.releaseHeld();
-        final revision = _looper.sessionRevision;
-        final generation = _looper.mixGeneration;
-        final device = _looper.state.status.deviceName;
-        final captured = await _captureSettings.capture(
-          stillOwned: () =>
-              !isClosed &&
-              revision == _looper.sessionRevision &&
-              generation == _looper.mixGeneration &&
-              device == _looper.state.status.deviceName,
-        );
-        final live = _repository.liveSession(
-          settings: captured.settings,
-          chains: captured.chains,
-        );
-        final name = await _repository.nextAutomaticName(automaticNamePrefix);
-        final id = reserved = await _repository.newSessionId();
-        await _applyRig(
-          id: id,
-          name: name,
-          rig: rigForNewLoop(live, template: template, keepSetup: keepSetup),
-          fade: FadeDurations(
-            defaultMs: live.defaultFadeDurationMs,
-            overrides: live.trackFadeDurationOverrides,
-          ),
-        );
-        applied = true;
-        var namesSaved = true;
-        if (template != null) {
-          try {
-            await _renameTracks(template.names);
-          } on Object catch (error) {
-            // The loop is started; only the names are missing.
-            _log.warn('new session track names not saved: $error');
-            namesSaved = false;
+  }) {
+    final outgoing = _Outgoing();
+    return _run(outgoing: outgoing, () async {
+      SessionId? reserved;
+      var applied = false;
+      try {
+        return await _captureSettings.runExclusive(() async {
+          _endListen();
+          await _endCaptures();
+          final saved = await _preserveOutgoing(outgoing);
+          final kept = announceKept ? saved : null;
+          // Checked before anything on the live rig changes, on the chains
+          // as they are now: ending a take can have copied an input chain
+          // onto a lane since the sheet checked.
+          // Without the live setup, only the template's own chains remain,
+          // which the sheet's budget check has no live chains to add to.
+          if (template != null &&
+              keepSetup &&
+              !newLoopTemplateFits(_looper, template)) {
+            throw const _SessionRefusal(SessionError.templateDoesNotFit);
           }
-        }
-        // The outgoing rig's fingerprint no longer describes anything.
-        _savedFingerprint = null;
-        try {
-          _savedFingerprint = (await _saveCurrentRig(
-            await _repository.bundlePathOf(id),
-            name,
-            _looper.sessionRevision,
-            _looper.mixGeneration,
-            _looper.state.status.deviceName,
-          )).fingerprint;
-        } on Object catch (error) {
-          // Not a failed save of the outgoing session, which is safe: the new
-          // session is started and named, and only its empty bundle is
-          // missing. The first Save writes it.
-          throw _SessionRefusal(
-            SessionError.newLoopNotSaved,
-            error,
-            announceKept ? kept : null,
+          // A held momentary belongs to the outgoing rig, not to the chains
+          // the new session keeps.
+          _controls.releaseHeld();
+          final revision = _looper.sessionRevision;
+          final generation = _looper.mixGeneration;
+          final device = _looper.state.status.deviceName;
+          final captured = await _captureSettings.capture(
+            stillOwned: () =>
+                !isClosed &&
+                revision == _looper.sessionRevision &&
+                generation == _looper.mixGeneration &&
+                device == _looper.state.status.deviceName,
           );
+          final live = _repository.liveSession(
+            settings: captured.settings,
+            chains: captured.chains,
+          );
+          final name = await _repository.nextAutomaticName(automaticNamePrefix);
+          final id = reserved = await _repository.newSessionId();
+          await _applyRig(
+            id: id,
+            name: name,
+            rig: rigForNewLoop(live, template: template, keepSetup: keepSetup),
+            fade: FadeDurations(
+              defaultMs: live.defaultFadeDurationMs,
+              overrides: live.trackFadeDurationOverrides,
+            ),
+          );
+          applied = true;
+          _controls.newSessionStarted();
+          var namesSaved = true;
+          if (template != null) {
+            try {
+              await _renameTracks(template.names);
+            } on Object catch (error) {
+              // The loop is started; only the names are missing.
+              _log.warn('new session track names not saved: $error');
+              namesSaved = false;
+            }
+          }
+          // The outgoing rig's fingerprint no longer describes anything.
+          _savedFingerprint = null;
+          try {
+            _savedFingerprint = (await _saveCurrentRig(
+              await _repository.bundlePathOf(id),
+              name,
+              _looper.sessionRevision,
+              _looper.mixGeneration,
+              _looper.state.status.deviceName,
+            )).fingerprint;
+          } on Object catch (error) {
+            // Not a failed save of the outgoing session, which is safe: the new
+            // session is started and named, and only its empty bundle is
+            // missing. The first Save writes it.
+            throw _SessionRefusal(SessionError.newLoopNotSaved, error, kept);
+          }
+          return _ActionResult(
+            SessionOutcome.newLoop,
+            currentId: id,
+            currentName: name,
+            sessions: await _repository.listSessions(),
+            trackNamesNotSaved: !namesSaved,
+            keptSessionName: kept,
+          );
+        });
+      } on _SessionBootException {
+        rethrow;
+      } on Object {
+        if (!applied) {
+          _fxPersistence.cancelSessionLoad();
+          final id = reserved;
+          if (id != null) await _repository.releaseSessionId(id);
         }
-        return _ActionResult(
-          SessionOutcome.newLoop,
-          currentId: id,
-          currentName: name,
-          sessions: await _repository.listSessions(),
-          trackNamesNotSaved: !namesSaved,
-          keptSessionName: announceKept ? kept : null,
-        );
-      });
-    } on _SessionBootException {
-      rethrow;
-    } on Object {
-      if (!applied) {
-        _fxPersistence.cancelSessionLoad();
-        final id = reserved;
-        if (id != null) await _repository.releaseSessionId(id);
+        rethrow;
       }
-      rethrow;
-    }
-  }, reserveSessionLoad: true);
+    }, reserveSessionLoad: true);
+  }
 
   /// Applies [rig] as the session [id] named [name] through the looper
   /// repository, the one apply path Open and New session share, and makes it
@@ -1018,6 +1139,8 @@ class SessionCubit({
           rethrow;
         }
         applied = true;
+        // At once, before anything can be recorded over the opened audio.
+        _repository.noteOpened(id);
         final notice = conversion == null || path == null
             ? converted
             : await _commitConversion(path, conversion);
@@ -1133,6 +1256,7 @@ class SessionCubit({
   /// Takes no `sessionApply` guard: it re-persists settings for a rig that is
   /// already applied and stopped, and never re-applies audio to the engine.
   Future<void> retryLoadedSession() => _run(
+    outgoing: _pendingOutgoing,
     () => _captureSettings.runExclusive(() async {
       final id = _pendingLoadedId;
       final name = _pendingLoadedName;
@@ -1162,7 +1286,7 @@ class SessionCubit({
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
-        await _recordOpenedFingerprint();
+        await _recordOpened();
         return _ActionResult(
           SessionOutcome.loaded,
           currentId: id,
@@ -1242,7 +1366,7 @@ class SessionCubit({
 
   /// Renames the folder [name] to [to]; its sessions move with it and keep
   /// their ids, so the open session stays open. A taken name surfaces as
-  /// [SessionError.nameCollision].
+  /// [SessionError.folderNameCollision].
   Future<void> renameFolder(String name, String to) => _run(() async {
     await _repository.renameFolder(name, to);
     return _ActionResult(
@@ -1252,7 +1376,7 @@ class SessionCubit({
   });
 
   /// Creates the folder [name]. A name a folder or session directory already
-  /// has surfaces as [SessionError.nameCollision].
+  /// has surfaces as [SessionError.folderNameCollision].
   Future<void> createFolder(String name) => _run(() async {
     await _repository.createFolder(name);
     return _ActionResult(
@@ -1296,16 +1420,21 @@ class SessionCubit({
   /// [subject] is the session the action addresses; a failure carries it as
   /// [SessionState.failedSessionId], so the Library can show an Open's
   /// refusal on the session that refused and nowhere else.
+  ///
+  /// [outgoing] is what [action] records about the outgoing rig's save; the
+  /// success and every failure carry it.
   Future<void> _run(
     Future<_ActionResult> Function() action, {
     bool allowBootRecovery = false,
     bool reserveSessionLoad = false,
     SessionId? subject,
+    _Outgoing? outgoing,
   }) {
     if (_closing || isClosed) return Future<void>.value();
     final operation = _performRun(
       action,
       subject: subject,
+      outgoing: outgoing,
       allowBootRecovery: allowBootRecovery,
       reserveSessionLoad: reserveSessionLoad,
     );
@@ -1326,6 +1455,7 @@ class SessionCubit({
   Future<void> _performRun(
     Future<_ActionResult> Function() action, {
     required SessionId? subject,
+    required _Outgoing? outgoing,
     required bool allowBootRecovery,
     required bool reserveSessionLoad,
   }) async {
@@ -1393,6 +1523,7 @@ class SessionCubit({
           conversion: result.conversion,
           trackNamesNotSaved: result.trackNamesNotSaved,
           keptSessionName: result.keptSessionName,
+          savedApart: outgoing?.apart,
           droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
         ),
@@ -1403,17 +1534,20 @@ class SessionCubit({
         state.copyWith(
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
           error: refusal.error,
           errorMessage: '${refusal.cause ?? refusal.error.name}',
           keptSessionName: refusal.keptSessionName,
         ),
       );
     } on _SessionBootException catch (error) {
+      _pendingOutgoing = outgoing;
       if (isClosed) return;
       emit(
         state.copyWith(
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
           failedSessionId: subject,
           error: SessionError.bootPersistence,
           errorMessage: '${error.cause}',
@@ -1431,6 +1565,7 @@ class SessionCubit({
           errorMessage: '$error',
           refusedBy: error.blockers.first.kind,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
         ),
       );
     } on SessionException catch (error) {
@@ -1440,11 +1575,13 @@ class SessionCubit({
         state.copyWith(
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
           failedSessionId: subject,
           audioToRepair: error is SessionAudioDamaged
               ? error.recordings
               : const [],
           error: _classify(error),
+          takenName: error is SessionNameCollision ? error.slug : null,
           errorMessage: '$error',
         ),
       );
@@ -1455,6 +1592,7 @@ class SessionCubit({
         state.copyWith(
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
           failedSessionId: subject,
           error: SessionError.modeMismatch,
           errorMessage: '$error',
@@ -1466,6 +1604,7 @@ class SessionCubit({
         state.copyWith(
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
+          savedApart: outgoing?.apart,
           failedSessionId: subject,
           error: SessionError.unknown,
           errorMessage: '$error',
@@ -1490,6 +1629,7 @@ class SessionCubit({
     SessionSampleRateMismatch() => SessionError.sampleRateMismatch,
     SessionUnsupportedVersion() => SessionError.unsupportedVersion,
     SessionUnconvertible() => SessionError.unconvertible,
+    SessionNameCollision(folder: true) => SessionError.folderNameCollision,
     SessionNameCollision() => SessionError.nameCollision,
     SessionCorruptLayers() => SessionError.corruptLayers,
     SessionModeMismatch() => SessionError.modeMismatch,
@@ -1511,6 +1651,12 @@ class _SessionRefusal implements Exception {
   /// For [SessionError.newLoopNotSaved]: the name the outgoing session was
   /// saved under, when the New session was asked to announce it.
   final String? keptSessionName;
+}
+
+/// What saving the outgoing rig did, filled in while its action runs, so that
+/// a failure after the save carries it as the outcome does.
+class _Outgoing {
+  SavedApart? apart;
 }
 
 class _SessionBootException implements Exception {

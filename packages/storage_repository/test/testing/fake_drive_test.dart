@@ -124,6 +124,25 @@ void main() {
     expect(drive.reads, isEmpty);
   });
 
+  test('an acquired lease is held until it is released, or refused', () {
+    final target = StorageDestination.removable(drive.generation);
+    final lease = drive.acquire(target, WritePurpose.restore);
+    expect(
+      lease.lease,
+      WriteLease(target: target, purpose: WritePurpose.restore),
+    );
+    expect(drive.held, [WritePurpose.restore]);
+    lease.release();
+    expect(drive.held, isEmpty);
+
+    drive.leaseRefusal = const StorageFailure.io('refused');
+    expect(
+      () => drive.acquire(target, WritePurpose.restore),
+      throwsA(drive.leaseRefusal),
+    );
+    expect(drive.held, isEmpty);
+  });
+
   test('what it does not fake throws', () {
     expect(() => drive.dispose(), throwsUnimplementedError);
   });
