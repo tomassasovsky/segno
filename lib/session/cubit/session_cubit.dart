@@ -838,8 +838,10 @@ class SessionCubit({
   /// effects budget on the live chains once the take has ended
   /// ([newLoopTemplateFits]); when it does not fit, nothing is applied and
   /// the failure is [SessionError.templateDoesNotFit], with the outgoing
-  /// session already saved. Its names are written after the apply and before
-  /// the first save; a failed write keeps the loop and sets
+  /// session already saved. The inputs it records are checked at the same
+  /// point ([newLoopTemplateInputsExist]), and one that has gone fails with
+  /// [SessionError.templateInputsChanged]. Its names are written after the
+  /// apply and before the first save; a failed write keeps the loop and sets
   /// [SessionState.trackNamesNotSaved] on the outcome.
   ///
   /// With [announceKept] the outcome carries the name the outgoing rig was
@@ -869,6 +871,10 @@ class SessionCubit({
               keepSetup &&
               !newLoopTemplateFits(_looper, template)) {
             throw const _SessionRefusal(SessionError.templateDoesNotFit);
+          }
+          if (template != null &&
+              !newLoopTemplateInputsExist(_looper, template)) {
+            throw const _SessionRefusal(SessionError.templateInputsChanged);
           }
           // A held momentary belongs to the outgoing rig, not to the chains
           // the new session keeps.

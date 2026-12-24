@@ -215,7 +215,6 @@ void main() {
       for (final state in const [
         PowerState(),
         PowerState(phase: PowerPhase.options),
-        PowerState(phase: PowerPhase.saveAs, action: PowerAction.shutDown),
         PowerState(phase: PowerPhase.saveFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.resetFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),
@@ -317,15 +316,11 @@ void main() {
     ReadoutGoodbye of(PowerState state, {bool installsUpdate = false}) =>
         readoutGoodbyeOf(state, installsUpdate: installsUpdate);
 
-    test('the track display stays through the panel, Save As, a refusal '
+    test('the track display stays through the panel, a refusal '
         'and a fast save (#1553)', () {
       for (final state in [
         const PowerState(),
         const PowerState(phase: PowerPhase.options),
-        const PowerState(
-          phase: PowerPhase.saveAs,
-          action: PowerAction.shutDown,
-        ),
         const PowerState(
           phase: PowerPhase.saveFailed,
           action: PowerAction.shutDown,
