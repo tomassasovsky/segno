@@ -1621,6 +1621,37 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
+#### As built, Part 8a (engine seam and looper repository)
+
+Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
+8b the saved settings, the shared MIDI ports, the outputs and `MidiSyncCubit`.
+
+- **A session opens on Segno's own clock.** Skipping `restoreTempo`, as D11
+  says, would have the engine take the clock's tempo as the one the takes were
+  recorded at, so they would never be retimed. `applySession` selects Internal
+  for the time it takes, restores the session as always, and selects the
+  external source again when it ends, also when it fails. The follower then
+  finds the clock again and D4 retimes the takes.
+- **The notice is given only while Synced.** Waiting or Lost, the session's
+  tempo does apply until the clock comes.
+- **The saved tempo is not rounded.** The loops' length belongs to the exact
+  tempo they were retimed to. Rounded, a retimed session is refused when it
+  is opened ("session retime was refused").
+- A restart sends the same source again, which changes nothing: the engine
+  keeps it through a stop. A tempo set while stopped goes in on Segno's own
+  clock first, as the engine refuses one under an external source.
+- A request whose answer is lost (a stop or a Session load comes first) or
+  that a start could not send is asked for again by the poll.
+- `le_midi_out_connected` tells an output that was unplugged and plugged in
+  again, which lists the same id but reaches nothing.
+- The tempo the clock set is the one a reopen or a start restores. An older
+  one would relabel the kept loops, and the clock would then retime them.
+- A source asked for while the audio device is away is kept for its return,
+  and a later choice replaces it.
+- The ALSA lists leave out this process's own clients. An open output would
+  otherwise be listed as an input, and as a clock source.
+- `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.
+
 ### Part 9a. Clock & sync page, Internal source: Send sync, offsets, Thru and the tabs (about 450 production lines)
 
 Ships after Parts 6, 7 and 8, without waiting on any receive part or 4a
