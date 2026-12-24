@@ -96,17 +96,6 @@ void main() {
       );
     });
 
-    test(
-      'delete asks the source for captures older than the given days',
-      () async {
-        final client = _FixedClient();
-        final removed = await ConsoleFactsRepository(client: client)
-            .deleteCapturesOlderThan(30);
-        expect(removed, 4);
-        expect(client.removedDays, 30);
-      },
-    );
-
     test('retired Bluetooth pairings come from the source', () async {
       final client = _FixedClient(pairings: 3);
       expect(
@@ -123,7 +112,6 @@ class _FixedClient implements ConsoleFactsClient {
   final StorageReading? disk;
   final ConsoleFactsReading? identity;
   final int pairings;
-  int? removedDays;
 
   @override
   bool get isSupported => true;
@@ -133,12 +121,6 @@ class _FixedClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => identity ?? unknownFacts;
-
-  @override
-  Future<int> removeCaptures(int days) async {
-    removedDays = days;
-    return 4;
-  }
 
   @override
   Future<int> retiredBluetoothPairings() async => pairings;

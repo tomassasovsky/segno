@@ -50,6 +50,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
@@ -66,7 +67,6 @@ import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
-import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -147,7 +147,6 @@ void main() {
   late PerformanceRepository performance;
   late FakeAudioEngine performanceEngine;
   // The free room an assigned Record performance sees; null is unknown.
-  int? freeBytes;
   late PerformanceRecorderCubit performanceRecorder;
   late BackingCubit backing;
   late BackingMixCubit backingMix;
@@ -276,7 +275,6 @@ void main() {
     );
     addTearDown(pedalRepo.dispose);
     performanceEngine = FakeAudioEngine();
-    freeBytes = null;
     performance = PerformanceRepository(
       bootId: () => '',
       storageIo: NativeStorageIo.new,
@@ -298,7 +296,6 @@ void main() {
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
-      freeSpaceBytes: (_) async => freeBytes,
       ownedValues: OwnedValuePort(
         looper: repository,
         clickVolume: FakeClickVolumeControl(),
@@ -325,7 +322,8 @@ void main() {
     backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
-    when(performanceRecorder.toggleArm).thenAnswer((_) async {});
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: true, announced: false));
   });
 
   /// Sets the live levels the meters read: the starting levels for a pump,
@@ -2407,6 +2405,20 @@ void main() {
         expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
       });
     }
+
+    testWidgets('a tap leaves a mode entered from Mute for Mute', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.peel);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_foot_mode')));
+      await tester.pumpAndSettle();
+      expect(control.state.mode, InteractionMode.mute);
+    });
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
@@ -2572,57 +2584,50 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  for (final lowDisk in [false, true]) {
-    testWidgets('an assigned Record performance the rig refuses says why '
-        '(lowDisk: $lowDisk)', (tester) async {
-      tester.view
-        ..physicalSize = const Size(1920, 1080)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      seed(const LooperState(tracks: [Track()]));
-      if (lowDisk) {
-        freeBytes = 1;
-      } else {
-        performanceEngine.perfArmResult = le.EngineResult.invalid;
-      }
-      pedalLink.hello();
-      await tester.runAsync(
-        () => control.setPedalSetup(
-          const PedalSetup().withCustom(
-            PedalButton.stop,
-            bank: 0,
-            pair: const ControlGesturePair(
-              press: CommandAction(ControlCommand.recordPerformance),
-            ),
+  testWidgets('an assigned Record performance refused without a reason of '
+      "the recorder's own names the action", (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    seed(const LooperState(tracks: [Track()]));
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: false, announced: false));
+    final toggles = answerPerformanceToggles(control, performanceRecorder);
+    addTearDown(() => unawaited(toggles.cancel()));
+    pedalLink.hello();
+    await tester.runAsync(
+      () => control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.stop,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPerformance),
           ),
         ),
-      );
-      await pump(tester);
-      control.setMode(InteractionMode.custom);
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        pedalLink.press(PedalButton.stop, down: true);
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        pedalLink.press(PedalButton.stop, down: false);
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await tester.pumpAndSettle();
-      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(
-        said.titles,
-        contains(
-          lowDisk
-              ? l10n.perfLowDiskBlocked
-              : l10n.assignedActionRefused(l10n.actionRecordPerformance),
-        ),
-      );
-      expect(control.state.assignedActionFailure, 1);
-      expect(performanceEngine.perfArmCalls, lowDisk ? 0 : 1);
-      notices.clear(AppNoticeId.assignedActionRefused);
-      await tester.pump(const Duration(seconds: 10));
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.custom);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      pedalLink.press(PedalButton.stop, down: true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      pedalLink.press(PedalButton.stop, down: false);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     });
-  }
+    await tester.pumpAndSettle();
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(
+      said.titles,
+      contains(l10n.assignedActionRefused(l10n.actionRecordPerformance)),
+    );
+    expect(control.state.assignedActionFailure, 1);
+    verify(performanceRecorder.toggleArm).called(1);
+    notices.clear(AppNoticeId.assignedActionRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('a refused assignment is named in its notice', (tester) async {
     tester.view
@@ -3122,6 +3127,7 @@ void main() {
           'stage_tempo_tap',
           'stage_tempo_half',
           'stage_tempo_double',
+          'stage_tempo_clear',
         ]) {
           expect(button(tester, control).onTap, isNull);
         }
@@ -3140,6 +3146,31 @@ void main() {
         await hold.up();
         verifyNever(() => tempo.setTempo(any()));
         verifyNever(() => tempo.tapTempo());
+      });
+    }
+
+    for (final (name, transport, up, down) in [
+      ('no tempo yet', const TransportState(), 121.0, 120.0),
+      ('a tempo nothing used', manual, 85.0, 84.0),
+    ]) {
+      testWidgets('over loops recorded with no tempo, with $name, minus, plus '
+          'and Tap tempo work', (tester) async {
+        seed(
+          LooperState(
+            transport: transport,
+            tracks: const [Track(state: TrackState.playing, lengthFrames: 100)],
+          ),
+        );
+        await pump(tester);
+        await open(tester);
+
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(up)).called(1);
+        await tester.tap(key('stage_tempo_minus'));
+        verify(() => tempo.setTempo(down)).called(1);
+        await tester.tap(key('stage_tempo_tap'));
+        verify(() => tempo.tapTempo()).called(1);
+        expect(find.text('Locked: the loops have no bar grid.'), findsNothing);
       });
     }
 
@@ -6585,6 +6616,32 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('^Unmute ')), findsOneWidget);
       await tester.tap(find.byKey(const Key('tracks_mute_0')));
       verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
+    });
+
+    testWidgets('a track that plays in reverse wears REV, and its tile says '
+        'so (SEG-143)', (tester) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              reversed: true,
+            ),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.text('REV'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_column_0')),
+          matching: find.byType(ReverseMark),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('Reverse')), findsOneWidget);
     });
 
     testWidgets('a Song names the pedal action on a column that is not '
