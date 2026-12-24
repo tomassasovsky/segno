@@ -129,7 +129,11 @@ class FakeDrive implements StorageRepository {
   final List<WritePurpose> held = [];
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
     leasePurposes.add(purpose);
     if (leaseRefusal case final refusal?) throw refusal;
     held.add(purpose);
