@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
@@ -13,12 +14,10 @@ import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
 
 /// Whether [mode] draws its view inside the stage's columns, under the band:
-/// every foot mode but Speed and Bounce, which have faces of their own.
-/// Record and Mute are the track columns themselves.
+/// every foot mode but Speed, which has a face of its own. Record and Mute
+/// are the track columns themselves.
 bool footModeOnStage(InteractionMode mode) =>
-    !mode.isPlateState &&
-    mode != InteractionMode.speed &&
-    mode != InteractionMode.bounce;
+    !mode.isPlateState && mode != InteractionMode.speed;
 
 /// The stage under the band, filling the rest of its column: the [tracks]
 /// run in Record and Mute, or the foot mode's view inside the columns. A mode
@@ -69,6 +68,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.multiply ||
     InteractionMode.divide => const FootLengthView(),
     InteractionMode.fx => const FootFxView(),
+    InteractionMode.bounce => const FootBounceView(),
     InteractionMode.custom => const FootCustomView(),
     InteractionMode.sessions => const FootSessionsView(),
     InteractionMode.tuner => const FootTunerView(),

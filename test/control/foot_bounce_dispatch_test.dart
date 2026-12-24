@@ -596,7 +596,7 @@ void main() {
   test('Clear all ends the Bounce being made', () async {
     await enter();
     await tapAll(commit);
-    await rig.control.clearAll();
+    rig.control.clearAll();
     expect(rig.looper.cancels, 1);
     rig.looper.outcomes.single.complete(
       const BounceOutcome(result: EngineResult.tracksChanged),

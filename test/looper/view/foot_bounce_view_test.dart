@@ -30,6 +30,7 @@ void main() {
     WidgetTester tester,
     FootBounceSelection selection, {
     int transpose = 0,
+    int bank = 0,
   }) async {
     final looper = _Looper();
     final tracks = _Tracks();
@@ -39,6 +40,7 @@ void main() {
       initialState: ControlState(
         mode: InteractionMode.bounce,
         footBounce: selection,
+        activeBank: bank,
       ),
     );
     whenListen(
@@ -69,13 +71,19 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpApp(
-      MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootBounceView()),
+      RepositoryProvider(
+        create: (_) => LooperRepository(
+          engine: FakeAudioEngine(),
+          ticker: const Stream.empty(),
+        ),
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootBounceView()),
+        ),
       ),
     );
   }
@@ -96,17 +104,20 @@ void main() {
     plan: plan,
   );
 
+  const ready = FootBounceSelection(
+    render: chosen,
+    verdict: EngineResult.ok,
+    plan: plan,
+  );
+  Finder pedal(PedalButton button) =>
+      find.byKey(Key('foot_pedal_${button.name}'));
+  Finder inPedal(PedalButton button, String text) =>
+      find.descendant(of: pedal(button), matching: find.text(text));
+
   testWidgets('the length buttons set whole bars or the common cycle', (
     tester,
   ) async {
-    await pump(
-      tester,
-      const FootBounceSelection(
-        render: chosen,
-        verdict: EngineResult.ok,
-        plan: plan,
-      ),
-    );
+    await pump(tester, ready);
     expect(find.text('1 bar'), findsOneWidget);
     await tester.tap(find.byKey(const Key('foot_bounce_longer')));
     await tester.tap(find.byKey(const Key('foot_bounce_shorter')));
@@ -118,33 +129,75 @@ void main() {
     verifyNever(() => control.setFootBounceLength(0));
   });
 
-  testWidgets('says what the result leaves out', (tester) async {
-    await pump(
-      tester,
-      const FootBounceSelection(
-        render: chosen,
-        verdict: EngineResult.ok,
-        plan: plan,
-      ),
-      transpose: 3,
+  testWidgets('a recorded track is a source or can be added', (tester) async {
+    await pump(tester, const FootBounceSelection());
+    expect(inPedal(PedalButton.track1, 'Add'), findsOneWidget);
+    expect(inPedal(PedalButton.track2, 'Add'), findsNothing);
+    // Nothing to go on with yet.
+    expect(pedal(PedalButton.recPlay), findsNothing);
+    expect(find.text('Choose tracks to bounce'), findsOneWidget);
+
+    await pump(tester, ready);
+    expect(inPedal(PedalButton.track1, 'Source'), findsOneWidget);
+    expect(inPedal(PedalButton.recPlay, 'Next'), findsOneWidget);
+    expect(find.text('1 source'), findsOneWidget);
+  });
+
+  testWidgets('the length keeps its place from step to step', (tester) async {
+    Rect length() =>
+        tester.getRect(find.byKey(const Key('foot_bounce_length')));
+    await pump(tester, ready);
+    final before = length();
+    await pump(tester, ready.copyWith(step: FootBounceStep.destination));
+    expect(length(), before);
+    expect(
+      find.byKey(const Key('foot_bounce_longer')).hitTestable(),
+      findsNothing,
     );
+  });
+
+  testWidgets('one warning at a time, the most important', (tester) async {
+    await pump(tester, ready, transpose: 3);
     expect(find.textContaining('Plug-ins not included'), findsOneWidget);
-    expect(find.textContaining('Transpose not included'), findsOneWidget);
+    expect(find.textContaining('Transpose not included'), findsNothing);
   });
 
   testWidgets('warns before it replaces audio', (tester) async {
     await pump(
       tester,
-      const FootBounceSelection(
-        step: FootBounceStep.destination,
-        render: chosen,
-        destination: 0,
-        verdict: EngineResult.ok,
-        plan: plan,
-      ),
+      ready.copyWith(step: FootBounceStep.destination, destination: 0),
     );
-    expect(find.text('Replaces existing audio'), findsOneWidget);
-    expect(find.text('Replace & bounce'), findsOneWidget);
+    expect(inPedal(PedalButton.track1, 'Replaces audio'), findsOneWidget);
+    expect(inPedal(PedalButton.track2, 'Put it here'), findsOneWidget);
+    expect(inPedal(PedalButton.recPlay, 'Replace TRACK 1'), findsOneWidget);
+    expect(find.text('Source'), findsOneWidget);
+  });
+
+  testWidgets('marks the sources that are cleared after', (tester) async {
+    await pump(
+      tester,
+      ready.copyWith(step: FootBounceStep.destination, keepSources: false),
+    );
+    expect(find.text('Source · clears after'), findsOneWidget);
+  });
+
+  testWidgets('shows the destination while it bounces, whatever the bank', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      ready.copyWith(
+        step: FootBounceStep.bouncing,
+        destination: 1,
+        percent: 42,
+      ),
+      bank: 1,
+    );
+    expect(inPedal(PedalButton.track2, '42%'), findsOneWidget);
+    // Only Exit works.
+    expect(pedal(PedalButton.mode), findsOneWidget);
+    expect(pedal(PedalButton.clear), findsNothing);
+    expect(pedal(PedalButton.bank), findsNothing);
   });
 
   testWidgets('a pedal contact and Exit reach Control', (tester) async {
@@ -156,15 +209,26 @@ void main() {
         undo: (bounce: made, ready: true),
       ),
     );
-    expect(find.text('Whole bounce'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const Key('foot_bounce_pedal_undo')),
-      warnIfMissed: false,
+    expect(inPedal(PedalButton.track2, 'Bounced'), findsOneWidget);
+    for (final button in [PedalButton.undo, PedalButton.mode]) {
+      await tester.tap(pedal(button));
+      verify(() => control.footBouncePressed(button, any()));
+      verify(() => control.footBounceReleased(button, any()));
+    }
+  });
+
+  testWidgets('says when it was undone, with Redo on the hold', (tester) async {
+    await pump(
+      tester,
+      const FootBounceSelection(
+        step: FootBounceStep.done,
+        route: made,
+        undone: true,
+        redo: (bounce: made, ready: true),
+      ),
     );
-    verify(() => control.footBouncePressed(PedalButton.undo, any()));
-    verify(() => control.footBounceReleased(PedalButton.undo, any()));
-    await tester.tap(find.byKey(const Key('foot_bounce_exit')));
-    verify(() => control.setMode(InteractionMode.record));
+    expect(inPedal(PedalButton.track2, 'Undone'), findsOneWidget);
+    expect(inPedal(PedalButton.undo, 'Redo'), findsOneWidget);
   });
 
   testWidgets('every notice has its words', (tester) async {

@@ -725,8 +725,10 @@ void main() {
   for (final scene in [
     'sources',
     'sources_empty',
+    'sources_other_bank',
     'sources_length',
     'sources_never_line_up',
+    'sources_never_line_up_spanish',
     'sources_too_long',
     'sources_left_out',
     'sources_spanish',
@@ -774,23 +776,40 @@ void main() {
                   ? TrackState.recording
                   : TrackState.playing,
             ),
-            if (done) track(3) else const Track(channel: 3),
+            if (done && scene != 'undone')
+              track(3)
+            else
+              const Track(channel: 3),
             track(4),
             for (final channel in [5, 6, 7]) Track(channel: channel),
           ],
         ),
       );
+      levels(
+        MeterLevels(
+          tracks: [
+            const TrackLevels(peak: 0.5),
+            const TrackLevels(peak: 0.3),
+            const TrackLevels(peak: 0.6),
+            TrackLevels(peak: done && scene != 'undone' ? 0.55 : 0),
+            const TrackLevels(peak: 0.4),
+          ],
+        ),
+      );
       final refusal = switch (scene) {
-        'sources_never_line_up' => EngineResult.noCommonCycle,
+        'sources_never_line_up' ||
+        'sources_never_line_up_spanish' => EngineResult.noCommonCycle,
         'sources_too_long' => EngineResult.capacity,
         _ => EngineResult.ok,
       };
       when(() => repository.measureBounce(any())).thenAnswer((call) {
         final render = call.positionalArguments.single as SelectedRender;
+        // Each source alone has a cycle.
+        final result = render.sources.length == 1 ? EngineResult.ok : refusal;
         final bars = render.lengthBars ?? 12;
         return (
-          result: refusal,
-          plan: refusal.isOk
+          result: result,
+          plan: result.isOk
               ? SelectedRenderPlan(
                   frames: bars * 96000,
                   seconds: bars * 2,
@@ -838,7 +857,7 @@ void main() {
         press(PedalButton.track2);
         press(PedalButton.bank);
         press(PedalButton.track1);
-        if (!scene.startsWith('sources')) press(PedalButton.bank);
+        if (scene != 'sources_other_bank') press(PedalButton.bank);
       }
       if (scene == 'sources_length') control.setFootBounceLength(8);
       if (!scene.startsWith('sources')) {

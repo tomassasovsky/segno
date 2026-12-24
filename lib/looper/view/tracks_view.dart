@@ -386,12 +386,9 @@ class _TracksBody extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
-                      // Speed and Bounce have no stage board yet: their
-                      // own faces.
+                      // Speed has no stage board yet: its own face.
                       child: mode == InteractionMode.speed
                           ? const FootSpeedView()
-                          : mode == InteractionMode.bounce
-                          ? const FootBounceView()
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
