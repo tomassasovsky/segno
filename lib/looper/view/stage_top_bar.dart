@@ -547,6 +547,10 @@ class _BandRowState extends State<_BandRow>
       StageMorph.duration.inMicroseconds /
       (stageNoticeOut + StageMorph.duration).inMicroseconds;
 
+  /// Whether the REC timer and the take's warnings are at their shortest: from
+  /// a message's coming until it has faded out.
+  bool get _makesWay => widget.message || _message.value > _back;
+
   late final CurvedAnimation _pillShort = CurvedAnimation(
     parent: _message,
     curve: const Interval(0, 0.5, curve: Curves.easeOut),
@@ -594,17 +598,34 @@ class _BandRowState extends State<_BandRow>
           ),
         ),
       ),
-      // The readouts on the right, in three parts so the backing pill can
-      // be given what is left: the Loop speed, a count-in and the REC timer;
-      // the backing pill; the tempo, the mode and the buttons.
+      // The readouts on the right, in four parts so the take's warnings and
+      // the backing pill can be given what is left: the Loop speed, a
+      // count-in and the REC timer; the warnings; the backing pill; the
+      // tempo, the mode and the buttons.
       LayoutId(
         id: _Band.lead,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
-            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
+            children: [
+              const _LoopSpeed(),
+              const StageCountInBeats(),
+              ListenableBuilder(
+                listenable: _message,
+                builder: (context, _) => StageRecTimer(short: _makesWay),
+              ),
+            ],
           ),
+        ),
+      ),
+      LayoutId(
+        id: _Band.warnings,
+        // The words wait for a message to fade out before they come back, as
+        // the backing pill's name does.
+        child: ListenableBuilder(
+          listenable: _message,
+          builder: (context, _) => StageRecWarnings(short: _makesWay),
         ),
       ),
       LayoutId(
@@ -660,7 +681,7 @@ class _MessageClip extends CustomClipper<Rect> {
 }
 
 /// Which of [_BandLayout]'s children.
-enum _Band { name, message, lead, backing, tail }
+enum _Band { name, message, lead, warnings, backing, tail }
 
 /// The trailing group at the end and the name at the start, each centred
 /// on the line; the message on the row's centre, which is the band's,
@@ -679,6 +700,9 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   /// The narrowest a message lays out: its mark and the start of its words.
   static const double least = 64;
+
+  /// The room the session name keeps before the warnings' words give way.
+  static const double nameRoom = 240;
 
   /// The least room a message keeps.
   static const double room = StageTopBar.messageRoom;
@@ -712,6 +736,25 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final tailLeft = size.width - tail.width;
     positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
     final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
+    // The warnings keep their words only where the name keeps [nameRoom],
+    // and always the room of their mark.
+    final warnings = layoutChild(
+      _Band.warnings,
+      BoxConstraints.loose(
+        Size(
+          math.max(
+            StageRecWarnings.markRoom,
+            tailLeft -
+                lead.width -
+                (backing?.timed ?? 0) -
+                StageTopBar._gap -
+                nameRoom,
+          ),
+          size.height,
+        ),
+      ),
+    );
+    final leadWidth = lead.width + warnings.width;
     final centre = size.width / 2;
     // A long session name gives way, so a message always keeps [room] on
     // the name's side of the centre.
@@ -722,7 +765,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
           math.max(
             0,
             math.min(
-              tailLeft - lead.width - (backing?.timed ?? 0) - StageTopBar._gap,
+              tailLeft - leadWidth - (backing?.timed ?? 0) - StageTopBar._gap,
               centre - _clear - room / 2,
             ),
           ),
@@ -736,7 +779,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
     // on this side of the centre.
     var pillRoom = size.width;
     if (backing case final backing?) {
-      final free = tailLeft - lead.width;
+      final free = tailLeft - leadWidth;
       final alone = _pillRoom(backing, free - name.width - StageTopBar._gap);
       final beside = _pillRoom(
         backing,
@@ -751,8 +794,12 @@ class _BandLayout extends MultiChildLayoutDelegate {
     );
     final backingLeft = tailLeft - pill.width;
     positionChild(_Band.backing, Offset(backingLeft, middle(pill)));
-    final trailingLeft = backingLeft - lead.width;
+    final trailingLeft = backingLeft - leadWidth;
     positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
+    positionChild(
+      _Band.warnings,
+      Offset(trailingLeft + lead.width, middle(warnings)),
+    );
     // Centred on the band exactly, never moved: the room is twice the
     // distance from the centre to the nearer neighbour.
     final half = math.max(

@@ -5,12 +5,16 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_speed.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -42,6 +46,8 @@ void main() {
   late _Control control;
   late _Looper looper;
   late _Tracks tracks;
+  late NoticesCubit notices;
+  late StageEditCubit edits;
 
   setUpAll(() => registerFallbackValue(Object()));
 
@@ -49,6 +55,10 @@ void main() {
     control = _Control();
     looper = _Looper();
     tracks = _Tracks();
+    notices = NoticesCubit();
+    addTearDown(notices.close);
+    edits = StageEditCubit();
+    addTearDown(edits.close);
     whenListen(
       tracks,
       const Stream<TracksState>.empty(),
@@ -84,12 +94,14 @@ void main() {
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StageEditCubit>.value(value: edits),
             BlocProvider<TracksCubit>.value(value: tracks),
           ],
           child: Scaffold(body: child),
         ),
       ),
       appearance: appearance,
+      notices: notices,
     );
   }
 
@@ -108,6 +120,29 @@ void main() {
       )
       .switched
       .on;
+
+  testWidgets('leaves out the effects-off message while the edit panel is '
+      'open on the chain it is about (SEG-153)', (tester) async {
+    await pump(
+      tester,
+      const LooperState(
+        tracks: _recorded,
+        fxHoldNotice: [FxAddress(stage: FxStage.track)],
+      ),
+      child: const StageNoticeMessage(),
+    );
+    notices.raise(Notice(id: AppNoticeId.fxHeld, title: (_) => 'Effects off'));
+    await tester.pump();
+    expect(find.text('Effects off'), findsOneWidget);
+    edits.open(const FxDestination.recordedTrack(0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Effects off'), findsNothing);
+    edits.dismiss();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Effects off'), findsOneWidget);
+  });
 
   for (final (factor, label, pitch, lit) in [
     (SpeedFactor.normal, '1×', '0 st', PedalButton.undo),

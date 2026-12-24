@@ -19,6 +19,7 @@ typedef NoticeCopy = ({
   NoticeTone tone,
   NoticeText title,
   NoticeText? body,
+  NoticeText? shortBody,
   NoticeText? action,
   NoticeText? secondary,
 });
@@ -28,6 +29,7 @@ NoticeCopy _copy(
   NoticeText title, {
   NoticeTone tone = NoticeTone.warning,
   NoticeText? body,
+  NoticeText? shortBody,
   NoticeText? action,
   NoticeText? secondary,
 }) => (
@@ -35,6 +37,7 @@ NoticeCopy _copy(
   tone: tone,
   title: title,
   body: body,
+  shortBody: shortBody,
   action: action,
   secondary: secondary,
 );
@@ -73,7 +76,8 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'effects held',
     (l) => l.fxHeldTitle,
-    body: (l) => l.fxHeldBanner('TRACK 8', 1),
+    body: (l) => l.fxHeldTake('TRACK 8', 'Acoustic guitar'),
+    shortBody: (l) => 'TRACK 8',
     action: (l) => l.fxHeldOpen,
     secondary: (l) => l.dismiss,
   ),

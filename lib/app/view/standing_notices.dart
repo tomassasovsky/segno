@@ -18,8 +18,10 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Raises the console's standing conditions as must-act messages, and clears
@@ -193,7 +195,14 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   void _syncFxHeld(LooperState looper) {
-    final held = looper.fxHoldNotice;
+    // The chain the edit panel is open on goes last: the panel says that one
+    // is off, so the message names, and opens, one it does not.
+    final edits = context.read<StageEditCubit>().state;
+    final held = [
+      for (final address in looper.fxHoldNotice)
+        if (!edits.showsEffects(address)) address,
+      ...looper.fxHoldNotice.where(edits.showsEffects),
+    ];
     if (held.isEmpty) {
       _set(AppNoticeId.fxHeld, null);
       return;
@@ -205,9 +214,10 @@ class _StandingNoticesState extends State<StandingNotices> {
       outputChannels: looper.status.outputChannels,
     );
     final sources = looper.liveSources;
-    List<String> labels(AppLocalizations l10n) {
+    final takes = _heldTakeInputs(looper, held);
+    List<String> chains(AppLocalizations l10n, {required bool namesTakes}) {
       final labels = <String>[];
-      for (final address in held) {
+      for (final (index, address) in held.indexed) {
         final label = fxHeldChainLabel(
           l10n,
           address,
@@ -216,6 +226,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           sources: sources,
           outputNames: names.outputs,
           outputChannels: names.outputChannels,
+          takeInput: namesTakes ? takes[index] : null,
         );
         if (!labels.contains(label)) labels.add(label);
       }
@@ -224,14 +235,16 @@ class _StandingNoticesState extends State<StandingNotices> {
 
     _set(
       AppNoticeId.fxHeld,
-      _FxHeld(held, names),
+      _FxHeld(held, takes, names),
       () => Notice(
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) {
-          final chains = labels(l10n);
-          return l10n.fxHeldBanner(fxHeldList(l10n, chains), chains.length);
+        body: (l10n) => fxHeldList(l10n, chains(l10n, namesTakes: true)),
+        shortBody: (l10n) {
+          final labels = chains(l10n, namesTakes: false);
+          final more = labels.length - 1;
+          return more == 0 ? labels.first : '${labels.first} +$more';
         },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
@@ -244,6 +257,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         secondary: NoticeAction(
           id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
+          closes: true,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
           ),
@@ -288,6 +302,10 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.starting != current.status.starting ||
             previous.status.outputChannels != current.status.outputChannels ||
             previous.fxHoldNotice != current.fxHoldNotice ||
+            !listEquals(
+              _heldTakeInputs(previous, previous.fxHoldNotice),
+              _heldTakeInputs(current, current.fxHoldNotice),
+            ) ||
             previous.outputFxWaiting != current.outputFxWaiting,
         listener: (_, _) => _sync(),
       ),
@@ -299,6 +317,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           ..clear(AppNoticeId.undoClearAll)
           ..clear(AppNoticeId.sessionAudioDropped),
       ),
+      BlocListener<StageEditCubit, StageEditState>(listener: (_, _) => _sync()),
       BlocListener<TracksCubit, TracksState>(
         listenWhen: (previous, current) => previous.names != current.names,
         listener: (_, _) => _sync(),
@@ -330,14 +349,28 @@ class _OutputFxWaiting extends Equatable {
 }
 
 class _FxHeld extends Equatable {
-  const new(this.held, this.names);
+  const new(this.held, this.takes, this.names);
 
   final List<FxAddress> held;
+  final List<int?> takes;
   final Object names;
 
   @override
-  List<Object?> get props => [held, names];
+  List<Object?> get props => [held, takes, names];
 }
+
+/// The input each chain in [held] was recorded from, null for one that is not
+/// a take's.
+List<int?> _heldTakeInputs(LooperState looper, List<FxAddress> held) => [
+  for (final address in held)
+    if (address.stage == FxStage.loop)
+      fxTrackInputs(looper.tracks.elementAtOrNull(address.index))
+          .where((each) => each.lane == address.lane)
+          .firstOrNull
+          ?.input
+    else
+      null,
+];
 
 /// The line the must-act message says for [state]'s interface condition
 /// (#1270 Part 5); `null` when it is not about a missing interface.
@@ -357,8 +390,9 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
 
 /// What the effects-off message calls the chain at [address]: a live
 /// input's chain by the input's name (an instrument's by its own, from
-/// [sources]), a take's or a track's chain by the track's, a destination's by
-/// its name (#1515).
+/// [sources]), a track's chain by the track's, a take's by the track's and the
+/// input it was recorded from ([takeInput]; the track's alone without it), a
+/// destination's by its name (#1515).
 String fxHeldChainLabel(
   AppLocalizations l10n,
   FxAddress address, {
@@ -367,9 +401,14 @@ String fxHeldChainLabel(
   required Map<int, String> outputNames,
   required int outputChannels,
   List<LiveSource> sources = const [],
+  int? takeInput,
 }) => switch (address.stage) {
   FxStage.input => l10n.fxHeldInputChain(
     l10n.inputName(inputNames, address.index, sources: sources),
+  ),
+  FxStage.loop when takeInput != null => l10n.fxHeldTake(
+    l10n.trackName(trackNames, address.index),
+    l10n.inputName(inputNames, takeInput, sources: sources),
   ),
   FxStage.loop || FxStage.track => l10n.trackName(trackNames, address.index),
   FxStage.allTracks => l10n.fxAllTracks,
@@ -392,7 +431,11 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
 /// The Effects page's destination for the chain at [address].
 FxDestination fxDestinationOf(FxAddress address) => switch (address.stage) {
   FxStage.input => FxDestination.liveInput(address.index),
-  FxStage.loop || FxStage.track => FxDestination.recordedTrack(address.index),
+  FxStage.loop => FxDestination.recordedTrack(
+    address.index,
+    part: FxTrackPart.part(address.lane ?? 0),
+  ),
+  FxStage.track => FxDestination.recordedTrack(address.index),
   FxStage.allTracks => const FxDestination.allTracks(),
   FxStage.output => FxDestination.output(address.index),
 };
