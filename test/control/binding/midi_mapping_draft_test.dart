@@ -90,6 +90,22 @@ void main() {
     },
   );
 
+  test("an effect's full travel repoints to a fader's unity, not over it", () {
+    const volume = TrackVolumeTarget(0);
+    final repaired = MidiMappingDraft(
+      device: 'usb',
+      controls: [MidiParameterControl(key: 'old:param', low: 0.2, high: 1)],
+    ).repointing('old:param', volume.canonicalString());
+    expect(
+      repaired.controls.single,
+      MidiParameterControl(
+        key: volume.canonicalString(),
+        low: 0.2 * volume.mappingTop,
+        high: volume.mappingTop,
+      ),
+    );
+  });
+
   test('disabled saved source still blocks overlap until channel changes', () {
     final existing = MidiMapping(
       id: 'm1',

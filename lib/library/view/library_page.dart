@@ -45,6 +45,8 @@ class LibraryPage extends StatelessWidget {
       BlocProvider(
         create: (context) {
           final session = context.read<SessionCubit>();
+          // The app's, which outlives the page as the copy does.
+          final notices = context.read<NoticesCubit?>();
           unawaited(session.refreshSessions());
           final cubit = LibraryCubit(
             log: AppLog.sink,
@@ -52,6 +54,20 @@ class LibraryPage extends StatelessWidget {
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),
             guards: context.read<GuardRegistry>(),
+            onRestoreEndedAway: ({required restored}) {
+              if (restored) {
+                if (!session.isClosed) unawaited(session.refreshSessions());
+                return;
+              }
+              if (notices == null || notices.isClosed) return;
+              notices.show(
+                Notice(
+                  id: AppNoticeId.restoreFailed,
+                  tone: NoticeTone.warning,
+                  title: (l10n) => l10n.libraryRestoreFailed,
+                ),
+              );
+            },
           );
           if (session.state.currentSessionId case final current?) {
             unawaited(cubit.select(current));
@@ -109,7 +125,10 @@ class _LibraryViewState extends State<LibraryView> {
     final selected = library.state.selectedId;
     final current = session.currentSessionId;
     final SessionId? next;
-    if (session.outcome == SessionOutcome.savedAs) {
+    // A session saved apart (SEG-138) is not what the player asked for: the
+    // one being backed up stays selected.
+    if (session.outcome == SessionOutcome.savedAs &&
+        session.savedApart == null) {
       next = current;
     } else if (selected != null &&
         session.sessions.any((s) => s.id == selected)) {
@@ -172,15 +191,27 @@ class _LibraryViewState extends State<LibraryView> {
               current.status == SessionStatus.success,
           listener: _reselect,
         ),
-        // Pen 34's questions: a backup already on the drive, an
-        // interruption, no drive.
+        // A backup's questions: which drive; and pen 34's: a backup already
+        // on the drive, an interruption, no drive.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>
               previous.backup != current.backup &&
-              (current.backup is LibraryBackupConflict ||
+              (current.backup is LibraryBackupChoosingDrive ||
+                  current.backup is LibraryBackupConflict ||
                   current.backup is LibraryBackupInterrupted),
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),
+        ),
+        // New files go to the drive: why it did not eject before is old.
+        BlocListener<LibraryCubit, LibraryState>(
+          listenWhen: (previous, current) =>
+              previous.backup is! LibraryBackupRunning &&
+              current.backup is LibraryBackupRunning,
+          listener: (context, state) {
+            if (state.backup case LibraryBackupRunning(:final generation)) {
+              context.read<StorageCubit>().forgetEjectFailure(generation);
+            }
+          },
         ),
         // A restore added a session: the catalog shows it.
         BlocListener<LibraryCubit, LibraryState>(
@@ -257,6 +288,7 @@ class _LibraryViewState extends State<LibraryView> {
                             // The app's messages (#1562), in the band.
                             const Expanded(
                               child: NoticeBarMessage(
+                                twoLines: true,
                                 leaves: {AppNoticeId.backup},
                               ),
                             ),
@@ -430,6 +462,15 @@ enum LibraryFailure {
   /// A New session with Ed's setup no longer fit the effects budget.
   templateDoesNotFit,
 
+  /// An input a New session with Ed's setup records has gone.
+  templateInputsChanged,
+
+  /// A session was to be given a name another one has.
+  nameTaken,
+
+  /// A folder was to be given a name that is taken.
+  folderNameTaken,
+
   /// Any other catalog action failed.
   actionFailed,
 
@@ -466,7 +507,9 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.captureInProgress => LibraryFailure.captureInProgress,
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
-    SessionError.nameCollision ||
+    SessionError.templateInputsChanged => LibraryFailure.templateInputsChanged,
+    SessionError.nameCollision => LibraryFailure.nameTaken,
+    SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
     SessionError.unknown => LibraryFailure.actionFailed,
     // No failure is classified: nothing to say.
@@ -504,6 +547,13 @@ class LibraryFailureLine extends StatelessWidget {
         context.read<SessionCubit>().state.currentSessionName ?? '',
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
+      LibraryFailure.templateInputsChanged => l10n.sessionTemplateInputsChanged,
+      LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
+      LibraryFailure.folderNameTaken => l10n.libraryFolderNameTaken(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
       LibraryFailure.actionFailed => l10n.libraryActionFailed,
       LibraryFailure.busy => l10n.operationBusy(refusedBy?.name ?? 'other'),
     };

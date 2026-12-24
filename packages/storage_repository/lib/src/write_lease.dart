@@ -24,6 +24,13 @@ enum WritePurpose {
   /// Reading an update package off the volume (#1270 Part 8). A read hold:
   /// a read-only volume may hold it, and eject waits for it all the same.
   update,
+
+  /// Copying a backup off the volume into the Library. A read hold, as
+  /// [update].
+  restore;
+
+  /// Whether it only reads the volume, so a read-only one serves it.
+  bool get reads => this == update || this == restore;
 }
 
 /// A write in progress on a destination: where it goes and what it is for.

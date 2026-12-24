@@ -28,8 +28,9 @@ abstract final class AppNoticeId {
   static const fxHeld = 'fxHeld';
   static const fxHeldOpen = 'fxHeld_open';
   static const fxHeldDismiss = 'fxHeld_dismiss';
-  static const outputFxWaiting = 'outputFxWaiting';
-  static const outputFxWaitingDismiss = 'outputFxWaiting_dismiss';
+  static const missingPorts = 'missingPorts';
+  static const missingPortsOpen = 'missingPorts_open';
+  static const missingPortsDismiss = 'missingPorts_dismiss';
   static const deviceRestored = 'deviceRestored';
   static const deviceRestoredPartial = 'deviceRestoredPartial';
   static const midiLost = 'midiLost';
@@ -58,6 +59,7 @@ abstract final class AppNoticeId {
   static const fxBindOverBudget = 'fxBindOverBudget';
   static const saveToFellBack = 'saveToFellBack';
   static const bluetoothRetired = 'bluetoothRetired';
+  static const outputFault = 'outputFault';
   static const recoveryRefused = 'recoveryRefused';
   static const undoClearAll = 'undoClearAll';
   static const undoClearAllAction = 'undoClearAll_undo';
@@ -65,6 +67,7 @@ abstract final class AppNoticeId {
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
+  static const footBounce = 'footBounce';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
@@ -88,6 +91,7 @@ abstract final class AppNoticeId {
   static const instrumentsSettings = 'instrumentsSettings';
   static const instruments = 'instruments';
   static const session = 'session';
+  static const sessionKeptApart = 'sessionKeptApart';
   static const sessionAudioDropped = 'sessionAudioDropped';
   static const sessionAudioDroppedUndo = 'sessionAudioDropped_undo';
   static const sessionOpenSetup = 'session_openSetup';
@@ -101,6 +105,7 @@ abstract final class AppNoticeId {
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
   static const backup = 'backup';
+  static const restoreFailed = 'restoreFailed';
   static const audioPlugged = 'audioPlugged';
   static const audioPluggedUse = 'audioPlugged_use';
   static const pedalPlugged = 'pedalPlugged';

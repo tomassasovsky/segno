@@ -237,7 +237,7 @@ class StorageRepository implements ActiveOperationSource {
       if (target is! RemovableDestination) continue;
       final status = next[target.generation]?.status;
       // A read hold needs the volume readable; a read-only one serves it.
-      final keeps = held.purpose == WritePurpose.update
+      final keeps = held.purpose.reads
           ? status == RemovableVolumeRecordStatus.mounted ||
                 status == RemovableVolumeRecordStatus.readOnly
           : status == RemovableVolumeRecordStatus.mounted;
@@ -341,8 +341,7 @@ class StorageRepository implements ActiveOperationSource {
     String? item,
   }) {
     if (destination is RemovableDestination) {
-      // An update is read, not written: a read-only volume serves it.
-      if (purpose == WritePurpose.update) {
+      if (purpose.reads) {
         _checkReadable(destination.generation);
       } else {
         _checkWritable(destination.generation);

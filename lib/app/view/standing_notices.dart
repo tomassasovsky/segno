@@ -6,20 +6,31 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
     show
+        ClickMode,
         EngineReopened,
         FxAddress,
         FxStage,
         LiveSource,
         LooperState,
-        ReopenOutcome;
+        MonitorMode,
+        ReopenOutcome,
+        outputMaskDrivesBus;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Raises the console's standing conditions as must-act messages, and clears
@@ -37,6 +48,8 @@ import 'package:segno/notices/notices.dart';
 /// - Audio is starting (#1533): neutral, no action; it ends by itself.
 /// - Effects came up switched off (#1515): warning, with Open effects and
 ///   Dismiss.
+/// - The rig uses inputs or outputs the interface lacks: warning, with Open
+///   Sound and Dismiss.
 ///
 /// It also ends the Clear all message (the stage raises it, with Undo) the
 /// moment the clear can no longer be undone (#1642): an Undo from any
@@ -96,46 +109,154 @@ class _StandingNoticesState extends State<StandingNotices> {
       ),
     );
     _syncFxHeld(looper);
-    _syncOutputFxWaiting(looper);
+    _syncMissingPorts(looper);
   }
 
-  /// Effects kept for outputs the open device lacks (#1421): named once per
-  /// device open, logged when named, until the player dismisses them.
-  void _syncOutputFxWaiting(LooperState looper) {
-    final waiting = looper.outputFxWaiting;
-    if (waiting.isEmpty) {
-      _set(AppNoticeId.outputFxWaiting, null);
+  /// What [_backingMissing] was when the player dismissed the notice.
+  _BackingMissing? _backingDismissed;
+
+  /// The outputs the loaded backing file plays through that the open device
+  /// lacks. The backing's outputs are the app's, not the repository's
+  /// ([LooperState.missingOutputs]).
+  _BackingMissing? _backingMissing(LooperState looper) {
+    final loaded = context.read<BackingCubit>().state.backing.loaded;
+    final buses = looper.outputBusCount;
+    if (loaded == null || !looper.status.isConnected || buses <= 0) return null;
+    final mask = context.read<BackingMixCubit>().state.mix.outputMask;
+    final outputs = [
+      for (final bus in soundBuses(mask, buses: buses))
+        if (bus >= buses) bus,
+    ];
+    return outputs.isEmpty
+        ? null
+        : (
+            outputs: outputs,
+            on: (loaded.digest, looper.status.deviceName, buses),
+          );
+  }
+
+  /// Where the outputs of what uses one of these are chosen.
+  SoundSpot? _missingPortsSpot(List<int> inputs, List<int> outputs) {
+    final looper = context.read<LooperBloc>().state;
+    final monitors = context.read<MonitorCubit>().state;
+    final tempo = context.read<TempoCubit>().state;
+    return missingPortsSpot(
+      looper,
+      inputs: inputs,
+      outputs: outputs,
+      liveMasks: {
+        for (final input in monitors.inputs.keys)
+          if (monitors.forInput(input).mode != MonitorMode.off)
+            input: monitors.forInput(input).outputMask,
+      },
+      clickMask: tempo.clickMode == ClickMode.off ? 0 : tempo.clickOutputMask,
+      backingMask: _backingMissing(looper) == null
+          ? 0
+          : context.read<BackingMixCubit>().state.mix.outputMask,
+    );
+  }
+
+  /// Opens [where]. The click and the backing choose their outputs in their
+  /// own panels.
+  static void _openMissingPorts(SoundSpot? where) => unawaited(switch (where) {
+    PlayerSpot(player: SoundPlayer.click) => openTempoPanel(),
+    PlayerSpot(player: SoundPlayer.backing) => openBackingPanel(),
+    ChainSpot(:final destination) => openSound(item: destination),
+    null => openSound(),
+  });
+
+  /// Whether what uses the missing ports is no longer where the notice's
+  /// button leads, as when a track is taken off one.
+  bool _missingPortsMoved() => switch (_raised[AppNoticeId.missingPorts]) {
+    _MissingPorts(:final inputs, :final outputs, :final where) =>
+      _missingPortsSpot(inputs, outputs) != where,
+    _ => false,
+  };
+
+  /// Inputs and outputs the rig uses that the open device lacks (#1421): named
+  /// once per device and session, logged when named, until the player
+  /// dismisses them. What uses them is kept.
+  void _syncMissingPorts(LooperState looper) {
+    final inputs = looper.missingInputs;
+    final backing = _backingMissing(looper);
+    final dismissed = _backingDismissed;
+    final outputs = {
+      ...looper.missingOutputs,
+      for (final bus in backing?.outputs ?? const <int>[])
+        if (dismissed?.on != backing?.on || !dismissed!.outputs.contains(bus))
+          bus,
+    }.toList()..sort();
+    if (inputs.isEmpty && outputs.isEmpty) {
+      _set(AppNoticeId.missingPorts, null);
       return;
     }
-    final names = context.read<OutputsCubit>().state.names;
-    final key = _OutputFxWaiting(waiting, names);
-    final was = _raised[AppNoticeId.outputFxWaiting];
-    if (was is! _OutputFxWaiting || !listEquals(was.buses, waiting)) {
+    final names = (
+      inputs: context.read<InputsCubit>().state.names,
+      outputs: context.read<OutputsCubit>().state.names,
+    );
+    // A stereo pair is one, by its left jack, as Sound shows it.
+    final shown = [
+      ...{for (final input in inputs) soundInputShown(looper, input)},
+    ];
+    final paired = looper.inputSetup.pairs.containsKey(shown.firstOrNull);
+    final where = _missingPortsSpot(inputs, outputs);
+    final was = _raised[AppNoticeId.missingPorts];
+    if (was is! _MissingPorts ||
+        !listEquals(was.inputs, inputs) ||
+        !listEquals(was.outputs, outputs)) {
       AppLog.info(
-        'effects kept for outputs the device lacks: '
-        '${waiting.map((bus) => '${2 * bus + 1}-${2 * bus + 2}').join(', ')}',
+        'in use but not on this device: inputs '
+        '${inputs.map((input) => input + 1).toList()}, outputs '
+        '${outputs.map((bus) => '${2 * bus + 1}-${2 * bus + 2}').toList()}',
       );
     }
     _set(
-      AppNoticeId.outputFxWaiting,
-      key,
+      AppNoticeId.missingPorts,
+      _MissingPorts(inputs, outputs, names, shown, where),
       () => Notice(
-        id: AppNoticeId.outputFxWaiting,
-        title: (l10n) => l10n.outputFxWaitingTitle,
-        body: (l10n) => l10n.outputFxWaitingBody(
-          fxHeldList(l10n, [
-            // A destination the device lacks is a stereo pair.
-            for (final bus in waiting)
-              l10n.outputName(names, bus, channels: 2 * (bus + 1)),
-          ]),
-          waiting.length,
+        id: AppNoticeId.missingPorts,
+        tone: NoticeTone.warning,
+        title: (l10n) {
+          final count = shown.length + outputs.length;
+          if (count > 1) return l10n.missingPorts(count);
+          if (shown.firstOrNull case final input?) {
+            final name = names.inputs[input] ?? '';
+            return name.isNotEmpty
+                ? l10n.missingPortNamed(name)
+                : paired
+                ? l10n.missingInputs(input + 1, input + 2)
+                : l10n.missingInput(input + 1);
+          }
+          // A destination the device lacks is a stereo pair.
+          final bus = outputs.first;
+          final name = names.outputs[bus] ?? '';
+          return name.isEmpty
+              ? l10n.missingOutputs(2 * bus + 1, 2 * bus + 2)
+              : l10n.missingPortNamed(name);
+        },
+        // Sound names what uses each and changes it; the click's and the
+        // backing's outputs are in their panels.
+        action: NoticeAction(
+          id: AppNoticeId.missingPortsOpen,
+          label: (l10n) => switch (where) {
+            PlayerSpot(player: SoundPlayer.click) => l10n.missingPortsOpenClick,
+            PlayerSpot(player: SoundPlayer.backing) =>
+              l10n.missingPortsOpenBacking,
+            _ => l10n.missingPortsOpen,
+          },
+          onPressed: () => _openMissingPorts(where),
         ),
         secondary: NoticeAction(
-          id: AppNoticeId.outputFxWaitingDismiss,
+          id: AppNoticeId.missingPortsDismiss,
           label: (l10n) => l10n.dismiss,
-          onPressed: () => context.read<LooperBloc>().add(
-            const LooperOutputFxWaitingDismissed(),
-          ),
+          closes: true,
+          onPressed: () {
+            _backingDismissed = _backingMissing(
+              context.read<LooperBloc>().state,
+            );
+            context.read<LooperBloc>().add(const LooperMissingPortsDismissed());
+            _sync();
+          },
         ),
       ),
     );
@@ -193,7 +314,14 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   void _syncFxHeld(LooperState looper) {
-    final held = looper.fxHoldNotice;
+    // The chain the edit panel is open on goes last: the panel says that one
+    // is off, so the message names, and opens, one it does not.
+    final edits = context.read<StageEditCubit>().state;
+    final held = [
+      for (final address in looper.fxHoldNotice)
+        if (!edits.showsEffects(address)) address,
+      ...looper.fxHoldNotice.where(edits.showsEffects),
+    ];
     if (held.isEmpty) {
       _set(AppNoticeId.fxHeld, null);
       return;
@@ -205,9 +333,10 @@ class _StandingNoticesState extends State<StandingNotices> {
       outputChannels: looper.status.outputChannels,
     );
     final sources = looper.liveSources;
-    List<String> labels(AppLocalizations l10n) {
+    final takes = _heldTakeInputs(looper, held);
+    List<String> chains(AppLocalizations l10n, {required bool namesTakes}) {
       final labels = <String>[];
-      for (final address in held) {
+      for (final (index, address) in held.indexed) {
         final label = fxHeldChainLabel(
           l10n,
           address,
@@ -216,6 +345,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           sources: sources,
           outputNames: names.outputs,
           outputChannels: names.outputChannels,
+          takeInput: namesTakes ? takes[index] : null,
         );
         if (!labels.contains(label)) labels.add(label);
       }
@@ -224,14 +354,16 @@ class _StandingNoticesState extends State<StandingNotices> {
 
     _set(
       AppNoticeId.fxHeld,
-      _FxHeld(held, names),
+      _FxHeld(held, takes, names),
       () => Notice(
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) {
-          final chains = labels(l10n);
-          return l10n.fxHeldBanner(fxHeldList(l10n, chains), chains.length);
+        body: (l10n) => fxHeldList(l10n, chains(l10n, namesTakes: true)),
+        shortBody: (l10n) {
+          final labels = chains(l10n, namesTakes: false);
+          final more = labels.length - 1;
+          return more == 0 ? labels.first : '${labels.first} +$more';
         },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
@@ -244,6 +376,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         secondary: NoticeAction(
           id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
+          closes: true,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
           ),
@@ -287,8 +420,17 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.isConnected != current.status.isConnected ||
             previous.status.starting != current.status.starting ||
             previous.status.outputChannels != current.status.outputChannels ||
+            previous.status.deviceName != current.status.deviceName ||
+            previous.outputBusCount != current.outputBusCount ||
             previous.fxHoldNotice != current.fxHoldNotice ||
-            previous.outputFxWaiting != current.outputFxWaiting,
+            !listEquals(
+              _heldTakeInputs(previous, previous.fxHoldNotice),
+              _heldTakeInputs(current, current.fxHoldNotice),
+            ) ||
+            previous.inputSetup.pairs != current.inputSetup.pairs ||
+            !listEquals(previous.missingInputs, current.missingInputs) ||
+            !listEquals(previous.missingOutputs, current.missingOutputs) ||
+            _missingPortsMoved(),
         listener: (_, _) => _sync(),
       ),
       BlocListener<LooperBloc, LooperState>(
@@ -299,8 +441,27 @@ class _StandingNoticesState extends State<StandingNotices> {
           ..clear(AppNoticeId.undoClearAll)
           ..clear(AppNoticeId.sessionAudioDropped),
       ),
+      BlocListener<StageEditCubit, StageEditState>(listener: (_, _) => _sync()),
       BlocListener<TracksCubit, TracksState>(
         listenWhen: (previous, current) => previous.names != current.names,
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<BackingCubit, BackingCubitState>(
+        listenWhen: (previous, current) =>
+            previous.backing.loaded != current.backing.loaded,
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<BackingMixCubit, BackingMixState>(
+        listenWhen: (previous, current) =>
+            previous.mix.outputMask != current.mix.outputMask,
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<TempoCubit, TempoState>(
+        listenWhen: (_, _) => _missingPortsMoved(),
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<MonitorCubit, MonitorState>(
+        listenWhen: (_, _) => _missingPortsMoved(),
         listener: (_, _) => _sync(),
       ),
       BlocListener<InputsCubit, InputsState>(listener: (_, _) => _sync()),
@@ -319,25 +480,46 @@ class _Reopen extends Equatable {
   List<Object?> get props => [reopen];
 }
 
-class _OutputFxWaiting extends Equatable {
-  const new(this.buses, this.names);
+class _MissingPorts extends Equatable {
+  const new(this.inputs, this.outputs, this.names, this.shown, this.where);
 
-  final List<int> buses;
+  final List<int> inputs;
+  final List<int> outputs;
   final Object names;
+  final List<int> shown;
+  final SoundSpot? where;
 
   @override
-  List<Object?> get props => [buses, names];
+  List<Object?> get props => [inputs, outputs, names, shown, where];
 }
+
+/// The outputs a backing file plays through that a device lacks, and which
+/// file and device: on others they are named again after a dismissal.
+typedef _BackingMissing = ({List<int> outputs, (String, String, int) on});
 
 class _FxHeld extends Equatable {
-  const new(this.held, this.names);
+  const new(this.held, this.takes, this.names);
 
   final List<FxAddress> held;
+  final List<int?> takes;
   final Object names;
 
   @override
-  List<Object?> get props => [held, names];
+  List<Object?> get props => [held, takes, names];
 }
+
+/// The input each chain in [held] was recorded from, null for one that is not
+/// a take's.
+List<int?> _heldTakeInputs(LooperState looper, List<FxAddress> held) => [
+  for (final address in held)
+    if (address.stage == FxStage.loop)
+      fxTrackInputs(looper.tracks.elementAtOrNull(address.index))
+          .where((each) => each.lane == address.lane)
+          .firstOrNull
+          ?.input
+    else
+      null,
+];
 
 /// The line the must-act message says for [state]'s interface condition
 /// (#1270 Part 5); `null` when it is not about a missing interface.
@@ -357,8 +539,9 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
 
 /// What the effects-off message calls the chain at [address]: a live
 /// input's chain by the input's name (an instrument's by its own, from
-/// [sources]), a take's or a track's chain by the track's, a destination's by
-/// its name (#1515).
+/// [sources]), a track's chain by the track's, a take's by the track's and the
+/// input it was recorded from ([takeInput]; the track's alone without it), a
+/// destination's by its name (#1515).
 String fxHeldChainLabel(
   AppLocalizations l10n,
   FxAddress address, {
@@ -367,9 +550,14 @@ String fxHeldChainLabel(
   required Map<int, String> outputNames,
   required int outputChannels,
   List<LiveSource> sources = const [],
+  int? takeInput,
 }) => switch (address.stage) {
   FxStage.input => l10n.fxHeldInputChain(
     l10n.inputName(inputNames, address.index, sources: sources),
+  ),
+  FxStage.loop when takeInput != null => l10n.fxHeldTake(
+    l10n.trackName(trackNames, address.index),
+    l10n.inputName(inputNames, takeInput, sources: sources),
   ),
   FxStage.loop || FxStage.track => l10n.trackName(trackNames, address.index),
   FxStage.allTracks => l10n.fxAllTracks,
@@ -389,10 +577,48 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
         labels.last,
       );
 
+/// Where to change what uses the missing [inputs] and [outputs]: the first
+/// track that uses one of them, one with no recording if any, whose inputs can
+/// still change; else the first live input, the click or the backing that
+/// plays through one. Null when only what the device lacks uses them, such as
+/// a missing input's own effects: it has no board until it is back.
+SoundSpot? missingPortsSpot(
+  LooperState looper, {
+  required List<int> inputs,
+  required List<int> outputs,
+  Map<int, int> liveMasks = const {},
+  int clickMask = 0,
+  int backingMask = 0,
+}) {
+  bool plays(int mask) => outputs.any((bus) => outputMaskDrivesBus(mask, bus));
+  for (final track in [
+    ...looper.tracks.where((track) => !track.hasContent),
+    ...looper.tracks.where((track) => track.hasContent),
+  ]) {
+    final route = TrackRoute.of(looper, track.channel);
+    if (route.inputs.any(inputs.contains) || plays(route.mask)) {
+      return ChainSpot(FxDestination.recordedTrack(track.channel));
+    }
+  }
+  final rig = SoundRig.of(looper);
+  for (final source in [...rig.inputs, ...rig.instruments]) {
+    if (plays(liveMasks[source.input] ?? 0)) {
+      return ChainSpot(FxDestination.liveInput(source.input));
+    }
+  }
+  if (plays(clickMask)) return const PlayerSpot(SoundPlayer.click);
+  if (plays(backingMask)) return const PlayerSpot(SoundPlayer.backing);
+  return null;
+}
+
 /// The Effects page's destination for the chain at [address].
 FxDestination fxDestinationOf(FxAddress address) => switch (address.stage) {
   FxStage.input => FxDestination.liveInput(address.index),
-  FxStage.loop || FxStage.track => FxDestination.recordedTrack(address.index),
+  FxStage.loop => FxDestination.recordedTrack(
+    address.index,
+    part: FxTrackPart.part(address.lane ?? 0),
+  ),
+  FxStage.track => FxDestination.recordedTrack(address.index),
   FxStage.allTracks => const FxDestination.allTracks(),
   FxStage.output => FxDestination.output(address.index),
 };

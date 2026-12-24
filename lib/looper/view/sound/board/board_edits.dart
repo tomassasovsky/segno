@@ -14,6 +14,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
@@ -46,7 +47,7 @@ class BoardEdits extends ChangeNotifier {
   final TempoCubit _tempo;
   final BackingMixCubit _backing;
   final InputsCubit _inputs;
-  final void Function(FxEditResult result) _report;
+  final void Function(FxEditResult result, FxEditAction action) _report;
 
   final List<_Step> _steps = [];
   bool _gone = false;
@@ -102,9 +103,10 @@ class BoardEdits extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Tells the player about [result], and answers whether it was let through.
-  bool _say(FxEditResult result) {
-    if (!_gone) _report(result);
+  /// Tells the player about [result] of [action], and answers whether it was
+  /// let through.
+  bool _say(FxEditResult result, [FxEditAction action = FxEditAction.add]) {
+    if (!_gone) _report(result, action);
     return result.status != FxEditStatus.refused &&
         result.status != FxEditStatus.overBudget;
   }
@@ -197,21 +199,30 @@ class BoardEdits extends ChangeNotifier {
       final result = _fx.setEffectEnabled(address, slotId, enabled: false);
       _say(result);
       if (result.committed) {
-        _push(() => _say(_fx.setEffectEnabled(address, slotId, enabled: true)));
+        _push(
+          () => _say(
+            _fx.setEffectEnabled(address, slotId, enabled: true),
+            FxEditAction.turnOn,
+          ),
+        );
       }
       return;
     }
     final back = <FxEditResult Function()>[];
     void on(FxEditResult result, FxEditResult Function() undo) {
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       if (result.committed) back.insert(0, undo);
     }
 
     if (!_chainOn(address)) {
-      on(
-        _fx.setChainEnabled(address, enabled: true),
-        () => _fx.setChainEnabled(address, enabled: false),
-      );
+      final saved = _chainSwitch(address);
+      final result = _fx.setChainEnabled(address, enabled: true);
+      _say(result, FxEditAction.turnOn);
+      // A chain with no room stays silent, so the pedal's own switches stay
+      // as the player left them.
+      if (!result.committed) return;
+      // One that was only held off was on already: undo leaves it on.
+      if (!saved) back.add(() => _fx.setChainEnabled(address, enabled: false));
     }
     if (entry.rack case FxRack(:final id, bypassed: true)) {
       on(
@@ -233,32 +244,47 @@ class BoardEdits extends ChangeNotifier {
   static bool _all(List<bool Function()> undos) =>
       undos.fold(true, (all, undo) => undo() && all);
 
-  bool _chainOn(FxAddress address) => address.stage == FxStage.input
-      ? _monitors.state.forInput(address.index).chainEnabled
-      : fxChainOnAt(_looper.state, address);
+  bool _chainOn(FxAddress address) =>
+      !_looper.state.fxHeld.contains(address) && _chainSwitch(address);
+
+  /// The chain's saved switch, whether or not it is held off for room.
+  bool _chainSwitch(FxAddress address) =>
+      fxChainSwitchAt(_looper.state, address) &&
+      (address.stage != FxStage.input ||
+          _monitors.state.forInput(address.index).chainEnabled);
 
   /// Switches every chain of [homes] on or off together.
   void allEffects(Iterable<FxDestination> homes, {required bool on}) {
     final changed = <FxAddress>[];
     for (final home in homes) {
       final address = home.address!;
-      if (_chainOn(address) == on) continue;
+      // Off is for good: a chain held off for room is switched off too, so
+      // it does not come back when there is room.
+      final saved = _chainSwitch(address);
+      if ((on ? _chainOn(address) : saved) == on) continue;
       final result = _fx.setChainEnabled(address, enabled: on);
-      _say(result);
-      if (result.committed) changed.add(address);
+      _say(result, FxEditAction.turnOn);
+      // Undo leaves one that was only held off switched on, as it was.
+      if (result.committed && saved != on) changed.add(address);
     }
     if (changed.isEmpty) return;
     _push(
       () => _all([
         for (final address in changed)
-          () => _say(_fx.setChainEnabled(address, enabled: !on)),
+          () => _say(
+            _fx.setChainEnabled(address, enabled: !on),
+            FxEditAction.turnOn,
+          ),
       ]),
     );
   }
 
   /// Sets control [param] of [slotId]. [keepParams] makes it a step.
   void setParam(FxDestination home, String slotId, int param, double value) =>
-      _say(_fx.setParameter(home.address!, slotId, param, value));
+      _say(
+        _fx.setParameter(home.address!, slotId, param, value),
+        FxEditAction.setting,
+      );
 
   /// Puts pedal [slotId], now [pedal], back to how it comes, as one step.
   void reset(FxDestination home, String slotId, TrackEffect pedal) {
@@ -267,7 +293,7 @@ class BoardEdits extends ChangeNotifier {
       for (final param in fxEntryResets(pedal).keys) param: pedal.params[param],
     };
     final result = _fx.resetEffect(home.address!, slotId);
-    _say(result);
+    _say(result, FxEditAction.setting);
     if (result.committed) keepParams(home, slotId, before);
   }
 
@@ -281,7 +307,10 @@ class BoardEdits extends ChangeNotifier {
   }) => _push(
     () => _all([
       for (final MapEntry(:key, :value) in before.entries)
-        () => _say(_fx.setParameter(home.address!, slotId, key, value)),
+        () => _say(
+          _fx.setParameter(home.address!, slotId, key, value),
+          FxEditAction.setting,
+        ),
     ]),
     at: at,
   );
@@ -363,13 +392,17 @@ class BoardEdits extends ChangeNotifier {
     });
   }
 
-  /// Records [input] into [channel], or no longer.
+  /// Records [input] into [channel], or no longer. One the rig does not have
+  /// cannot be put back until it is there again, and the undo says so.
   void setRecords(int channel, int input, {required bool on}) {
     if (!TrackRoute.of(_looper.state, channel).canSwitch(input)) return;
     void set({required bool to}) =>
         _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
     set(to: on);
     _push(() {
+      if (!on && !SoundRig.of(_looper.state).has(input)) {
+        return _say(const FxEditResult(FxEditStatus.refused));
+      }
       set(to: !on);
       return true;
     });

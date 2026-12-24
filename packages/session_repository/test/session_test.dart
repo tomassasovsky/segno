@@ -490,10 +490,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v23) and the grid in beats', () {
+    test('serializes the manifest version (v24) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 23);
+      expect(json['version'], 24);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1880,6 +1880,18 @@ void main() {
       expect(next.trackChains, trackChains);
       expect(next.laneChains, laneChains);
       expect(next.allTracksChain, session.allTracksChain);
+    });
+
+    test("a template's inputs replace the session's (SEG-280)", () {
+      final next = session.forNewLoop(
+        laneInputs: const {(0, 0): 1},
+        laneOutputs: const {(0, 0): 2},
+        laneCounts: const {0: 1},
+      );
+
+      expect(next.laneInputs, {(0, 0): 1});
+      expect(next.laneOutputs, {(0, 0): 2});
+      expect(next.laneCounts, {0: 1});
     });
 
     test('without the setup, the effects and the tempo go and the routing '

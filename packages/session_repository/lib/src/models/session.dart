@@ -1124,6 +1124,7 @@ class Session {
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1246,6 +1247,10 @@ class Session {
         (value) => _readEnum(value, PitchMode.values),
       ),
       instruments: SessionInstruments.fromJson(json['instruments']),
+      trackNames: _readTrackOverrides(
+        json['trackNames'] as Map<String, dynamic>,
+        (value) => value! as String,
+      ),
     );
   }
 
@@ -1261,8 +1266,9 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one.
-  static const int formatVersion = 23;
+  /// carries no pedal map: the console's map is the only one. Since 24
+  /// (SEG-252) a session carries the names of its tracks.
+  static const int formatVersion = 24;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1429,6 +1435,10 @@ class Session {
   /// The click's balance, `-1..1` (schema 15, #1200 D6); 0 is centre.
   final double clickPan;
 
+  /// The names the player gave the tracks, by channel (schema 24, SEG-252). A
+  /// track that is not here has its default name.
+  final Map<int, String> trackNames;
+
   /// The tempo the takes were laid down at and the master length it measured
   /// (#1179, schema 16); both 0 when the takes are at [tempoBpm] on
   /// [baseLengthFrames] or there is no grid. A recall commits the takes at
@@ -1484,7 +1494,8 @@ class Session {
   /// into this constructor call, and the field-table test fails until it is.
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
-  /// in place of this session's.
+  /// in place of this session's, and its own [laneInputs], [laneOutputs] and
+  /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
@@ -1495,6 +1506,9 @@ class Session {
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    Map<(int, int), int>? laneInputs,
+    Map<(int, int), int>? laneOutputs,
+    Map<int, int>? laneCounts,
     bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
@@ -1540,9 +1554,9 @@ class Session {
     trackLengthPresetOverrides: trackLengthPresetOverrides,
     trackLevels: trackLevels,
     trackPans: trackPans,
-    laneInputs: laneInputs,
-    laneOutputs: laneOutputs,
-    laneCounts: laneCounts,
+    laneInputs: laneInputs ?? this.laneInputs,
+    laneOutputs: laneOutputs ?? this.laneOutputs,
+    laneCounts: laneCounts ?? this.laneCounts,
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
@@ -1558,6 +1572,7 @@ class Session {
     trackPitchModeOverrides: trackPitchModeOverrides,
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
+    trackNames: trackNames,
   );
 
   /// Serializes this session manifest to a JSON map. Always writes the
@@ -1629,6 +1644,7 @@ class Session {
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
+    'trackNames': _channelMapToJson(trackNames),
     'recordedTempoBpm': recordedTempoBpm,
     'recordedLengthFrames': recordedLengthFrames,
     'defaultFollowTempo': defaultFollowTempo,
@@ -1715,7 +1731,8 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
-          instruments == other.instruments;
+          instruments == other.instruments &&
+          _mapEquals(trackNames, other.trackNames);
 
   // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
@@ -1771,6 +1788,7 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    _mapHash(trackNames),
     instruments,
   ]);
 }

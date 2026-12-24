@@ -19,13 +19,12 @@ enclosure, printed parts). See **Sibling repos** in `AGENTS.md`. Entries
 below that name paths under `hardware/` or `docs/design/` predate the split
 and refer to those repositories now.
 
-Design source (#1503): the Penpot file **segno-ui** (project **Segno**) on the
-self-hosted Penpot at http://192.168.50.122:9001, home network only. It was
-converted from `segno-ui.pen` at segno-design 7c77cc4 on 2026-10-28; the pen
-is frozen since then and kept for history. Entries below that name pen
-frames (`AREA / name`, `c/` notes) refer to the same frames in the Penpot
-file, where each area is a page. Workflow, MCP preconditions and snapshots:
-**Design source** in `AGENTS.md`.
+Design source: the app itself, with new designs drawn in artifacts
+(SEG-282). The Penpot file **segno-ui** and the frozen `segno-ui.pen` are kept
+in segno-design as history, up to 2026-11-30. Entries below that name pen
+frames (`AREA / name`, `c/` notes) or Penpot pages refer to those, and a
+Penpot update they list as owed is dropped. Workflow: **Design source** in
+`AGENTS.md`.
 
 ---
 
@@ -63,7 +62,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
 | SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
-| SEG-30, SEG-43 | Screen audits: every fix is on master; the Penpot writeback listed under each PR's Design writeback is owed (no Penpot tab with the MCP plugin on 2026-11-19) | build | agent-merges | none |
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
 | SEG-49 | Every effect cheaper without changing its sound: pitch (#1764, #1770), drives (#1759), reverbs/delays/filters (#1762) and the Vinyl (#1904, part 4) bit-identical; part 5, the Degrade at 96 kHz, is next (scope on the issue) | build | agent-merges | `claude/fx-opt-part5-1755` |
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
@@ -3847,14 +3845,22 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 - Library > New loop asks **Start with: Empty tracks | Ed's setup**. Ed's
   setup starts the new loop as Empty tracks does, then puts one Ed's Rack
-  sound on tracks 1 to 4 (Acoustic Rhythm 1, Boom Dry, Bass Octave 1, Vocal
-  Close), drops their lane chains, and names them Guitar, Boom, RC20 and Vox.
+  sound on tracks 1, 2 and 4 (Acoustic Rhythm 1, Boom Dry, Vocal Close) and
+  leaves track 3 with no effects (SEG-279). It drops the four tracks' lane
+  chains and names them Guitar, Boom, RC20 and Vox.
   Plan: `docs/plan/2026-10-29-feat-eds-setup-loop-template-plan.md`.
-- Each rack holds only the pedals its preset turns on, so all four fit the
+- Each rack holds only the pedals its preset turns on, so they all fit the
   96 kHz effects budget (`fxRackEntries(onlyEnabled:)`, `fxFactoryRack`, the
   one rack builder the Effects library also uses). The sheet checks the
   budget and `SessionCubit.newLoop(template:)` checks it again on the chains
   as they are once the take has ended (`SessionError.templateDoesNotFit`).
+- Ed's setup also sets what the four tracks record (SEG-280): Guitar and Boom
+  the guitar, Vox the mic, RC20 both. The sheet has a row for each, with the
+  input names giving the first choice (`guessEdsInputs`). With one input there
+  is nothing to pick, and with none the tracks keep theirs.
+  `SessionCubit.newLoop` checks the inputs again at the start
+  (`SessionError.templateInputsChanged`).
+  Plan: `docs/plan/2026-12-24-feat-eds-setup-inputs-plan.md`.
 - Track names stay global settings: the sheet says so and names the custom
   names it replaces. `TracksCubit` is owned by `AppRuntime` so New loop can
   write them; a failed write is `SessionState.trackNamesNotSaved`.
@@ -4973,7 +4979,7 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   to render fails the job). The job also clones segno-design's `docs/design/`
   (sparse, blobless) next to the checkout, at the commit in
   `.github/segno-design.sha`; no check reads it at the moment. Compare the
-  PNGs against the Penpot file.
+  PNGs against the approved artifact, when there is one.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

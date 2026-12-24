@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -31,6 +32,8 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 class _MockSessionRepository extends Mock implements SessionRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
+
+class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -103,6 +106,7 @@ SessionPreview _previewOf(String id) {
     },
     fxCount: summary.fxCount,
     sampleRate: 48000,
+    trackNames: const {0: 'VERSE', 1: 'CHORUS', 2: 'BRIDGE', 3: 'OUTRO'},
     hasMixdown: id == 's-1',
     looperMode: summary.looperMode ?? LooperMode.multi,
   );
@@ -132,6 +136,8 @@ void main() {
     Stream<SessionState> states = const Stream.empty(),
     List<String> folders = const [],
     List<String>? trackNames,
+    int inputCount = 2,
+    Map<int, String> inputNames = const {},
     int fxRoomNs = 7192,
     bool largeText = false,
     bool lowInternalSpace = false,
@@ -209,6 +215,18 @@ void main() {
     when(() => looperRepository.fxRoomNs).thenReturn(fxRoomNs);
     when(looperRepository.allTrackChains).thenReturn(const {});
     when(looperRepository.allLaneChains).thenReturn(const {});
+    when(() => looperRepository.state).thenReturn(
+      LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: inputCount,
+        ),
+      ),
+    );
+    when(() => looperRepository.isSource(any())).thenReturn(true);
+    final inputs = _MockInputsCubit();
+    when(() => inputs.state).thenReturn(InputsState(names: inputNames));
     final tracks = _MockTracksCubit();
     when(() => tracks.state).thenReturn(
       TracksState(
@@ -243,6 +261,7 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<InputsCubit>.value(value: inputs),
             BlocProvider(
               create: (_) => testStorageCubit(low: lowInternalSpace),
             ),
@@ -352,6 +371,45 @@ void main() {
     });
   }
 
+  scene('Library: a name that is taken', (tester) async {
+    final states = StreamController<SessionState>();
+    addTearDown(states.close);
+    await pump(tester, states: states.stream);
+    states.add(
+      SessionState(
+        status: SessionStatus.failure,
+        error: SessionError.nameCollision,
+        failureCount: 1,
+        takenName: 'Evening loop',
+        currentSessionId: 's-1',
+        currentSessionName: 'Evening loop',
+        sessions: _catalog,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await shot('name_taken');
+  });
+
+  scene('Library: a session whose layers do not read', (tester) async {
+    final states = StreamController<SessionState>();
+    addTearDown(states.close);
+    await pump(tester, states: states.stream);
+    await tester.tap(find.byKey(const Key('library_row_s-2')));
+    await tester.pumpAndSettle();
+    states.add(
+      SessionState(
+        status: SessionStatus.failure,
+        error: SessionError.corruptLayers,
+        failedSessionId: 's-2',
+        currentSessionId: 's-1',
+        currentSessionName: 'Evening loop',
+        sessions: _catalog,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await shot('layers_unreadable');
+  });
+
   scene('New session: the sheet (the board)', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('library_new_loop')));
@@ -383,6 +441,38 @@ void main() {
     );
     await chooseEds(tester);
     await shot('new_loop_eds_names');
+  });
+
+  scene("New session: Ed's setup with eight inputs, two named", (tester) async {
+    await pump(
+      tester,
+      inputCount: 8,
+      inputNames: const {4: 'Guitar', 7: 'Vocal mic'},
+    );
+    await chooseEds(tester);
+    await shot('new_loop_eds_eight_inputs');
+  });
+
+  scene("New session: Ed's setup in larger text", (tester) async {
+    await pump(tester, largeText: true);
+    await chooseEds(tester);
+    expect(tester.takeException(), isNull);
+    expect(clippedTexts(tester), isEmpty);
+    await shot('new_loop_eds_large_text');
+  });
+
+  scene("New session: Ed's setup with one input", (tester) async {
+    await pump(tester, inputCount: 1);
+    await chooseEds(tester);
+    await shot('new_loop_eds_one_input');
+  });
+
+  scene("New session in Spanish: Ed's setup", (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('es')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await pump(tester);
+    await chooseEds(tester);
+    await shot('new_loop_es_eds_inputs');
   });
 
   scene("New session: Ed's setup over the effects budget", (tester) async {

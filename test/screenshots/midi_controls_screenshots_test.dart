@@ -890,29 +890,63 @@ void main() {
       await tap(tester, 'midi_channel');
       await shot(tester, 'channels');
     });
-    testWidgets('unavailable target stays repairable', (tester) async {
-      await pump(
-        tester,
-        savedMapping: MidiMapping(
-          id: 'm1',
-          source: _source,
-          behavior: MidiBehavior.continuous,
-          controls: [
-            MidiParameterControl(
-              key: const FxParamTarget(
-                address: FxAddress(stage: FxStage.track),
-                slotId: 'missing-delay',
-                param: 0,
-              ).canonicalString(),
-              low: 0.2,
-              high: 0.7,
-            ),
-          ],
-        ),
-      );
-      await tap(tester, 'midi_row_edit_m1');
-      await shot(tester, 'missing');
-    });
+    for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
+      testWidgets('unavailable target stays repairable$suffix', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: MidiMapping(
+            id: 'm1',
+            source: _source,
+            behavior: MidiBehavior.continuous,
+            controls: [
+              MidiParameterControl(
+                key: const FxParamTarget(
+                  address: FxAddress(stage: FxStage.track),
+                  slotId: 'missing-delay',
+                  param: 0,
+                ).canonicalString(),
+                low: 0.2,
+                high: 0.7,
+              ),
+            ],
+          ),
+        );
+        await shot(tester, 'missing_row$suffix');
+        await tap(tester, 'midi_row_edit_m1');
+        await shot(tester, 'missing$suffix');
+      });
+      testWidgets('one of two effects removed$suffix', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: MidiMapping(
+            id: 'm1',
+            source: _source,
+            behavior: MidiBehavior.continuous,
+            controls: [
+              MidiParameterControl(
+                key: const TrackVolumeTarget(1).canonicalString(),
+                low: 0,
+                high: 0.5,
+              ),
+              MidiParameterControl(
+                key: const FxParamTarget(
+                  address: FxAddress(stage: FxStage.track),
+                  slotId: 'missing-delay',
+                  param: 0,
+                ).canonicalString(),
+                low: 0.2,
+                high: 0.7,
+              ),
+            ],
+          ),
+        );
+        await shot(tester, 'missing_one_row$suffix');
+        await tap(tester, 'midi_row_edit_m1');
+        await shot(tester, 'missing_one$suffix');
+      });
+    }
     testWidgets('failed off stays paused with recovery choices', (
       tester,
     ) async {

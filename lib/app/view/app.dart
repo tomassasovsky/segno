@@ -27,6 +27,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
@@ -471,6 +472,8 @@ class _AppState extends State<App> {
     switch (notice) {
       case null:
         return;
+      case OutputFaultNotice():
+        return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
       case TrackLooperNotice(:final kind, :final channel):
@@ -713,6 +716,7 @@ class _AppState extends State<App> {
           // Remote and console controls are interpreted by ControlCubit.
           BlocProvider<NoticesCubit>.value(value: _notices),
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
+          BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
@@ -1711,6 +1715,21 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
+  /// The outputs' names the damaged signal warning last used.
+  Map<int, String> _outputFaultNames = const {};
+
+  /// Says that outputs met a damaged signal, by the names they have now.
+  void _showOutputFault(OutputFaultNotice notice) {
+    _outputFaultNames = context.read<OutputsCubit>().state.names;
+    _notices.show(
+      outputFaultNotice(
+        notice.outputs,
+        names: _outputFaultNames,
+        channels: context.read<LooperRepository>().state.status.outputChannels,
+      ),
+    );
+  }
+
   /// The console now always starts in Record; said once to an install whose
   /// retired boot default was Mute.
   void _showBootModeRetired() {
@@ -1899,6 +1918,17 @@ class _AppViewState extends State<_AppView> {
               !sameTrackChains(previous, current),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // In Custom mode Undo and Redo name the selected track, or no track
+        // while they would change others (SEG-167).
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) {
+            final control = context.read<ControlCubit>().state;
+            return control.mode == InteractionMode.custom &&
+                selectedTrackOf(previous, control.cursor) !=
+                    selectedTrackOf(current, control.cursor);
+          },
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -1945,9 +1975,35 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<LooperNoticesCubit, LooperNotice?>(
+          listener: (_, notice) {
+            if (notice is OutputFaultNotice) _showOutputFault(notice);
+          },
+        ),
+        // Another device's outputs are not the ones that met the faults.
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.device != current.device,
+          listener: (context, _) {
+            context.read<LooperNoticesCubit>().endOutputFaultRuns();
+            _notices.clear(AppNoticeId.outputFault);
+          },
+        ),
         BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
-          listener: (_, _) => _updateDisplayContext(),
+          listener: (context, outputs) {
+            _updateDisplayContext();
+            // The names load after the device opens: a warning up by then
+            // is said again with them. They are empty until they load.
+            if (outputs.names.isEmpty ||
+                mapEquals(outputs.names, _outputFaultNames)) {
+              return;
+            }
+            final notice = context.read<LooperNoticesCubit>().state;
+            if (notice is OutputFaultNotice &&
+                _notices.state.message?.notice.id == AppNoticeId.outputFault) {
+              _showOutputFault(notice);
+            }
+          },
         ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),
@@ -2166,6 +2222,7 @@ WaveformDisplayContext _readoutDisplayContext(
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,
+      selected: selectedTrackOf(looper, control.cursor),
       pedalSetup: control.pedalSetup,
       mixer: control.footMixer,
       mixerInput: (slot) =>

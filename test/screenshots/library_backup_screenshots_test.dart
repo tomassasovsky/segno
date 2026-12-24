@@ -17,7 +17,10 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/tracks_commands.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -57,6 +60,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  late NoticesCubit notices;
   FxPresetsCubit? presets;
 
   setUpAll(() async {
@@ -87,7 +91,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
-    when(session.save).thenAnswer((_) async {});
+    when(session.saveKeepingAudio).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -127,7 +131,14 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester, {Locale? locale}) async {
+  Future<void> openLibrary(
+    WidgetTester tester, {
+    Locale? locale,
+    StorageCubit? storageCubit,
+    StorageRepository? storage,
+  }) async {
+    notices = NoticesCubit();
+    addTearDown(notices.close);
     final looper = _MockLooperBloc();
     whenListen(
       looper,
@@ -149,18 +160,23 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
-          RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<StorageRepository>.value(value: storage ?? drive),
         ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
+            BlocProvider<NoticesCubit>.value(value: notices),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider<FxPresetsCubit>.value(value: presets ??= _presets()),
           ],
           child: const LibraryPage(),
         ),
       ),
+      notices: notices,
       locale: locale,
     );
     await tester.pumpAndSettle();
@@ -201,6 +217,77 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
+  // The result with Eject, then the drive out or still in (SEG-179).
+  for (final (name, status, failed, locale) in [
+    ('done', RemovableVolumeStatus.mounted, false, null),
+    ('done_safe', RemovableVolumeStatus.ejected, false, null),
+    ('done_eject_failed', RemovableVolumeStatus.mounted, true, null),
+    ('done_es', RemovableVolumeStatus.mounted, false, const Locale('es')),
+  ]) {
+    testWidgets('Backed up, with Eject: $name', (tester) async {
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        locale: locale,
+        storageCubit: mockStorageCubit(
+          state: StorageState(volumes: [drive.volume]),
+          states: states.stream,
+        ),
+      );
+      await backUp(tester);
+      drive.status = status;
+      states.add(
+        StorageState(
+          volumes: [drive.volume],
+          ejectFailed: failed ? drive.generation : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
+
+  testWidgets('Backed up, with the changes saved apart', (tester) async {
+    const apart = (session: 'Evening loop', changes: 'New session 5');
+    when(session.saveKeepingAudio).thenAnswer((_) async {
+      sessionStates.add(
+        SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          currentSessionId: 's-new',
+          currentSessionName: 'New session 5',
+          savedApart: apart,
+          sessions: [
+            SessionSummary(
+              id: 's-new',
+              name: 'New session 5',
+              modifiedAt: DateTime(2026, 9, 7, 11),
+            ),
+            _current,
+          ],
+        ),
+      );
+    });
+    await openLibrary(tester);
+    await more(tester, 'backUp');
+    await tester.pump(const Duration(milliseconds: 500));
+    notices.show(
+      sessionKeptApartNotice(
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          savedApart: apart,
+        ),
+      )!,
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shot('kept_apart');
+    await tester.pump(const Duration(seconds: 30));
+  }, skip: !rendersScreenshots);
+
   testWidgets('The Backups page (LibBackups)', (tester) async {
     // Made in the test's own zone, so its writes run on the test's clock.
     final saved = presets = _presets();
@@ -212,6 +299,59 @@ void main() {
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('The Backups page with two drives in', (tester) async {
+    Directory('${temp.path}/usb2').createSync();
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      label: 'STUDIO',
+    );
+    addTearDown(other.close);
+    final both = FakeDrives([drive, other]);
+    await openLibrary(tester, storage: both);
+    both.announce();
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backups_drive_4')));
+    await tester.pumpAndSettle();
+    await shot('usb_two_drives');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('A restore that runs', (tester) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_$_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    // Into the bar's sweep: it shows no share.
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shot('restoring');
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+  }, skip: !rendersScreenshots);
+
+  testWidgets('A restore that failed after the page closed', (tester) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_$_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('library_backups_back')));
+    await tester.pump(const Duration(seconds: 1));
+    hold.completeError(const FileSystemException('disk full'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await shot('restore_failed_away');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   }, skip: !rendersScreenshots);
 
   // The board's case: one of the drive's three is already saved, so Keep

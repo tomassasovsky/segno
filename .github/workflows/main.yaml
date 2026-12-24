@@ -53,6 +53,8 @@ jobs:
               - 'packages/segno_engine/tool/**'
               - 'packages/segno_engine/hook/**'
               - 'packages/segno_engine/vst3/**'
+              # The null test compares this table with the plugins.
+              - 'packages/daw_export/lib/src/segno_vst3_plugins.dart'
             # The console link contract test in native-tests
             # (firmware/test/run_tests.sh): the firmware, the Dart codec's
             # golden frames, and the ring updater it builds.
@@ -209,21 +211,18 @@ jobs:
           very_good packages get --recursive
       - name: Run the package suites against their coverage floors
         run: bash tool/run_package_tests.sh
-  # The design side of a UI change. The design is the Penpot file segno-ui
-  # (#1503); its snapshots, the frozen segno-ui.pen and the design studies
-  # live in tomassasovsky/segno-design (#1496), cloned next to this checkout
-  # as they are for local UI work. The job renders the screenshot suites on
-  # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer
-  # to compare against the Penpot file. No goldens are committed, so no pixels are compared here,
-  # but a suite that fails to render fails the job. Suites already known to
-  # fail are skipped, each with a comment naming its issue.
+  # The design side of a UI change. The job renders the screenshot suites on
+  # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer to
+  # look at. No goldens are committed, so no pixels are compared here, but a
+  # suite that fails to render fails the job. Suites already known to fail are
+  # skipped, each with a comment naming its issue.
   #
-  # No check reads the studies at the moment.
-  # The clone is the segno-design commit in .github/segno-design.sha, so the
-  # result depends only on this commit. A change that needs a newer study
-  # (normally a UI change and its design PR) updates that file. Only
-  # docs/design/ is checked out, and only its blobs are downloaded: the
-  # Penpot snapshot (about 117,000 files) and the pen are not needed here.
+  # The design studies live in tomassasovsky/segno-design (#1496), cloned next
+  # to this checkout as they are for local UI work. No check reads them at the
+  # moment. The clone is the segno-design commit in .github/segno-design.sha,
+  # so the result depends only on this commit; a change that needs a newer study
+  # updates that file. Only docs/design/ is checked out, and only its blobs are
+  # downloaded.
   design:
     runs-on: ubuntu-latest
     steps:

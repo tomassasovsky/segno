@@ -18,6 +18,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
@@ -150,6 +151,7 @@ void main() {
     StorageRepository? volumes,
     Stream<LooperState> looperStates = const Stream.empty(),
     GuardRegistry? guards,
+    StorageCubit? storageCubit,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: const LooperState());
@@ -173,6 +175,9 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
           ],
           child: const LibraryPage(),
         ),
@@ -311,6 +316,107 @@ void main() {
     expect(find.byKey(const Key('library_audio_delete')), findsOneWidget);
   });
 
+  testWidgets('Eject on the result: Ejecting with Cancel, then Safe to remove '
+      'once the drive is out, and a failed eject says so', (tester) async {
+    final states = StreamController<StorageState>.broadcast();
+    addTearDown(states.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume]),
+      states: states.stream,
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
+    expect(
+      find.text(l10n.libraryAudioCopied('USB', 'Performances')),
+      findsOneWidget,
+    );
+
+    final eject = find.byKey(const Key('library_eject'));
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(() => storage.eject(drive.generation)).called(1);
+    // The tap alone does not say it is safe.
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+
+    states.add(
+      StorageState(volumes: [drive.volume], ejectFailed: drive.generation),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    // Coming back to the result keeps the word of it.
+    await tester.tap(find.byKey(const Key('library_tab_sessions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_tab_audio')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    verifyNever(() => storage.forgetEjectFailure(any()));
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    expect(
+      find.descendant(of: eject, matching: find.text(l10n.storageEject)),
+      findsOneWidget,
+    );
+
+    drive.status = RemovableVolumeStatus.ejecting;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbEjecting), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(storage.cancelEject).called(1);
+
+    drive.status = RemovableVolumeStatus.ejected;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
+    expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while another drive ejects', (tester) async {
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      status: RemovableVolumeStatus.ejecting,
+    );
+    addTearDown(other.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume, other.volume]),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
+  testWidgets('Eject waits while something else is written to the '
+      'drive', (tester) async {
+    final storage = mockStorageCubit(
+      state: StorageState(
+        volumes: [drive.volume],
+        holders: {
+          drive.generation: const {WritePurpose.recording},
+        },
+      ),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
   testWidgets('a running copy leaves the list usable, is there on return, '
       'and Cancel leaves nothing', (tester) async {
     final hold = Completer<void>();
@@ -381,6 +487,99 @@ void main() {
     expect(find.text(l10n.libraryAudioConflictTitle), findsOneWidget);
   });
 
+  group('with two drives', () {
+    late FakeDrive other;
+    late StreamController<StorageState> states;
+
+    setUp(() {
+      Directory('${temp.path}/usb2').createSync();
+      other = FakeDrive(
+        '${temp.path}/usb2',
+        storageIo: FakeStorageIo(),
+        generation: 4,
+        label: 'STUDIO',
+      );
+      states = StreamController<StorageState>.broadcast();
+    });
+
+    tearDown(() async {
+      await other.close();
+      await states.close();
+    });
+
+    StorageState of(List<FakeDrive> drives) =>
+        StorageState(volumes: [for (final d in drives) d.volume]);
+
+    Future<void> ask(WidgetTester tester) async {
+      await openAudio(
+        tester,
+        volumes: FakeDrives([drive, other]),
+        storageCubit: mockStorageCubit(
+          state: of([drive, other]),
+          states: states.stream,
+        ),
+      );
+      await tester.tap(row(single.path));
+      await tester.pumpAndSettle();
+      await press(tester, 'library_audio_main');
+      expect(find.text(l10n.libraryDriveTitle), findsOneWidget);
+    }
+
+    bool canContinue(WidgetTester tester) =>
+        tester
+            .widget<SetupButton>(
+              find.byKey(const Key('library_drive_continue')),
+            )
+            .onTap !=
+        null;
+
+    testWidgets('Copy to USB asks which one, then what to copy to it', (
+      tester,
+    ) async {
+      await ask(tester);
+      await press(tester, 'library_drive_4');
+      await press(tester, 'library_drive_continue');
+
+      expect(find.text(l10n.libraryAudioCopyTitle('STUDIO')), findsOneWidget);
+      await press(tester, 'library_copy_start');
+      expect(other.files, hasLength(1));
+      expect(drive.files, isEmpty);
+    });
+
+    testWidgets('Cancel copies nothing, and Copy to USB asks again', (
+      tester,
+    ) async {
+      await ask(tester);
+      await press(tester, 'library_drive_cancel');
+      expect(find.byKey(const Key('library_drive_sheet')), findsNothing);
+      await press(tester, 'library_audio_main');
+      expect(find.byKey(const Key('library_drive_sheet')), findsOneWidget);
+    });
+
+    testWidgets('pulling the chosen drive leaves nothing chosen, and the '
+        'sheet keeps its size', (tester) async {
+      await ask(tester);
+      final sheet = find.byKey(const Key('library_drive_sheet'));
+      final size = tester.getSize(sheet);
+      await press(tester, 'library_drive_4');
+
+      states.add(of([drive]));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_drive_4')), findsNothing);
+      expect(canContinue(tester), isFalse);
+      expect(tester.getSize(sheet), size);
+
+      await press(tester, 'library_drive_3');
+      expect(canContinue(tester), isTrue);
+
+      states.add(of([]));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_drive_none')), findsOneWidget);
+      expect(canContinue(tester), isFalse);
+      expect(tester.getSize(sheet), size);
+    });
+  });
+
   testWidgets('without a drive it asks for one, Try again asks again, and '
       'Cancel closes it', (tester) async {
     await openAudio(tester, volumes: NoDrive());
@@ -394,6 +593,62 @@ void main() {
 
     await press(tester, 'library_export_dialog_cancel');
     expect(find.text(l10n.libraryAudioConnectBody), findsNothing);
+  });
+
+  testWidgets('a listing that fails says so, and Try again reads it again', (
+    tester,
+  ) async {
+    when(() => performance.listCaptures())
+        .thenThrow(const FileSystemException());
+    await openAudio(tester);
+    expect(find.text(l10n.libraryAudioLoadFailed), findsOneWidget);
+    expect(find.text(l10n.libraryAudioEmpty), findsNothing);
+
+    when(() => performance.listCaptures()).thenAnswer((_) async => [single]);
+    await press(tester, 'library_audio_load_again');
+    expect(find.text(l10n.libraryAudioLoadFailed), findsNothing);
+    expect(row(single.path), findsOneWidget);
+  });
+
+  testWidgets('Make DAW project shows the stems rendering, with Cancel', (
+    tester,
+  ) async {
+    final render = Completer<bool>();
+    when(() => performance.stemsRendered(any())).thenReturn(false);
+    when(
+      () => performance.renderStems(
+        any(),
+        cancelled: any(named: 'cancelled'),
+        onProgress: any(named: 'onProgress'),
+      ),
+    ).thenAnswer((call) {
+      (call.namedArguments[#onProgress] as void Function(double))(0.38);
+      return render.future;
+    });
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_daw_project');
+
+    expect(inCard(find.text(l10n.libraryAudioRenderingStems)), findsOneWidget);
+    expect(inCard(find.text('38%')), findsOneWidget);
+
+    // Another recording waits for it.
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    expect(
+      inCard(find.text(l10n.libraryAudioOtherRendering('Evening loop'))),
+      findsOneWidget,
+    );
+
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    render.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryAudioRenderingStems), findsNothing);
+    expect(find.text(l10n.libraryAudioDawProjectFailed), findsNothing);
+    verifyNever(() => performance.writeDawProject(any()));
   });
 
   testWidgets('a full drive is reported over the actions', (tester) async {

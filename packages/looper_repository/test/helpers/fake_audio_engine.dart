@@ -1889,6 +1889,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   TrackHistory exportHistory(int channel) {
     calls.add('exportHistory');
     return TrackHistory.none;
@@ -2442,6 +2445,7 @@ class _LengthSnapshot extends EngineSnapshot {
         outputMuted: source.outputMuted,
         outputMono: source.outputMono,
         outputBalances: source.outputBalances,
+        outputFaultCounts: source.outputFaultCounts,
         tailResetRev: source.tailResetRev,
         perfFollowOutput: source.perfFollowOutput,
         perfCaptureBus: source.perfCaptureBus,

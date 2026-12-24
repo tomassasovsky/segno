@@ -15,7 +15,7 @@ import '../../helpers/test_log.dart';
 
 void main() {
   const named = PowerSnapshot(currentSessionName: 'set');
-  const unnamed = PowerSnapshot();
+  const unnamed = PowerSnapshot(automaticName: 'New session 5');
   const empty = PowerSnapshot(sessionHasContent: false);
   const namedEmpty = PowerSnapshot(
     currentSessionName: 'set',
@@ -62,6 +62,7 @@ void main() {
             ),
         guards: guards,
         pedalGoodbye: () => log.add('pedal'),
+        pedalResume: () => log.add('pedal back'),
         powerOff:
             powerOff ??
             () async {
@@ -182,6 +183,19 @@ void main() {
       verify: (_) => expect(log, isEmpty),
     );
 
+    test('a save that wrote the session under another name: the goodbye says '
+        'that one (SEG-138)', () async {
+      final cubit = build()..press(named);
+      cubit.shutDown(
+        named,
+        save: () async => cubit.sessionSavedAs('New session 5'),
+      );
+      await pumpEventQueue();
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.session, 'New session 5');
+      await cubit.close();
+    });
+
     test(
       'Restart: stop, flush, save, storage, then reboot exactly once',
       () async {
@@ -294,6 +308,49 @@ void main() {
       await cubit.close();
     });
 
+    test('updateEnded turns only the update refusal into Power options, or '
+        'into what still refuses', () async {
+      final cubit = build()..updateEnded(named);
+      expect(cubit.state.phase, PowerPhase.idle);
+
+      cubit
+        ..press(update)
+        ..updateEnded(update);
+      expect(cubit.state.refusal, PowerRefusal.update);
+      cubit.updateEnded(named);
+      expect(cubit.state, const PowerState(phase: PowerPhase.options));
+
+      cubit
+        ..dismiss()
+        ..press(update)
+        ..updateEnded(const PowerSnapshot(takeInFlight: true));
+      expect(cubit.state.refusal, PowerRefusal.take);
+      cubit.updateEnded(named);
+      expect(cubit.state.refusal, PowerRefusal.take);
+      expect(log, isEmpty);
+      await cubit.close();
+    });
+
+    test('Restart and Shut down wait a moment after the refusal turned into '
+        'Power options: the tap was for Keep playing', () {
+      fakeAsync((async) {
+        final cubit = build()
+          ..press(update)
+          ..updateEnded(named)
+          ..shutDown(named, save: save);
+        async.flushMicrotasks();
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(log, isEmpty);
+
+        async.elapse(PowerCubit.turnedHold);
+        cubit.shutDown(named, save: save);
+        async.flushMicrotasks();
+        expect(log.last, 'powerOff');
+        unawaited(cubit.close());
+        async.flushMicrotasks();
+      });
+    });
+
     test('an install that ended lets the restart through: Install and '
         'restart reboots', () async {
       final cubit = build()..restart(update, save: save);
@@ -388,18 +445,29 @@ void main() {
         await cubit.close();
       });
 
-      test('Save As saves under the name it was given', () async {
-        final cubit = build()
-          ..press(unnamed)
-          ..shutDown(unnamed, save: save)
-          ..commitSaveAs(unnamed, name: 'friday-set', save: save);
-        expect(cubit.state.session, 'friday-set');
-        expect(cubit.state.steps, PowerStep.values);
-        await pumpEventQueue();
-        expect(cubit.state.phase, PowerPhase.goodbye);
-        expect(cubit.state.session, 'friday-set');
-        expect(cubit.state.savedAt, isNotNull);
-        await cubit.close();
+      test('an unnamed session saves under the automatic name, or under '
+          'the name its save says it took', () async {
+        for (final (written, shown) in [
+          (null, 'New session 5'),
+          ('New session 6', 'New session 6'),
+        ]) {
+          final cubit = build();
+          cubit
+            ..press(unnamed)
+            ..shutDown(
+              unnamed,
+              save: () async {
+                if (written != null) cubit.sessionSavedAs(written);
+              },
+            );
+          expect(cubit.state.session, 'New session 5');
+          expect(cubit.state.steps, PowerStep.values);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.goodbye);
+          expect(cubit.state.session, shown);
+          expect(cubit.state.savedAt, isNotNull);
+          await cubit.close();
+        }
       });
 
       test('Retry starts the steps over and keeps the session', () async {
@@ -626,83 +694,69 @@ void main() {
     });
 
     group('unnamed session', () {
-      test('asks for Save As, then saves under the name', () async {
-        final cubit = build()
-          ..press(unnamed)
-          ..restart(unnamed, save: () async => fail('not the named save'));
-        expect(
-          cubit.state,
-          const PowerState(
-            phase: PowerPhase.saveAs,
-            action: PowerAction.restart,
-          ),
-        );
-        expect(log, isEmpty);
-        cubit.commitSaveAs(
-          unnamed,
-          name: 'friday-set',
-          save: () async => log.add('saveAs'),
-        );
-        await pumpEventQueue();
-        expect(log, [
-          'stop',
-          'flush',
-          'saveAs',
-          'storage',
-          'installer',
-          'pedal',
-          'reboot',
-        ]);
-        await cubit.close();
-      });
+      test(
+        'with content (the default): the same path as a named one',
+        () async {
+          final cubit = build()
+            ..press(unnamed)
+            ..restart(unnamed, save: save);
+          expect(cubit.state.phase, PowerPhase.saving);
+          await pumpEventQueue();
+          expect(log, [
+            'stop',
+            'flush',
+            'save',
+            'storage',
+            'installer',
+            'pedal',
+            'reboot',
+          ]);
+          await cubit.close();
+        },
+      );
 
-      test('with content (the default) still asks for Save As', () {
-        final cubit = build()..shutDown(unnamed, save: save);
-        expect(cubit.state.phase, PowerPhase.saveAs);
-        expect(log, isEmpty);
-        unawaited(cubit.close());
-      });
-
-      test('empty: Restart reboots with no Save As and no save, under the '
-          'restart guard', () async {
-        final states = <PowerState>[];
-        final cubit = build();
-        final sub = cubit.stream.listen(states.add);
-        cubit
-          ..press(empty)
-          ..restart(empty, save: () async => log.add('save'));
-        await pumpEventQueue();
-        expect(log, [
-          'stop',
-          'flush',
-          'storage',
-          'installer',
-          'pedal',
-          'reboot',
-        ]);
-        // Nothing is written, so the save has no session step.
-        expect(states.map((s) => (s.phase, s.step)), [
-          (PowerPhase.options, null),
-          (PowerPhase.saving, PowerStep.stopPlayback),
-          (PowerPhase.saving, PowerStep.saveSettings),
-          (PowerPhase.saving, PowerStep.finishOnDisk),
-          (PowerPhase.goodbye, null),
-        ]);
-        expect(states.last.session, isNull);
-        expect(states.last.savedAt, isNull);
-        expect(
-          guards.blockers(GuardKind.capture, const GuardScope.internal()),
-          [
-            isA<ActiveOperation>().having(
-              (op) => op.kind,
-              'kind',
-              GuardKind.restart,
-            ),
-          ],
-        );
-        await sub.cancel();
-        await cubit.close();
-      });
+      test(
+        'empty: Restart reboots with no save, under the restart guard',
+        () async {
+          final states = <PowerState>[];
+          final cubit = build();
+          final sub = cubit.stream.listen(states.add);
+          cubit
+            ..press(empty)
+            ..restart(empty, save: () async => log.add('save'));
+          await pumpEventQueue();
+          expect(log, [
+            'stop',
+            'flush',
+            'storage',
+            'installer',
+            'pedal',
+            'reboot',
+          ]);
+          // Nothing is written, so the save has no session step.
+          expect(states.map((s) => (s.phase, s.step)), [
+            (PowerPhase.options, null),
+            (PowerPhase.saving, PowerStep.stopPlayback),
+            (PowerPhase.saving, PowerStep.saveSettings),
+            (PowerPhase.saving, PowerStep.finishOnDisk),
+            (PowerPhase.goodbye, null),
+          ]);
+          expect(states.last.session, isNull);
+          expect(states.last.savedAt, isNull);
+          expect(
+            guards.blockers(GuardKind.capture, const GuardScope.internal()),
+            [
+              isA<ActiveOperation>().having(
+                (op) => op.kind,
+                'kind',
+                GuardKind.restart,
+              ),
+            ],
+          );
+          await sub.cancel();
+          await cubit.close();
+        },
+      );
 
       test('empty: Shut down halts with no save', () async {
         final cubit = build()
@@ -751,8 +805,8 @@ void main() {
         await cubit.close();
       });
 
-      test('empty: content that appears between a failure and Retry goes '
-          'to Save As, and the name then saves', () async {
+      test('empty: content that appears between a failure and Retry is '
+          'saved on Retry', () async {
         var failFlush = true;
         final repairs = <bool>[];
         final cubit = build(
@@ -767,32 +821,18 @@ void main() {
         failFlush = false;
         cubit.retry(unnamed, save: () async => log.add('save'));
         await pumpEventQueue();
-        expect(
-          cubit.state,
-          const PowerState(
-            phase: PowerPhase.saveAs,
-            action: PowerAction.restart,
-          ),
-        );
-        expect(log, ['stop', 'flush']);
-        cubit.commitSaveAs(
-          unnamed,
-          name: 'friday-set',
-          save: () async => log.add('saveAs'),
-        );
-        await pumpEventQueue();
+        expect(cubit.state.session, 'New session 5');
         expect(log, [
           'stop',
           'flush',
           'stop',
           'flush',
-          'saveAs',
+          'save',
           'storage',
           'installer',
           'pedal',
           'reboot',
         ]);
-        // The Save As a Retry opened flushes in the repairing mode.
         expect(repairs, [false, true]);
         await cubit.close();
       });
@@ -835,15 +875,6 @@ void main() {
             refusal: PowerRefusal.take,
           ),
         );
-        expect(log, isEmpty);
-        await cubit.close();
-      });
-
-      test('cancelling Save As returns to idle', () async {
-        final cubit = build()
-          ..shutDown(unnamed, save: save)
-          ..dismiss();
-        expect(cubit.state, const PowerState());
         expect(log, isEmpty);
         await cubit.close();
       });
@@ -976,12 +1007,143 @@ void main() {
       expect(log, ['stop', 'flush']);
     });
 
-    test('a failing helper freezes on the terminal face', () async {
-      final cubit = build(powerOff: () async => throw StateError('helper'))
-        ..shutDown(named, save: save);
-      await pumpEventQueue();
-      expect(cubit.state.phase, PowerPhase.goodbye);
-      await cubit.close();
+    group('a reset that fails (SEG-175)', () {
+      late bool fail;
+      late bool installing;
+
+      setUp(() {
+        fail = true;
+        installing = false;
+      });
+
+      Future<PowerCubit> failed(PowerAction action) async {
+        Future<void> reset() async {
+          log.add('reset');
+          if (fail) throw StateError('helper');
+        }
+
+        final cubit = build(
+          powerOff: reset,
+          reboot: reset,
+          updateInstalling: () async {
+            log.add('installer');
+            return installing;
+          },
+        );
+        if (action == PowerAction.restart) {
+          cubit.restart(named, save: save);
+        } else {
+          cubit.shutDown(named, save: save);
+        }
+        await pumpEventQueue();
+        return cubit;
+      }
+
+      for (final action in PowerAction.values) {
+        test('${action.name}: leaves the goodbye face for Stay on / Retry, '
+            'and Retry runs only the reset again', () async {
+          final cubit = await failed(action);
+          expect(cubit.state.phase, PowerPhase.resetFailed);
+          expect(cubit.state.action, action);
+          expect(cubit.state.isDismissible, isTrue);
+          final savedAt = cubit.state.savedAt;
+          expect(savedAt, isNotNull);
+
+          log.clear();
+          cubit.retry(named, save: save);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.resetFailed);
+          expect(log, ['installer', 'pedal', 'reset']);
+
+          log.clear();
+          fail = false;
+          cubit.retry(named, save: save);
+          await pumpEventQueue();
+          expect(
+            cubit.state,
+            PowerState(
+              phase: PowerPhase.goodbye,
+              action: action,
+              session: 'set',
+              savedAt: savedAt,
+            ),
+          );
+          expect(log, ['installer', 'pedal', 'reset']);
+          await cubit.close();
+        });
+      }
+
+      test('Stay on lights the pedal again and frees the rig', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        expect(guards.active, isNotEmpty);
+        expect(log, isNot(contains('pedal back')));
+
+        cubit.dismiss();
+        expect(cubit.state, const PowerState());
+        expect(log.last, 'pedal back');
+        expect(guards.active, isEmpty);
+
+        // The next shutdown saves again.
+        log.clear();
+        fail = false;
+        cubit.shutDown(named, save: save);
+        await pumpEventQueue();
+        expect(log, contains('save'));
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        await cubit.close();
+      });
+
+      test('a Retry asks RAUC first: its own install refuses with no goodbye '
+          'face', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        final phases = <PowerPhase>[];
+        final sub = cubit.stream.listen((s) => phases.add(s.phase));
+        installing = true;
+        log.clear();
+        cubit.retry(named, save: save);
+        await pumpEventQueue();
+
+        expect(phases, [PowerPhase.refuse]);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(log, ['installer', 'pedal back']);
+        expect(guards.active, isEmpty);
+        await sub.cancel();
+        await cubit.close();
+      });
+
+      test('two Retry taps reset once; Stay on before the answer resets '
+          'nothing', () async {
+        final cubit = await failed(PowerAction.shutDown);
+        fail = false;
+        log.clear();
+        cubit
+          ..retry(named, save: save)
+          ..dismiss();
+        await pumpEventQueue();
+        expect(log, isNot(contains('reset')));
+        await cubit.close();
+
+        fail = true;
+        final again = await failed(PowerAction.shutDown);
+        fail = false;
+        log.clear();
+        again
+          ..retry(named, save: save)
+          ..retry(named, save: save);
+        await pumpEventQueue();
+        expect(log.where((step) => step == 'reset'), hasLength(1));
+        await again.close();
+      });
+
+      test('a Retry during an update install refuses, with the pedal lit '
+          'and the rig free', () async {
+        final cubit = await failed(PowerAction.restart)
+          ..retry(update, save: save);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(log.last, 'pedal back');
+        expect(guards.active, isEmpty);
+        await cubit.close();
+      });
     });
 
     group("RAUC's own install (#1498)", () {
@@ -1046,6 +1208,7 @@ void main() {
           'installer',
           'pedal',
           'reboot',
+          'pedal back',
         ]);
         expect(guards.active, isEmpty);
         await cubit.close();

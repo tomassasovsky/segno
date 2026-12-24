@@ -7,11 +7,13 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
+import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Library > Audio (`LibAudio`, SEG-244): the finished performances or the
@@ -47,8 +49,13 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
             current.export != null,
-        listener: (context, state) =>
-            unawaited(askLibraryExport(context, state.export!)),
+        listener: (context, state) {
+          if (state.export case LibraryExportRunning(:final generation?)) {
+            // New files go to it: why it did not eject before is old.
+            context.read<StorageCubit>().forgetEjectFailure(generation);
+          }
+          unawaited(askLibraryExport(context, state.export!));
+        },
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -146,6 +153,7 @@ class LibraryAudioRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<LibraryAudioCubit>().state;
+    if (state.loadFailed) return const LibraryAudioLoadFailed();
     final items = state.items;
     if (items.isEmpty) {
       return LibraryListNotice(
@@ -173,6 +181,37 @@ class LibraryAudioRows extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The lists could not be read: says so, and `Try again` reads them again.
+class LibraryAudioLoadFailed extends StatelessWidget {
+  /// Creates the notice.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: LibraryListNotice(
+            l10n.libraryAudioLoadFailed,
+            textKey: const Key('library_audio_load_failed'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: SetupButton(
+            key: const Key('library_audio_load_again'),
+            label: l10n.libraryAudioTryAgain,
+            onTap: () => unawaited(context.read<LibraryAudioCubit>().load()),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -627,8 +666,8 @@ class LibraryAudioListenLine extends StatelessWidget {
 }
 
 /// The foot of the selected file: its actions; while it is copied, the
-/// progress and Cancel (`LibAudioCopying`); then where the copy is and Done
-/// (`LibAudioCopied`).
+/// progress and Cancel (`LibAudioCopying`); then where the copy is, Done and
+/// Eject (`LibAudioCopied`).
 ///
 /// `Copy to USB`, `Cancel` and `Done` are one button that turns into the
 /// next. What stands over it and beside it fades out and in around that,
@@ -663,13 +702,17 @@ class LibraryAudioFoot extends StatelessWidget {
       LibraryExportDone() => (
         'copied',
         LibraryCopyDone(export: export),
-        const SizedBox.shrink(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: LibraryEjectButton(generation: export.generation),
+        ),
       ),
       _ => (
         'actions',
         LibraryAudioLine(name: item.name),
         LibraryAudioSideActions(
           item: item,
+          onDawProject: busy ? null : () => unawaited(cubit.writeProject()),
           onCopyStems: busy
               ? null
               : () => _copy(context, LibraryAudioExportKind.stems),
@@ -756,10 +799,19 @@ class LibraryFootSwitcher extends StatelessWidget {
 /// `Delete…`, a session's `Copy stems`.
 class LibraryAudioSideActions extends StatelessWidget {
   /// Creates the actions of [item].
-  const new({required this.item, required this.onCopyStems, super.key});
+  const new({
+    required this.item,
+    required this.onDawProject,
+    required this.onCopyStems,
+    super.key,
+  });
 
   /// The file.
   final LibraryAudioItem item;
+
+  /// Makes a recording's DAW project; null while a copy runs, whose place its
+  /// progress would take.
+  final VoidCallback? onDawProject;
 
   /// Copies a session's stems; null while another copy runs.
   final VoidCallback? onCopyStems;
@@ -780,7 +832,6 @@ class LibraryAudioSideActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final cubit = context.read<LibraryAudioCubit>();
     // A copy of this take holds it; the line names the copy.
     final deleteHeld = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
@@ -791,7 +842,7 @@ class LibraryAudioSideActions extends StatelessWidget {
           SetupButton(
             key: const Key('library_audio_daw_project'),
             label: l10n.libraryAudioDawProject,
-            onTap: () => unawaited(cubit.writeProject()),
+            onTap: onDawProject,
           ),
           const Spacer(),
           SetupButton(
@@ -844,7 +895,9 @@ class LibraryAudioLine extends StatelessWidget {
     final note = state.dawProjectWritten
         ? l10n.libraryAudioDawProjectWritten
         : state.otherRunning != null
-        ? l10n.libraryAudioOtherCopying(state.otherRunning!.name)
+        ? state.otherRunning!.drive == null
+              ? l10n.libraryAudioOtherRendering(state.otherRunning!.name)
+              : l10n.libraryAudioOtherCopying(state.otherRunning!.name)
         : state.deleteBlockedBy != null
         ? l10n.libraryAudioDeleteWaits(state.deleteBlockedBy!)
         : null;
@@ -873,7 +926,8 @@ TextStyle _status(BuildContext context) => TextStyle(
   height: 1.2,
 );
 
-/// `Copying to SEGNO USB`, the share done and its bar (`LibAudioCopying`).
+/// `Copying to SEGNO USB`, the share done and its bar (`LibAudioCopying`);
+/// or `Rendering stems for the DAW project` with the same.
 class LibraryCopyProgress extends StatelessWidget {
   /// Creates the progress of [export].
   const new({required this.export, super.key});
@@ -884,7 +938,10 @@ class LibraryCopyProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final text = l10n.libraryAudioCopying(libraryDriveName(l10n, export.drive));
+    final text = switch (export.drive) {
+      final drive? => l10n.libraryAudioCopying(libraryDriveName(l10n, drive)),
+      null => l10n.libraryAudioRenderingStems,
+    };
     final percent = l10n.libraryAudioCopyingPercent(
       (export.fraction * 100).floor(),
     );
@@ -952,23 +1009,21 @@ class LibraryCopyDone extends StatelessWidget {
     return Padding(
       key: const Key('library_export_done'),
       padding: const EdgeInsets.only(bottom: 18),
-      child: Semantics(
-        liveRegion: true,
-        child: Row(
-          children: [
-            const LibraryTickDisc(),
-            const SizedBox(width: 14),
-            Expanded(
-              child: AppText(
-                l10n.libraryAudioCopied(
-                  libraryDriveName(l10n, export.drive),
-                  export.folder,
-                ),
-                style: _status(context),
+      child: Row(
+        children: [
+          const LibraryTickDisc(),
+          const SizedBox(width: 14),
+          Expanded(
+            child: LibraryEjectLine(
+              generation: export.generation,
+              done: l10n.libraryAudioCopied(
+                libraryDriveName(l10n, export.drive),
+                export.folder,
               ),
+              style: _status(context),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
