@@ -6578,6 +6578,27 @@
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
     },
+    "libraryAudioName": "Recording name",
+    "@libraryAudioName": {
+        "description": "Title and field label of the keyboard sheet that renames a performance recording in Library > Audio."
+    },
+    "libraryAudioNameInvalid": "Enter a valid recording name.",
+    "@libraryAudioNameInvalid": {
+        "description": "On the rename sheet: the name has no letters or digits."
+    },
+    "libraryAudioNameTaken": "A recording named “{name}” already exists.",
+    "@libraryAudioNameTaken": {
+        "description": "On the rename sheet: another recording has the name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioRenameFailed": "Could not rename the recording.",
+    "@libraryAudioRenameFailed": {
+        "description": "On the rename sheet: the rename failed and the recording is as it was."
+    },
     "libraryAudioDeleteFailed": "Could not delete the recording.",
     "@libraryAudioDeleteFailed": {
         "description": "A recording's Delete failed."

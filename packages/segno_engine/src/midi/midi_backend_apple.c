@@ -34,6 +34,7 @@
 #include <time.h> /* clock_gettime */
 
 #include "le_midi_backend.h"
+#include "le_midi_port.h" /* LE_MIDI_DEVICE_CHARS */
 #include "segno_engine_api.h"
 
 typedef struct le_core_midi_state {
@@ -66,6 +67,25 @@ static void le_core_source_id(MIDIEndpointRef src, char* out, size_t cap) {
   } else {
     le_core_string_prop(src, kMIDIPropertyDisplayName, out, cap);
   }
+}
+
+/* The device behind an endpoint: a CoreMIDI source and destination have
+ * unique ids of their own, so an input's says nothing of its output. A
+ * virtual endpoint has no device; its display name stands in. */
+static void le_core_device(MIDIEndpointRef end, char* out, size_t cap) {
+  MIDIEntityRef entity = 0;
+  MIDIDeviceRef device = 0;
+  SInt32 uid = 0;
+  if (MIDIEndpointGetEntity(end, &entity) == noErr && entity != 0 &&
+      MIDIEntityGetDevice(entity, &device) == noErr && device != 0 &&
+      MIDIObjectGetIntegerProperty(device, kMIDIPropertyUniqueID, &uid) ==
+          noErr) {
+    snprintf(out, cap, "device:%d", (int)uid);
+    return;
+  }
+  char name[200];
+  le_core_string_prop(end, kMIDIPropertyDisplayName, name, sizeof(name));
+  snprintf(out, cap, "name:%s", name);
 }
 
 static int32_t le_core_midi_enumerate(le_midi_info* out, int32_t max,
@@ -169,6 +189,9 @@ static int32_t le_core_midi_open(le_midi* m, const char* id) {
     le_core_midi_close(m);
     return LE_ERR_DEVICE;
   }
+  char device[LE_MIDI_DEVICE_CHARS];
+  le_core_device(st->source, device, sizeof(device));
+  le_midi_set_device(m, device);
   if (MIDIClientCreate(CFSTR("segno"), NULL, NULL, &st->client) != noErr) {
     le_core_midi_close(m);
     return LE_ERR_DEVICE;
@@ -282,6 +305,9 @@ static int32_t le_core_midi_out_open(le_midi_out* m, const char* id) {
     le_core_midi_out_close(m);
     return LE_ERR_DEVICE;
   }
+  char device[LE_MIDI_DEVICE_CHARS];
+  le_core_device(st->dest, device, sizeof(device));
+  le_midi_out_set_device(m, device);
   if (MIDIClientCreate(CFSTR("segno"), NULL, NULL, &st->client) != noErr) {
     le_core_midi_out_close(m);
     return LE_ERR_DEVICE;

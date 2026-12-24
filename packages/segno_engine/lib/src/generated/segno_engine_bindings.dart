@@ -254,6 +254,27 @@ external int le_engine_attach_midi_input(
   int port,
 );
 
+/// Gives open output `out` to the engine, as output `slot`
+/// (0..LE_MAX_MIDI_OUTS-1), to send clock to (le_engine_set_clock_output).
+/// Until it is detached the engine's own thread is its only writer: do not
+/// call le_midi_out_send on it. An output attached elsewhere moves, and one
+/// already on `slot` is detached. Returns LE_OK, LE_ERR_INVALID for a null
+/// argument or a slot out of range, or LE_ERR_DEVICE when `out` is not open or
+/// the thread could not start. Attach and detach, le_midi_out_open/close/
+/// destroy and le_engine_destroy run on one control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<le_midi_out>,
+  )
+>()
+external int le_engine_attach_midi_out(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<le_midi_out> out,
+);
+
 /// Starts [buffer] from frame 0 on every enabled output at the next block,
 /// replacing a preview already playing (no fade). LE_ERR_INVALID: NULL, a
 /// buffer the engine already owns, a rate other than the engine's, more than
@@ -688,6 +709,13 @@ external int le_engine_detach_midi_input(
   ffi.Pointer<le_engine> engine,
   int port,
 );
+
+/// Takes the output off `slot`, sending it the Stop it is owed. When this
+/// returns the engine no longer uses it. le_midi_out_close, _destroy and
+/// _open on an open handle, and le_engine_destroy, do this first. Returns
+/// LE_OK (also when nothing was attached) or LE_ERR_INVALID.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_detach_midi_out(ffi.Pointer<le_engine> engine, int slot);
 
 /// Name of the active duplex/playback device, or "" if not running. The returned
 /// pointer is owned by the engine and valid until the next start/stop.
@@ -2081,12 +2109,30 @@ external int le_engine_set_click_volume(
   double volume,
 );
 
-/// Turns clock send on (1) or off (0). Returns LE_ERR_INVALID for any other
-/// value or a null engine. The setting persists across configure.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_clock_send(
+/// What output `slot` (0..LE_MAX_MIDI_OUTS-1) is sent: `clock` (0/1) for the
+/// Timing Clock; `play_stop` (0/1) for Start and Stop as well, which has no
+/// effect without `clock`; `offset_ms`, -10 (earlier) to +10 (later), for
+/// Segno's own clock (a relayed one goes on at once). An offset changed while
+/// the clock runs is reached at 1 ms a beat. Everything is off at first. The
+/// setting belongs to the slot: it can be made before an output is attached,
+/// and outlives the output and a reconfigure. Turning `clock` off sends the
+/// Stop an output is owed. Control thread. Returns LE_OK or
+/// LE_ERR_INVALID.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int le_engine_set_clock_output(
   ffi.Pointer<le_engine> engine,
-  int enabled,
+  int slot,
+  int clock,
+  int play_stop,
+  int offset_ms,
 );
 
 /// Selects the tempo source: `source_port` -1 for Internal, or an input port
@@ -3744,6 +3790,29 @@ external int le_enumerate_playback_devices(
   ffi.Pointer<ffi.Int32> count,
 );
 
+/// Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+/// file under two names, which stays while either is left. A session save
+/// takes over the unchanged recordings of the save before it this way, without
+/// writing them again (SEG-58). `to` must be free and on the same volume; make
+/// it durable with le_fs_sync_dir on its directory.
+///
+/// Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+/// or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+/// otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+/// has no hard links.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external int le_fs_link(
+  ffi.Pointer<ffi.Char> from,
+  ffi.Pointer<ffi.Char> to,
+  ffi.Pointer<ffi.Int32> out_errno,
+);
+
 /// Renames `from` to `to` (both UTF-8) only if nothing is at `to`, as one
 /// atomic step: renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL)
 /// on macOS, MoveFileExW without MOVEFILE_REPLACE_EXISTING on Windows. A copy
@@ -4564,6 +4633,8 @@ const double LE_CLIP_LEVEL = 0.9990000128746033;
 
 const int LE_CLIP_RUN = 4;
 
+const int LE_CLOCK_OFFSET_MAX_MS = 10;
+
 const int LE_COLLISION_L_AMOUNT1 = 11;
 
 const int LE_COLLISION_L_AMOUNT2 = 13;
@@ -4797,6 +4868,8 @@ const double LE_MAX_INPUT_TRIM = 3.981071710586548;
 const int LE_MAX_INSTRUMENTS = 8;
 
 const int LE_MAX_LANES = 8;
+
+const int LE_MAX_MIDI_OUTS = 8;
 
 const int LE_MAX_MIDI_PORTS = 8;
 
@@ -6225,9 +6298,6 @@ enum le_command_code {
   /// arg_i = channel, arg_f = 0/1
   LE_CMD_SET_ONE_SHOT(47),
 
-  /// arg_i = 0/1
-  LE_CMD_SET_CLOCK_SEND(48),
-
   /// set a track's Track-stage chain entry type (and
   /// reset its DSP state). fx arm: channel, index,
   /// type (lane unused).
@@ -6516,7 +6586,6 @@ enum le_command_code {
     45 => LE_CMD_SET_LOOPER_MODE,
     46 => LE_CMD_CROWN_PRIMARY,
     47 => LE_CMD_SET_ONE_SHOT,
-    48 => LE_CMD_SET_CLOCK_SEND,
     49 => LE_CMD_SET_TRACK_FX,
     50 => LE_CMD_SET_TRACK_FX_COUNT,
     53 => LE_CMD_SET_TUNER_INPUT,
@@ -9530,11 +9599,11 @@ final class le_snapshot extends ffi.Struct {
   @ffi.Int32()
   external int primary_track;
 
-  /// ---- MIDI clock send (Phase C, D15; trailing for the same
-  /// offset-stability reason as the blocks above). 0/1; default 0, so an
-  /// untouched engine emits no clock bytes. See le_engine_set_clock_send.
-  @ffi.Int32()
-  external int clock_send;
+  /// ---- MIDI clock send (#1228 Part 6). Clock messages that went to an
+  /// output over 1 ms after their time, or were lost on the way to it, since
+  /// the engine was created. See le_engine_set_clock_output.
+  @ffi.Uint32()
+  external int clock_send_late_ticks;
 
   /// ---- input clip detector (input clip, S2; trailing for the same
   /// offset-stability reason as the blocks above). Defaults to 0 — an

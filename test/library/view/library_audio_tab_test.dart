@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -658,6 +659,45 @@ void main() {
 
     expect(inCard(find.text(l10n.libraryAudioNotEnoughSpace)), findsOneWidget);
     expect(drive.copies, isEmpty);
+  });
+
+  testWidgets('Rename keeps the sheet open on a taken name, then renames the '
+      'recording', (tester) async {
+    when(() => performance.renameCapture(any(), any()))
+        .thenThrow(const PerformanceNameCollision(slug: 'Evening loopx'));
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_rename');
+    final sheet = find.byKey(const Key('console_rename_sheet'));
+    expect(sheet, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(
+      find.text(l10n.libraryAudioNameTaken('Evening loopx')),
+      findsOneWidget,
+    );
+
+    final renamed = take('Evening loopx');
+    when(() => performance.renameCapture(any(), any()))
+        .thenAnswer((_) async => renamed);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    verify(() => performance.renameCapture(single, 'Evening loopx')).called(2);
+    expect(inCard(find.text('Evening loopx')), findsOneWidget);
+  });
+
+  testWidgets('a session export has no Rename: its session is renamed in '
+      'Sessions', (tester) async {
+    await openAudio(tester);
+    await press(tester, 'library_audio_folder_sessions');
+    await tester.tap(row('session:s-gig'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_audio_rename')), findsNothing);
   });
 
   testWidgets('Delete asks first, then deletes the recording', (tester) async {
