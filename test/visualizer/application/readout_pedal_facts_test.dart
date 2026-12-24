@@ -201,6 +201,7 @@ void main() {
       InteractionMode.fade,
       InteractionMode.reverse,
       InteractionMode.speed,
+      InteractionMode.bounce,
       InteractionMode.peel,
       InteractionMode.tuner,
       InteractionMode.multiply,
