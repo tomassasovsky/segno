@@ -47,6 +47,7 @@ class FootPedal {
     this.kind = FootPedalKind.lit,
     this.enabled = true,
     this.switched,
+    this.captioned = false,
   });
 
   /// The pedal.
@@ -72,6 +73,10 @@ class FootPedal {
   /// (which a screen reader still says); null for a pedal that switches
   /// nothing.
   final FootSwitched? switched;
+
+  /// Whether the strip writes the pedal's name over [press] when the two are
+  /// the same word, so its card has two lines as its neighbours do.
+  final bool captioned;
 }
 
 /// What a pedal turns on and off (`FootFxStates`): its name, how it reads in
@@ -1172,7 +1177,8 @@ class FootStripCell extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               spacing: 1,
               children: [
-                if (name.toLowerCase() != pedal.press.toLowerCase())
+                if (pedal.captioned ||
+                    name.toLowerCase() != pedal.press.toLowerCase())
                   AppText(
                     name.toUpperCase(),
                     maxLines: 1,

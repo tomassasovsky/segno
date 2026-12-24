@@ -67,13 +67,19 @@ PowerSnapshot powerSnapshotOf({
 }
 
 /// Saves the open named session through [SessionCubit], throwing when the
-/// save did not land so the power flow stays on.
+/// save did not land so the power flow stays on. A rig that was saved as a
+/// session of its own, because the open one holds audio it no longer has
+/// (SEG-138), gives the power flow that name.
 Future<void> Function() saveOpenSession(BuildContext context) {
   final session = context.read<SessionCubit>();
+  final power = context.read<PowerCubit>();
   return () async {
-    await session.save();
+    await session.saveKeepingAudio();
     if (session.state.status == SessionStatus.failure) {
       throw Exception(session.state.errorMessage ?? 'save failed');
+    }
+    if (session.state.savedApart case final apart?) {
+      power.sessionSavedAs(apart.changes);
     }
   };
 }

@@ -13,9 +13,9 @@
 /// The catalogue lists what the rig can actually DO. An entry whose operation
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
-/// not wired to a control yet (Transpose and Bounce) are absent here, and the
-/// part that wires each one adds its entries with it. Reverse, Fade, Multiply
-/// and Divide are in (see [TrackOperation]), and Speed is in as
+/// not wired to a control yet (Transpose) are absent here, and the part that
+/// wires each one adds its entries with it. Bounce is in as its mode. Reverse,
+/// Fade, Multiply and Divide are in (see [TrackOperation]), and Speed is in as
 /// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
 /// including the ones no entry sits under yet, so a later part adds actions
 /// rather than re-deciding the shape of the picker.
@@ -425,6 +425,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
+    InteractionMode.bounce => 'bounce',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',

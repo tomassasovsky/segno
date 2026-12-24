@@ -309,6 +309,37 @@ int32_t le_engine_export_history(le_engine* engine, int32_t channel,
   return n;
 }
 
+int32_t le_engine_export_image_keys(le_engine* engine, int32_t channel,
+                                    uint32_t* keys, int32_t max) {
+  if (engine == NULL || (keys == NULL && max > 0) || max < 0) {
+    return LE_ERR_INVALID;
+  }
+  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  le_track* t = &engine->tracks[channel];
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  int32_t n = 0;
+  for (;; ++n) {
+    int32_t len;
+    const int32_t slot = le_layer_slot_for_ordinal(t, n, live, 0, &len);
+    if (slot < 0) return n;
+    if (n >= max) continue;
+    if (slot == live) {
+      keys[n] = le_track_unfinished_key(
+          t, atomic_load_explicit(&t->a_src_key, memory_order_acquire));
+      continue;
+    }
+    uint32_t key =
+        atomic_load_explicit(&t->a_slot_key[slot], memory_order_relaxed);
+    if (key == 0u) {
+      /* An image that never sounded settled (a later pass's pre-image, an
+       * imported layer): named here, on the thread that owns the stacks. */
+      key = 0x80000000u | ++t->made_keys;
+      atomic_store_explicit(&t->a_slot_key[slot], key, memory_order_relaxed);
+    }
+    keys[n] = le_track_unfinished_key(t, key);
+  }
+}
+
 int32_t le_engine_export_layer(le_engine* engine, int32_t channel, int32_t lane,
                                int32_t ordinal, float* out, int32_t max_frames) {
   if (engine == NULL || (out == NULL && max_frames > 0)) return LE_ERR_INVALID;
@@ -670,6 +701,7 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
    * a stem that reaches it fails truthfully (323/0) rather than guessing. */
   le_forget_slot_images(engine, channel);
   le_publish_live_image(engine, t, live, 0, 0);
+  le_track_forget_slot_keys(t); /* every slot was refilled */
   store_i32(&t->a_undo_depth, undo_count);
   store_i32(&t->a_peel_depth, le_peel_depth(t));
   le_stamp_history(t);
