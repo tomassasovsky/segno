@@ -22,7 +22,7 @@ extension _FootPeelControl on ControlCubit {
   bool _dispatchPeelAction(FootPeelAction action, int? slot) {
     switch (action) {
       case FootPeelAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootPeelAction.recordPlay:
         return _recAdvance(state.cursor);
       case FootPeelAction.stop:
