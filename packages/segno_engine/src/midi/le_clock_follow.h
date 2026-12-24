@@ -140,6 +140,9 @@ typedef struct le_clock_follow {
                           * tempo step re-seeds right after it */
   int32_t since_multi;
   uint64_t pulses;       /* every pulse received or counted as missed */
+  uint64_t mark;         /* the count at a pulse the engine marked, moved with
+                          * the count when it is corrected before that pulse;
+                          * 0: none */
   uint32_t reacquisitions;
   float display_bpm;     /* engine unit, 0.1 BPM with hysteresis; 0 = none */
   double est_mean;       /* a one-beat running mean of the estimate */
