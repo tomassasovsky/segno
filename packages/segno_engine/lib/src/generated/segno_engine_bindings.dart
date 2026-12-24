@@ -4029,6 +4029,13 @@ external int le_midi_open(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi_out>)>()
 external int le_midi_out_close(ffi.Pointer<le_midi_out> m);
 
+/// 1 while the open port still reaches its device, else 0. A device unplugged
+/// and plugged back in is a new one: enumerate lists its id again, and an
+/// output opened before must be opened again. Safe while the engine sends on
+/// the output.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi_out>)>()
+external int le_midi_out_connected(ffi.Pointer<le_midi_out> m);
+
 /// Allocates a MIDI output handle bound to the compiled-in per-OS backend.
 /// Returns NULL on allocation failure or when no backend is available for the
 /// platform.

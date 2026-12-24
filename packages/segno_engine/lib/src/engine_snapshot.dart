@@ -5,6 +5,7 @@
 import 'dart:ffi';
 
 import 'package:meta/meta.dart';
+import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/fx_draining.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
@@ -106,8 +107,7 @@ enum TrackState {
 /// Where the current tempo came from (D7 precedence:
 /// `external > (manual | tapped, last writer wins) > derived`).
 ///
-/// Mirrors the native `le_tempo_source` enum. [external] is reserved for the
-/// Phase E MIDI-clock follower and unused by anything in this slice.
+/// Mirrors the native `le_tempo_source` enum.
 enum TempoSource {
   /// No tempo has ever been set; [EngineSnapshot.tempoBpm] reads `0`.
   none,
@@ -123,7 +123,7 @@ enum TempoSource {
   /// source is [none], and an undo of that clear brings it back.
   derived,
 
-  /// Reserved: MIDI clock receive (Phase E). Unused here.
+  /// Set by the selected MIDI clock source (`ClockSync.setClockSync`).
   external;
 
   /// Maps a native `le_tempo_source` integer to a [TempoSource]. Unknown
@@ -1835,6 +1835,7 @@ class EngineSnapshot {
     this.tracks = const [],
     this.instruments = InstrumentsSnapshot.initial,
     this.midiInput = MidiInputSnapshot.initial,
+    this.clockSync = ClockSyncSnapshot.initial,
   });
 
   /// The snapshot of an engine that has never started.
@@ -1938,7 +1939,8 @@ class EngineSnapshot {
       perfOutputEnabledMask = 0,
       tracks = const [],
       instruments = InstrumentsSnapshot.initial,
-      midiInput = MidiInputSnapshot.initial;
+      midiInput = MidiInputSnapshot.initial,
+      clockSync = ClockSyncSnapshot.initial;
 
   /// Projects a native `le_snapshot` struct (scalars) plus the already-read
   /// [tracks] into an [EngineSnapshot].
@@ -2061,6 +2063,7 @@ class EngineSnapshot {
       tracks: tracks,
       instruments: InstrumentsSnapshot.fromNative(native),
       midiInput: MidiInputSnapshot.fromNative(native),
+      clockSync: ClockSyncSnapshot.fromNative(native),
     );
   }
 
@@ -2169,6 +2172,7 @@ class EngineSnapshot {
     List<TrackSnapshot>? tracks,
     InstrumentsSnapshot? instruments,
     MidiInputSnapshot? midiInput,
+    ClockSyncSnapshot? clockSync,
   }) => EngineSnapshot(
     isRunning: isRunning ?? this.isRunning,
     devicePresent: devicePresent ?? this.devicePresent,
@@ -2270,6 +2274,7 @@ class EngineSnapshot {
     tracks: tracks ?? this.tracks,
     instruments: instruments ?? this.instruments,
     midiInput: midiInput ?? this.midiInput,
+    clockSync: clockSync ?? this.clockSync,
   );
 
   /// Whether the audio device is open and the callback is running.
@@ -2726,6 +2731,9 @@ class EngineSnapshot {
   /// The MIDI input ports: attached captures and running totals.
   final MidiInputSnapshot midiInput;
 
+  /// The MIDI clock follower.
+  final ClockSyncSnapshot clockSync;
+
   /// The number of tracks.
   int get trackCount => tracks.length;
 
@@ -2857,7 +2865,8 @@ class EngineSnapshot {
           perfCaptureBus == other.perfCaptureBus &&
           _listEquals(tracks, other.tracks) &&
           instruments == other.instruments &&
-          midiInput == other.midiInput;
+          midiInput == other.midiInput &&
+          clockSync == other.clockSync;
 
   @override
   int get hashCode => Object.hashAll([
@@ -2960,6 +2969,7 @@ class EngineSnapshot {
     perfOutputEnabledMask,
     instruments,
     midiInput,
+    clockSync,
     ...tracks,
   ]);
 
