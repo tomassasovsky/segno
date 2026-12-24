@@ -33,6 +33,10 @@ enum PowerPhase {
 
   /// Safe to switch off, or Restarting. Non-cancellable.
   goodbye,
+
+  /// The save landed, but the restart or the switch-off itself failed. Segno
+  /// stays on; Stay on or Retry.
+  resetFailed,
 }
 
 /// State of [PowerCubit].
@@ -92,7 +96,8 @@ class PowerState extends Equatable {
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
       phase == PowerPhase.saveAs ||
-      phase == PowerPhase.saveFailed;
+      phase == PowerPhase.saveFailed ||
+      phase == PowerPhase.resetFailed;
 
   /// The power panel shows this phase; the host opens the panel on it. In
   /// any other phase the panel keeps what it showed last: under the Save As
@@ -101,7 +106,8 @@ class PowerState extends Equatable {
   bool get shownInPanel =>
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
-      phase == PowerPhase.saveFailed;
+      phase == PowerPhase.saveFailed ||
+      phase == PowerPhase.resetFailed;
 
   /// The stages this save runs, in order: the session write only when there
   /// is a session to write.

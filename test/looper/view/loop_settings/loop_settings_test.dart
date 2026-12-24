@@ -2059,7 +2059,7 @@ void main() {
       );
     });
 
-    testWidgets('a locked tempo refuses Clear with a notice', (tester) async {
+    testWidgets('a refused Clear says so in a notice', (tester) async {
       when(repository.clearTempo).thenReturn(EngineResult.notReady);
       await pump(tester, initial: LoopSettingsTab.tempo);
       await settings.saveTempoBpm(120);
@@ -2244,6 +2244,12 @@ void main() {
             tester.widget<SetupButton>(signature()).onTap,
             signatureLive ? isNotNull : isNull,
           );
+          expect(
+            tester
+                .widget<SetupButton>(find.byKey(const Key('loop_tempo_clear')))
+                .onTap,
+            tempoLive ? isNotNull : isNull,
+          );
 
           await touchAll(tester);
 
@@ -2392,20 +2398,20 @@ void main() {
 
       testWidgets('loops recorded with no tempo hold neither the tempo nor '
           'the signature', (tester) async {
-        final state = rig(TempoFollowState.noGrid, source: TempoSource.none);
+        final state = rig(TempoFollowState.free, source: TempoSource.none);
         await pump(tester, initial: LoopSettingsTab.tempo, state: state);
         expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
         await touchAll(tester);
         verify(repository.tapTempo).called(1);
-        // The typed one only: the slider can't fix a tempo in passing.
         verify(() => repository.setTempo(98)).called(1);
-        verifyNever(() => repository.setTempo(any()));
+        // The slider's drag, too.
+        verify(() => repository.setTempo(any())).called(greaterThan(0));
         verify(() => repository.setTimeSignature(7, 8)).called(1);
 
         // During the take itself the line names the take.
         final take = LooperState(
           tracks: const [Track(state: TrackState.recording, lengthFrames: 1)],
-          tempoFollow: TempoFollowState.noGrid,
+          tempoFollow: TempoFollowState.busy,
           transport: state.transport,
         );
         states.add(take);

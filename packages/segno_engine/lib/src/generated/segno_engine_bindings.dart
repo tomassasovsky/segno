@@ -9917,6 +9917,18 @@ final class le_snapshot extends ffi.Struct {
   /// song's tempo, since the source was selected.
   @ffi.Uint32()
   external int clock_detaches;
+
+  /// Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+  /// which its Continue plays from where they stopped (bit t: track t). 0 with
+  /// none; a local Play or Record forgets them.
+  @ffi.Uint32()
+  external int clock_resume_mask;
+
+  /// Trailing (#1228 Part 4): how many Song Positions were ignored because
+  /// the rig was playing, recording, armed, counting in or about to start,
+  /// since the source was selected.
+  @ffi.Uint32()
+  external int clock_spp_refused;
 }
 
 /// Instrument families, in catalogue order.

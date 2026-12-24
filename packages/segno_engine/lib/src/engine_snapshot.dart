@@ -417,7 +417,7 @@ enum SpeedFactor {
 /// What a song-tempo change does now (#1179 Audio & tempo follow). Mirrors
 /// the native `le_tempo_follow_state`.
 enum TempoFollowState {
-  /// No recorded material: the tempo changes freely.
+  /// Nothing recorded uses the tempo: it changes freely.
   free,
 
   /// A change retimes the recorded tracks that follow the tempo.
