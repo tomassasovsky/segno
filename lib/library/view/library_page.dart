@@ -45,6 +45,8 @@ class LibraryPage extends StatelessWidget {
       BlocProvider(
         create: (context) {
           final session = context.read<SessionCubit>();
+          // The app's, which outlives the page as the copy does.
+          final notices = context.read<NoticesCubit?>();
           unawaited(session.refreshSessions());
           final cubit = LibraryCubit(
             log: AppLog.sink,
@@ -52,6 +54,20 @@ class LibraryPage extends StatelessWidget {
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),
             guards: context.read<GuardRegistry>(),
+            onRestoreEndedAway: ({required restored}) {
+              if (restored) {
+                if (!session.isClosed) unawaited(session.refreshSessions());
+                return;
+              }
+              if (notices == null || notices.isClosed) return;
+              notices.show(
+                Notice(
+                  id: AppNoticeId.restoreFailed,
+                  tone: NoticeTone.warning,
+                  title: (l10n) => l10n.libraryRestoreFailed,
+                ),
+              );
+            },
           );
           if (session.state.currentSessionId case final current?) {
             unawaited(cubit.select(current));
@@ -433,6 +449,12 @@ enum LibraryFailure {
   /// An input a New session with Ed's setup records has gone.
   templateInputsChanged,
 
+  /// A session was to be given a name another one has.
+  nameTaken,
+
+  /// A folder was to be given a name that is taken.
+  folderNameTaken,
+
   /// Any other catalog action failed.
   actionFailed,
 
@@ -470,7 +492,8 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
     SessionError.templateInputsChanged => LibraryFailure.templateInputsChanged,
-    SessionError.nameCollision ||
+    SessionError.nameCollision => LibraryFailure.nameTaken,
+    SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
     SessionError.unknown => LibraryFailure.actionFailed,
     // No failure is classified: nothing to say.
@@ -509,6 +532,12 @@ class LibraryFailureLine extends StatelessWidget {
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
       LibraryFailure.templateInputsChanged => l10n.sessionTemplateInputsChanged,
+      LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
+      LibraryFailure.folderNameTaken => l10n.libraryFolderNameTaken(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
       LibraryFailure.actionFailed => l10n.libraryActionFailed,
       LibraryFailure.busy => l10n.operationBusy(refusedBy?.name ?? 'other'),
     };

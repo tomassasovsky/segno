@@ -182,6 +182,15 @@
     "sessionErrorModeMismatch": "Couldn't load the session — its track lengths don't fit its looper mode. The session was left unchanged.",
     "sessionBootRecoveryTitle": "Session settings need recovery",
     "sessionBootRecoveryBody": "The loaded session is stopped",
+    "sessionLayersUnreadable": "Some layers of {name} could not be read.",
+    "@sessionLayersUnreadable": {
+        "description": "Why a session with damaged overdub layers did not open.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionErrorGeneric": "Session action failed: {details}",
     "@sessionErrorGeneric": {
         "placeholders": {
@@ -1807,16 +1816,6 @@
     "@storageUnknown": {
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
-    "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Delete them",
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
@@ -1968,6 +1967,14 @@
     "powerSaveFailedNote": "Your loops are still here.",
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
+    },
+    "powerRestartFailedBody": "Segno could not restart.",
+    "@powerRestartFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but the restart itself failed."
+    },
+    "powerShutDownFailedBody": "Segno could not switch off.",
+    "@powerShutDownFailedBody": {
+        "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
@@ -2395,6 +2402,10 @@
     "stageNoBars": "—",
     "@stageNoBars": {
         "description": "Bars figure of a track with no counted bars."
+    },
+    "stageReverseMarker": "REV",
+    "@stageReverseMarker": {
+        "description": "The mark on a track that plays in reverse."
     },
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Track effects active",
@@ -5197,7 +5208,7 @@
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
     "@powerRetry": {
-        "description": "Retries a failed save before a restart or shutdown; also the click settings recovery action."
+        "description": "Retries a failed save, restart or shutdown; also the click settings recovery action."
     },
     "displayBrightnessSaveFailed": "Couldn't save",
     "@displayBrightnessSaveFailed": {
@@ -6270,6 +6281,19 @@
             }
         }
     },
+    "libraryAudioRenderingStems": "Rendering stems for the DAW project",
+    "@libraryAudioRenderingStems": {
+        "description": "Over the progress bar while Make DAW project renders a recording's stems."
+    },
+    "libraryAudioOtherRendering": "Rendering stems for {name}. You can copy this one when it finishes.",
+    "@libraryAudioOtherRendering": {
+        "description": "Beside another item's dimmed Copy to USB while a recording's stems render.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryAudioOtherCopying": "Copying {name}. You can copy this one when it finishes.",
     "@libraryAudioOtherCopying": {
         "description": "Beside another item's dimmed Copy to USB while a copy runs.",
@@ -6282,6 +6306,10 @@
     "libraryAudioEmpty": "Nothing here yet.",
     "@libraryAudioEmpty": {
         "description": "An empty list in Library > Audio."
+    },
+    "libraryAudioLoadFailed": "Could not read your recordings.",
+    "@libraryAudioLoadFailed": {
+        "description": "Library > Audio when its lists could not be read, over Try again."
     },
     "libraryAudioNoMatches": "No audio matches.",
     "@libraryAudioNoMatches": {
@@ -6491,6 +6519,15 @@
     "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
+    },
+    "libraryRestoring": "Restoring {name}…",
+    "@libraryRestoring": {
+        "description": "In place of Restore to Library while the copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     },
     "libraryRestoreFailed": "Could not restore. Nothing was added.",
     "@libraryRestoreFailed": {
@@ -6704,6 +6741,10 @@
     "storagePurposeUpdate": "reading an update",
     "@storagePurposeUpdate": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): an update package is being copied off it (#1270 Part 8)."
+    },
+    "storagePurposeRestore": "restoring a backup",
+    "@storagePurposeRestore": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
     },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {
@@ -10198,7 +10239,7 @@
     "@setupStorageFreeUp": {
         "description": "The Storage page's housekeeping block."
     },
-    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "setupStorageCaptures": "Captures are performance recordings and backing tracks. They take {size} in all.",
     "@setupStorageCaptures": {
         "description": "What captures are, and their size, already worded (\"6.2 GB\").",
         "placeholders": {
@@ -10207,20 +10248,11 @@
             }
         }
     },
-    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "setupStorageCapturesPlain": "Captures are performance recordings and backing tracks.",
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageDeleteCaptures": "Delete captures over {days} days",
-    "@setupStorageDeleteCaptures": {
-        "description": "The housekeeping button.",
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },

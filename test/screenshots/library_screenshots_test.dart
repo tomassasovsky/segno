@@ -370,6 +370,45 @@ void main() {
     });
   }
 
+  scene('Library: a name that is taken', (tester) async {
+    final states = StreamController<SessionState>();
+    addTearDown(states.close);
+    await pump(tester, states: states.stream);
+    states.add(
+      SessionState(
+        status: SessionStatus.failure,
+        error: SessionError.nameCollision,
+        failureCount: 1,
+        takenName: 'Evening loop',
+        currentSessionId: 's-1',
+        currentSessionName: 'Evening loop',
+        sessions: _catalog,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await shot('name_taken');
+  });
+
+  scene('Library: a session whose layers do not read', (tester) async {
+    final states = StreamController<SessionState>();
+    addTearDown(states.close);
+    await pump(tester, states: states.stream);
+    await tester.tap(find.byKey(const Key('library_row_s-2')));
+    await tester.pumpAndSettle();
+    states.add(
+      SessionState(
+        status: SessionStatus.failure,
+        error: SessionError.corruptLayers,
+        failedSessionId: 's-2',
+        currentSessionId: 's-1',
+        currentSessionName: 'Evening loop',
+        sessions: _catalog,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await shot('layers_unreadable');
+  });
+
   scene('New session: the sheet (the board)', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('library_new_loop')));

@@ -126,6 +126,7 @@ class SessionCubit({
         error: state.error,
         errorMessage: state.errorMessage,
         failedSessionId: state.failedSessionId,
+        takenName: state.takenName,
         conversion: state.conversion,
         refusedBy: state.refusedBy,
       ),
@@ -1206,7 +1207,7 @@ class SessionCubit({
 
   /// Renames the folder [name] to [to]; its sessions move with it and keep
   /// their ids, so the open session stays open. A taken name surfaces as
-  /// [SessionError.nameCollision].
+  /// [SessionError.folderNameCollision].
   Future<void> renameFolder(String name, String to) => _run(() async {
     await _repository.renameFolder(name, to);
     return _ActionResult(
@@ -1216,7 +1217,7 @@ class SessionCubit({
   });
 
   /// Creates the folder [name]. A name a folder or session directory already
-  /// has surfaces as [SessionError.nameCollision].
+  /// has surfaces as [SessionError.folderNameCollision].
   Future<void> createFolder(String name) => _run(() async {
     await _repository.createFolder(name);
     return _ActionResult(
@@ -1406,6 +1407,7 @@ class SessionCubit({
           failureCount: state.failureCount + 1,
           failedSessionId: subject,
           error: _classify(error),
+          takenName: error is SessionNameCollision ? error.slug : null,
           errorMessage: '$error',
         ),
       );
@@ -1451,6 +1453,7 @@ class SessionCubit({
     SessionSampleRateMismatch() => SessionError.sampleRateMismatch,
     SessionUnsupportedVersion() => SessionError.unsupportedVersion,
     SessionUnconvertible() => SessionError.unconvertible,
+    SessionNameCollision(folder: true) => SessionError.folderNameCollision,
     SessionNameCollision() => SessionError.nameCollision,
     SessionCorruptLayers() => SessionError.corruptLayers,
     SessionModeMismatch() => SessionError.modeMismatch,

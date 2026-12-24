@@ -15,8 +15,8 @@ import 'package:console_facts_client/src/console_facts_reading.dart';
 class FakeConsoleFactsClient implements ConsoleFactsClient {
   /// Creates a [FakeConsoleFactsClient].
   ///
-  /// [latency] fakes the appliance's own read time so loading and the
-  /// housekeeping action are visible while developing. Tests pass
+  /// [latency] fakes the appliance's own read time so loading is visible
+  /// while developing. Tests pass
   /// [Duration.zero], and at zero the methods return **immediately** rather
   /// than awaiting a zero delay: even `Future.delayed(Duration.zero)`
   /// schedules a timer, and a `testWidgets` body that awaits one without
@@ -33,14 +33,6 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
   /// What [retiredBluetoothPairings] answers.
   final int bluetoothPairings;
 
-  /// Captures younger than this are kept by [removeCaptures] at the 30-day
-  /// setting the face offers — so the delete has something left to report
-  /// and the re-read has something different to show.
-  static const _recentCaptureBytes = 2100000000;
-
-  var _captureBytes = 6200000000;
-  var _staleCaptures = 14;
-
   Future<void> _wait() async {
     if (latency == Duration.zero) return;
     await Future<void>.delayed(latency);
@@ -55,10 +47,10 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
     return (
       known: true,
       sessionBytes: 41600000000,
-      captureBytes: _captureBytes,
+      captureBytes: 6200000000,
       pluginBytes: 1100000000,
       systemBytes: 4700000000,
-      freeBytes: 12400000000 + (6200000000 - _captureBytes),
+      freeBytes: 12400000000,
       pluginCount: 103,
     );
   }
@@ -73,18 +65,6 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
       panels: const ['Segno 15.6', 'Segno 7'],
       lastFlashed: (firmware: '1.4', protocol: 8),
     );
-  }
-
-  @override
-  Future<int> removeCaptures(int days) async {
-    await _wait();
-    final removed = _staleCaptures;
-    if (removed == 0) return 0;
-    // Mutates its own figures, so the face's re-read reports something the
-    // face could not have guessed.
-    _staleCaptures = 0;
-    _captureBytes = _recentCaptureBytes;
-    return removed;
   }
 
   @override

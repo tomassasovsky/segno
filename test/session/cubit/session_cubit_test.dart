@@ -3260,11 +3260,11 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
-      'createFolder on a taken name fails with nameCollision',
+      'createFolder on a taken name fails with folderNameCollision',
       setUp: () {
         stubCatalog();
         when(() => repository.createFolder(any()))
-            .thenThrow(const SessionNameCollision(slug: 'Gigs'));
+            .thenThrow(const SessionNameCollision(slug: 'Gigs', folder: true));
       },
       build: build,
       act: (cubit) => cubit.createFolder('Gigs'),
@@ -3272,7 +3272,29 @@ void main() {
       expect: () => [
         isA<SessionState>()
             .having((s) => s.status, 'st', SessionStatus.failure)
-            .having((s) => s.error, 'error', SessionError.nameCollision),
+            .having((s) => s.error, 'error', SessionError.folderNameCollision)
+            .having((s) => s.takenName, 'takenName', 'Gigs'),
+      ],
+    );
+
+    blocTest<SessionCubit, SessionState>(
+      'a rename onto a taken name keeps the name through a quiet re-list',
+      setUp: () {
+        stubCatalog();
+        when(() => repository.renameSession(any(), any()))
+            .thenThrow(const SessionNameCollision(slug: 'Night set'));
+      },
+      build: build,
+      act: (cubit) async {
+        await cubit.renameSession('A', 'Night set');
+        await cubit.refreshSessions();
+      },
+      skip: 1,
+      expect: () => [
+        for (var i = 0; i < 2; i++)
+          isA<SessionState>()
+              .having((s) => s.error, 'error', SessionError.nameCollision)
+              .having((s) => s.takenName, 'takenName', 'Night set'),
       ],
     );
 
