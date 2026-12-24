@@ -5690,7 +5690,7 @@ void main() {
 
         // Every surface's clear-all lands in ControlCubit.clearAll, which
         // fires the cue the view listens for; the message fades in.
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(
@@ -5738,7 +5738,7 @@ void main() {
         });
         pedalLink.hello();
         await pump(tester, standing: true);
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(notices.state.message?.notice.id, AppNoticeId.undoClearAll);
@@ -5809,7 +5809,7 @@ void main() {
 
       // Nothing to restore, so clearAll never fires the cue — no toast, no
       // lingering timer.
-      await control.clearAll();
+      control.clearAll();
       await tester.pumpAndSettle();
 
       expect(said.shown, isEmpty);

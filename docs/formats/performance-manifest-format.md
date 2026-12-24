@@ -426,7 +426,7 @@ reads it; absent reads as 0, the placement every capture before #854 used.
 | `lane` | Lane index within the track. |
 | `lenFrames` | Captured length in frames; `0` when `deferred`. |
 | `chainEnabled` | The lane chain's per-chain bypass flag, written only when `false` (absent = engaged, or legacy — see the marker above). |
-| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP), or, at disarm, when a punched-out pass was still being finished (SEG-50) — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
+| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP) or when a punched-out pass was still being finished (SEG-50) — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
 | `pcmRef` | The lane's exported WAV filename, relative to the bundle directory (e.g. `loops/track0-lane0.wav`). Absent when `deferred`, or when the lane was empty. |
 | `heardPcmRef` | #1713: the lane's heard image as a stereo 32-bit float WAV, beside `pcmRef` (`loops/track{c}-lane{l}-heard.wav`). Absent when the take has none. The renderer's wet stem plays it where the lane played its image; the dry stem keeps `pcmRef`. The Ableton export's session clip for the lane uses it in place of `pcmRef`, unless `source` says the lane played clean or the file is missing. |
 | `source` | #1713: `"clean"` when the lane has a `heardPcmRef` but played its clean take through its chain at this snapshot (its effects were edited after it was recorded). Absent otherwise. |
@@ -451,7 +451,7 @@ finalization produces no retire event (retires are overdub-only), so without
 this pass its stem would have no PCM source anywhere (D-SNAP).
 
 ```jsonc
-{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0.wav", "takeId": 2 } ] } ] }
+{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0-end.wav", "takeId": 2 } ] } ] }
 ```
 
 Same `tracks[]`/`lanes[]` shape as `armSnapshot`, minus `effects` (see
@@ -466,12 +466,14 @@ need a second capture:
 
 ## Reconciling `armSnapshot` and `disarmSnapshot` for `loops/`
 
-A downstream reader building the full "what PCM exists for track *t* lane
-*l*" picture should prefer `disarmSnapshot`'s entry when present, falling
-back to `armSnapshot`'s — this is exactly what `performance_repository`
-itself does when writing `loops/*.wav` (the disarm pass simply re-exports
-every currently-settled lane, overwriting the file arm already wrote for
-anything unchanged and adding files for anything newly settled since arm).
+The disarm pass exports every settled lane again, to
+`loops/track<c>-lane<l>-end.wav` (`-end-heard.wav` for its heard image), so it
+never replaces the file the arm pass wrote: the renderer plays the arm image
+from frame 0 and the disarm image from the last result on. A reader that wants
+one loop per lane, as the Ableton export does, takes `disarmSnapshot`'s entry
+when there is one and `armSnapshot`'s otherwise.
+When the drive has no room for the disarm pass's files, all of them are deleted
+and `disarmSnapshot` still names them: a stem that needs one is reported failed.
 A lane still `deferred` in **both** snapshots has no `loops/` entry at all;
 its content, if it ever retires, lives only in `layers[]`.
 
