@@ -70,16 +70,36 @@ bool fxChainOnAt(LooperState state, FxAddress address) =>
 bool watchFxChainShortOfRoom(BuildContext context, FxAddress address) {
   final repository = context.read<LooperRepository>();
   return context.select<LooperBloc, bool>(
-        (b) =>
-            b.state.fxHeld.contains(address) &&
-            fxChainSwitchAt(b.state, address) &&
-            !repository.fxHeldChainFits(address),
+        (b) => _heldForRoom(b.state, repository, address),
       ) &&
       (address.stage != FxStage.input ||
           context.select<MonitorCubit, bool>(
             (m) => m.state.forInput(address.index).chainEnabled,
           ));
 }
+
+/// [watchFxChainShortOfRoom], read once, for a handler.
+bool readFxChainShortOfRoom(BuildContext context, FxAddress address) =>
+    _heldForRoom(
+      context.read<LooperBloc>().state,
+      context.read<LooperRepository>(),
+      address,
+    ) &&
+    (address.stage != FxStage.input ||
+        context
+            .read<MonitorCubit>()
+            .state
+            .forInput(address.index)
+            .chainEnabled);
+
+bool _heldForRoom(
+  LooperState state,
+  LooperRepository repository,
+  FxAddress address,
+) =>
+    state.fxHeld.contains(address) &&
+    fxChainSwitchAt(state, address) &&
+    !repository.fxHeldChainFits(address);
 
 /// Whether the whole chain at [address] plays ([fxChainOnAt]), watched.
 bool watchFxChainOn(BuildContext context, FxAddress address) =>

@@ -74,6 +74,11 @@ abstract interface class StorageIo {
   /// so a layer of hundreds of megabytes is never copied whole.
   String digestBytes(Uint8List bytes);
 
+  /// [digestBytes] a window at a time, with a turn of the event loop between
+  /// them, so hashing hundreds of megabytes holds up no frame. [bytes] must
+  /// not change until it completes.
+  Future<String> digestBytesInSteps(Uint8List bytes);
+
   /// The SHA-256 of [length] bytes of the file at [path] starting at
   /// [offset]; a null [length] reads to the end of the file.
   ///
@@ -160,6 +165,11 @@ abstract interface class StorageIo {
 /// need no native code. [NativeStorageIo] uses them, and so can a test's
 /// own [StorageIo].
 mixin DartIoEntries implements StorageIo {
+  /// In one step, for an implementation whose digest is quick.
+  @override
+  Future<String> digestBytesInSteps(Uint8List bytes) async =>
+      digestBytes(bytes);
+
   @override
   FileSystemEntityType typeOf(String path) => FileSystemEntity.typeSync(path);
 
@@ -219,34 +229,31 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
   /// `UINT64_MAX` as the native API spells "to the end of the file".
   static const int _toEnd = -1;
 
-  /// The native window [digestBytes] copies through, a piece at a time.
-  static const int windowBytes = 1 << 20;
+  /// The native window a digest copies through, a piece at a time: small
+  /// enough that hashing one fits well inside a frame on the console.
+  static const int windowBytes = 256 << 10;
 
   @override
   String digestBytes(Uint8List bytes) {
-    final state = calloc<Uint64>(LE_DIGEST_STATE_BYTES ~/ 8);
-    final window = malloc<Uint8>(
-      bytes.length < windowBytes
-          ? (bytes.isEmpty ? 1 : bytes.length)
-          : windowBytes,
-    );
-    final out = calloc<Uint8>(_digestBytes);
+    final hash = _Hash(bytes);
     try {
-      _check(le_digest_begin(state.cast(), LE_DIGEST_STATE_BYTES));
-      for (var at = 0; at < bytes.length; at += windowBytes) {
-        final end = at + windowBytes < bytes.length
-            ? at + windowBytes
-            : bytes.length;
-        window.asTypedList(end - at).setRange(0, end - at, bytes, at);
-        _check(le_digest_update(state.cast(), window.cast(), end - at));
-      }
-      _check(le_digest_end(state.cast(), out));
-      return _hex(out);
+      while (hash.step()) {}
+      return hash.finish();
     } finally {
-      calloc
-        ..free(out)
-        ..free(state);
-      malloc.free(window);
+      hash.free();
+    }
+  }
+
+  @override
+  Future<String> digestBytesInSteps(Uint8List bytes) async {
+    final hash = _Hash(bytes);
+    try {
+      while (hash.step()) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      return hash.finish();
+    } finally {
+      hash.free();
     }
   }
 
@@ -388,5 +395,49 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
       buffer.write(byte.toRadixString(16).padLeft(2, '0'));
     }
     return buffer.toString();
+  }
+}
+
+/// A SHA-256 of [bytes] under way, a [NativeStorageIo.windowBytes] at a time.
+class _Hash {
+  new(this.bytes);
+
+  final Uint8List bytes;
+  final Pointer<Uint64> _state = calloc<Uint64>(LE_DIGEST_STATE_BYTES ~/ 8);
+  final Pointer<Uint8> _window = malloc<Uint8>(NativeStorageIo.windowBytes);
+  final Pointer<Uint8> _out = calloc<Uint8>(NativeStorageIo._digestBytes);
+  int _at = 0;
+
+  /// Hashes the next window. Returns whether there is more.
+  bool step() {
+    if (_at == 0) {
+      NativeStorageIo._check(
+        le_digest_begin(_state.cast(), LE_DIGEST_STATE_BYTES),
+      );
+    }
+    final left = bytes.length - _at;
+    final count = left < NativeStorageIo.windowBytes
+        ? left
+        : NativeStorageIo.windowBytes;
+    if (count > 0) {
+      _window.asTypedList(count).setRange(0, count, bytes, _at);
+      NativeStorageIo._check(
+        le_digest_update(_state.cast(), _window.cast(), count),
+      );
+      _at += count;
+    }
+    return _at < bytes.length;
+  }
+
+  String finish() {
+    NativeStorageIo._check(le_digest_end(_state.cast(), _out));
+    return NativeStorageIo._hex(_out);
+  }
+
+  void free() {
+    calloc
+      ..free(_out)
+      ..free(_state);
+    malloc.free(_window);
   }
 }

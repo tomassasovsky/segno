@@ -209,6 +209,11 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
 class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
 
+  bool? highContrast;
+
+  @override
+  void setHighContrast({required bool on}) => highContrast = on;
+
   /// What [open] reports — `false` simulates a window that never readies.
   final bool openResult;
 
@@ -3835,6 +3840,31 @@ void main() {
       expect(title(), isNull);
     });
 
+    for (final redo in [false, true]) {
+      testWidgets('a Bounce ${redo ? 'Redo' : 'Undo'} behind a newer edit '
+          'says what to undo first', (tester) async {
+        await pumpApp(tester, NoopMainScreenLink());
+        engine.bounceGroups[(0, redo: redo)] = const le.BounceGroup(
+          destination: 1,
+          sources: {0},
+          whole: false,
+        );
+        final result = redo ? repository.redo() : repository.undo();
+        expect(result, EngineResult.tracksChanged);
+        await tester.pump();
+        await tester.pump();
+        final message = noticesOf(tester).state.message?.notice;
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        expect(message?.title(l10n), 'Tracks changed since the Bounce');
+        expect(
+          message?.body?.call(l10n),
+          redo
+              ? 'Undo the newer change on its tracks, then Redo'
+              : 'First undo the newer change on its tracks',
+        );
+      });
+    }
+
     group('USB-C power (#1352)', () {
       const stale = PedalPowerSupply(
         profile: PedalPowerProfile.matches,
@@ -4110,6 +4140,70 @@ void main() {
         );
         expect(noticeSaid(AppNoticeId.weakCharger), isTrue);
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      PedalPowerSupply offering(int milliamps) => PedalPowerSupply(
+        profile: PedalPowerProfile.matches,
+        millivolts: 20000,
+        milliamps: milliamps,
+        maxMilliamps: milliamps,
+      );
+      List<String> chargerMessages() => [
+        for (final title in saidTitles)
+          if (title.startsWith('This charger offers')) title,
+      ];
+
+      testWidgets('a charger that drops during the session is said each time '
+          'it drops (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        await report(tester, link, offering(5000));
+        // A drop that leaves enough is not said.
+        await report(tester, link, offering(4700));
+        expect(chargerMessages(), isEmpty);
+
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), ['This charger offers 65 W']);
+        await report(tester, link, offering(2250));
+        expect(chargerMessages(), [
+          'This charger offers 65 W',
+          'This charger offers 45 W',
+        ]);
+
+        // Offering more is not a drop, though it is still too little.
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(2));
+        await report(tester, link, offering(5000));
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      testWidgets('a weak charger that holds steady is said once, also after '
+          'the link or the contract comes back (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        for (var second = 0; second < 5; second++) {
+          await report(tester, link, offering(3250));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(chargerMessages(), hasLength(1));
+
+        // The board reads no contract for a moment.
+        await report(
+          tester,
+          link,
+          const PedalPowerSupply(profile: PedalPowerProfile.matches),
+        );
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(1));
+
+        await tester.pump(pedal.helloTimeout * 2);
+        expect(pedal.powerSupply, isNull);
+        await report(tester, link, offering(3250));
+        expect(pedal.powerSupply, isNotNull);
+        expect(chargerMessages(), hasLength(1));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
@@ -5391,14 +5485,14 @@ void main() {
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.highContrast, isFalse);
+      expect(windowService.highContrast, isFalse);
 
       final contrast = tester
           .element(find.byType(LooperPage))
           .read<HighContrastCubit>();
       await contrast.setEnabled(value: true);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.highContrast, isTrue);
+      expect(windowService.highContrast, isTrue);
     });
 
     testWidgets('a shutdown phase change reaches an otherwise idle readout', (

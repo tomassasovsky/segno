@@ -69,7 +69,7 @@ void main() {
           tone: copy.tone,
           title: copy.title,
           body: copy.body,
-          shortBodies: copy.shortBodies,
+          shortBody: copy.shortBody,
           action: copy.action == null
               ? null
               : NoticeAction(label: copy.action!, onPressed: () {}),

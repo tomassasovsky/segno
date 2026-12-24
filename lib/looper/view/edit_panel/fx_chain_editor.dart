@@ -24,6 +24,7 @@ import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/fx/fx_thumb.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The Effects tab of the edit panel (SEG-233, `PanelFx`, `FxInput`,
@@ -228,11 +229,18 @@ class _FxChainEditorState extends State<FxChainEditor> {
     _focused = index;
   });
 
-  void _switchChain({required bool on}) => notifyFxEditResult(
-    context,
-    context.read<FxCubit>().setChainEnabled(_address, enabled: !on),
-    action: FxEditAction.turnOn,
-  );
+  void _switchChain({required bool on}) {
+    final result = context.read<FxCubit>().setChainEnabled(
+      _address,
+      enabled: !on,
+    );
+    // The panel already says there is no room for it.
+    if (result.status == FxEditStatus.overBudget &&
+        readFxChainShortOfRoom(context, _address)) {
+      return;
+    }
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
+  }
 
   // ---- the encoder --------------------------------------------------------
 
@@ -268,11 +276,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
   void _push() {
     final fx = context.read<FxCubit>();
     if (!readFxChainOn(context, _address)) {
-      notifyFxEditResult(
-        context,
-        fx.setChainEnabled(_address, enabled: true),
-        action: FxEditAction.turnOn,
-      );
+      _switchChain(on: false);
       return;
     }
     if (_rack case final rack?) {
@@ -506,7 +510,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final (String label, String hint, double? fraction) = move != null
         ? (l10n.fxMoving(name), moveHint(), null)
         : !chainOn
-        ? (l10n.soundEffects, l10n.fxPushChainOn, 0)
+        ? (l10n.soundEffects, shortOfRoom ? '' : l10n.fxPushChainOn, 0)
         : rackGroup != null && rackHead != null
         ? (
             rackHead.name,
@@ -735,20 +739,20 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                                   .read<StageEditCubit>()
                                                   .startAdding(),
                                             )
-                                          else
-                                            _ChainOffNote(
-                                              shortOfRoom
-                                                  ? l10n.fxChainHeldNote
-                                                  : l10n.fxChainOffNote(
-                                                      panelName,
-                                                    ),
-                                            ),
+                                          else if (!shortOfRoom)
+                                            _ChainOffNote(name: panelName),
                                         ],
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
+                              // Outside the blocks that scroll, so a long
+                              // chain neither crowds it nor hides it.
+                              if (shortOfRoom) ...[
+                                const SizedBox(width: 40),
+                                const _NoRoomNote(),
+                              ],
                             ],
                           ),
                         ),
@@ -1076,12 +1080,62 @@ class _ChainSwitch extends StatelessWidget {
   }
 }
 
-/// The amber line beside an off chain's blocks: what is heard instead, or
-/// what to do when there is no room for the chain.
-class _ChainOffNote extends StatelessWidget {
-  const new(this.text);
+/// At the end of the chain's row when there is no processing left for the
+/// chain: that, and what to do under it.
+class _NoRoomNote extends StatelessWidget {
+  const new();
 
-  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SizedBox(
+      height: _FxChainEditorState._blockHeight,
+      child: Row(
+        key: const Key('fx_chain_no_room'),
+        mainAxisSize: MainAxisSize.min,
+        spacing: 20,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: 40,
+          ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              AppText(
+                l10n.fxChainHeldNote,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.amber,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              AppText(
+                l10n.fxChainHeldAdvice,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The amber line beside an off chain's blocks: what is heard instead.
+class _ChainOffNote extends StatelessWidget {
+  const new({required this.name});
+
+  final String name;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -1100,7 +1154,7 @@ class _ChainOffNote extends StatelessWidget {
           ),
         ),
         AppText(
-          text,
+          context.l10n.fxChainOffNote(name),
           key: const Key('fx_chain_off_note'),
           maxLines: 1,
           style: TextStyle(

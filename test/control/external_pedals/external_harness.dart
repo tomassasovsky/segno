@@ -70,6 +70,7 @@ class ExternalHarness {
       confirmedTiming = RecordTiming.immediately;
       rememberedDivision = GridDivision.off;
       when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.bounceRevision).thenReturn(0);
       when(() => looper.mixGeneration).thenReturn(0);
       when(() => looper.laneCount(any())).thenReturn(1);
       when(() => looper.inputSetup).thenReturn(const InputSetup.empty());

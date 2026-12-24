@@ -207,7 +207,7 @@ class _StandingNoticesState extends State<StandingNotices> {
     );
     final sources = looper.liveSources;
     final takes = _heldTakeInputs(looper);
-    String banner(AppLocalizations l10n, {required bool namesTakes}) {
+    List<String> chains(AppLocalizations l10n, {required bool namesTakes}) {
       final labels = <String>[];
       for (final (index, address) in held.indexed) {
         final label = fxHeldChainLabel(
@@ -222,7 +222,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         );
         if (!labels.contains(label)) labels.add(label);
       }
-      return l10n.fxHeldBanner(fxHeldList(l10n, labels), labels.length);
+      return labels;
     }
 
     _set(
@@ -232,14 +232,12 @@ class _StandingNoticesState extends State<StandingNotices> {
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) =>
-            '${banner(l10n, namesTakes: true)} ${l10n.fxNoRoomAdvice}',
-        // What to do comes before which take it is: Open effects opens it.
-        shortBodies: [
-          (l10n) => '${banner(l10n, namesTakes: false)} ${l10n.fxNoRoomAdvice}',
-          (l10n) => banner(l10n, namesTakes: true),
-          (l10n) => banner(l10n, namesTakes: false),
-        ],
+        body: (l10n) => fxHeldList(l10n, chains(l10n, namesTakes: true)),
+        shortBody: (l10n) {
+          final labels = chains(l10n, namesTakes: false);
+          final more = labels.length - 1;
+          return more == 0 ? labels.first : '${labels.first} +$more';
+        },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
           id: AppNoticeId.fxHeldOpen,
@@ -251,6 +249,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         secondary: NoticeAction(
           id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
+          closes: true,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
           ),

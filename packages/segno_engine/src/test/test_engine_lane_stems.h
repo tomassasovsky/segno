@@ -550,7 +550,158 @@ static void test_added_lane_takes_track_length(void) {
   le_engine_destroy(e);
 }
 
+/* The peak lane 1 of track 0 holds at image `ordinal`; -1 when the image does
+ * not export. */
+static float late_lane_level(le_engine* e, int32_t ordinal) {
+  static float pcm[2048];
+  if (le_engine_export_layer(e, 0, 1, ordinal, pcm, 2048) != 2048) return -1.0f;
+  float peak = 0.0f;
+  for (int i = 0; i < 2048; ++i) peak = fmaxf(peak, fabsf(pcm[i]));
+  return peak;
+}
+
+/* One pass on track 0 with `level` on input 1. It is shorter than the loop by
+ * more than its punch-out fade, so it is one layer, and it leaves the playhead
+ * where it was, so two passes cover the same frames. */
+static void late_lane_pass(le_engine* e, float level) {
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, level, 1280, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, 768 + 2048, NULL, NULL);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(!s.tracks[0].layer_in_flight);
+}
+
+/* SEG-96: a lane that joins a track partway through its history holds silence
+ * in every image made, or armed, before it joined. Those slots had no buffer
+ * for it, so a session save dropped the lane, an undo of its second pass lost
+ * the first one, and a pass over an earlier image recorded nothing on it. */
+static void test_late_lane_holds_every_image(void) {
+  printf("test_late_lane_holds_every_image\n");
+  enum { LEN = 2048 };
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.25f, 0.0f, LEN, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, LEN, NULL, NULL);
+  late_lane_pass(e, 0.0f); /* made before the lane joins */
+  late_lane_pass(e, 0.0f);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* a redo image too */
+  pump_two_lane(e, 0.0f, 0.0f, LEN, NULL, NULL);
+
+  CHECK(set_lane_count_and_publish(e, 0, 2) == LE_OK);
+  CHECK(le_engine_set_lane_input(e, 0, 1, 1) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, LEN, NULL, NULL);
+  for (int o = 0; o < 3; ++o) CHECK(late_lane_level(e, o) == 0.0f);
+  /* It joined on the image the track plays, not on its own last one. */
+  CHECK(load_i32(&e->tracks[0].lanes[1].a_live) ==
+        load_i32(&e->tracks[0].lanes[0].a_live));
+
+  late_lane_pass(e, 0.25f);
+  late_lane_pass(e, 0.25f);
+  /* take | pass | the lane's two passes: three undo images and the live one */
+  CHECK(e->tracks[0].undo_count == 3);
+  CHECK(late_lane_level(e, 0) == 0.0f);
+  CHECK(late_lane_level(e, 1) == 0.0f);
+  CHECK(fabsf(late_lane_level(e, 2) - 0.25f) < 1e-3f);
+  CHECK(fabsf(late_lane_level(e, 3) - 0.5f) < 1e-3f);
+
+  /* Undone to the take, a pass still records on the lane. */
+  for (int u = 0; u < 3; ++u) {
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    pump_two_lane(e, 0.0f, 0.0f, LEN, NULL, NULL);
+  }
+  CHECK(e->tracks[0].undo_count == 0);
+  late_lane_pass(e, 0.25f);
+  CHECK(fabsf(late_lane_level(e, 1) - 0.25f) < 1e-3f);
+  le_engine_destroy(e);
+}
+
+/* SEG-96: a lane removed and added again finds none of its old buffers in the
+ * track's images, and every image it joins is silent. */
+static void test_rejoined_lane_drops_leftovers(void) {
+  printf("test_rejoined_lane_drops_leftovers\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  CHECK(set_lane_count_and_publish(e, 0, 2) == LE_OK);
+  /* Un-routed directly: the setter would also trim the lane at once. */
+  store_i32(&e->tracks[0].lanes[1].a_input_channel, -1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.25f, 0.0f, 2048, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, 2048, NULL, NULL);
+  late_lane_pass(e, 0.0f);
+  le_track* t = &e->tracks[0];
+  CHECK(t->undo_count == 1);
+  CHECK(!load_i32(&t->lanes[1].a_recoverable));
+  CHECK(set_lane_count_and_publish(e, 0, 1) == LE_OK);
+  const int32_t slot = t->undo_stack[0].slot;
+  CHECK(t->lanes[1].pool[slot] != NULL);
+  if (t->lanes[1].pool[slot] != NULL) t->lanes[1].pool[slot][100] = 0.75f;
+  CHECK(set_lane_count_and_publish(e, 0, 2) == LE_OK);
+  CHECK(late_lane_level(e, 0) == 0.0f);
+  CHECK(late_lane_level(e, 1) == 0.0f);
+  le_engine_destroy(e);
+}
+
+/* SEG-96: a lane whose count is posted and not applied yet follows an Undo in
+ * between, so it joins on the image the track plays. */
+static void test_joining_lane_follows_undo(void) {
+  printf("test_joining_lane_follows_undo\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.25f, 0.0f, 2048, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, 2048, NULL, NULL);
+  late_lane_pass(e, 0.0f);
+  late_lane_pass(e, 0.0f);
+  le_track* t = &e->tracks[0];
+  CHECK(t->undo_count == 2);
+  CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* before the callback applies it */
+  CHECK(le_lanes_active(t) == 1);
+  drain(e);
+  CHECK(le_lanes_active(t) == 2);
+  CHECK(load_i32(&t->lanes[1].a_live) == load_i32(&t->lanes[0].a_live));
+  CHECK(le_engine_set_lane_input(e, 0, 1, 1) == LE_OK);
+  late_lane_pass(e, 0.25f);
+  CHECK(t->undo_count == 2);
+  CHECK(late_lane_level(e, 1) == 0.0f);
+  CHECK(fabsf(late_lane_level(e, 2) - 0.25f) < 1e-3f);
+  le_engine_destroy(e);
+}
+
+/* SEG-96: a lane that recorded an instrument holds a take like one that
+ * recorded an input, so it cannot be removed, and added again silent. */
+static void test_instrument_lane_is_recoverable(void) {
+  printf("test_instrument_lane_is_recoverable\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  CHECK(set_lane_count_and_publish(e, 0, 2) == LE_OK);
+  CHECK(le_engine_set_lane_input(e, 0, 1, LE_INSTRUMENT_SOURCE_BASE) == LE_OK);
+  drain(e);
+  CHECK(!load_i32(&e->tracks[0].lanes[1].a_recoverable));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.25f, 0.0f, 2048, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, 2048, NULL, NULL);
+  CHECK(load_i32(&e->tracks[0].lanes[1].a_recoverable));
+  CHECK(le_engine_set_lane_count(e, 0, 1) == LE_ERR_INVALID);
+  le_engine_destroy(e);
+}
+
 static void run_lane_stems_tests(void) {
+  test_joining_lane_follows_undo();
+  test_instrument_lane_is_recoverable();
+  test_late_lane_holds_every_image();
+  test_rejoined_lane_drops_leftovers();
   test_added_lane_takes_track_length();
   test_lane_stems_index_without_tracks();
   test_lane_stems_match_live();

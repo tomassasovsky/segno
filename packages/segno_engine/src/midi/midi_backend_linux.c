@@ -348,10 +348,31 @@ static int32_t le_alsa_midi_open(le_midi* m, const char* id) {
   return LE_OK;
 }
 
+/* The subscription ends with the source's client, and a source plugged in again
+ * has none, also when it gets the same client number. The port's other
+ * subscription is the announce port's. Each query is one ioctl and touches none
+ * of the buffers the read thread uses. */
+static int32_t le_alsa_midi_connected(le_midi* m) {
+  const le_alsa_midi_state* st =
+      (const le_alsa_midi_state*)le_midi_get_backend_state(m);
+  snd_seq_query_subscribe_t* subs;
+  snd_seq_query_subscribe_alloca(&subs);
+  snd_seq_query_subscribe_set_client(subs, snd_seq_client_id(st->seq));
+  snd_seq_query_subscribe_set_port(subs, st->my_port);
+  snd_seq_query_subscribe_set_type(subs, SND_SEQ_QUERY_SUBS_WRITE);
+  for (int i = 0;; ++i) {
+    snd_seq_query_subscribe_set_index(subs, i);
+    if (snd_seq_query_port_subscribers(st->seq, subs) < 0) return 0;
+    const snd_seq_addr_t* from = snd_seq_query_subscribe_get_addr(subs);
+    if (from->client == st->src_client && from->port == st->src_port) return 1;
+  }
+}
+
 static const le_midi_backend kLeAlsaMidiBackend = {
     le_alsa_midi_enumerate,
     le_alsa_midi_open,
     le_alsa_midi_close,
+    le_alsa_midi_connected,
 };
 
 const le_midi_backend* le_midi_linux_backend(void) {

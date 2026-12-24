@@ -11,24 +11,30 @@
 #
 #   - a successful install removes it (the staged marker speaks instead);
 #   - a failed install removes it (a failure is reported there and then);
-#   - a SIGTERM during the download LEAVES it, removes the work dir, and stops
-#     the download at once rather than after a 30-minute curl;
+#   - a SIGTERM during the download, the checksum or the rauc install LEAVES
+#     it, removes the work dir, stages nothing, and stops at once rather than
+#     when the running command ends; during the manifest fetch no attempt has
+#     begun yet;
 #   - `attempt` prints it as JSON, and `clear-attempt` forgets it.
 #
 # The appliance's /bin/sh is busybox ash; the script under test is run via
-# TEST_SHELL (default `sh`) so CI can prove it under bash AND dash.
+# TEST_SHELL (default `sh`) so CI can prove it under bash,
+# dash AND busybox ash.
 set -uo pipefail
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CTL="$here/../files/segno-update-ctl"
 SHELL_UNDER_TEST="${TEST_SHELL:-sh}"
 
+real_sha256sum=$(command -v sha256sum)
+
 pass=0
 fail=0
 
 # Stubs: a rauc that "installs", and a curl that copies file:// URLs — or,
-# with CURL_MODE=fail, fails the bundle download, or with CURL_MODE=hang,
-# announces itself and blocks on the bundle so the test can kill the helper.
+# with CURL_MODE=fail, fails the bundle download. With HANG=manifest, bundle,
+# sum or rauc, that step's command writes its pid to "$work/hung" and blocks,
+# so the test can kill the helper there.
 setup() {
     work=$(mktemp -d "${TMPDIR:-/tmp}/update-attempt-test.XXXXXX")
     mkdir -p "$work/state" "$work/bin" "$work/tmp" "$work/channel/production"
@@ -42,6 +48,11 @@ setup() {
 if [ "\$1" = status ]; then
     cat "$work/rauc-status.json" 2>/dev/null || exit 1
     exit 0
+fi
+if [ "\${HANG:-}" = rauc ]; then
+    echo " 50% Copying image"
+    echo \$\$ > "$work/hung"
+    exec sleep 30
 fi
 echo "100% installing done."
 exit 0
@@ -70,13 +81,27 @@ case "\$url" in
     *.raucb)
         case "\${CURL_MODE:-ok}" in
             fail) exit 22 ;;
-            hang) echo \$\$ > "$work/curl-started"; exec sleep 30 ;;
         esac
-        ;;
+        step=bundle ;;
+    *) step=manifest ;;
 esac
+if [ "\${HANG:-}" = "\$step" ]; then
+    echo \$\$ > "$work/hung"
+    exec sleep 30
+fi
 cp "\${url#file://}" "\$out"
 STUB
     chmod +x "$work/bin/curl"
+
+    cat > "$work/bin/sha256sum" <<STUB
+#!/bin/sh
+if [ "\${HANG:-}" = sum ]; then
+    echo \$\$ > "$work/hung"
+    exec sleep 30
+fi
+exec "$real_sha256sum" "\$@"
+STUB
+    chmod +x "$work/bin/sha256sum"
 
     printf 'bundle-bytes\n' > "$work/channel/production/segno-0.7.0.raucb"
     bundle_sha=$(sha256sum "$work/channel/production/segno-0.7.0.raucb" | cut -d' ' -f1)
@@ -197,35 +222,71 @@ check "exits non-zero" 1 "$rc"
 check "writes no attempt marker" no "$(has_attempt)"
 teardown
 
+# Starts an install that blocks at the step $1, sends the helper SIGTERM, and
+# checks that it stops at once, takes the blocked command with it and stages
+# nothing.
+terminate_during() {
+    ( ctl_env; export HANG=$1; exec "$SHELL_UNDER_TEST" "$CTL" install ) \
+        >/dev/null 2>"$work/stderr" &
+    helper=$!
+    for _ in $(seq 1 100); do
+        [ -s "$work/hung" ] && break
+        sleep 0.05
+    done
+    check "the step started" yes "$([ -s "$work/hung" ] && echo yes || echo no)"
+    attempt_while_running=$(attempt)
+    started=$(date +%s)
+    kill -TERM "$helper"
+    wait "$helper"; rc=$?
+    elapsed=$(( $(date +%s) - started ))
+    check "exits 143" 143 "$rc"
+    check "stops at once, not after the step" yes \
+        "$([ "$elapsed" -lt 10 ] && echo yes || echo no)"
+    check "removes its work dir" 0 "$(work_dirs)"
+    check "stages nothing" no "$(has_file "$work/state/ota-staged-version")"
+    check "sets no pending flag" no "$(has_file "$work/state/update-pending")"
+    hung=$(cat "$work/hung")
+    for _ in $(seq 1 20); do
+        kill -0 "$hung" 2>/dev/null || break
+        sleep 0.05
+    done
+    check "the step itself is stopped" no \
+        "$(kill -0 "$hung" 2>/dev/null && echo yes || echo no)"
+}
+
+echo "SIGTERM during the manifest fetch stops it; no attempt was begun"
+setup
+terminate_during manifest
+check "records no attempt" no "$(has_attempt)"
+teardown
+
+echo "SIGTERM during the checksum leaves the attempt marker"
+setup
+terminate_during sum
+check "leaves the attempt marker" "0.7.0" "$(attempt)"
+teardown
+
+echo "SIGTERM while rauc is silent leaves the attempt marker, never a staged one"
+setup
+# The slot being overwritten held an earlier staged build: a reset after the
+# kill must not try it.
+echo "0.6.9" > "$work/state/ota-staged-version"
+echo "boot-a" > "$work/state/ota-staged-boot-id"
+: > "$work/state/update-pending"
+terminate_during rauc
+check "leaves the attempt marker" "0.7.0" "$(attempt)"
+# RAUC's daemon goes on writing with no client: still not staged.
+echo installing > "$work/operation"
+check "attempt reports it" '{"version":"0.7.0"}' "$(ctl attempt 2>/dev/null)"
+check "and stages nothing" no "$(has_file "$work/state/ota-staged-version")"
+teardown
+
 echo "SIGTERM during the download leaves the marker and sweeps the work dir"
 setup
-( ctl_env; export CURL_MODE=hang; exec "$SHELL_UNDER_TEST" "$CTL" install ) \
-    >/dev/null 2>"$work/stderr" &
-helper=$!
-for _ in $(seq 1 100); do
-    [ -f "$work/curl-started" ] && break
-    sleep 0.05
-done
-check "the download started" yes "$([ -f "$work/curl-started" ] && echo yes || echo no)"
-check "the attempt is recorded while it runs" "0.7.0" "$(attempt)"
+terminate_during bundle
+check "the attempt was recorded while it ran" "0.7.0" "$attempt_while_running"
 check "with the boot it began in" "boot-a" "$(attempt_boot)"
-started=$(date +%s)
-kill -TERM "$helper"
-wait "$helper"; rc=$?
-elapsed=$(( $(date +%s) - started ))
-check "exits 143" 143 "$rc"
-check "stops at once, not after the download" yes \
-    "$([ "$elapsed" -lt 10 ] && echo yes || echo no)"
 check "leaves the attempt marker" "0.7.0" "$(attempt)"
-check "removes its work dir" 0 "$(work_dirs)"
-check "stages nothing" no "$([ -f "$work/state/ota-staged-version" ] && echo yes || echo no)"
-curl_pid=$(cat "$work/curl-started")
-for _ in $(seq 1 20); do
-    kill -0 "$curl_pid" 2>/dev/null || break
-    sleep 0.05
-done
-check "the download itself is stopped" no \
-    "$(kill -0 "$curl_pid" 2>/dev/null && echo yes || echo no)"
 # The cut-off install is what `attempt` reports to the app.
 out=$(ctl attempt 2>"$work/stderr"); rc=$?
 check "attempt exits 0" 0 "$rc"

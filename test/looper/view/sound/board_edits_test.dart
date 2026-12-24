@@ -49,7 +49,7 @@ void main() {
         said.add(result.status);
         asked.add(action);
       },
-    )..here = (spot: const ChainSpot(home), open: 0);
+    )..here = (spot: const ChainSpot(home), open: 0, shared: null);
     addTearDown(edits.dispose);
     when(() => inputs.state).thenReturn(const InputsState());
   });
