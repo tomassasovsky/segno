@@ -22,7 +22,7 @@ extension _FootSpeedControl on ControlCubit {
   bool _dispatchSpeedAction(FootSpeedPedal role) {
     switch (role.press) {
       case FootSpeedAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootSpeedAction.recordPlay:
         // A record at another speed is refused by the engine; the
         // repository reports it with its notice, as in every mode.
