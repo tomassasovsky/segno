@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,22 +40,19 @@ class FootBounceView extends StatelessWidget {
         .select<ControlCubit, (FootBounceSelection, int)>(
           (cubit) => (cubit.state.footBounce, cubit.state.activeBank),
         );
-    // Once it runs, the track pedals and Bank do nothing: the columns are
-    // the destination's bank, whichever one was up.
-    final bank = switch (selection.step) {
-      FootBounceStep.bouncing ||
-      FootBounceStep.done => selection.shownDestination! ~/ 4,
-      _ => activeBank,
-    };
     final projection = context.select<LooperBloc, FootBounceProjection>(
-      (bloc) => projectFootBounce(selection, bloc.state, bank: bank),
+      (bloc) => projectFootBounce(selection, bloc.state, bank: activeBank),
     );
     final names = context.watch<TracksCubit>().state.names;
     final contacts = FootContacts(
       pressed: control.footBouncePressed,
       released: control.footBounceReleased,
       cancelled: control.footBounceCancelled,
-      activate: control.activateFootBouncePedal,
+      // With only a Redo left, the pedal does nothing but hold.
+      activate: (button, {hold = false}) => control.activateFootBouncePedal(
+        button,
+        hold: hold || button == PedalButton.undo && selection.undo == null,
+      ),
     );
     return FootStage(
       key: const Key('foot_bounce_view'),
@@ -66,7 +65,7 @@ class FootBounceView extends StatelessWidget {
               children: [
                 for (var slot = 0; slot < 4; slot++)
                   _BounceColumn(
-                    key: ValueKey(bank * 4 + slot),
+                    key: ValueKey(projection.bank * 4 + slot),
                     button: PedalButton.values[PedalButton.track1.index + slot],
                     projection: projection,
                     contacts: contacts,
@@ -114,13 +113,18 @@ Map<PedalButton, FootPedal> _stripPedals(
             : l10n.footBounceTo(l10n.trackName(names, destination)),
       ),
       FootPedal(button: PedalButton.stop, press: l10n.loopSettingsBack),
-      FootPedal(
-        button: PedalButton.undo,
-        press: selection.undo == null
-            ? l10n.footBounceUndone
-            : l10n.footPedalUndo,
-        hold: selection.redo == null ? null : l10n.actionRedo,
-      ),
+      if (selection.undo == null)
+        FootPedal(
+          button: PedalButton.undo,
+          press: l10n.actionRedo,
+          switched: (name: l10n.actionRedo, state: '', on: true, held: true),
+        )
+      else
+        FootPedal(
+          button: PedalButton.undo,
+          press: l10n.footPedalUndo,
+          hold: selection.redo == null ? null : l10n.actionRedo,
+        ),
       FootPedal(button: PedalButton.mode, press: l10n.actionModeExit),
       switch (step) {
         FootBounceStep.sources => FootPedal(
@@ -211,6 +215,8 @@ class _BounceColumn extends StatelessWidget {
           overlay: source && !choosing
               ? _SourceMark(
                   projection.step == FootBounceStep.done ||
+                          // The result stays on the destination.
+                          channel == selection.shownDestination ||
                           selection.keepSources
                       ? l10n.footBounceSource
                       : l10n.footBounceSourceClears,
@@ -336,6 +342,9 @@ class _BounceLine extends StatelessWidget {
   /// The line's height, a touch target's.
   static const double height = 64;
 
+  /// The narrowest it is laid out: the longest warning whole.
+  static const double _narrowest = 1600;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -344,35 +353,42 @@ class _BounceLine extends StatelessWidget {
     final note = projection.step == FootBounceStep.done
         ? null
         : _bounceNote(l10n, projection, names);
-    return SizedBox(
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 26),
-        child: Row(
-          spacing: 40,
-          children: [
-            FootSoft(
-              count == 0
-                  ? l10n.footBounceChooseTracks
-                  : l10n.footBounceSourceCount(count),
-              key: const Key('foot_bounce_sources'),
-              size: 26,
-              colour: palette.soft,
-              maxLines: 1,
-            ),
-            Expanded(
-              child: note == null
-                  ? const SizedBox.shrink()
-                  : FootSoft(
-                      note,
-                      key: const Key('foot_bounce_note'),
-                      size: 26,
-                      colour: palette.amber,
-                      maxLines: 1,
-                    ),
-            ),
-            if (count > 0) _LengthControls(projection: projection),
-          ],
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 26),
+      child: Row(
+        spacing: 40,
+        children: [
+          FootSoft(
+            count == 0
+                ? l10n.footBounceChooseTracks
+                : l10n.footBounceSourceCount(count),
+            key: const Key('foot_bounce_sources'),
+            size: 26,
+            colour: palette.soft,
+            maxLines: 1,
+          ),
+          Expanded(
+            child: note == null
+                ? const SizedBox.shrink()
+                : FootSoft(
+                    note,
+                    key: const Key('foot_bounce_note'),
+                    size: 26,
+                    colour: palette.amber,
+                    maxLines: 1,
+                  ),
+          ),
+          if (count > 0) _LengthControls(projection: projection),
+        ],
+      ),
+    );
+    // Narrower than its words need, the line shrinks as one piece.
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        child: SizedBox(
+          width: math.max(constraints.maxWidth, _narrowest),
+          height: height,
+          child: row,
         ),
       ),
     );

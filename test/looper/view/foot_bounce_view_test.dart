@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +33,7 @@ void main() {
     FootBounceSelection selection, {
     int transpose = 0,
     int bank = 0,
+    Size size = const Size(1920, 1080),
   }) async {
     final looper = _Looper();
     final tracks = _Tracks();
@@ -67,7 +70,7 @@ void main() {
       initialState: const TracksState(names: []),
     );
     tester.view
-      ..physicalSize = const Size(1920, 1080)
+      ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpApp(
@@ -179,6 +182,32 @@ void main() {
       ready.copyWith(step: FootBounceStep.destination, keepSources: false),
     );
     expect(find.text('Source · clears after'), findsOneWidget);
+
+    // Not one that takes the result.
+    await pump(
+      tester,
+      ready.copyWith(
+        step: FootBounceStep.destination,
+        destination: 0,
+        keepSources: false,
+      ),
+    );
+    expect(find.text('Source'), findsOneWidget);
+    expect(find.text('Source · clears after'), findsNothing);
+  });
+
+  testWidgets('the line fits a small window', (tester) async {
+    await pump(tester, ready, transpose: 3, size: const Size(1024, 768));
+    // The shared column header is wider than this in the test font.
+    tester.takeException();
+    final sources = find.byKey(const Key('foot_bounce_sources'));
+    final length = find.byKey(const Key('foot_bounce_length'));
+    expect(tester.getRect(sources).left, greaterThan(24));
+    expect(tester.getRect(length).right, lessThan(1000));
+    expect(
+      tester.getRect(find.byKey(const Key('foot_bounce_note'))).right,
+      lessThan(tester.getRect(length).left),
+    );
   });
 
   testWidgets('shows the destination while it bounces, whatever the bank', (
@@ -229,6 +258,11 @@ void main() {
     );
     expect(inPedal(PedalButton.track2, 'Undone'), findsOneWidget);
     expect(inPedal(PedalButton.undo, 'Redo'), findsOneWidget);
+    expect(inPedal(PedalButton.undo, 'Undo'), findsNothing);
+    // A screen reader's tap on it is that hold.
+    final node = tester.getSemantics(pedal(PedalButton.undo));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    verify(() => control.activateFootBouncePedal(PedalButton.undo, hold: true));
   });
 
   testWidgets('every notice has its words', (tester) async {

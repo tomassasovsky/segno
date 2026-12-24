@@ -117,6 +117,17 @@ void main() {
     expect(to(1).enabled(PedalButton.recPlay), isFalse);
   });
 
+  test('a running Bounce shows its destination bank', () {
+    final projection = projectFootBounce(
+      _chosen(step: FootBounceStep.bouncing, destination: 2),
+      _rig(),
+      bank: 1,
+    );
+    expect(projection.bank, 0);
+    expect(projection.lit(PedalButton.track3), isTrue);
+    expect(projection.lit(PedalButton.bank), isFalse);
+  });
+
   test('the pedal lights are the sources, then the destination', () {
     List<bool> lit(FootBounceSelection selection, int bank) {
       final frame = projectFrame(

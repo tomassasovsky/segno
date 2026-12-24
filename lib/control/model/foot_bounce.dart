@@ -320,6 +320,9 @@ class FootBounceProjection extends Equatable {
 }
 
 /// Projects [selection] on [looper]; meters never enter equality.
+///
+/// Once a Bounce runs the track pedals and Bank do nothing, so its bank is
+/// the destination's, whichever [bank] was up.
 FootBounceProjection projectFootBounce(
   FootBounceSelection selection,
   LooperState looper, {
@@ -333,7 +336,11 @@ FootBounceProjection projectFootBounce(
   final hasGrid = selection.plan?.tempoSet ?? perBar != null;
   return FootBounceProjection(
     selection: selection,
-    bank: bank,
+    bank: switch (selection.step) {
+      FootBounceStep.bouncing ||
+      FootBounceStep.done => selection.shownDestination! ~/ 4,
+      _ => bank,
+    },
     recorded: where((track) => track.hasContent),
     capturing: where((track) => track.isCapturing),
     playing: where((track) => track.state == TrackState.playing),
