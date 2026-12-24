@@ -167,12 +167,12 @@ Future<void> openBackingPanel() async {
 }
 
 /// Closes the pages above the stage, and leaves Speed, whose face replaces
-/// the band the panels hang from.
+/// the band the panels hang from, for the player's Record or Mute.
 Future<void> _toStageBand() async {
   segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   final control = segnoNavigatorKey.currentContext?.read<ControlCubit>();
   if (control == null || control.state.mode != InteractionMode.speed) return;
-  control.setMode(InteractionMode.record);
+  control.exitMode();
   await WidgetsBinding.instance.endOfFrame;
 }
 

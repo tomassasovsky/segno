@@ -3143,13 +3143,20 @@ void main() {
       expect(key('stage_tempo_panel'), findsOneWidget);
     });
 
-    for (final (name, open, panel) in [
-      ('tempo', openTempoPanel, 'stage_tempo_panel'),
-      ('backing', openBackingPanel, 'stage_backing_panel'),
+    for (final (name, open, panel, from) in [
+      ('tempo', openTempoPanel, 'stage_tempo_panel', InteractionMode.record),
+      (
+        'backing',
+        openBackingPanel,
+        'stage_backing_panel',
+        InteractionMode.mute,
+      ),
     ]) {
-      testWidgets('opening the $name panel from Speed leaves Speed for the '
-          'band it hangs from (SEG-58)', (tester) async {
-        control.setMode(InteractionMode.speed);
+      testWidgets('opening the $name panel from Speed goes back to '
+          '${from.name}, for the band it hangs from (SEG-58)', (tester) async {
+        control
+          ..setMode(from)
+          ..setMode(InteractionMode.speed);
         seed(const LooperState(transport: manual, tracks: [Track()]));
         await pump(tester);
         expect(key('stage_top_bar'), findsNothing);
@@ -3157,7 +3164,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        expect(control.state.mode, InteractionMode.record);
+        expect(control.state.mode, from);
         expect(key(panel), findsOneWidget);
       });
     }
