@@ -6069,6 +6069,15 @@
     "@updatesPageInstallRestart": {
         "description": "Updates page button that restarts into the staged build through the power flow."
     },
+    "updatesRestartCountdown": "Restarting in {seconds} s",
+    "@updatesRestartCountdown": {
+        "description": "Updates page title after a download: the console installs the update and restarts by itself when the seconds run out, unless Cancel is pressed.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "updatesPageRestart": "Restart",
     "@updatesPageRestart": {
         "description": "Updates page button that restarts the console through the power flow, so the boot-time check repairs a read-only boot partition."
@@ -10048,7 +10057,7 @@
     "@setupCheckForUpdates": {
         "description": "Setup > Updates: block title for the automatic check."
     },
-    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "setupCheckForUpdatesHelp": "Never downloads by itself. It asks first.",
     "@setupCheckForUpdatesHelp": {
         "description": "Setup > Updates: help under Check for updates."
     },
