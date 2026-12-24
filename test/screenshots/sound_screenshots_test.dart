@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../helpers/helpers.dart';
@@ -79,11 +80,12 @@ void main() {
     void page(
       String name, {
       FxDestination on = const FxDestination.recordedTrack(0),
+      LooperState Function() rig = soundPedalRig,
       Future<void> Function(WidgetTester tester)? then,
     }) => scene(
       '$name$suffix',
       page: SoundPage(initial: on),
-      rig: soundPedalRig,
+      rig: rig,
       locale: locale,
       largeText: large,
       then: then,
@@ -150,6 +152,23 @@ void main() {
     page(
       'sound_outputs',
       on: const FxDestination.liveInput(0),
+      then: (tester) => tapOn(tester, 'board_outputs'),
+    );
+    page(
+      'sound_missing_input',
+      on: const FxDestination.recordedTrack(4),
+      rig: () => soundPedalRig(inputChannels: 1),
+      then: (tester) => tester.tap(find.byType(BoardSource)),
+    );
+    page(
+      'sound_missing_recorded',
+      on: const FxDestination.recordedTrack(2),
+      rig: () => soundPedalRig(inputChannels: 1),
+    );
+    page(
+      'sound_missing_output',
+      on: const FxDestination.recordedTrack(1),
+      rig: () => soundBoardRig(outputChannels: 2),
       then: (tester) => tapOn(tester, 'board_outputs'),
     );
   }
