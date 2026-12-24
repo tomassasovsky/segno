@@ -520,7 +520,6 @@ void le_audition_release(le_engine* engine);
 void le_arms_collect(le_engine* engine);
 
 /* One bounded timing read. refresh_cache is only true for full snapshots. */
-void le_arms_collect(le_engine* engine);
 le_record_timing_readback le_record_timing_read(le_engine* engine,
                                                int refresh_cache);
 int le_record_timing_valid(const le_record_timing_settings* settings);
