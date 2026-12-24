@@ -54,4 +54,26 @@ void main() {
     // A route saved on a wider rig stays listed, so it can go.
     expect(soundBuses(0x30, buses: 2), [0, 1, 2]);
   });
+
+  test('a stereo pair is missing while either of its inputs is', () {
+    LooperState on({required int inputs}) => LooperState(
+      status: EngineStatus(
+        isConnected: true,
+        devicePresent: true,
+        inputChannels: inputs,
+        outputChannels: 2,
+      ),
+      outputBusCount: 1,
+      inputSetup: InputSetup(pairs: const {2: 0}),
+      tracks: const [
+        Track(lanes: [Lane(inputChannel: 2), Lane(inputChannel: 3)]),
+      ],
+    );
+    final half = on(inputs: 3);
+    expect(SoundRig.of(half).has(2), isFalse);
+    expect(SoundRig.of(half).missingFrom(TrackRoute.of(half, 0)), [2]);
+    final whole = on(inputs: 4);
+    expect(SoundRig.of(whole).has(2), isTrue);
+    expect(SoundRig.of(whole).missingFrom(TrackRoute.of(whole, 0)), isEmpty);
+  });
 }
