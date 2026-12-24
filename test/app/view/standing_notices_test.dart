@@ -24,6 +24,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/top_bar_layout.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
@@ -52,6 +53,7 @@ void main() {
   late _MockLooperBloc looper;
   late StreamController<LooperState> looperStates;
   late NoticesCubit notices;
+  late StageEditCubit edits;
 
   const connected = LooperState(status: EngineStatus(isConnected: true));
 
@@ -69,6 +71,8 @@ void main() {
     looperStates = StreamController<LooperState>();
     notices = NoticesCubit();
     addTearDown(notices.close);
+    edits = StageEditCubit();
+    addTearDown(edits.close);
     // Never awaited: a controller nothing listened to never finishes closing.
     addTearDown(() => unawaited(audioStates.close()));
     addTearDown(() => unawaited(looperStates.close()));
@@ -110,6 +114,7 @@ void main() {
         providers: [
           BlocProvider<AudioSetupCubit>.value(value: audio),
           BlocProvider<LooperBloc>.value(value: looper),
+          BlocProvider<StageEditCubit>.value(value: edits),
           BlocProvider<TracksCubit>.value(value: tracks),
           BlocProvider<InputsCubit>.value(value: inputs),
           BlocProvider<OutputsCubit>.value(value: outputs),
@@ -316,14 +321,8 @@ void main() {
       );
       expect(bannerId(), AppNoticeId.fxHeld);
       expect(notices.state.banner?.notice.tone, NoticeTone.warning);
-      expect(find.text('Some effects are off'), findsOneWidget);
-      expect(
-        find.text(
-          "Vox and Guitar's input chain are off. "
-          'Remove another effect first.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Effects off'), findsOneWidget);
+      expect(find.text("Vox and Guitar's input chain"), findsOneWidget);
     });
 
     LooperState heldTakes(int guitar) => LooperState(
@@ -346,31 +345,48 @@ void main() {
     testWidgets('a take is named by its track and its input, and follows the '
         'input it records', (tester) async {
       await pump(tester, looperState: heldTakes(0));
-      expect(find.textContaining('Vox Guitar is off.'), findsOneWidget);
+      expect(find.text('Vox Guitar'), findsOneWidget);
       looperStates.add(heldTakes(3));
       await tester.pump();
       await tester.pump();
-      expect(
-        notices.state.banner!.notice.body!(english),
-        'Vox Input 4 is off. Remove another effect first.',
-      );
+      expect(notices.state.banner!.notice.body!(english), 'Vox Input 4');
     });
 
-    testWidgets('where that does not fit it names the track alone', (
+    testWidgets('the short words name the track alone', (tester) async {
+      await pump(tester, looperState: heldTakes(0));
+      expect(notices.state.banner!.notice.shortBody!(english), 'Vox');
+    });
+
+    testWidgets('and how many more there are', (tester) async {
+      await pump(
+        tester,
+        looperState: held(const [
+          FxAddress(stage: FxStage.track, index: 2),
+          FxAddress(stage: FxStage.input),
+          FxAddress(stage: FxStage.allTracks),
+        ]),
+      );
+      expect(notices.state.banner!.notice.shortBody!(english), 'Vox +2');
+    });
+
+    testWidgets('names first a chain the edit panel is not open on', (
       tester,
     ) async {
-      await pump(tester, looperState: heldTakes(0));
-      expect(
-        [
-          for (final body in notices.state.banner!.notice.shortBodies)
-            body(english),
-        ],
-        [
-          'Vox is off. Remove another effect first.',
-          'Vox Guitar is off.',
-          'Vox is off.',
-        ],
+      await pump(
+        tester,
+        looperState: held(const [
+          FxAddress(stage: FxStage.track, index: 2),
+          FxAddress(stage: FxStage.track, index: 3),
+        ]),
       );
+      String said() => notices.state.banner!.notice.shortBody!(english);
+      expect(said(), 'Vox +1');
+      edits.open(const FxDestination.recordedTrack(2));
+      await tester.pump();
+      expect(said(), isNot(startsWith('Vox')));
+      edits.open(const FxDestination.recordedTrack(3));
+      await tester.pump();
+      expect(said(), 'Vox +1');
     });
 
     testWidgets("an instrument's live chain is named by the instrument "
@@ -390,18 +406,19 @@ void main() {
         ),
       );
       expect(bannerId(), AppNoticeId.fxHeld);
-      expect(
-        find.textContaining("Electric keys's input chain is off."),
-        findsOneWidget,
-      );
+      expect(find.text("Electric keys's input chain"), findsOneWidget);
     });
 
-    testWidgets('offers the fix, Open effects, beside Dismiss', (tester) async {
+    testWidgets('offers the fix, Open effects, beside a close cross', (
+      tester,
+    ) async {
       await pump(
         tester,
         looperState: held(const [FxAddress(stage: FxStage.allTracks)]),
       );
       expect(find.byKey(const Key(AppNoticeId.fxHeldOpen)), findsOneWidget);
+      expect(find.text('Dismiss'), findsNothing);
+      expect(find.bySemanticsLabel('Dismiss'), findsOneWidget);
       await tester.tap(find.byKey(const Key(AppNoticeId.fxHeldDismiss)));
       verify(() => looper.add(const LooperFxHoldNoticeDismissed())).called(1);
     });

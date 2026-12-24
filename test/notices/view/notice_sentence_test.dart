@@ -35,8 +35,8 @@ void main() {
   for (final (width, wraps, said) in [
     (600.0, false, 'RC-20 Acoustic guitar is off'),
     (300.0, false, 'RC-20 is off'),
-    // Two lines hold what one does not.
-    (300.0, true, 'RC-20 Acoustic guitar is off'),
+    // Shorter on one line, before two.
+    (300.0, true, 'RC-20 is off'),
     // Neither fits: the title stays alone.
     (200.0, false, null),
   ]) {
@@ -50,7 +50,7 @@ void main() {
               title: 'Effects',
               titleStyle: const TextStyle(fontSize: 12),
               body: 'RC-20 Acoustic guitar is off',
-              shortBodies: const ['RC-20 take is off now', 'RC-20 is off'],
+              shortBody: 'RC-20 is off',
               bodyStyle: const TextStyle(fontSize: 12),
               wraps: wraps,
               maxLines: wraps ? 2 : null,
@@ -62,11 +62,7 @@ void main() {
           .widgetList<RichText>(find.byType(RichText))
           .map((text) => text.text.toPlainText())
           .join(' ');
-      for (final body in [
-        'RC-20 Acoustic guitar is off',
-        'RC-20 take is off now',
-        'RC-20 is off',
-      ]) {
+      for (final body in ['RC-20 Acoustic guitar is off', 'RC-20 is off']) {
         expect(words.contains(body), body == said, reason: words);
       }
     });

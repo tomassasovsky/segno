@@ -161,4 +161,42 @@ void main() {
     expect(status!.state, RenderJobState.failed);
     expect(status.failure, EngineResult.tracksChanged);
   });
+
+  test('a Bounce, its Undo and its group cross the seam', () async {
+    final engine = fixture();
+    final begun = engine.beginRender(const RenderRequest(sources: {0, 1}));
+    expect((await finish(engine, begun.job)).state, RenderJobState.done);
+    final topology = EngineMixSettings(
+      revision: 1,
+      laneCounts: const {2: 2},
+      laneInputs: const {(2, 0): 0, (2, 1): 0},
+      laneOutputs: const {(2, 0): 3, (2, 1): 3},
+    );
+    final sent = engine.bounce(
+      BounceRequest(
+        job: begun.job,
+        destination: 2,
+        keepSources: false,
+        topology: topology,
+      ),
+    );
+    expect(sent.result, EngineResult.ok);
+    engine.pump(frames: 0);
+    expect(engine.readRequestResult(sent.request), EngineResult.ok);
+    expect(engine.snapshot().tracks[0].state, TrackState.empty);
+    final group = engine.bounceGroup(channel: 0, redo: false)!;
+    expect(group.destination, 2);
+    expect(group.sources, {0, 1});
+    expect(group.whole, isTrue);
+    expect(engine.bounceGroup(channel: 0, redo: true), isNull);
+
+    final undone = engine.recoverBounce(
+      BounceRecovery(destination: 2, redo: false, topology: topology),
+    );
+    expect(undone.result, EngineResult.ok);
+    engine.pump(frames: 0);
+    expect(engine.readRequestResult(undone.request), EngineResult.ok);
+    expect(engine.snapshot().tracks[0].state, isNot(TrackState.empty));
+    expect(engine.bounceGroup(channel: 2, redo: true)!.sources, {0, 1});
+  });
 }

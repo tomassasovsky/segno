@@ -21,7 +21,7 @@ class NoticeSentence extends StatelessWidget {
     required this.title,
     required this.titleStyle,
     this.body,
-    this.shortBodies = const [],
+    this.shortBody,
     this.bodyStyle,
     this.source,
     this.sourceStyle,
@@ -42,9 +42,8 @@ class NoticeSentence extends StatelessWidget {
   /// The detail, shown when it fits.
   final String? body;
 
-  /// The details said instead where [body] does not fit whole: the first of
-  /// them that does.
-  final List<String> shortBodies;
+  /// The detail said instead where [body] does not fit on one line.
+  final String? shortBody;
 
   /// The detail's style.
   final TextStyle? bodyStyle;
@@ -136,10 +135,8 @@ class NoticeSentence extends StatelessWidget {
           return !exceeds;
         }
 
-        final body = [this.body, ...shortBodies].firstWhere(
-          (body) => fitsOneLine(body) || wraps && holds(body),
-          orElse: () => this.body,
-        );
+        final full = this.body;
+        final body = shortBody == null || fitsOneLine(full) ? full : shortBody;
         final oneLine = fitsOneLine(body);
         // Past the line cap the body gives way first, whole, as it does on
         // one line; only a title longer than the cap is cut.

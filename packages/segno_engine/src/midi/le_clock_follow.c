@@ -40,6 +40,10 @@
 #define LE_CF_FIT_SE_BPM 0.15
 #define LE_CF_FIT_MIN_INTERVALS LE_CLOCK_FOLLOW_PPQN
 #define LE_CF_FIT_MAX_INTERVALS (4 * LE_CLOCK_FOLLOW_PPQN)
+/* A re-fit this long is handed over even if its newest half runs at another
+ * tempo: on a tempo ramp from a clean source every half does, and cutting
+ * the line back each time would hold the re-fit for the whole ramp. */
+#define LE_CF_REFIT_CUT_PULSES (2 * LE_CLOCK_FOLLOW_PPQN)
 /* A pulse within this fraction of a period of the previous one is a late
  * delivery (a burst after a stall of the reader or the bus): counted, but
  * its time says nothing about the clock. */
@@ -254,6 +258,7 @@ static int le_cf_fit_done(le_clock_follow* f, double slope, double se) {
   if (intervals >= LE_CF_FIT_MAX_INTERVALS) return 1;
   const double bpm = le_cf_bpm_of(slope, f->ts_den);
   if (bpm * se / slope >= LE_CF_FIT_SE_BPM) return 0;
+  if (f->refit && f->refit_pulses >= LE_CF_REFIT_CUT_PULSES) return 1;
   return !le_cf_fit_cut_kink(&f->fit, slope);
 }
 
@@ -269,6 +274,7 @@ static void le_cf_begin_refit(le_clock_follow* f, uint64_t t0,
     f->pred = le_cf_fit_at(&f->fit, slope, intercept, (double)f->fit.k + 1.0);
   }
   f->refit = 1;
+  f->refit_pulses = 0;
   f->since = 0;
   f->e_prev = 0.0;
   le_cf_clear_runs(f);
@@ -374,6 +380,7 @@ static uint32_t le_cf_refit_pulse(le_clock_follow* f, uint64_t t, double iv,
                                   uint64_t prev, int allow_defer) {
   double slope = f->period, intercept = 0.0, se = 0.0;
   int32_t k = f->fit.k + 1;
+  f->refit_pulses++;
   if (le_cf_fit_solve(&f->fit, &slope, &intercept, &se) && slope > 0.0 &&
       f->fit.n - 1 >= LE_CF_FIT_MIN_INTERVALS / 4 &&
       se < LE_CF_REFIT_RELIABLE * slope) {

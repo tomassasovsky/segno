@@ -13,6 +13,7 @@ import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../helpers/helpers.dart';
@@ -70,11 +71,18 @@ void main() {
     WidgetTester tester,
     PowerCubit power, {
     String? stagedUpdate,
+    StorageCubit? storage,
   }) async {
     await pumpFace(
       tester,
-      BlocProvider.value(
-        value: power,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: power),
+          if (storage == null)
+            BlocProvider(create: (_) => testStorageCubit())
+          else
+            BlocProvider.value(value: storage),
+        ],
         child: ColoredBox(
           key: const Key('power_ground'),
           color: SystemPalette.standard.ground,
@@ -130,6 +138,22 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Save failed with Internal nearly full', (tester) async {
+    final storage = testStorageCubit(low: true);
+    addTearDown(storage.close);
+    await storage.refresh();
+    final power = cubit()
+      ..shutDown(_snapshot(), save: () async => throw StateError('disk full'));
+    addTearDown(power.close);
+    await openSheet(tester, power, storage: storage);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_save_failed_low_storage.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // SEG-236: the power sheet opening (160 ms) and closing (120 ms), and the
   // running step's ring on Saving, at 60 frames a second for the review
   // videos.
@@ -138,8 +162,11 @@ void main() {
     addTearDown(power.close);
     await pumpFace(
       tester,
-      BlocProvider.value(
-        value: power,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: power),
+          BlocProvider(create: (_) => testStorageCubit()),
+        ],
         child: ColoredBox(
           key: const Key('power_ground'),
           color: SystemPalette.standard.ground,

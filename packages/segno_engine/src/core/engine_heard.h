@@ -12,6 +12,8 @@
 #ifndef SEGNO_ENGINE_HEARD_H
 #define SEGNO_ENGINE_HEARD_H
 
+#include "engine_fade.h" /* le_gate_step */
+#include "engine_fx.h"   /* LE_FX_ENABLE_RAMP_MS */
 #include "engine_private.h"
 
 #ifdef __cplusplus
@@ -208,7 +210,8 @@ static inline void le_heard_log_write(le_engine* e, int t, int32_t live,
   le_heard_rec* r = &lg->rec[lg->n++];
   r->i = (uint32_t)e->heard_i;
   r->kind = LE_HEARD_REC_WRITE;
-  r->pad = 0;
+  r->first = (uint8_t)e->heard_pass[t].fresh;
+  e->heard_pass[t].fresh = 0;
   r->slot = (int16_t)live;
   r->slot2 = (int16_t)shadow;
   r->a = rec_w;
@@ -216,6 +219,18 @@ static inline void le_heard_log_write(le_engine* e, int t, int32_t live,
   r->c = seam_w;
   r->g = g;
   r->fb = fb;
+}
+
+/* The two sources a take can record of its input chain (le_heard.pre_mix,
+ * SEG-198): the step a write moves the mix by, over the ramp of an effect
+ * switched on or off, and the chain's output [whole] and Pre run [pre] at
+ * [mix], equal gain, each end exact. */
+static inline float le_heard_pre_step(int32_t sr) {
+  return 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr);
+}
+static inline float le_heard_blend(float whole, float pre, float mix) {
+  if (mix >= 1.0f) return pre;
+  return whole + mix * (pre - whole);
 }
 
 /* A content operation on track [t]'s clean slots, made on its images too:

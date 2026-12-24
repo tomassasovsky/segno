@@ -29,6 +29,12 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/segno-transfer.yaml'
 
+# A new push replaces the run of the commit before it: Mac runners are few, and
+# a replaced run would hold its place in their queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
