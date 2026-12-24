@@ -54,13 +54,15 @@ class FootTransposeActions {
   /// punch-out still fading), so then every target gets its earlier pitch
   /// back. Every one, since a request whose receipt expired may still be
   /// queued: the engine runs them in order, so the earlier pitch comes last.
+  /// Another Session opened meanwhile has its own tracks: they are left alone.
   Future<FootTransposeRefusal?> _together(
     List<FootTransposeTrack> targets,
     Future<EngineResult> Function(FootTransposeTrack) change,
   ) async {
+    final session = repository.sessionRevision;
     final results = await Future.wait(targets.map(change));
     final refusal = _refusalOf(results);
-    if (refusal != null) {
+    if (refusal != null && repository.sessionRevision == session) {
       await Future.wait([
         for (final track in targets)
           repository.installTranspose(

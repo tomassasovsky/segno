@@ -8534,6 +8534,18 @@
     "@footTransposeHoldEnable": {
         "description": "Beside the HOLD tag of Rec/Play: holding it turns every track's Transpose back on."
     },
+    "footTransposeBankSelected": "{bank} · {count} selected",
+    "@footTransposeBankSelected": {
+        "description": "The Bank pedal's card in the Transpose foot mode: the letter of the bank it shows, and how many selected tracks are in it.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
     "footTransposeSwitchBank": "Switch bank",
     "@footTransposeSwitchBank": {
         "description": "The Bank pedal in Transpose, on the 7-inch readout."

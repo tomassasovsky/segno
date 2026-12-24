@@ -504,6 +504,22 @@ void main() {
     },
   );
 
+  test('a change another Session interrupts leaves its tracks alone', () async {
+    final rig = await enter(pitches: {0: 2});
+    try {
+      rig.engine.late.add(0);
+      await tap(rig, PedalButton.clear);
+      rig.looper.revision = 9;
+      await _pump(const Duration(milliseconds: 700));
+      await rig.poll();
+      expect(rig.engine.steps, [(0, 1)]);
+      expect(rig.engine.installs, isEmpty);
+      expect(rig.control.state.footTransposeFailure, 0);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test(
     'Record / Play starts and closes a take on contact, with no Hold',
     () async {

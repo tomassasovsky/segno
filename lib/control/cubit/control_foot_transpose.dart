@@ -91,7 +91,7 @@ extension _FootTransposeControl on ControlCubit {
   }
 
   /// Steps the selection. With no selection, or at the limit, the pedal says
-  /// so itself (screens 03 and 04), and a stomp reports nothing more.
+  /// so itself, and a stomp reports nothing more.
   Future<void> _stepTransposeSelection(int delta) async {
     final projection = _transposeProjection;
     final channels = projection.selection.channels;

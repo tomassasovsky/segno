@@ -5,6 +5,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_stage.dart';
@@ -41,11 +42,21 @@ class FootTransposeView extends StatelessWidget {
     final projection = context.select<LooperBloc, FootTransposeProjection>(
       (bloc) => projectFootTranspose(bloc.state, selection, bank: bank),
     );
-    // Then Rec/Play works as in Tracks, with no hold.
+    final cursorName = context.select<TracksCubit, String>(
+      (cubit) =>
+          context.l10n.displayTrackName(cubit.state.nameOf(cursor), cursor),
+    );
+    // Then Rec/Play acts as the foot lands, with no hold.
     final recordsOnContact = context.select<LooperBloc, bool>(
       (bloc) => transposeRecordsOnContact(bloc.state, cursor),
     );
+    // The selection spans both banks and moves together, so the Bank card
+    // says how many of it are out of sight.
+    final elsewhere = projection.selected
+        .where((track) => track.channel ~/ ControlState.tracksPerBank != bank)
+        .length;
     final l10n = context.l10n;
+    final otherBank = bank == 0 ? 'B' : 'A';
     final contacts = FootContacts(
       pressed: control.footTransposePressed,
       released: control.footTransposeReleased,
@@ -69,24 +80,31 @@ class FootTransposeView extends StatelessWidget {
         mode: InteractionMode.transpose,
         contacts: contacts,
         pedals: {
-          if (!recordsOnContact)
-            PedalButton.recPlay: FootPedal(
-              button: PedalButton.recPlay,
-              press: l10n.footPedalRecPlay,
-              hold: projection.bypassed
-                  ? l10n.footTransposeHoldEnable
-                  : l10n.footTransposeHoldBypass,
-            ),
+          // The white edges mark the selection here, so the card says which
+          // track Rec/Play works on.
+          PedalButton.recPlay: FootPedal(
+            button: PedalButton.recPlay,
+            press: cursorName,
+            hold: recordsOnContact
+                ? null
+                : projection.bypassed
+                ? l10n.footTransposeHoldEnable
+                : l10n.footTransposeHoldBypass,
+          ),
           // With no loop selected there is no pitch to move.
           if (projection.selected.isNotEmpty) ...{
             PedalButton.undo: FootPedal(
               button: PedalButton.undo,
-              press: l10n.footTransposeDown,
+              press: projection.atLimit(-1)
+                  ? l10n.footTransposeLimit
+                  : l10n.footTransposeDown,
               hold: l10n.footTransposeHoldReset,
             ),
             PedalButton.clear: FootPedal(
               button: PedalButton.clear,
-              press: l10n.footTransposeUp,
+              press: projection.atLimit(1)
+                  ? l10n.footTransposeLimit
+                  : l10n.footTransposeUp,
               hold: l10n.footTransposeHoldReset,
             ),
           },
@@ -96,7 +114,9 @@ class FootTransposeView extends StatelessWidget {
           ),
           PedalButton.bank: FootPedal(
             button: PedalButton.bank,
-            press: l10n.footFadeBank(bank == 0 ? 'B' : 'A'),
+            press: elsewhere == 0
+                ? l10n.footFadeBank(otherBank)
+                : l10n.footTransposeBankSelected(otherBank, elsewhere),
           ),
         },
       ),
@@ -123,13 +143,14 @@ class _TransposeColumn extends StatelessWidget {
     final selection = projection.selection.channels;
     final selected = selection.contains(track.channel);
     final note = switch (track.status) {
-      TransposeStatus.bypassed => l10n.footTransposeBypassed,
+      // Said at pitch 0 too, where there is nothing to hear either way.
+      _ when projection.bypassed => l10n.footTransposeBypassed,
       TransposeStatus.pending => l10n.footTransposeRendering,
       TransposeStatus.refused => l10n.footTransposeUnavailable,
       TransposeStatus.sounding
           when track.stored.abs() == FootTransposeProjection.limit =>
         l10n.footTransposeLimit,
-      TransposeStatus.sounding => selection.isEmpty ? l10n.footSelect : '',
+      _ => selection.isEmpty ? l10n.footSelect : '',
     };
     return FootColumn(
       channel: track.channel,
@@ -149,7 +170,9 @@ class _TransposeColumn extends StatelessWidget {
               value: transposeFigure(track.stored),
               unit: l10n.footTransposeUnit,
               note: note,
-              quiet: track.status != TransposeStatus.sounding,
+              quiet:
+                  projection.bypassed ||
+                  track.status != TransposeStatus.sounding,
             )
           : FootMeter(channel: track.channel),
     );

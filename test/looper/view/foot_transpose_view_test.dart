@@ -137,7 +137,7 @@ void main() {
     }
     expect(find.text('+1 semitone'), findsOneWidget);
     expect(find.text('−1 semitone'), findsOneWidget);
-    expect(find.text('Bank B'), findsOneWidget);
+    expect(find.text('B · 1 selected'), findsOneWidget);
     expect(holdOf(tester, PedalButton.clear), 'Reset');
     expect(holdOf(tester, PedalButton.undo), 'Reset');
     expect(holdOf(tester, PedalButton.recPlay), 'Bypass');
@@ -154,7 +154,7 @@ void main() {
     );
     expect(reading(tester, 4).value, '+7');
     expect(column(tester, 4).selected, isTrue);
-    expect(find.text('Bank A'), findsOneWidget);
+    expect(find.text('A · 1 selected'), findsOneWidget);
   });
 
   testWidgets('with no selection the columns ask for one and the semitone '
@@ -177,6 +177,20 @@ void main() {
     expect(reading(tester, 0).note, 'Limit');
     expect(reading(tester, 1).note, 'Limit');
     expect(reading(tester, 2).note, isEmpty);
+  });
+
+  testWidgets('the semitone card a selected track holds back says Limit, and '
+      'keeps its Reset', (tester) async {
+    await pump(
+      tester,
+      LooperState(tracks: [_track(0, stored: -3), _track(4, stored: 12)]),
+      selected: {0, 4},
+    );
+    Finder limit(PedalButton button) =>
+        find.descendant(of: pedal(button), matching: find.text('Limit'));
+    expect(limit(PedalButton.clear), findsOneWidget);
+    expect(limit(PedalButton.undo), findsNothing);
+    expect(holdOf(tester, PedalButton.clear), 'Reset');
   });
 
   testWidgets('a pitch that is not heard is grey and says why', (tester) async {
@@ -202,20 +216,33 @@ void main() {
       tester,
       LooperState(
         transposeBypass: true,
-        tracks: [_track(0, stored: 2, effective: 0)],
+        tracks: [_track(0, stored: 2, effective: 0), _track(1)],
       ),
       selected: {0},
     );
+    expect(reading(tester, 1).note, 'Bypassed');
     expect(reading(tester, 0).value, '+2');
     expect(reading(tester, 0).note, 'Bypassed');
     expect(reading(tester, 0).quiet, isTrue);
     expect(holdOf(tester, PedalButton.recPlay), 'Enable');
   });
 
-  testWidgets('Rec/Play works as in Tracks, with no hold, while it starts a '
-      'take', (tester) async {
-    await pump(tester, const LooperState(tracks: [Track()]));
-    expect(pedal(PedalButton.recPlay), findsNothing);
+  testWidgets('Rec/Play says its track, and offers no hold while it starts '
+      'or ends a take', (tester) async {
+    await pump(
+      tester,
+      const LooperState(
+        tracks: [Track(state: TrackState.overdubbing, lengthFrames: 48000)],
+      ),
+    );
+    expect(
+      find.descendant(
+        of: pedal(PedalButton.recPlay),
+        matching: find.text('TRACK 1'),
+      ),
+      findsOneWidget,
+    );
+    expect(holdOf(tester, PedalButton.recPlay), isNull);
   });
 
   testWidgets('an empty column takes no contact', (tester) async {

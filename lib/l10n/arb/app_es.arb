@@ -2260,6 +2260,7 @@
     "footTransposeLimit": "Límite",
     "footTransposeHoldBypass": "Bypass",
     "footTransposeHoldEnable": "Activar",
+    "footTransposeBankSelected": "{bank} · {count, plural, =1{1 elegida} other{{count} elegidas}}",
     "footTransposeSwitchBank": "Cambiar banco",
     "footTransposeUnit": "st",
     "footTransposeRendering": "Procesando",
