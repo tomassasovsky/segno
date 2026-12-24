@@ -244,6 +244,21 @@ enum LibraryAudioError {
   deleteFailed,
 }
 
+/// Why a recording kept its name, for the sheet that asked for another.
+enum LibraryRenameProblem {
+  /// The name has nothing a file name can hold.
+  invalid,
+
+  /// Another recording has the name.
+  taken,
+
+  /// A take is being recorded or rendered, or something else holds this one.
+  busy,
+
+  /// The recording could not be renamed; it is as it was.
+  failed,
+}
+
 /// A file playing through Listen.
 class LibraryAudioPreview extends Equatable {
   /// Creates the preview of the item [key].
@@ -313,6 +328,7 @@ class LibraryAudioState extends Equatable {
     this.error,
     this.dawProjectWritten = false,
     this.deleteBlockedBy,
+    this.renameProblem,
   });
 
   /// Whether the lists have been read once.
@@ -358,6 +374,9 @@ class LibraryAudioState extends Equatable {
   /// The purpose of the operation that holds the selected recording (its
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
+
+  /// Why the last rename did not go through; null when it did.
+  final LibraryRenameProblem? renameProblem;
 
   /// Whether the last read of the list that shows failed.
   bool get loadFailed => failedFolders.contains(folder);
@@ -407,6 +426,8 @@ class LibraryAudioState extends Equatable {
     LibraryAudioError? error,
     bool? dawProjectWritten,
     String? deleteBlockedBy,
+    LibraryRenameProblem? renameProblem,
+    bool clearRenameProblem = false,
     bool clearDeleteBlockedBy = false,
     bool clearSelection = false,
     bool clearPeaks = false,
@@ -433,6 +454,9 @@ class LibraryAudioState extends Equatable {
     deleteBlockedBy: clearDeleteBlockedBy
         ? null
         : (deleteBlockedBy ?? this.deleteBlockedBy),
+    renameProblem: clearRenameProblem
+        ? null
+        : (renameProblem ?? this.renameProblem),
   );
 
   @override
@@ -451,5 +475,6 @@ class LibraryAudioState extends Equatable {
     error,
     dawProjectWritten,
     deleteBlockedBy,
+    renameProblem,
   ];
 }

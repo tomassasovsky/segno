@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:clock/clock.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -258,6 +259,8 @@ void main() {
         );
     final performance = _MockPerformance();
     when(() => performance.rendering).thenReturn(false);
+    when(() => performance.renameCapture(any(), any()))
+        .thenThrow(const PerformanceNameCollision(slug: 'x'));
     when(performance.listCaptures).thenAnswer(
       (_) async => [
         if (!empty) ...[
@@ -547,6 +550,20 @@ void main() {
     await pump(tester);
     await copyTake(tester);
     await press(tester, 'library_copy_start');
+  });
+
+  shoot('rename', (tester) async {
+    await pump(tester);
+    await select(tester, take1);
+    await press(tester, 'library_audio_rename');
+  });
+
+  shoot('rename_taken', (tester) async {
+    await pump(tester);
+    await select(tester, take1);
+    await press(tester, 'library_audio_rename');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
   });
 
   shoot('delete', (tester) async {
