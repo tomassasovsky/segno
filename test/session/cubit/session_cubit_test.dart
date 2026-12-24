@@ -1695,12 +1695,20 @@ void main() {
 
         await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
         expect(cubit.state.unsavedChanges, isFalse);
+        const apart = (session: 'A', changes: 'New session 1');
+        cubit.emit(
+          cubit.state.copyWith(
+            outcome: SessionOutcome.saved,
+            savedApart: apart,
+          ),
+        );
         final before = cubit.state;
         liveFingerprint = 'edited';
         await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
         expect(cubit.state.unsavedChanges, isTrue);
         expect(cubit.state.status, before.status);
         expect(cubit.state.outcome, SessionOutcome.saved);
+        expect(cubit.state.savedApart, apart);
         verifyNoSave();
       });
 
