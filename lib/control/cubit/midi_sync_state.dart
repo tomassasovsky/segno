@@ -17,14 +17,39 @@ enum MidiSyncNoticeKind {
   /// A Session opened at the MIDI clock's tempo instead of its own.
   sessionTempoSkipped,
 
-  /// The source sent a Song Position while the loops played.
-  songPositionIgnored,
+  /// The source's clock was lost.
+  clockLost,
+
+  /// The clock changed the tempo, and a track that keeps its recorded speed
+  /// is off it. Told once for each source selected.
+  trackDetached,
+}
+
+/// What a lost clock did, the most important first.
+enum ClockLossEffect {
+  /// It ended a take that no loop length could hold whole.
+  takeCut,
+
+  /// It ended a take or an overdub, which is kept.
+  takeEnded,
+
+  /// It cancelled a take that was about to start.
+  startCancelled,
+
+  /// It cancelled the count-in of loops that were about to play.
+  playCancelled,
+
+  /// The loops play on at the last tempo.
+  loopsPlay,
+
+  /// The loops stopped.
+  loopsStopped,
 }
 
 /// One notice. [number] tells two of the same kind apart.
 class MidiSyncNotice extends Equatable {
   /// Creates a [MidiSyncNotice].
-  const new(this.kind, {required this.number, this.bpm});
+  const new(this.kind, {required this.number, this.bpm, this.loss});
 
   /// What happened.
   final MidiSyncNoticeKind kind;
@@ -35,8 +60,11 @@ class MidiSyncNotice extends Equatable {
   /// The Session's tempo, for [MidiSyncNoticeKind.sessionTempoSkipped].
   final double? bpm;
 
+  /// What was lost, for [MidiSyncNoticeKind.clockLost].
+  final ClockLossEffect? loss;
+
   @override
-  List<Object?> get props => [kind, number, bpm];
+  List<Object?> get props => [kind, number, bpm, loss];
 }
 
 /// A device the page lists; one that is away is still shown while it is
@@ -81,6 +109,13 @@ class MidiSyncState extends Equatable {
 
   /// The last notice.
   final MidiSyncNotice? notice;
+
+  /// Whether another device is selected to set the tempo.
+  bool get isExternal => settings.source != null;
+
+  /// Whether the selected source is plugged in.
+  bool get sourceConnected =>
+      connection.devices.any((device) => device.id == settings.source?.id);
 
   /// The devices that can set the tempo, the selected one also while away.
   List<MidiSyncDevice> get sources {

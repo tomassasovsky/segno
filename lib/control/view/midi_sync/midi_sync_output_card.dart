@@ -13,13 +13,22 @@ import 'package:settings_repository/settings_repository.dart';
 /// Start and Stop, and how much earlier or later.
 class MidiSyncOutputCard extends StatelessWidget {
   /// Creates a [MidiSyncOutputCard].
-  const new({required this.device, required this.thru, super.key});
+  const new({
+    required this.device,
+    required this.thru,
+    required this.source,
+    super.key,
+  });
 
   /// The output.
   final MidiSyncDevice device;
 
   /// Whether MIDI Thru has it: its own settings are kept, and wait.
   final bool thru;
+
+  /// The device that sets the tempo, or null for Segno. Its clock is passed on
+  /// as it arrives, without the offset, and never back to itself.
+  final MidiSyncSource? source;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +46,9 @@ class MidiSyncOutputCard extends StatelessWidget {
           ),
         );
     if (output == null) return const SizedBox.shrink();
-    final open = loaded && !thru;
+    final isSource = source?.id == device.id;
+    final open = loaded && !thru && !isSource;
+    final warns = blocked && !(isSource && !thru);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
       decoration: BoxDecoration(
@@ -62,15 +73,17 @@ class MidiSyncOutputCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      blocked
+                      warns
                           ? l10n.midiSyncOutputBlocked
                           : thru
                           ? l10n.midiSyncThruRoute
+                          : isSource
+                          ? l10n.midiSyncOutputSource
                           : device.connected
                           ? l10n.midiDeviceConnected
                           : l10n.midiDeviceDisconnected,
                       style: SetupText.rowSub(context).copyWith(
-                        color: blocked ? context.setupPalette.amber : null,
+                        color: warns ? context.setupPalette.amber : null,
                       ),
                     ),
                   ],
@@ -97,7 +110,10 @@ class MidiSyncOutputCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          _OffsetRow(device: device, enabled: open && output.clock),
+          _OffsetRow(
+            device: device,
+            enabled: open && output.clock && source == null,
+          ),
         ],
       ),
     );
