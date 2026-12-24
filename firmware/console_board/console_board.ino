@@ -70,9 +70,10 @@ struct Rgb { uint8_t r, g, b; };
 // again, where the built v3 board wires SW_MODE. 2.10: the light sensor is a
 // VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: the
 // startup lights, from power-up or a STARTING until the app's first frame
-// (SEG-270; still protocol 12).
+// (SEG-270; still protocol 12). 2.12: speaks to the ring only while the ring
+// is quiet (SEG-273; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 11;
+static const uint8_t FW_MINOR = 12;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -237,7 +238,7 @@ static ring_link::InputTracker g_ringInput;
 static unsigned long g_lastRingStateMs = 0;
 static bool g_ringButtonPressed = false;
 
-static void sendRingState();
+static void requestRingState();
 static void startBridge();
 
 static void sendFrame(const uint8_t *buf, size_t len) {
@@ -307,7 +308,7 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
         g_frame = decoded;
         g_haveFrame = true;
         g_lastFrameMs = millis();
-        sendRingState();  // the ring's gain arc and comet follow without delay
+        requestRingState();  // the ring's gain arc and comet follow within 20 ms
       }
       break;  // a malformed frame is dropped; the last good one is kept
     }
@@ -352,7 +353,7 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
         endClearFlashes();
         resetLedLevel();
         beginStarting();
-        sendRingState();
+        requestRingState();
       }
       break;
     case PEDAL_LINK_TYPE_RING_BRIDGE:
@@ -438,6 +439,26 @@ static void sendRingState() {
   g_lastRingStateMs = millis();
 }
 
+// The two data wires run side by side to the ring, and each disturbs the other
+// (SEG-273). The ring sends a snapshot every 20 ms and is quiet for 18 ms after
+// it, so a state waits for the end of the next one. Without a ring to listen
+// for it goes out after RING_WAIT_MS.
+static const unsigned long RING_WAIT_MS = 2 * ring_link::SNAPSHOT_MS;
+static bool g_ringStateDue = false;
+static unsigned long g_ringStateDueMs = 0;
+
+static void requestRingState() {
+  if (g_ringStateDue) return;
+  g_ringStateDue = true;
+  g_ringStateDueMs = millis();
+}
+
+static void flushRingState(bool ringQuiet) {
+  if (!g_ringStateDue || (!ringQuiet && millis() - g_ringStateDueMs < RING_WAIT_MS)) return;
+  g_ringStateDue = false;
+  sendRingState();
+}
+
 static void sendEncoderButton(bool pressed) {
   if (pressed == g_ringButtonPressed) return;
   g_ringButtonPressed = pressed;
@@ -448,12 +469,15 @@ static void sendEncoderButton(bool pressed) {
 // One ENCODER message per click and one ENCODER_BUTTON per edge, as the v2
 // board sent from its own pins. A reset (the XIAO rebooted, or went quiet for
 // 500 ms) replays nothing: it only brings the button to its current state.
-static void pollRing() {
+// Returns whether the last thing heard is the end of a snapshot.
+static bool pollRing() {
+  bool heard = false;
   while (ringLink.available() > 0) {
     uint8_t type;
     const uint8_t *payload;
-    if (!g_ringParser.push((uint8_t)ringLink.read(), type, payload) ||
-        type != ring_link::INPUT_STATE) continue;
+    heard = g_ringParser.push((uint8_t)ringLink.read(), type, payload) &&
+            type == ring_link::INPUT_STATE;
+    if (!heard) continue;
     const ring_link::InputDelta change = g_ringInput.accept(payload, millis());
     if (change.reset) {
       sendEncoderButton(change.pressed);
@@ -466,6 +490,7 @@ static void pollRing() {
     }
   }
   if (g_ringInput.expire(millis())) sendEncoderButton(false);
+  return heard;
 }
 
 // ---- ring-update bridge ---------------------------------------------------------
@@ -495,7 +520,7 @@ static void endBridge() {
   g_ringParser = ring_link::Parser();
   g_haveFrame = false;
   resetLedLevel();
-  sendRingState();
+  requestRingState();
   sendHello();
   g_lastHelloMs = millis();
 }
@@ -1112,7 +1137,7 @@ void setup() {
   ind.Show();
   g_startingSinceMs = millis();
   g_startingHeardMs = millis();
-  sendRingState();  // starting, until segno's first frame
+  requestRingState();  // starting, until segno's first frame
 
   sendHello();
   g_lastHelloMs = millis();
@@ -1126,7 +1151,7 @@ void loop() {
     return;
   }
   pollButtons();
-  pollRing();
+  const bool ringQuiet = pollRing();
   pollCtrl();
   pollAmbient();
 
@@ -1143,13 +1168,14 @@ void loop() {
     g_clearHold = {0, 0};
     endClearFlashes();
     resetLedLevel();
-    sendRingState();
+    requestRingState();
   }
   if (g_starting && now - g_startingHeardMs >= STARTING_MAX_MS) {
     endStarting();
-    sendRingState();
+    requestRingState();
   }
-  if (now - g_lastRingStateMs >= ring_link::STATE_MS) sendRingState();
+  if (now - g_lastRingStateMs >= ring_link::STATE_MS) requestRingState();
+  flushRingState(ringQuiet);
   if (g_starting) {
     renderStarting();
     return;
@@ -1161,7 +1187,7 @@ void loop() {
       g_ledLevel = (uint8_t)(g_ledLevel + (step > LED_FADE_STEP    ? LED_FADE_STEP
                                            : step < -LED_FADE_STEP ? -LED_FADE_STEP
                                                                    : step));
-      sendRingState();  // the ring fades with the pills
+      requestRingState();  // the ring fades with the pills
     }
     const bool refresh = now - g_lastRefreshMs >= REFRESH_MS;
     if (refresh) g_lastRefreshMs = now;

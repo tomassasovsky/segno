@@ -105,6 +105,7 @@ void main() {
     'v21_ableton',
     'v22_button_notes',
     'v23_console_pedals',
+    'v24_track_names',
     'v25_monitor_through',
   ]) {
     test('$name maps to a valid rig', () async {

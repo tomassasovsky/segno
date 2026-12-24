@@ -17,6 +17,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PerformanceRenderProgress, TrackSnapshot;
@@ -151,7 +152,6 @@ class _Rig {
       controller: controller,
       midiDevices: midi,
       takeLocked: () => powerOffUp,
-      freeSpaceBytes: (_) async => freeBytes,
       tunerSettings: TunerSettings(settings: settings),
       sessions: SessionControls()
         ..commands.listen((command) {
@@ -159,6 +159,12 @@ class _Rig {
           if (command is SaveSessionCommand) saves++;
         }),
     );
+    recorder = PerformanceRecorderCubit(
+      performance: performance,
+      freeSpaceBytes: (_) async => freeBytes,
+      takeLocked: () => powerOffUp,
+    );
+    _toggles = answerPerformanceToggles(control, recorder);
     link.hello();
   }
 
@@ -176,6 +182,8 @@ class _Rig {
   late final PerformanceRepository performance;
   late final FadeSettings fade;
   late final ControlCubit control;
+  late final PerformanceRecorderCubit recorder;
+  late final StreamSubscription<ControlState> _toggles;
 
   /// The power-off route is up: takes and performance actions are locked.
   bool powerOffUp = false;
@@ -237,7 +245,9 @@ class _Rig {
 
   Future<void> close() async {
     unawaited(_notices?.cancel());
+    await _toggles.cancel();
     await control.close();
+    await recorder.close();
     await fade.close();
     await persistence.close();
     await mix.close();
@@ -767,8 +777,10 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
+        await _pump(const Duration(milliseconds: 30));
         expect(rig.refused, [perform]);
-        expect(rig.control.state.assignedActionLowDisk, isFalse);
+        expect(rig.recorder.state, const PerformanceRecorderIdle());
+        expect(rig.lit(PedalButton.stop), isFalse);
       } finally {
         await rig.close();
       }
@@ -778,8 +790,6 @@ void main() {
         "recorder's reason, gets no second notice, and arms once the render "
         'is done (#1633)', () async {
       final rig = await enter(performOnStop);
-      final refusals = <PerformanceArmRefusal>[];
-      final subscription = rig.performance.armRefusals.listen(refusals.add);
       try {
         rig.engine.renderProgress = const PerformanceRenderProgress(
           done: false,
@@ -788,9 +798,13 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 0);
-        expect(refusals.map((r) => (r as PerformanceArmBusyRefusal).busy), [
-          PerformanceArmBusy.rendering,
-        ]);
+        expect(
+          rig.recorder.state,
+          const PerformanceRecorderIdle(
+            busyWith: PerformanceArmBusy.rendering,
+            refusal: 1,
+          ),
+        );
         expect(rig.refused, isEmpty, reason: 'one cause, one notice');
 
         rig.engine.renderProgress = PerformanceRenderProgress.empty;
@@ -798,10 +812,8 @@ void main() {
         await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.performance.armedDirectory, isNotNull);
-        expect(refusals, hasLength(1));
         expect(rig.refused, isEmpty);
       } finally {
-        await subscription.cancel();
         await rig.close();
       }
     });
@@ -814,14 +826,20 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 0);
-        expect(rig.refused, [perform]);
-        expect(rig.control.state.assignedActionLowDisk, isTrue);
+        expect(
+          rig.recorder.state,
+          const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1),
+        );
+        expect(rig.refused, isEmpty, reason: 'one cause, one notice');
+        expect(rig.lit(PedalButton.stop), isFalse);
         // Room again: it arms, and says nothing.
         rig.freeBytes = null;
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
+        await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 1);
-        expect(rig.refused, [perform]);
+        expect(rig.refused, isEmpty);
+        expect(rig.lit(PedalButton.stop), isTrue);
       } finally {
         await rig.close();
       }

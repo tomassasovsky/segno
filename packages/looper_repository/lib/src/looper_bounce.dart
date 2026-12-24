@@ -287,13 +287,29 @@ extension _Bounce on LooperRepository {
     _dropTakeState(channel);
   }
 
+  /// Forgets the Bounces a new recording on their own track replaced: that
+  /// track holds audio and no Undo.
+  void _dropLostBounces(EngineSnapshot snapshot) {
+    if (_bouncesIn.isEmpty) return;
+    bool lost(int channel) {
+      final track = snapshot.tracks.elementAtOrNull(channel);
+      return track != null &&
+          track.state != engine.TrackState.empty &&
+          track.undoDepth == 0 &&
+          !_bounceTracks.contains(channel) &&
+          // The engine files what it has just finished before it answers this.
+          _engine.bounceGroup(channel: channel, redo: false) == null;
+    }
+
+    _bouncesIn.removeWhere((bounce) => lost(bounce.destination));
+  }
+
   Future<BounceOutcome> _finishBounce(
     RenderJob job, {
-    required SelectedRender render,
-    required int destination,
-    required bool keepSources,
+    required BounceRecord record,
     required bool Function() cancelled,
   }) async {
+    final BounceRecord(:render, :destination, :keepSources) = record;
     const dropped = BounceOutcome(result: EngineResult.ok, cancelled: true);
     try {
       final rendered = await job.outcome;
@@ -308,29 +324,32 @@ extension _Bounce on LooperRepository {
         _bounceTracks = const {};
         return dropped;
       }
-      return BounceOutcome(
-        result: await _admitBounce(
-          () => _engine.bounce(
-            BounceRequest(
-              job: job.id,
-              destination: destination,
-              keepSources: keepSources,
-              topology: _bounceSide(destination)
-                  .bounced()
-                  .topology(destination),
-            ),
+      _bounceJob = job;
+      final result = await _admitBounce(
+        () => _engine.bounce(
+          BounceRequest(
+            job: job.id,
+            destination: destination,
+            keepSources: keepSources,
+            topology: _bounceSide(destination).bounced().topology(destination),
           ),
-          landed: () {
-            final was = _bounceSide(destination);
-            _adoptBounceSide(destination, was.bounced());
-            (_bounceUndo[destination] ??= []).add(was);
-            _bounceRedo.remove(destination);
-            _bounceTracks = const {};
-            sources.forEach(_bounceClearedSource);
-          },
         ),
+        landed: () {
+          final was = _bounceSide(destination);
+          _adoptBounceSide(destination, was.bounced());
+          (_bounceUndo[destination] ??= []).add(was);
+          _bounceRedo.remove(destination);
+          _bouncesIn.add(record);
+          _bouncesOut.removeWhere((old) => old.destination == destination);
+          _bounceTracks = const {};
+          sources.forEach(_bounceClearedSource);
+        },
       );
+      return !result.isOk && cancelled()
+          ? dropped
+          : BounceOutcome(result: result);
     } finally {
+      if (identical(_bounceJob, job)) _bounceJob = null;
       job.release();
     }
   }
@@ -557,6 +576,12 @@ extension _Bounce on LooperRepository {
             from[destination]!.removeLast();
           }
           (to[destination] ??= []).add(was);
+          final here = redo ? _bouncesOut : _bouncesIn;
+          final there = redo ? _bouncesIn : _bouncesOut;
+          final at = here.lastIndexWhere(
+            (bounce) => bounce.destination == destination,
+          );
+          if (at >= 0) there.add(here.removeAt(at));
           _bounceTracks = const {};
           sources.forEach(redo ? _bounceClearedSource : _restoreClearedTake);
         },

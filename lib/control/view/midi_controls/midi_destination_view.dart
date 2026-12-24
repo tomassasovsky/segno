@@ -70,7 +70,12 @@ class MidiDestinationView extends StatelessWidget {
               SetupLinkRow(
                 key: Key('midi_control_change_$key'),
                 label: destination.label,
-                value: destination.available
+                sub: destination.effectRemoved
+                    ? l10n.bindingEffectRemoved
+                    : null,
+                value: destination.effectRemoved
+                    ? l10n.bindingChooseAnother
+                    : destination.available
                     ? l10n.expressionChangeControl
                     : l10n.midiRepairControl,
                 last: true,

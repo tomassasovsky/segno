@@ -1501,6 +1501,15 @@ abstract interface class SessionIo {
   /// flight. [TrackHistory.none] for an out-of-range [channel]. Read-only.
   TrackHistory exportHistory(int channel);
 
+  /// The content key of each of track [channel]'s images, in the ordinal
+  /// order [exportLayer] reads them. A key names one content of the track for
+  /// the engine's lifetime: Undo, Redo, Peel, a length edit and a Clear taken
+  /// back all keep it, and audio recorded later never has a key seen before.
+  /// So a key that is gone names audio the track no longer holds. Read it for
+  /// a settled track only; it copies no audio. Empty for an out-of-range
+  /// [channel].
+  List<int> exportImageKeys(int channel);
+
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either
   /// thread, and on nothing else. 0 for an out-of-range [channel]. Cheap and
