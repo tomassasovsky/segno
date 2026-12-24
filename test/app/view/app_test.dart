@@ -5522,6 +5522,65 @@ void main() {
       expect(windowService.readouts.last.activeBank, 1);
     });
 
+    testWidgets("in Custom the readout's Undo drops the track's name when only "
+        'the clear history changes (SEG-167)', (tester) async {
+      _console(tester);
+      const take = le.TrackSnapshot(
+        state: le.TrackState.playing,
+        volume: 1,
+        muted: false,
+        lengthFrames: 48000,
+        undoDepth: 0,
+        rms: 0,
+        peak: 0,
+      );
+      engine
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [
+            take,
+            take,
+            for (var c = 2; c < 8; c++) const le.TrackSnapshot.empty(),
+          ],
+        )
+        ..undoRestoresClearResult = true;
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      final control = tester
+          .element(find.byType(LooperPage))
+          .read<ControlCubit>();
+      control
+        ..emit(
+          control.state.copyWith(
+            pedalSetup: control.state.pedalSetup.withCustom(
+              PedalButton.undo,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.undo),
+              ),
+            ),
+          ),
+        )
+        ..setMode(InteractionMode.custom);
+      await tester.pump(const Duration(milliseconds: 40));
+      String undoJob() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Undo')
+          .job;
+      expect(undoJob(), 'Undo TRACK 1');
+
+      // Undo would now restore track 2, though track 1 is selected.
+      final before = control.state;
+      repository.clear(channel: 1);
+      ticks.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(undoJob(), 'Undo');
+    });
+
     testWidgets('the readout knows when the console is dimmed (#1654)', (
       tester,
     ) async {
