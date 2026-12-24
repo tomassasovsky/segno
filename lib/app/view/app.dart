@@ -66,6 +66,7 @@ import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -1534,6 +1535,64 @@ class _AppViewState extends State<_AppView> {
     }
   }
 
+  /// What the MIDI clock and its settings have to say (#1228).
+  void _showMidiSync(MidiSyncNotice? notice) {
+    if (notice == null) return;
+    final bpm = notice.bpm ?? 0;
+    _notices.show(switch (notice.kind) {
+      MidiSyncNoticeKind.saveFailed => Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSaveFailedTitle,
+        body: (l10n) => l10n.midiSyncSaveFailedBody,
+      ),
+      MidiSyncNoticeKind.settingsUnreadable => Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncUnreadableTitle,
+        body: (l10n) => l10n.midiSyncUnreadableBody,
+      ),
+      MidiSyncNoticeKind.sourceLocked => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceLockedBody,
+      ),
+      MidiSyncNoticeKind.sourceRefused => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceRefusedBody,
+      ),
+      MidiSyncNoticeKind.sessionTempoSkipped => Notice(
+        id: AppNoticeId.midiSyncSessionTempo,
+        title: (l10n) => l10n.midiSyncSessionTempoTitle,
+        body: (l10n) => l10n.midiSyncSessionTempoBody(tempoFigure(bpm)),
+      ),
+      MidiSyncNoticeKind.clockLost => Notice(
+        id: AppNoticeId.midiClockLost,
+        tone: NoticeTone.warning,
+        // Audio is missing: it stays up the longest.
+        detailed: notice.loss == ClockLossEffect.takeCut,
+        title: (l10n) => l10n.midiClockLostTitle,
+        body: (l10n) => switch (notice.loss) {
+          ClockLossEffect.takeCut => l10n.midiClockLostCut,
+          ClockLossEffect.takeEnded => l10n.midiClockLostEnded,
+          ClockLossEffect.startCancelled => l10n.midiClockLostCancelled,
+          ClockLossEffect.playCancelled => l10n.midiClockLostNotPlayed,
+          ClockLossEffect.loopsStopped => l10n.midiClockLostStopped,
+          ClockLossEffect.loopsPlay || null => l10n.midiClockLostPlaying,
+        },
+      ),
+      MidiSyncNoticeKind.trackDetached => Notice(
+        id: AppNoticeId.midiClockDetached,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiClockDetachedTitle,
+        body: (l10n) => l10n.midiClockDetachedBody,
+      ),
+    });
+  }
+
   /// Takes the loss warning down once every device it was for is back;
   /// another device's return leaves it up.
   void _clearMidiLost(String device) {
@@ -2122,6 +2181,10 @@ class _AppViewState extends State<_AppView> {
               previous.connection.connectivityDeviceId !=
                   current.connection.connectivityDeviceId,
           listener: (_, state) => _showMidiConnectivity(state),
+        ),
+        BlocListener<MidiSyncCubit, MidiSyncState>(
+          listenWhen: (previous, current) => previous.notice != current.notice,
+          listener: (_, state) => _showMidiSync(state.notice),
         ),
         BlocListener<AudioRecoveryCubit, AudioRecoveryState>(
           listenWhen: (previous, current) => previous.status != current.status,
