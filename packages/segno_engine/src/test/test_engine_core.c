@@ -41753,6 +41753,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_lane_stems.h"
 #include "test_engine_recipe_stems.h"
 #include "test_engine_stop_tail_stems.h"
+#include "test_engine_first_take_stems.h"
 #include "test_engine_perf_autostop.h"
 #include "test_engine_perf_raw.h"
 #include "test_engine_perf_render_memory.h"
@@ -41779,6 +41780,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_sound_wait.h"
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
+#include "test_engine_first_tempo.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -41892,6 +41894,7 @@ int main(void) {
   SHARD(run_lane_chain_sleep_tests);
   SHARD(run_overdub_stop_park_tests);
   SHARD(run_live_track_tests);
+  SHARD(run_first_tempo_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -41977,6 +41980,7 @@ int main(void) {
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
   SHARD(run_stop_tail_stems_tests);
+  SHARD(run_first_take_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_peel_tests);
   SHARD(run_history_seq_tests);
