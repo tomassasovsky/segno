@@ -93,6 +93,11 @@ void le_plog_push(le_engine* e, uint64_t frame, le_command cmd) {
   if (!e->perf.armed) return;
   le_perf_log_entry entry = {.frame = frame};
   if (!le_log_extract(&cmd, &entry.cmd)) return;
+  /* take and evt both start with the channel. */
+  if (cmd.code == LE_PLOG_RECORD_END || cmd.code == LE_PLOG_LAYER_RETIRED) {
+    atomic_fetch_add_explicit(&e->perf.a_results[cmd.take.channel], 1u,
+                              memory_order_release);
+  }
   if (!le_perf_log_ring_push(&e->perf.log_ring, entry)) {
     atomic_fetch_add_explicit(&e->a_perf_log_overruns, 1u,
                               memory_order_relaxed);
@@ -2963,7 +2968,8 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
   if (t->dub_retire_slot < 0) return;
   const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                           .evt = {(int32_t)(t - e->tracks), t->dub_retire_slot,
-                                  t->dub_gen_audio}};
+                                  t->dub_gen_audio, t->dub_len,
+                                  e->perf.armed ? frame : LE_RETIRE_UNLOGGED}};
   if (le_ring_push(&e->evt_ring, evt)) {
     t->dub_retire_slot = -1;
     /* Same payload shape as the evt_ring push above (LE_EVT_LAYER_RETIRED's
@@ -3029,6 +3035,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
       e->heard_retire_frame[t - e->tracks] = frame;
       e->heard_retire_slot[t - e->tracks] = t->dub_retire_slot;
       e->heard_retire_gen[t - e->tracks] = t->dub_gen_audio;
+      e->heard_retire_len[t - e->tracks] = t->dub_len;
       e->heard_retire_mask |= 1u << (t - e->tracks);
     } else
 #endif
@@ -4406,6 +4413,25 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
     return;
   }
   le_handoff_set_arm(t, 3);
+}
+
+/* A Record on the empty track [ch] starts or waits now, and one take waits at
+ * a time, the last pressed (SEG-258). A take waiting for sound may start on
+ * any frame, and starting one ends the other's capture, so neither a wait for
+ * sound nor, with [sound], any other start may stand beside it: two that
+ * heard the same frame left a loop one frame long. An armed punch-in or take
+ * end belongs to a track with content and stays. */
+static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (c == ch || !t->pending_record ||
+        load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+        (!sound && t->pending_trigger != 1)) {
+      continue;
+    }
+    if (c == e->song_target) le_song_cancel(e);
+    le_handoff_disarm(e, c);
+  }
 }
 
 static int le_handoff_convert_arm(le_engine* e, int32_t ch, uint64_t frame) {
@@ -6318,9 +6344,16 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * — see LE_CMD_ARM's doc, segno_engine_api.h. */
         const int trig = cmd->arg_f >= 2.5f ? 3 : (cmd->arg_f != 0.0f ? 1 : 0);
         if (trig == 3) {
+          const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
           le_handoff_record_request(e, cmd->arg_i, frame);
+          /* Unless it was refused, it is the take that waits or starts. */
+          if (empty && (t->pending_record ||
+                        load_i32(&t->a_state) != LE_TRACK_EMPTY)) {
+            le_take_wait_move(e, cmd->arg_i, 0);
+          }
           break;
         }
+        if (trig == 1) le_take_wait_move(e, cmd->arg_i, 1);
         /* Another arm on the waiting target replaces its request. An arm on
          * the source (a quantized overdub or take finish) keeps it, as an
          * immediate overdub does (#1323); the handoff drops that arm if it
@@ -13067,7 +13100,10 @@ static LE_BRIDGE_NOINLINE void le_heard_block_end(
      * plain path would already have, at the boundary. */
     const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                             .evt = {t, e->heard_retire_slot[t],
-                                    e->heard_retire_gen[t]}};
+                                    e->heard_retire_gen[t],
+                                    e->heard_retire_len[t],
+                                    e->perf.armed ? e->heard_retire_frame[t]
+                                                  : LE_RETIRE_UNLOGGED}};
     if (le_ring_push(&e->evt_ring, evt)) {
       le_plog_push(e, e->heard_retire_frame[t],
                    (le_command){.code = LE_PLOG_LAYER_RETIRED,
@@ -14041,6 +14077,10 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     atomic_store_explicit(&tr->a_pending_image_revision, tr->pending_image.revision, memory_order_release);
     atomic_store_explicit(&tr->a_cache_source_readable, readable,
                            memory_order_release);
+    atomic_store_explicit(&tr->a_image_writing,
+                          tr->seam_capture || tr->xfade_capture ||
+                              tr->od_gain != 0.0f,
+                          memory_order_release);
   }
   /* Session capture waits on publication, not a ring that becomes empty
    * before its last command is applied. Release covers every snapshot store
