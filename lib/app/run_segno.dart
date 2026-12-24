@@ -52,7 +52,6 @@ import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -162,8 +161,6 @@ Future<void> runSegno(
     log: AppLog.warn,
     storageIo: NativeStorageIo.new,
     bootId: readKernelBootId,
-    // The completion sheet's Show in Finder: the host's file manager.
-    revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;
@@ -283,6 +280,14 @@ Future<void> runSegno(
     log: AppLog.warn,
     wavetables: keptWavetables,
     samples: keptSamples,
+    // A build that does not know its version reads the presets each time.
+    saved: () async {
+      final version = await updates.currentVersion();
+      return version == Version.none
+          ? null
+          : LibraryIndex(path: await defaultPresetIndex(), version: '$version');
+    },
+    runElsewhere: Isolate.run,
   );
   // A scan may copy in samples an instrument asked for before it ran.
   abletonLibrary.libraries.listen(

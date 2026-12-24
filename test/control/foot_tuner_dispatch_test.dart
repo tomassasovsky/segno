@@ -312,7 +312,7 @@ void main() {
       final rig = await enter();
       try {
         // A MIDI or External clear-all reaches clearAll without setMode.
-        await rig.control.clearAll();
+        rig.control.clearAll();
         await _pump();
         expect(rig.control.state.mode, InteractionMode.record);
         expect(rig.engine.tunerInput, -1);
