@@ -103,7 +103,10 @@ void main() {
     whenListen(
       session,
       const Stream<SessionState>.empty(),
-      initialState: const SessionState(currentSessionName: 'set'),
+      initialState: const SessionState(
+        currentSessionName: 'set',
+        currentSessionSaved: true,
+      ),
     );
     await tester.pumpWidget(
       MultiBlocProvider(
