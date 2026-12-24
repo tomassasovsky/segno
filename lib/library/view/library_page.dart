@@ -18,6 +18,7 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/session_repair_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -143,6 +144,22 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
+  Future<void> _repair(BuildContext context, SessionState session) async {
+    final id = session.failedSessionId;
+    // A sheet already over the page is answered first.
+    if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
+    final repaired = await showSessionRepair(
+      context,
+      id: id,
+      name: name ?? id,
+      recordings: session.audioToRepair,
+    );
+    // Asked again here: a track may have started while the copies were found.
+    if (!repaired || !context.mounted) return;
+    await openWithConfirm(context, SessionSummary(id: id, name: name ?? id));
+  }
+
   void _dismissOnSelection(BuildContext context, LibraryState _) {
     final session = context.read<SessionCubit>().state;
     if (libraryFailureOf(session) case final failure?
@@ -242,6 +259,14 @@ class _LibraryViewState extends State<LibraryView> {
                       current.outcome == SessionOutcome.newLoop) ||
                   current.error == SessionError.newLoopNotSaved),
           listener: (_, _) => _toTracks(),
+        ),
+        // A session with missing or damaged recordings asks for copies of
+        // them, and opens once it has them (SEG-58).
+        BlocListener<SessionCubit, SessionState>(
+          listenWhen: (previous, current) =>
+              previous.failureCount != current.failureCount &&
+              current.error == SessionError.audioDamaged,
+          listener: (context, state) => unawaited(_repair(context, state)),
         ),
         // The 19/05 line says when Internal is nearly full, and its space is
         // read on occasions only: read it as a save fails (SEG-174).
@@ -499,6 +524,7 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.sampleRateMismatch ||
     SessionError.unsupportedVersion ||
     SessionError.unconvertible ||
+    SessionError.audioDamaged ||
     SessionError.modeMismatch => LibraryFailure.actionFailed,
     SessionError.saveFailed => LibraryFailure.saveFailed,
     SessionError.currentSessionProtected => LibraryFailure.deleteCurrentRefused,

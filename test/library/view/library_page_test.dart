@@ -22,6 +22,7 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/session_repair_sheet.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -148,6 +149,7 @@ void main() {
   setUpAll(() async {
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
     registerFallbackValue(_track(0, 1));
+    registerFallbackValue(repairRecordings.first);
     registerFallbackValue(<TrackEffect>[]);
   });
 
@@ -620,6 +622,35 @@ void main() {
       await tester.tap(row('s-new'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_open_refused')), findsNothing);
+    });
+
+    testWidgets('an Open stopped by missing audio asks for copies of it, and '
+        'Cancel leaves its reason on that session (SEG-58)', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: repairRecordings,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('session_repair_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsNothing);
+      expect(find.text(l10n.sessionErrorAudioDamaged), findsOneWidget);
+      verifyNever(() => session.open(any()));
     });
 
     testWidgets('an Open refused for any other reason says why in the '
@@ -1779,6 +1810,51 @@ void main() {
         verify(() => session.open('s-gig')).called(1);
       });
     }
+
+    testWidgets('a session repaired while a track started is asked about '
+        'first (SEG-58)', (tester) async {
+      when(
+        () => repository.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => const [internalCopy]);
+      when(
+        () => repository.repairAudio(
+          any(),
+          any(),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async {});
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        states: states.stream,
+        looperState: withTrack(TrackState.playing),
+      );
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: [repairRecordings.first],
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['find_0', 'use_0', 'open']) {
+        await tester.tap(find.byKey(Key('session_repair_$key')));
+        await tester.pumpAndSettle();
+      }
+      verifyNever(() => session.open(any()));
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
+      verify(() => session.open('s-gig')).called(1);
+    });
 
     for (final (what, armed) in const [
       ('armed to record', Track(pending: true)),

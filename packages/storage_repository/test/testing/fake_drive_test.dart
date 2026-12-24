@@ -114,6 +114,16 @@ void main() {
     expect(drive.files, ['a.wav']);
   });
 
+  test('lists a read that gives way until it is released (SEG-58)', () {
+    final read = drive.beginYieldingRead(
+      drive.generation,
+      ReadPurpose.audioCopy,
+    );
+    expect(drive.reads, [read]);
+    read!.release();
+    expect(drive.reads, isEmpty);
+  });
+
   test('an acquired lease is held until it is released, or refused', () {
     final target = StorageDestination.removable(drive.generation);
     final lease = drive.acquire(target, WritePurpose.restore);

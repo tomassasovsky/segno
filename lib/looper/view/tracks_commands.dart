@@ -656,6 +656,10 @@ Notice? sessionOutcomeNotice(
           loadFailed,
           body: (l10n) => l10n.sessionLoadModeMismatch,
         ),
+        SessionError.audioDamaged => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadAudioDamaged,
+        ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),

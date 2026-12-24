@@ -607,6 +607,7 @@ class _Drive extends StatelessWidget {
   static String _readWords(AppLocalizations l10n, ReadPurpose purpose) =>
       switch (purpose) {
         ReadPurpose.presetScan => l10n.storagePurposePresetScan,
+        ReadPurpose.audioCopy => l10n.storagePurposeAudioCopy,
       };
 
   static String _purposeWords(AppLocalizations l10n, WritePurpose purpose) =>
