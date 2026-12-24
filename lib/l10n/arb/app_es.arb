@@ -8,6 +8,7 @@
     "updateBannerUpdateAction": "Actualizar…",
     "updateReadyTitle": "Segno {version} está lista para instalar",
     "updateReadyOpen": "Abrir Actualizaciones",
+    "usbUpdateFailedTitle": "Falló la actualización por USB",
     "updateBannerNotNow": "Ahora no",
     "audioDeviceFallbackName": "Interfaz de audio",
     "deviceLostNamedBanner": "{device} desconectada",

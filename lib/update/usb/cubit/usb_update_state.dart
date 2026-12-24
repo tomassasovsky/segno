@@ -106,6 +106,14 @@ class UsbUpdateState extends Equatable {
   /// The running version, for [UsbUpdateError.notNewer].
   final Version? installedVersion;
 
+  /// Whether a package is copying, waiting for a take or installing.
+  bool get runs => switch (phase) {
+    UsbUpdatePhase.copying ||
+    UsbUpdatePhase.waiting ||
+    UsbUpdatePhase.installing => true,
+    _ => false,
+  };
+
   /// Returns a copy with the given fields replaced; [clearError] drops the
   /// failure's details.
   UsbUpdateState copyWith({

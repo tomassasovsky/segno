@@ -55,6 +55,7 @@ import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -4365,6 +4366,148 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
       await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails away from its page is said once '
+        'nothing covers the message bar, and its button opens Install from '
+        'USB (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openAboutSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isTrue);
+      expect(saidTitles.last, 'USB update failed');
+
+      await pressNoticeAction(tester, AppNoticeId.usbUpdateFailed);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsbUpdatePage), findsOneWidget);
+      expect(
+        find.text('The USB drive was removed before the package was copied.'),
+        findsOneWidget,
+      );
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
+    testWidgets('a USB run leaves the encoder on Install from USB back on '
+        'Updates, and a failure seen there is not shown again (SEG-253)', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final usb = tester
+          .element(find.byType(TracksView))
+          .read<UsbUpdateCubit>();
+      final back = find.byKey(const Key('setup_leading')).hitTestable();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      final load = find.byKey(const Key('updates_load_usb'));
+      Focus.of(
+        tester.element(find.descendant(of: load, matching: find.byType(Text))),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      final focused = FocusManager.instance.primaryFocus;
+      expect(focused?.debugLabel, 'UpdatesUsb');
+
+      unawaited(openUsbUpdate());
+      await tester.pumpAndSettle();
+      // Its bar runs until the copy ends, so nothing settles.
+      usb.emit(const UsbUpdateState(phase: UsbUpdatePhase.installing));
+      await tester.pump();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UsbUpdatePage), findsNothing);
+      expect(FocusManager.instance.primaryFocus, focused);
+
+      unawaited(openUsbUpdate());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // On its way out: Updates shows nothing, the page still says why.
+      expect(find.byKey(const Key('updates_usb_failed_notice')), findsNothing);
+      expect(
+        find.text('The package could not be installed. Nothing was changed.'),
+        findsOneWidget,
+      );
+      // The drive goes, or the like, before the page is gone: kept.
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails with Updates open is not said again '
+        'when it closes (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
     });
 
     testWidgets('Dismiss puts the ready message away', (tester) async {

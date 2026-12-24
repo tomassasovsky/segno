@@ -42,6 +42,7 @@ import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -82,6 +83,10 @@ class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// A mock for the destination harness.
 class MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+/// A mock for the destination harness.
+class MockUsbUpdateCubit extends MockCubit<UsbUpdateState>
+    implements UsbUpdateCubit;
 
 /// A mock for the destination harness.
 class MockStorageRepository extends Mock implements StorageRepository;
@@ -193,6 +198,9 @@ class DestinationHarness {
 
   /// The guard table touch calibration holds its guard in.
   final GuardRegistry guards = GuardRegistry();
+
+  /// The USB update the Updates page shows: none runs.
+  final MockUsbUpdateCubit usbUpdate = MockUsbUpdateCubit();
 
   /// The drives the Updates page reads: none.
   final MockStorageRepository storage = MockStorageRepository();
@@ -344,6 +352,11 @@ class DestinationHarness {
     addTearDown(() => unawaited(facts.close()));
 
     when(() => storage.current).thenReturn(const []);
+    whenListen(
+      usbUpdate,
+      const Stream<UsbUpdateState>.empty(),
+      initialState: const UsbUpdateState(),
+    );
     await tester.pumpWidget(
       MultiRepositoryProvider(
         providers: [
@@ -372,6 +385,7 @@ class DestinationHarness {
             BlocProvider<RecordTimingCubit>.value(value: timing),
             BlocProvider.value(value: presets),
             BlocProvider<UpdateCubit>.value(value: update),
+            BlocProvider<UsbUpdateCubit>.value(value: usbUpdate),
             BlocProvider<WaveformWindowCubit>.value(value: waveform),
             BlocProvider<HighContrastCubit>.value(value: contrast),
             BlocProvider<AppearanceCubit>.value(value: appearance),

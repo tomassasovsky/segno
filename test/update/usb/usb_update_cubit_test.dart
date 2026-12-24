@@ -382,6 +382,27 @@ void main() {
       expect(cubit.state.phase, UsbUpdatePhase.reading);
     });
 
+    test('Back on a failure with the page closed ends it (SEG-253)', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit.leave();
+      copy.completeError(const StorageFailure.volumeLost(1));
+      await pumpEventQueue();
+      expect(cubit.state.phase, UsbUpdatePhase.failed);
+      cubit.back();
+      expect(cubit.state, const UsbUpdateState());
+    });
+
     test('an online download in flight refuses it', () async {
       final cubit = await ready();
       onlineBusy = true;
