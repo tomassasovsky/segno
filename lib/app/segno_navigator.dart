@@ -495,6 +495,9 @@ void resetSegnoNavigatorForTest() {
 bool get isSegnoUpdatesSettingsOpen =>
     _openRoutes.contains(segnoUpdateSettingsRouteName);
 
+/// Whether Install from USB is on screen (skip its failure's message).
+bool get isSegnoUsbUpdateOpen => _openRoutes.contains(segnoUsbUpdateRouteName);
+
 /// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header
 /// icon, a key and a menu item in one frame).

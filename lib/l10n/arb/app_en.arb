@@ -26,6 +26,10 @@
     "@updateReadyOpen": {
         "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
     },
+    "usbUpdateFailedTitle": "USB update failed",
+    "@usbUpdateFailedTitle": {
+        "description": "The message when an update from a USB drive fails while neither Updates nor Install from USB is open. Its button opens Install from USB (setupInstallFromUsb), which says why."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
