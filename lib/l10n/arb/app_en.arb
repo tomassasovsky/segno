@@ -10944,9 +10944,9 @@
     },
     "setupLoopDetectionTitle": "Auto loop detection",
     "@setupLoopDetectionTitle": {
-        "description": "Setup > Loop: the block that says whether a first loop stopped a little early or late is trimmed to its beat (SEG-226). The name other loopers use."
+        "description": "Setup > Loop: the block that says whether a first loop stopped early or late is trimmed to its beat (SEG-226). The name other loopers use."
     },
-    "setupLoopDetectionHelp": "Trims a first loop stopped a little early or late to the beat.",
+    "setupLoopDetectionHelp": "Trims a first loop stopped early or late to the beat.",
     "@setupLoopDetectionHelp": {
         "description": "Setup > Loop: the help under Auto loop detection"
     },

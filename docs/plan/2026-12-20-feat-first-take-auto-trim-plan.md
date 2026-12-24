@@ -50,7 +50,8 @@ values, and the plan builds them unless the plan review changes them:
 
 - On by default, with the Auto loop detection setting on Setup › Loop.
 - The window: the nearest whole beat, within a third of a beat of the press
-  and no more than 300 ms either way.
+  and no more than 300 ms either way. (Dropped on 2026-12-24; see the end of
+  the "As built" notes.)
 - A late press drops the audio past the beat line. The seam is crossfaded as
   today.
 - Later layers, not in this plan: Free and Song tracks, moving the start to
@@ -320,6 +321,24 @@ replaces it: the take closes where the pattern ends, when the press is
 within a third of a beat of it (the beat being the half, quarter and so on
 nearest 120 BPM). A press within 35 ms of the pattern's end stands. With no
 clear pattern, or one the beat agrees with, the beat decides as before.
+
+Changed 2026-12-24 (owner: "Auto trim should not have the 0.3s limit"): the
+press may be any distance from the loop's end. This replaces the windows
+above and in the build steps. The nearest whole beat is taken with no window.
+Far from the end the nearest beat is often not the end, so the pattern is
+looked for first:
+
+- The player has not played for 150 ms: the loop ends at the length, from the
+  last note on, that repeats best without what comes after it. Only silence is
+  dropped, so the usual score (0.4) is enough.
+  The rest at its end is at most a third of the loop, so a long wait changes
+  nothing, and one held note has no pattern.
+- The player is still playing and no pattern ends within 300 ms of the head:
+  the nearest length from two thirds of the take to a fifth more than it, with
+  a score of 0.75, because this drops notes that were played.
+
+A steady strum has no bar in its timing. When the player goes on past the end
+of one, it can close on the nearest beat instead of the bar.
 
 
 1. `le_aubio.c/.h`: the beat flag and position from the tracker step.

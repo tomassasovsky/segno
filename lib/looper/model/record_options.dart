@@ -19,7 +19,7 @@ class RecordOptions extends Equatable {
   /// instead of playback (the second-press "rec/dub" mode).
   final bool recDub;
 
-  /// Whether a first loop stopped a little early or late is trimmed to its
+  /// Whether a first loop stopped early or late is trimmed to its
   /// beat (SEG-226). A setting of the device, not of the session.
   final bool autoLoopDetection;
 

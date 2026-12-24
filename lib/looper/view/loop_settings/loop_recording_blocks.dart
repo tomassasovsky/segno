@@ -301,7 +301,7 @@ class LoopSecondPressBlock extends StatelessWidget {
 }
 
 /// Auto loop detection (the SetupLoopDetect board): whether a first loop
-/// stopped a little early or late is trimmed to its beat. A set First loop
+/// stopped early or late is trimmed to its beat. A set First loop
 /// length ends the recording by itself, so there is nothing to choose then.
 class LoopDetectionBlock extends StatelessWidget {
   /// Creates a [LoopDetectionBlock].

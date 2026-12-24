@@ -71,6 +71,22 @@ static const int32_t kBarCandidates[] = {1, 2, 4, 8, 16, 32, 64};
 #define LE_ANALYSIS_PAT_MIN_S 1.2
 #define LE_ANALYSIS_PAT_REACH_S 0.3
 #define LE_ANALYSIS_PAT_MIN_SCORE 0.4
+/* With no pattern ending within LE_ANALYSIS_PAT_REACH_S of the head, the
+ * player is far from the loop's end: every LE_ANALYSIS_PAT_FAR_EVERY looks,
+ * the nearest length anywhere from two thirds of the take to a fifth more than
+ * it that scores LE_ANALYSIS_PAT_FAR_SCORE is the line. A shorter one is
+ * scored without what comes after it, which may be silence or a slip. It
+ * compares one bin in LE_ANALYSIS_PAT_FAR_STEP. The score is a higher one,
+ * for this drops notes that were played. */
+#define LE_ANALYSIS_PAT_FAR_EVERY 2
+#define LE_ANALYSIS_PAT_FAR_SCORE 0.75
+#define LE_ANALYSIS_PAT_FAR_STEP 8
+/* A player who has not played for LE_ANALYSIS_PAT_REST_S has finished, and
+ * the loop ends somewhere after the last note, however long ago that was. A
+ * rise that stays LE_ANALYSIS_PAT_REST_PEAK of the take's loudest bin or less
+ * is not a note. */
+#define LE_ANALYSIS_PAT_REST_S 0.15
+#define LE_ANALYSIS_PAT_REST_PEAK 1e-3
 /* An attack is a rise over LE_ANALYSIS_PAT_RISE bins of at least a factor
  * e^LE_ANALYSIS_PAT_STEP, spread over LE_ANALYSIS_PAT_SPREAD bins either way
  * so a player's timing still lines up. */
@@ -137,6 +153,7 @@ struct le_analysis {
   /* The pattern (SEG-226): the difference energy of the take's bins, the
    * last sample seen, and the work buffers its curve is made in. */
   float* pat;
+  int32_t far_line; /* the latest sure line (frames, 0: none) */
   int32_t pat_len;
   int32_t pat_cap;
   float pat_last;
@@ -455,14 +472,97 @@ static double le_pattern_score(const float* x, const double* sum, int32_t n,
   return 0.5 * q2 + 0.5 * (q1 + q2 + q3) / 3.0;
 }
 
-int32_t le_analysis_pattern_line(const float* energy, int32_t n, int32_t lo,
-                                 int32_t hi, float* rise, float* curve,
-                                 double* sum) {
-  if (energy == NULL || n < 16 || lo < 8 || hi < lo) return 0;
+/* The length from [lo] to [hi] bins that scores best near [mid], looking at
+ * every one within [w] of it; its score in [*score]. With [own], a length
+ * under n is scored on its own bins alone. */
+static int32_t le_pattern_place(const float* x, const double* sum, int32_t n,
+                                int32_t mid, int32_t w, int own,
+                                double* score) {
+  int32_t at = mid;
+  *score = -1.0;
+  for (int32_t len = mid - w; len <= mid + w; ++len) {
+    const double s =
+        le_pattern_score(x, sum, own && len < n ? len : n, len, 1);
+    if (s > *score) {
+      *score = s;
+      at = len;
+    }
+  }
+  return at;
+}
+
+/* The bin of the last note in [energy]; -1 with none. */
+static int32_t le_pattern_last_note(const float* energy, const float* rise,
+                                    int32_t n) {
+  const int32_t w = LE_ANALYSIS_PAT_RISE;
+  float peak = 0.0f;
+  for (int32_t i = 0; i < n; ++i) {
+    if (energy[i] > peak) peak = energy[i];
+  }
+  for (int32_t i = n - w; i >= 0; --i) {
+    if (!(rise[i] > 0.0f)) continue;
+    double after = 0.0;
+    for (int32_t k = 0; k < w; ++k) after += energy[i + k];
+    if (after / w > peak * LE_ANALYSIS_PAT_REST_PEAK) return i;
+  }
+  return -1;
+}
+
+/* The curve of [energy] and the running sum of its squares. */
+static void le_pattern_load(const float* energy, int32_t n, float* rise,
+                            float* curve, double* sum) {
   le_pattern_curve(energy, n, rise, curve);
   sum[0] = 0.0;
   for (int32_t i = 0; i < n; ++i) {
     sum[i + 1] = sum[i] + (double)curve[i] * curve[i];
+  }
+}
+
+/* Where the pattern of a take whose player has finished ends: the length from
+ * its last note (which may be the next round's first) to [hi] that scores
+ * best without what comes after it; 0 when none does clearly. */
+static int32_t le_pattern_rest_line(const float* x, const double* sum,
+                                    int32_t n, int32_t note, int32_t hi) {
+  int32_t lo = note - 3 * LE_ANALYSIS_PAT_SPREAD;
+  if (lo < 8) lo = 8;
+  int32_t at = 0;
+  double best = -1.0;
+  for (int32_t len = lo; len <= hi; len += 4) {
+    const double s = le_pattern_score(x, sum, len < n ? len : n, len, 4);
+    if (s > best) {
+      best = s;
+      at = len;
+    }
+  }
+  at = le_pattern_place(x, sum, n, at, 3, 1, &best);
+  if (at <= lo || at >= hi) return 0;
+  return best >= LE_ANALYSIS_PAT_MIN_SCORE ? at : 0;
+}
+
+int32_t le_analysis_pattern_line(const float* energy, int32_t n, int32_t lo,
+                                 int32_t hi, int32_t rest, int far,
+                                 float* rise, float* curve, double* sum,
+                                 int* sure) {
+  *sure = 0;
+  if (energy == NULL || n < 16 || lo < 8 || hi < lo) return 0;
+  le_pattern_load(energy, n, rise, curve, sum);
+  const int32_t note = le_pattern_last_note(energy, rise, n);
+  if (note >= 0 && n - note >= rest) {
+    /* A loop does not end in a rest of more than a third of it. What is
+     * silent after that must not count, or a long wait would repeat itself
+     * better than the part does; and one held note has no pattern. */
+    const int32_t most = note + note / 2;
+    const int32_t m = n < most ? n : most;
+    int32_t line = 0;
+    if (m >= 16) {
+      if (m < n) le_pattern_load(energy, m, rise, curve, sum);
+      line = le_pattern_rest_line(curve, sum, m, note, hi < most ? hi : most);
+    }
+    if (line > 0) {
+      *sure = 1;
+      return line;
+    }
+    if (m >= 16 && m < n) le_pattern_load(energy, n, rise, curve, sum);
   }
   /* The curve is smooth over LE_ANALYSIS_PAT_SPREAD bins: every fourth
    * length and bin finds the peak, and all of them place it. */
@@ -475,19 +575,36 @@ int32_t le_analysis_pattern_line(const float* energy, int32_t n, int32_t lo,
       at = len;
     }
   }
-  const int32_t mid = at;
-  best = -1.0;
-  for (int32_t len = mid - 3; len <= mid + 3; ++len) {
-    if (len < lo || len > hi) continue;
-    const double s = le_pattern_score(curve, sum, n, len, 1);
-    if (s > best) {
-      best = s;
-      at = len;
+  at = le_pattern_place(curve, sum, n, at, 3, 0, &best);
+  /* A best at an end of the range is the side of a peak outside it. */
+  if (at > lo && at < hi && best >= LE_ANALYSIS_PAT_MIN_SCORE) return at;
+  if (!far) return 0;
+  /* Outward from the head, both ways at once: the first peak clear enough is
+   * the nearest. */
+  const int32_t st = LE_ANALYSIS_PAT_FAR_STEP;
+  double down[2] = {0.0, 0.0}, up[2] = {0.0, 0.0}; /* the last two scores */
+  for (int32_t d = 0; d <= n / 3; d += st) {
+    for (int way = 0; way < 2; ++way) {
+      double* const last = way == 0 ? down : up;
+      const int32_t len = way == 0 ? n - d : n + d;
+      if (way == 1 && d > n / 5) continue;
+      const double s =
+          le_pattern_score(curve, sum, len < n ? len : n, len, st);
+      if (d >= 2 * st && last[1] >= LE_ANALYSIS_PAT_FAR_SCORE &&
+          last[1] > last[0] && last[1] >= s) {
+        double score = 0.0;
+        const int32_t line = le_pattern_place(
+            curve, sum, n, way == 0 ? len + st : len - st, st, 1, &score);
+        if (score >= LE_ANALYSIS_PAT_FAR_SCORE) {
+          *sure = 1;
+          return line;
+        }
+      }
+      last[0] = last[1];
+      last[1] = s;
     }
   }
-  /* A best at an end of the range is the side of a peak outside it. */
-  if (at == lo || at == hi) return 0;
-  return best >= LE_ANALYSIS_PAT_MIN_SCORE ? at : 0;
+  return 0;
 }
 
 /* ---- the worker ---- */
@@ -532,22 +649,34 @@ static void le_analysis_clear_line(le_analysis* a) {
   atomic_store_explicit(&a->a_line_take, 0u, memory_order_relaxed);
 }
 
-/* Finds where the take's pattern ends near its head, or 0. */
-static int32_t le_analysis_find_line(le_analysis* a) {
+/* Finds where the take's pattern ends nearest its head, or 0. [*sure] is
+ * 1 when it, not the beat nearest the press, says how long the take is. */
+static int32_t le_analysis_find_line(le_analysis* a, int* sure) {
+  *sure = 0;
   const int64_t head = a->hops * a->hop;
   const int32_t bin = a->hop / LE_ANALYSIS_PAT_BINS;
   if (head < (int64_t)(LE_ANALYSIS_PAT_MIN_S * a->sample_rate) ||
       a->pat_len < a->hops * LE_ANALYSIS_PAT_BINS) {
+    a->far_line = 0;
     return 0;
   }
-  /* What a press from now until the next look can reach. */
+  /* What a press from now until the next look can mean. */
   const int32_t reach =
       (int32_t)(LE_ANALYSIS_PAT_REACH_S * a->sample_rate) / bin;
+  const int32_t lo = a->pat_len - reach;
+  const int32_t hi =
+      a->pat_len + reach + LE_ANALYSIS_GRID_EVERY * LE_ANALYSIS_PAT_BINS;
+  const int look = a->hops / LE_ANALYSIS_GRID_EVERY %
+                       LE_ANALYSIS_PAT_FAR_EVERY == 0;
+  const int32_t rest = (int32_t)(LE_ANALYSIS_PAT_REST_S * a->sample_rate) / bin;
   const int32_t line = le_analysis_pattern_line(
-      a->pat, a->pat_len, a->pat_len - reach,
-      a->pat_len + reach + LE_ANALYSIS_GRID_EVERY * LE_ANALYSIS_PAT_BINS,
-      a->pat_rise, a->pat_curve, a->pat_sum);
-  return line * bin;
+      a->pat, a->pat_len, lo, hi, rest, look, a->pat_rise, a->pat_curve,
+      a->pat_sum, sure);
+  /* Between far looks the last one's answer stands. */
+  if (line > 0 || look) a->far_line = *sure ? line * bin : 0;
+  if (line > 0) return line * bin;
+  *sure = a->far_line > 0;
+  return a->far_line;
 }
 
 /* Fits the take's grid again and publishes it, or withdraws it. A pattern
@@ -561,19 +690,25 @@ static void le_analysis_grid_update(le_analysis* a) {
       !le_analysis_fit_grid(a->onsets, a->onset_len, coarse, &period)) {
     period = 0.0;
   }
-  const int32_t line = le_analysis_find_line(a);
-  if (line > 0 &&
-      (!(period > 0.0) ||
-       fabs(line - (double)llround(line / period) * period) >
-           LE_ANALYSIS_PAT_AGREE_S * a->sample_rate)) {
-    le_analysis_clear_grid(a);
+  int sure = 0;
+  int32_t line = le_analysis_find_line(a, &sure);
+  int agrees = 0;
+  if (line > 0 && period > 0.0) {
+    const double beat = (double)llround(line / period) * period;
+    agrees = fabs(line - beat) <= LE_ANALYSIS_PAT_AGREE_S * a->sample_rate;
+    /* Far from the loop's end the nearest beat is not the end: the pattern
+     * says which beat is, and the beat places it. */
+    if (agrees && sure) line = (int32_t)llround(beat);
+  }
+  const int use_line = line > 0 && (!agrees || sure);
+  if (use_line) {
     atomic_store_explicit(&a->a_line, line, memory_order_relaxed);
     atomic_store_explicit(&a->a_line_take, a->take_seen,
                           memory_order_release);
-    return;
+  } else {
+    le_analysis_clear_line(a);
   }
-  le_analysis_clear_line(a);
-  if (period > 0.0) {
+  if (period > 0.0 && (!use_line || agrees)) {
     atomic_store_explicit(&a->a_grid_period_bits, le_bits((float)period),
                           memory_order_relaxed);
     atomic_store_explicit(&a->a_grid_take, a->take_seen,
@@ -654,6 +789,7 @@ static void le_analysis_new_take(le_analysis* a) {
   memset(a->env, 0,
          (size_t)a->env_per_hop * LE_ANALYSIS_ENV_HOPS * sizeof(float));
   a->pat_len = 0;
+  a->far_line = 0;
   a->pat_last = 0.0f;
   le_analysis_clear_grid(a);
   le_analysis_clear_line(a);

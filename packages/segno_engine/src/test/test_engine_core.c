@@ -7262,11 +7262,10 @@ static int32_t snap_take(double bpm, int32_t off, int32_t after, int on,
   return length;
 }
 
-/* SEG-226: a close within a third of a beat (and 300 ms) of a whole beat
- * lands on it to a millisecond and plays on in time: a late one from the
- * frames past the line, an early one from the top once the take reaches it.
- * One outside that stands as pressed, as does every close with the snap
- * off. */
+/* SEG-226: a close lands on the nearest whole beat, however far it is, to a
+ * millisecond and plays on in time: a late one from the frames past the line,
+ * an early one from the top once the take reaches it. Every close with the
+ * snap off stands as pressed. */
 static void test_take_snap_window(void) {
   printf("test_take_snap_window\n");
   const int sr = 48000;
@@ -7275,33 +7274,28 @@ static void test_take_snap_window(void) {
   const int offs_ms[] = {50, 150, 250};
   for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
     const double beat = 60.0 * sr / tempos[c];
-    double window = beat / 3.0;
-    if (window > 0.3 * sr) window = 0.3 * sr;
     for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
       for (int sign = -1; sign <= 1; sign += 2) {
         const int32_t off = sign * offs_ms[o] * sr / 1000;
         const int32_t press = (int32_t)llround(8 * beat) + off;
         const int32_t line = (int32_t)llround(llround(press / beat) * beat);
-        const int snapped = fabs((double)(press - line)) <= window;
         /* Enough frames for an early press to reach its line, and a few
          * past the close. */
-        const int32_t after = (snapped && line > press ? line - press : 0) +
+        const int32_t after = (line > press ? line - press : 0) +
                               seam + 64;
         int32_t pos = 0;
         uint32_t snaps = 0;
         const int32_t len = snap_take(tempos[c], off, after, 1, &pos, &snaps);
         printf("  %.0f BPM, %+d ms: length %d (line %d), at %d, snaps %u\n",
                tempos[c], sign * offs_ms[o], len, line, pos, snaps);
-        if (snapped) {
-          CHECK(abs(len - line) <= sr / 1000);
-          CHECK(snaps == 1u);
-          /* The clock goes on from the frames the take recorded past its
-           * line and seam, plus one: the seam's last frame ticks it. */
-          CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
-        } else {
-          CHECK(len == press);
-          CHECK(snaps == 0u);
-        }
+        /* Where it ends is the nearest beat, or the eighth, which the player
+         * went past and the pattern still finds. */
+        CHECK(abs(len - line) <= sr / 1000 ||
+              abs(len - (int32_t)llround(8 * beat)) <= sr / 1000);
+        CHECK(snaps == 1u);
+        /* The clock goes on from the frames the take recorded past its line
+         * and seam, plus one: the seam's last frame ticks it. */
+        CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
       }
     }
   }
@@ -7338,21 +7332,28 @@ static float* ana_syncopated(int sr, double bpm, int bars, int* len) {
 }
 
 /* SEG-226: a syncopated take, whose strums keep no even beat, closes where
- * its pattern ends when the press is a little late or early, stands when the
- * press is as good as the pattern's own timing, and stands far from it. */
+ * its pattern ends when the press is late or early, and stands when the press
+ * is as good as the pattern's own timing. A player who finished and then
+ * pressed gets the same loop however late that was. */
 static void test_take_snap_pattern(void) {
   printf("test_take_snap_pattern\n");
   const int sr = 48000;
   const double tempos[] = {84.0, 97.5, 118.0};
-  const int offs_ms[] = {-100, -60, -15, 0, 15, 60, 100, 280};
+  const int offs_ms[] = {-250, -60, -15, 0, 15, 60, 280, 700, 6500};
   for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
     const int32_t line = (int32_t)llround(16 * 30.0 * sr / tempos[c]);
     for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
       le_engine* e = tg_make_engine_cap(sr, sr * 20);
       le_engine_set_take_snap(e, 1);
       int len = 0;
-      float* x = ana_syncopated(sr, tempos[c], 3, &len);
+      float* x = ana_syncopated(sr, tempos[c], 6, &len);
+      /* The latest presses follow silence; the others, more of the part. */
+      if (offs_ms[o] >= 700) {
+        memset(x + line - sr / 100, 0,
+               (size_t)(len - line + sr / 100) * sizeof(float));
+      }
       const int32_t press = line + offs_ms[o] * sr / 1000;
+      CHECK(press <= len);
       le_engine_record(e, 0);
       ana_feed(e, x, press);
       ana_sleep_us(50000); /* the worker's last look */
@@ -7366,8 +7367,16 @@ static void test_take_snap_pattern(void) {
       const int32_t got = s.master_length_frames;
       printf("  %.1f BPM, %+d ms: %+.1f ms\n", tempos[c], offs_ms[o],
              (got - line) * 1000.0 / sr);
-      if (abs(offs_ms[o]) == 60 || abs(offs_ms[o]) == 100) {
-        CHECK(abs(got - line) <= sr / 100);
+      if (abs(offs_ms[o]) > 35) {
+        CHECK(abs(got - line) <= sr / 50);
+        if (offs_ms[o] == 6500) {
+          /* Whole loops after its end, it still plays on in time: the take
+           * ran press + seam + what was processed since, less the seam. */
+          int32_t ran = 0;
+          while (ran < sr / 4) ran += 512;
+          CHECK(abs(s.master_position_frames - (press + ran - got) % got) <=
+                sr / 50);
+        }
       } else {
         CHECK(got == press);
       }
@@ -7384,7 +7393,7 @@ static void test_analysis_pattern_none(void) {
   static float energy[N], rise[N], curve[N];
   static double sum[N + 1];
   uint32_t seed = 7u;
-  int seen = 0;
+  int seen = 0, sure = 0;
   for (int run = 0; run < 100; ++run) {
     memset(energy, 0, sizeof(energy));
     for (int at = 0; at < N;) {
@@ -7394,16 +7403,16 @@ static void test_analysis_pattern_none(void) {
       seed = seed * 1664525u + 1013904223u;
       at += 90 + (int)((seed >> 16) % 450u);
     }
-    if (le_analysis_pattern_line(energy, N, N - 225, N + 350, rise, curve,
-                                 sum) != 0) {
+    if (le_analysis_pattern_line(energy, N, N - 225, N + 350, 112, 1, rise,
+                                 curve, sum, &sure) != 0) {
       ++seen;
     }
   }
   printf("  a pattern in %d of 100\n", seen);
   CHECK(seen <= 2);
   memset(energy, 0, sizeof(energy));
-  CHECK(le_analysis_pattern_line(energy, N, N - 225, N + 350, rise, curve,
-                                 sum) == 0);
+  CHECK(le_analysis_pattern_line(energy, N, N - 225, N + 350, 112, 1, rise,
+                                 curve, sum, &sure) == 0);
 }
 
 /* SEG-226: presses while an early press waits for its beat line. A Stop
