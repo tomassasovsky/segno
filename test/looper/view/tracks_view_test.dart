@@ -2910,26 +2910,30 @@ void main() {
       });
     }
 
-    testWidgets('loops recorded with no tempo take a typed or tapped first '
-        'tempo, not a step', (tester) async {
-      seed(
-        const LooperState(
-          tempoFollow: TempoFollowState.noGrid,
-          tracks: [Track(state: TrackState.playing, lengthFrames: 100)],
-        ),
-      );
-      await pump(tester);
-      await open(tester);
+    for (final (name, transport, up, down) in [
+      ('no tempo yet', const TransportState(), 121.0, 120.0),
+      ('a tempo nothing used', manual, 85.0, 84.0),
+    ]) {
+      testWidgets('over loops recorded with no tempo, with $name, minus, plus '
+          'and Tap tempo work', (tester) async {
+        seed(
+          LooperState(
+            transport: transport,
+            tracks: const [Track(state: TrackState.playing, lengthFrames: 100)],
+          ),
+        );
+        await pump(tester);
+        await open(tester);
 
-      expect(button(tester, 'stage_tempo_tap').onTap, isNotNull);
-      for (final step in ['stage_tempo_minus', 'stage_tempo_plus']) {
-        expect(button(tester, step).onTap, isNull);
-        await tester.tap(key(step), warnIfMissed: false);
-      }
-      verifyNever(() => tempo.setTempo(any()));
-      await tester.tap(key('stage_tempo_tap'));
-      verify(() => tempo.tapTempo()).called(1);
-    });
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(up)).called(1);
+        await tester.tap(key('stage_tempo_minus'));
+        verify(() => tempo.setTempo(down)).called(1);
+        await tester.tap(key('stage_tempo_tap'));
+        verify(() => tempo.tapTempo()).called(1);
+        expect(find.text('Locked: the loops have no bar grid.'), findsNothing);
+      });
+    }
 
     testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
       seed(

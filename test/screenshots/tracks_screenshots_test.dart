@@ -1804,6 +1804,7 @@ void main() {
   for (final scene in const [
     'open',
     'locked',
+    'first',
     'sound',
     'spanish',
     'unset',
@@ -1828,12 +1829,13 @@ void main() {
                   tempoBpm: 84,
                   tempoSource: TempoSource.manual,
                 ),
-          // Locked: loops recorded with no tempo have no bar grid to retime.
+          // Locked: a take recorded off the bar grid used the tempo. First:
+          // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
               : TempoFollowState.free,
           tracks: [
-            if (scene == 'locked')
+            if (scene == 'locked' || scene == 'first')
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
