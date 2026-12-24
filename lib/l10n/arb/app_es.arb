@@ -930,7 +930,7 @@
     "libraryNewLoopStartWith": "Empezar con",
     "libraryNewLoopEmptyTracks": "Pistas vacías",
     "libraryNewLoopEdsSetup": "Ed’s setup",
-    "libraryNewLoopEdsSummary": "Las pistas 1 a 4 pasan a ser Guitar, Boom, RC20 y Vox, cada una con un sonido de Ed’s Rack.",
+    "libraryNewLoopEdsSummary": "Las pistas 1 a 4 pasan a ser Guitar, Boom, RC20 y Vox. RC20 va sin efectos; las demás, con Ed’s Rack.",
     "libraryNewLoopEdsLoading": "Cargando los sonidos de Ed’s Rack.",
     "libraryNewLoopEdsMissing": "No se pudieron leer los sonidos de Ed’s Rack, así que Ed’s setup no puede empezar.",
     "libraryNewLoopEdsOverBudget": "Ed’s setup superaría el presupuesto de efectos. Quita algunos efectos primero, o empieza sin ellos.",
