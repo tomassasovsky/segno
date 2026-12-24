@@ -13,9 +13,9 @@
 /// The catalogue lists what the rig can actually DO. An entry whose operation
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
-/// not wired to a control yet (Transpose and Bounce) are absent here, and the
-/// part that wires each one adds its entries with it. Reverse, Fade, Multiply
-/// and Divide are in (see [TrackOperation]), and Speed is in as
+/// not wired to a control yet (Transpose) are absent here, and the part that
+/// wires each one adds its entries with it. Bounce is in as its mode. Reverse,
+/// Fade, Multiply and Divide are in (see [TrackOperation]), and Speed is in as
 /// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
 /// including the ones no entry sits under yet, so a later part adds actions
 /// rather than re-deciding the shape of the picker.
@@ -395,11 +395,11 @@ final class UnavailableAction extends ControlAction {
   List<Object?> get props => [key];
 }
 
-/// Enters an interaction mode, or returns to Tracks when the rig is already
-/// in it.
+/// Enters an interaction mode, or leaves it when the rig is already in it.
 ///
 /// One action rather than an enter/leave pair, because a foot has one switch:
-/// the accepted design's `Exit` IS `mode:tracks`, and every other mode action
+/// the accepted design's `Exit` IS `mode:tracks`, which leaves any other mode
+/// for the player's Record or Mute as MODE does, and every other mode action
 /// doubles as its own way out. Nothing here can strand the performer in a
 /// mode whose door they cannot find, which is the failure this shape exists
 /// to prevent.
@@ -425,6 +425,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
+    InteractionMode.bounce => 'bounce',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',

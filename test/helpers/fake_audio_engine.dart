@@ -1719,6 +1719,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   TrackHistory exportHistory(int channel) => TrackHistory.none;
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   EngineResult finalizeHistory(
     int channel,
     TrackHistory history, {

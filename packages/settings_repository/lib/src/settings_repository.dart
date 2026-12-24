@@ -7,6 +7,7 @@ import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/pedal_hold_time.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
 import 'package:settings_repository/src/visible_area.dart';
 
@@ -572,14 +573,14 @@ class SettingsRepository {
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
-  /// Loads the pedal long-press threshold in milliseconds (Undo long-press =
-  /// redo). Defaults to the accepted `800` ms baseline when unset.
-  Future<int> loadPedalLongPressMs() async =>
-      await _store.getInt(_pedalLongPressMsKey) ?? 800;
+  /// Loads how long a pedal is held for its Hold. A stored time that is not
+  /// offered loads as the nearest one that is.
+  Future<PedalHoldTime> loadPedalHoldTime() async =>
+      PedalHoldTime.nearest(await _store.getInt(_pedalLongPressMsKey));
 
-  /// Saves the pedal long-press threshold in milliseconds.
-  Future<void> savePedalLongPressMs(int ms) =>
-      _store.setInt(_pedalLongPressMsKey, ms);
+  /// Saves how long a pedal is held for its Hold.
+  Future<void> savePedalHoldTime(PedalHoldTime time) =>
+      _store.setInt(_pedalLongPressMsKey, time.milliseconds);
 
   static const String _tunerReferenceHzKey = 'tuner.reference_hz';
   static const String _tunerInputKey = 'tuner.input';
@@ -879,25 +880,12 @@ class SettingsRepository {
   static const String _ledBrightnessKey = 'console_leds.brightness';
   static const String _ledAutomaticKey = 'console_leds.automatic';
   static const String _ledOffsetKey = 'console_leds.offset';
-  static const String _ledDarkKey = 'console_leds.dark_reading';
-  static const String _ledBrightKey = 'console_leds.bright_reading';
 
   /// The console's LED brightness and its automatic setting (#1564). Unset
   /// fields read as [ConsoleLedSettings]' defaults: full brightness, manual,
-  /// as the console has always been. Stored values are clamped into range,
-  /// and a calibration whose points are too close reads as the default one.
+  /// as the console has always been. Stored values are clamped into range.
   Future<ConsoleLedSettings> loadConsoleLeds() async {
     const defaults = ConsoleLedSettings();
-    final dark =
-        await _store.getInt(_ledDarkKey) ??
-        ConsoleLedSettings.defaultDarkReading;
-    final bright =
-        await _store.getInt(_ledBrightKey) ??
-        ConsoleLedSettings.defaultBrightReading;
-    final calibrated =
-        dark >= 0 &&
-        bright <= 255 &&
-        bright - dark >= ConsoleLedSettings.minCalibrationSpan;
     return ConsoleLedSettings(
       brightness:
           (await _store.getDouble(_ledBrightnessKey) ?? defaults.brightness)
@@ -910,8 +898,6 @@ class SettingsRepository {
         -1.0,
         1.0,
       ),
-      darkReading: calibrated ? dark : defaults.darkReading,
-      brightReading: calibrated ? bright : defaults.brightReading,
     );
   }
 
@@ -920,8 +906,6 @@ class SettingsRepository {
     await _store.setDouble(_ledBrightnessKey, settings.brightness);
     await _store.setBool(_ledAutomaticKey, value: settings.automatic);
     await _store.setDouble(_ledOffsetKey, settings.offset);
-    await _store.setInt(_ledDarkKey, settings.darkReading);
-    await _store.setInt(_ledBrightKey, settings.brightReading);
   }
 
   static const String _ledReadingKey = 'console_leds.last_reading';

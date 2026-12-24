@@ -146,6 +146,7 @@ class LibraryAudioRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<LibraryAudioCubit>().state;
+    if (state.loadFailed) return const LibraryAudioLoadFailed();
     final items = state.items;
     if (items.isEmpty) {
       return LibraryListNotice(
@@ -173,6 +174,37 @@ class LibraryAudioRows extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The lists could not be read: says so, and `Try again` reads them again.
+class LibraryAudioLoadFailed extends StatelessWidget {
+  /// Creates the notice.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: LibraryListNotice(
+            l10n.libraryAudioLoadFailed,
+            textKey: const Key('library_audio_load_failed'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: SetupButton(
+            key: const Key('library_audio_load_again'),
+            label: l10n.libraryAudioTryAgain,
+            onTap: () => unawaited(context.read<LibraryAudioCubit>().load()),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -670,6 +702,7 @@ class LibraryAudioFoot extends StatelessWidget {
         LibraryAudioLine(name: item.name),
         LibraryAudioSideActions(
           item: item,
+          onDawProject: busy ? null : () => unawaited(cubit.writeProject()),
           onCopyStems: busy
               ? null
               : () => _copy(context, LibraryAudioExportKind.stems),
@@ -756,10 +789,19 @@ class LibraryFootSwitcher extends StatelessWidget {
 /// `Delete…`, a session's `Copy stems`.
 class LibraryAudioSideActions extends StatelessWidget {
   /// Creates the actions of [item].
-  const new({required this.item, required this.onCopyStems, super.key});
+  const new({
+    required this.item,
+    required this.onDawProject,
+    required this.onCopyStems,
+    super.key,
+  });
 
   /// The file.
   final LibraryAudioItem item;
+
+  /// Makes a recording's DAW project; null while a copy runs, whose place its
+  /// progress would take.
+  final VoidCallback? onDawProject;
 
   /// Copies a session's stems; null while another copy runs.
   final VoidCallback? onCopyStems;
@@ -780,7 +822,6 @@ class LibraryAudioSideActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final cubit = context.read<LibraryAudioCubit>();
     // A copy of this take holds it; the line names the copy.
     final deleteHeld = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.deleteBlockedBy != null,
@@ -791,7 +832,7 @@ class LibraryAudioSideActions extends StatelessWidget {
           SetupButton(
             key: const Key('library_audio_daw_project'),
             label: l10n.libraryAudioDawProject,
-            onTap: () => unawaited(cubit.writeProject()),
+            onTap: onDawProject,
           ),
           const Spacer(),
           SetupButton(
@@ -844,7 +885,9 @@ class LibraryAudioLine extends StatelessWidget {
     final note = state.dawProjectWritten
         ? l10n.libraryAudioDawProjectWritten
         : state.otherRunning != null
-        ? l10n.libraryAudioOtherCopying(state.otherRunning!.name)
+        ? state.otherRunning!.drive == null
+              ? l10n.libraryAudioOtherRendering(state.otherRunning!.name)
+              : l10n.libraryAudioOtherCopying(state.otherRunning!.name)
         : state.deleteBlockedBy != null
         ? l10n.libraryAudioDeleteWaits(state.deleteBlockedBy!)
         : null;
@@ -873,7 +916,8 @@ TextStyle _status(BuildContext context) => TextStyle(
   height: 1.2,
 );
 
-/// `Copying to SEGNO USB`, the share done and its bar (`LibAudioCopying`).
+/// `Copying to SEGNO USB`, the share done and its bar (`LibAudioCopying`);
+/// or `Rendering stems for the DAW project` with the same.
 class LibraryCopyProgress extends StatelessWidget {
   /// Creates the progress of [export].
   const new({required this.export, super.key});
@@ -884,7 +928,10 @@ class LibraryCopyProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final text = l10n.libraryAudioCopying(libraryDriveName(l10n, export.drive));
+    final text = switch (export.drive) {
+      final drive? => l10n.libraryAudioCopying(libraryDriveName(l10n, drive)),
+      null => l10n.libraryAudioRenderingStems,
+    };
     final percent = l10n.libraryAudioCopyingPercent(
       (export.fraction * 100).floor(),
     );

@@ -18,6 +18,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -102,18 +103,29 @@ class StageTempoPanel extends StatelessWidget {
   static const double width = 780;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 24,
-    children: [
-      const _TempoControls(),
-      const _CountInSection(),
-      const _HearClickSection(),
-      const _ClickMix(),
-      _Foot(onDone: onDone, onAllSettings: onAllSettings),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final mask = context.select<TempoCubit, int>(
+      (cubit) => cubit.state.clickOutputMask,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 24,
+      children: [
+        const _TempoControls(),
+        const _CountInSection(),
+        const _HearClickSection(),
+        const _ClickMix(),
+        if (StagePanelOutputs.watchShown(context))
+          StagePanelOutputs(
+            mask: mask,
+            onMask: (mask) =>
+                unawaited(context.read<TempoCubit>().setClickOutput(mask)),
+          ),
+        _Foot(onDone: onDone, onAllSettings: onAllSettings),
+      ],
+    );
+  }
 }
 
 /// The tempo facts the panel draws.
@@ -256,15 +268,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final note = refused != null
         ? tempoClearRefusalReason(refused)?.call(l10n) ??
               l10n.loopTempoClearRefused
-        : tempo.clockOwns
-        ? l10n.readoutPanelClock
-        : switch (tempo.follow) {
-            TempoFollowState.free => null,
-            TempoFollowState.retimes => l10n.readoutPanelRetimes,
-            TempoFollowState.noGrid => l10n.readoutPanelNoGrid,
-            TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
-            TempoFollowState.busy => l10n.readoutPanelBusy,
-          };
+        : tempoLockLine(l10n, clockOwns: tempo.clockOwns, follow: tempo.follow);
     final warns =
         refused != null ||
         (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
@@ -398,17 +402,15 @@ class _TempoControlsState extends State<_TempoControls> {
                   ? () => _set(bpm * 2)
                   : null,
             ),
-            // Live under a tempo lock: the engine says why it keeps the
-            // tempo.
+            // Live while the loops follow the tempo: the engine keeps it for
+            // them and says why.
             StagePanelButton(
               key: const Key('stage_tempo_clear'),
               label: l10n.stageTempoClear,
               semanticLabel: l10n.loopTempoClear,
               width: 156,
               height: 96,
-              onTap: bpm > 0 && !tempo.clockOwns
-                  ? () => unawaited(_clear())
-                  : null,
+              onTap: live && bpm > 0 ? () => unawaited(_clear()) : null,
             ),
           ],
         ),

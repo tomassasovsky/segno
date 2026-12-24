@@ -7,6 +7,87 @@ import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/session_exception.dart';
 
+/// What one recorded image is: the digest of its samples and the format they
+/// are stored in (SEG-58). A file holds the image only when all of it
+/// matches; its name says nothing.
+@immutable
+class SessionAudioIdentity {
+  /// Creates a [SessionAudioIdentity].
+  const new({
+    required this.audioId,
+    required this.frames,
+    required this.sampleRate,
+    required this.channels,
+    this.encoding = float32,
+  });
+
+  /// The identity in [json], or `null` when it holds none that is whole. A
+  /// malformed one never stops a session from opening: its image is then
+  /// unverified, as one saved before identities is.
+  static SessionAudioIdentity? tryParse(Object? json) => switch (json) {
+    {
+      'audioId': final String audioId,
+      'frames': final int frames,
+      'sampleRate': final int sampleRate,
+      'channels': final int channels,
+      'encoding': final String encoding,
+    }
+        when _audioIdPattern.hasMatch(audioId) && frames > 0 && channels > 0 =>
+      SessionAudioIdentity(
+        audioId: audioId,
+        frames: frames,
+        sampleRate: sampleRate,
+        channels: channels,
+        encoding: encoding,
+      ),
+    _ => null,
+  };
+
+  static final RegExp _audioIdPattern = RegExp(r'^sha256:[0-9a-f]{64}$');
+
+  /// The one [encoding] a save writes: little-endian IEEE float32.
+  static const String float32 = 'f32';
+
+  /// `sha256:` and the SHA-256 of the WAV's `data` bytes, in lower-case hex.
+  final String audioId;
+
+  /// Frames in the image.
+  final int frames;
+
+  /// The rate the image was recorded at, in Hz.
+  final int sampleRate;
+
+  /// Interleaved channels: 1 for a take, 2 for its heard image.
+  final int channels;
+
+  /// How a sample is stored.
+  final String encoding;
+
+  /// Serializes this identity to a JSON map.
+  Map<String, dynamic> toJson() => {
+    'audioId': audioId,
+    'frames': frames,
+    'sampleRate': sampleRate,
+    'channels': channels,
+    'encoding': encoding,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SessionAudioIdentity &&
+          runtimeType == other.runtimeType &&
+          audioId == other.audioId &&
+          frames == other.frames &&
+          sampleRate == other.sampleRate &&
+          channels == other.channels &&
+          encoding == other.encoding;
+
+  @override
+  int get hashCode =>
+      Object.hash(audioId, frames, sampleRate, channels, encoding);
+}
+
 /// One captured audio buffer within a [SessionLane]: a single overdub layer,
 /// stored as the WAV [file] in the session bundle. The audio itself lives in
 /// the referenced file, not in this manifest.
@@ -17,16 +98,27 @@ import 'package:session_repository/src/session_exception.dart';
 @immutable
 class SessionLayer {
   /// Creates a [SessionLayer].
-  const new({required this.file, this.heard});
+  const new({
+    required this.file,
+    this.identity,
+    this.heard,
+    this.heardIdentity,
+  });
 
   /// Projects a [SessionLayer] from a decoded JSON map.
   factory fromJson(Map<String, dynamic> json) => SessionLayer(
     file: json['file'] as String,
+    identity: SessionAudioIdentity.tryParse(json),
     heard: json['heard'] as String?,
+    heardIdentity: SessionAudioIdentity.tryParse(json['heardAudio']),
   );
 
   /// Filename of this layer's WAV within the session bundle.
   final String file;
+
+  /// What [file] must hold, or `null` when the layer is unverified: saved
+  /// before identities were (SEG-58), so no copy of it can be checked.
+  final SessionAudioIdentity? identity;
 
   /// Filename of this layer's heard image (schema v19, #1713): the input
   /// chain's output recorded with the take, a stereo 32-bit float WAV frame
@@ -35,8 +127,16 @@ class SessionLayer {
   /// its lane's chain.
   final String? heard;
 
+  /// What [heard] must hold; `null` without one, or when it is unverified.
+  final SessionAudioIdentity? heardIdentity;
+
   /// Serializes this layer to a JSON map.
-  Map<String, dynamic> toJson() => {'file': file, 'heard': ?heard};
+  Map<String, dynamic> toJson() => {
+    'file': file,
+    ...?identity?.toJson(),
+    'heard': ?heard,
+    'heardAudio': ?heardIdentity?.toJson(),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -44,10 +144,12 @@ class SessionLayer {
       other is SessionLayer &&
           runtimeType == other.runtimeType &&
           file == other.file &&
-          heard == other.heard;
+          identity == other.identity &&
+          heard == other.heard &&
+          heardIdentity == other.heardIdentity;
 
   @override
-  int get hashCode => Object.hash(file, heard);
+  int get hashCode => Object.hash(file, identity, heard, heardIdentity);
 }
 
 /// One lane of a [SessionTrack] (schema v3): its mix/routing plus the ordered
@@ -164,6 +266,20 @@ class SessionLane {
 
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
+
+  /// This lane with [layers] in place of its own.
+  SessionLane withLayers(List<SessionLayer> layers) => SessionLane(
+    lane: lane,
+    volume: volume,
+    muted: muted,
+    outputMask: outputMask,
+    inputChannel: inputChannel,
+    layers: layers,
+    history: history,
+    pan: pan,
+    balance: balance,
+    recordedInput: recordedInput,
+  );
 
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -321,6 +437,18 @@ class SessionTrack {
   /// so a take of several base loops plays where it was played against the
   /// others rather than from lap 0.
   final int anchorLap;
+
+  /// This track with [lanes] in place of its own.
+  SessionTrack withLanes(List<SessionLane> lanes) => SessionTrack(
+    channel: channel,
+    multiple: multiple,
+    lengthFrames: lengthFrames,
+    fadeAmount: fadeAmount,
+    reversed: reversed,
+    lanes: lanes,
+    spanFrames: spanFrames,
+    anchorLap: anchorLap,
+  );
 
   /// Serializes this track to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -1356,7 +1484,8 @@ class Session {
   /// into this constructor call, and the field-table test fails until it is.
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
-  /// in place of this session's.
+  /// in place of this session's, and its own [laneInputs], [laneOutputs] and
+  /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
@@ -1367,6 +1496,9 @@ class Session {
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    Map<(int, int), int>? laneInputs,
+    Map<(int, int), int>? laneOutputs,
+    Map<int, int>? laneCounts,
     bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
@@ -1412,9 +1544,9 @@ class Session {
     trackLengthPresetOverrides: trackLengthPresetOverrides,
     trackLevels: trackLevels,
     trackPans: trackPans,
-    laneInputs: laneInputs,
-    laneOutputs: laneOutputs,
-    laneCounts: laneCounts,
+    laneInputs: laneInputs ?? this.laneInputs,
+    laneOutputs: laneOutputs ?? this.laneOutputs,
+    laneCounts: laneCounts ?? this.laneCounts,
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
