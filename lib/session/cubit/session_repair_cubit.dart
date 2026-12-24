@@ -21,7 +21,7 @@ class SessionRepairCubit({
   required List<AudioToRepair> recordings,
 
   /// The player's settings now, for a session of an older schema.
-  required final SessionSettings Function() _liveSettings,
+  required final Future<SessionSettings> Function() _liveSettings,
 }) extends Cubit<SessionRepairState> {
   /// Creates the cubit for the session with its [recordings] and starts
   /// looking for them.

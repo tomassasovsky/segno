@@ -558,24 +558,7 @@ class _Drive extends StatelessWidget {
       ),
       RemovableVolumeStatus.mountFailed => (label, l10n.storageUsbMountFailed),
     };
-    final warning = switch (generation) {
-      _ when state.ejectFailed == generation => (
-        const Key('storage_eject_failed'),
-        switch (state.ejectBlockedBy) {
-          final kind? => l10n.operationBusy(kind.name),
-          null => l10n.storageEjectFailed,
-        },
-      ),
-      _ when state.ejectStuck == generation => (
-        const Key('storage_eject_stuck'),
-        l10n.storageEjectStuck,
-      ),
-      _
-          when state.ejectTaken &&
-              volume.status == RemovableVolumeStatus.ejecting =>
-        (const Key('storage_eject_underway'), l10n.storageEjectUnderway),
-      _ => null,
-    };
+    final warning = ejectWarning(l10n, state, volume);
     // Eject is unavailable while something writes to the drive; the title
     // names the work.
     final action = switch (volume.status) {

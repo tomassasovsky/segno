@@ -57,7 +57,7 @@ void main() {
               id: 's-a',
               name: 'Evening loop',
               recordings: recordings,
-              liveSettings: SessionSettings.new,
+              liveSettings: () async => const SessionSettings(),
             ),
             child: const Text('open'),
           ),

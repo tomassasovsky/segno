@@ -22,7 +22,7 @@ Future<SessionCopy?> showSessionRepair(
   required SessionId id,
   required String name,
   required List<AudioToRepair> recordings,
-  required SessionSettings Function() liveSettings,
+  required Future<SessionSettings> Function() liveSettings,
 }) {
   final sessions = context.read<SessionRepository>();
   final storage = context.read<StorageRepository>();

@@ -2,16 +2,21 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:performance_repository/performance_repository.dart'
+    show performanceCaptureSlug;
+import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
+import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Library > Audio (`LibAudio`, SEG-244): the finished performances or the
@@ -47,8 +52,13 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
             current.export != null,
-        listener: (context, state) =>
-            unawaited(askLibraryExport(context, state.export!)),
+        listener: (context, state) {
+          if (state.export case LibraryExportRunning(:final generation?)) {
+            // New files go to it: why it did not eject before is old.
+            context.read<StorageCubit>().forgetEjectFailure(generation);
+          }
+          unawaited(askLibraryExport(context, state.export!));
+        },
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -659,8 +669,8 @@ class LibraryAudioListenLine extends StatelessWidget {
 }
 
 /// The foot of the selected file: its actions; while it is copied, the
-/// progress and Cancel (`LibAudioCopying`); then where the copy is and Done
-/// (`LibAudioCopied`).
+/// progress and Cancel (`LibAudioCopying`); then where the copy is, Done and
+/// Eject (`LibAudioCopied`).
 ///
 /// `Copy to USB`, `Cancel` and `Done` are one button that turns into the
 /// next. What stands over it and beside it fades out and in around that,
@@ -695,11 +705,20 @@ class LibraryAudioFoot extends StatelessWidget {
       LibraryExportDone() => (
         'copied',
         LibraryCopyDone(export: export),
-        const SizedBox.shrink(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: LibraryEjectButton(generation: export.generation),
+        ),
       ),
       _ => (
         'actions',
-        LibraryAudioLine(name: item.name),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LibraryAudioLine(name: item.name),
+            if (item is LibraryRecording) const LibraryRecordingActions(),
+          ],
+        ),
         LibraryAudioSideActions(
           item: item,
           onDawProject: busy ? null : () => unawaited(cubit.writeProject()),
@@ -782,6 +801,62 @@ class LibraryFootSwitcher extends StatelessWidget {
       ],
     ),
     child: child,
+  );
+}
+
+/// A recording's row over `Copy to USB`: `Rename`.
+class LibraryRecordingActions extends StatelessWidget {
+  /// Creates the row of the selected recording.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // What holds the take from Delete holds it from a rename.
+    final held = context.select<LibraryAudioCubit, bool>(
+      (c) => c.state.deleteBlockedBy != null,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          SetupButton(
+            key: const Key('library_audio_rename'),
+            label: context.l10n.sessionRename,
+            onTap: held
+                ? null
+                : () => unawaited(renameLibraryRecording(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks for the selected recording's new name on the keyboard sheet, which
+/// stays open and says why when it cannot have it.
+Future<void> renameLibraryRecording(BuildContext context) async {
+  final l10n = context.l10n;
+  final cubit = context.read<LibraryAudioCubit>();
+  final item = cubit.state.selected;
+  if (item is! LibraryRecording) return;
+  await showConsoleRenameSheet(
+    context,
+    title: l10n.libraryAudioName,
+    subtitle: item.name,
+    current: item.name,
+    fieldLabel: l10n.libraryAudioName,
+    onSave: (raw) async {
+      await cubit.renameRecording(item, raw);
+      return switch (cubit.state.renameProblem) {
+        null => null,
+        LibraryRenameProblem.invalid => l10n.libraryAudioNameInvalid,
+        LibraryRenameProblem.taken => l10n.libraryAudioNameTaken(
+          performanceCaptureSlug(raw) ?? raw,
+        ),
+        LibraryRenameProblem.busy => l10n.libraryAudioDeleteBusy,
+        LibraryRenameProblem.failed => l10n.libraryAudioRenameFailed,
+      };
+    },
   );
 }
 
@@ -999,23 +1074,21 @@ class LibraryCopyDone extends StatelessWidget {
     return Padding(
       key: const Key('library_export_done'),
       padding: const EdgeInsets.only(bottom: 18),
-      child: Semantics(
-        liveRegion: true,
-        child: Row(
-          children: [
-            const LibraryTickDisc(),
-            const SizedBox(width: 14),
-            Expanded(
-              child: AppText(
-                l10n.libraryAudioCopied(
-                  libraryDriveName(l10n, export.drive),
-                  export.folder,
-                ),
-                style: _status(context),
+      child: Row(
+        children: [
+          const LibraryTickDisc(),
+          const SizedBox(width: 14),
+          Expanded(
+            child: LibraryEjectLine(
+              generation: export.generation,
+              done: l10n.libraryAudioCopied(
+                libraryDriveName(l10n, export.drive),
+                export.folder,
               ),
+              style: _status(context),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

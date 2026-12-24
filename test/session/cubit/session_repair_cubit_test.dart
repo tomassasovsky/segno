@@ -49,7 +49,7 @@ void main() {
     storage: drive,
     id: 's-a',
     recordings: recordings,
-    liveSettings: () => const SessionSettings(loopBars: 3),
+    liveSettings: () async => const SessionSettings(loopBars: 3),
   );
 
   Future<void> chooseBoth(SessionRepairCubit cubit) async {
@@ -206,8 +206,8 @@ void main() {
                   stopped: any(named: 'stopped'),
                 ),
               ).captured.single
-              as SessionSettings Function();
-      expect(live().loopBars, 3);
+              as Future<SessionSettings> Function();
+      expect((await live()).loopBars, 3);
       verifyNever(
         () =>
             sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),

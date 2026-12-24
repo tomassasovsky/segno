@@ -30,6 +30,7 @@
 #include "audio_ring.h"  /* le_audio_ring_alloc/release (capture rings) */
 #include "engine_cache.h" /* le_cache_tick (wet-cache scheduler heartbeat) */
 #include "engine_render.h" /* le_render_take (Bounce, #1202) */
+#include "engine_clock_send.h" /* le_clock_send_input_device (#1228) */
 #include "engine_core.h" /* le_push, valid_channel, le_lanes_active, le_*_reset */
 #include "engine_fx.h"   /* LE_PV_N / LE_PV_BINS */
 #include "engine_heard.h" /* the heard image (#1713) */
@@ -4998,15 +4999,9 @@ int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode) {
   return (int32_t)best;
 }
 
-int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {
-    return LE_ERR_INVALID;
-  }
-  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
-    return LE_ERR_NOT_RUNNING;
-  }
-  if (mode == load_i32(&engine->a_looper_mode)) return LE_MODE_GATE_OPEN;
+/* What a take, a count-in or an armed action says to a command that sets the
+ * shared loop again: CAPTURING, QUEUED, or OPEN when none stands in the way. */
+static int32_t le_reclock_gate(le_engine* engine) {
   le_engine_drain_events(engine);
   if (load_i32(&engine->a_counting_in)) return LE_MODE_GATE_CAPTURING;
   for (int32_t c = 0; c < engine->track_count; ++c) {
@@ -5043,7 +5038,11 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
       return LE_MODE_GATE_QUEUED;
     }
   }
-  if (!le_spans_fit_mode(engine, mode)) return LE_MODE_GATE_SPANS;
+  return LE_MODE_GATE_OPEN;
+}
+
+/* PLAYING when a take plays, which that command stops first; else OPEN. */
+static int32_t le_playing_gate(le_engine* engine) {
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     /* Effective on BOTH halves: le_restore_clear does not publish the length
@@ -5054,6 +5053,21 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
     }
   }
   return LE_MODE_GATE_OPEN;
+}
+
+int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  if (mode == load_i32(&engine->a_looper_mode)) return LE_MODE_GATE_OPEN;
+  const int32_t busy = le_reclock_gate(engine);
+  if (busy != LE_MODE_GATE_OPEN) return busy;
+  if (!le_spans_fit_mode(engine, mode)) return LE_MODE_GATE_SPANS;
+  return le_playing_gate(engine);
 }
 
 static int32_t le_post_clock_command(le_engine* engine, int32_t code,
@@ -5097,9 +5111,45 @@ int32_t le_engine_set_looper_mode_with_presets(
 
 /* ---- primary track / Sync + Band (B3/B3b, D16/D18) ---- */
 
+int32_t le_engine_timing_track_gate(le_engine* engine, int32_t channel) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  const int32_t mode = load_i32(&engine->a_looper_mode);
+  if ((mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) ||
+      load_i32(&engine->a_primary_track) == channel) {
+    return LE_MODE_GATE_OPEN;
+  }
+  /* First, because it applies what the callback finished (a queued Undo can
+   * empty a track), and the lengths are read after that. */
+  const int32_t busy = le_reclock_gate(engine);
+  le_timing_take takes[LE_MAX_TRACKS];
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    takes[c] = (le_timing_take){le_effective_len(t),
+                                le_effective_lap(engine, t),
+                                load_i32(&t->a_anchor)};
+  }
+  /* Only the designation moves. */
+  if (takes[channel].len <= 0) return LE_MODE_GATE_OPEN;
+  if (busy != LE_MODE_GATE_OPEN) return busy;
+  int32_t beats = 0;
+  if (!le_timing_fits(mode, channel, takes, engine->track_count,
+                      load_i32(&engine->a_loop_beats),
+                      load_i32(&engine->a_ts_num), &beats)) {
+    return LE_MODE_GATE_SPANS;
+  }
+  return le_playing_gate(engine);
+}
+
 int32_t le_engine_crown_primary(le_engine* engine, int32_t channel) {
   if (engine == NULL) return LE_ERR_INVALID;
   if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  const int32_t gate = le_engine_timing_track_gate(engine, channel);
+  if (gate == LE_MODE_GATE_CAPTURING || gate == LE_MODE_GATE_QUEUED ||
+      gate == LE_MODE_GATE_SPANS) return LE_ERR_INVALID;
   return le_post_clock_command(engine, LE_CMD_CROWN_PRIMARY, channel);
 }
 
@@ -5130,7 +5180,12 @@ int32_t le_engine_attach_midi_input(le_engine* engine, le_midi* m,
   if (engine == NULL || m == NULL || port < 0 || port >= LE_MAX_MIDI_PORTS) {
     return LE_ERR_INVALID;
   }
-  le_midi_sink_bind((le_midi_sink*)(void*)m, &engine->midi_ports[port]);
+  le_midi_sink* sink = (le_midi_sink*)(void*)m;
+  /* The port has a new device between the two bindings, so that no device is
+   * ever sent a clock it is the source of. */
+  le_midi_port_unbind(&engine->midi_ports[port]);
+  le_clock_send_input_device(engine, port, sink->device);
+  le_midi_sink_bind(sink, &engine->midi_ports[port]);
   return LE_OK;
 }
 
@@ -5144,11 +5199,6 @@ int32_t le_engine_detach_midi_input(le_engine* engine, int32_t port) {
 
 /* ---- MIDI clock (Phase C/E, D15; see segno_engine_api.h's MIDI-clock
  * section) ---- */
-
-int32_t le_engine_set_clock_send(le_engine* engine, int32_t enabled) {
-  if (engine == NULL || (enabled != 0 && enabled != 1)) return LE_ERR_INVALID;
-  return le_push(engine, LE_CMD_SET_CLOCK_SEND, enabled, 0.0f);
-}
 
 /* Whether the rig is in the middle of a take, as far as the control thread
  * can see: a count-in, a capture, an arm or a queued start (#1228: the clock

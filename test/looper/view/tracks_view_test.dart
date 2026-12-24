@@ -376,6 +376,8 @@ void main() {
           create: (_) =>
               FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
+        // The mode, which openTempoPanel and openBackingPanel read there.
+        BlocProvider<ControlCubit>.value(value: control),
         // The edit panel over the stage, which openFx opens.
         BlocProvider(create: (_) => StageEditCubit()),
         BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
@@ -416,7 +418,6 @@ void main() {
                 BlocProvider<LooperBloc>.value(value: bloc),
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
-                BlocProvider<ControlCubit>.value(value: control),
                 BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
@@ -1434,19 +1435,6 @@ void main() {
       });
     }
 
-    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
-      final edits = await openOn(
-        tester,
-        rig(),
-        destination: const FxDestination.allTracks(),
-      );
-      expect(find.text('All tracks'), findsWidgets);
-      expect(find.text('Effects on all eight together'), findsOneWidget);
-      expect(find.text('Effects on'), findsNothing);
-      edits.dismiss();
-      await settle(tester);
-    });
-
     Future<void> openRackMenu(WidgetTester tester) async {
       // The name itself: the line beside it is not the pill.
       await tester.tap(
@@ -1460,6 +1448,116 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('fx_rack_options')), findsOneWidget);
     }
+
+    // What a chain costs in these tests: 100 for each effect that is on, and
+    // more the higher its settings.
+    int cost(Map<FxAddress, List<TrackEffect>> chains) => [
+      for (final fx in chains.values.expand((chain) => chain))
+        if (fx is BuiltInEffect && fx.enabled && !(fx.rack?.bypassed ?? false))
+          100 + (fx.params.fold<double>(0, (a, b) => a + b) * 100).round(),
+    ].fold(0, (a, b) => a + b);
+
+    final offDrive = BuiltInEffect(
+      type: TrackEffectType.drive,
+      slotId: 'd1',
+      enabled: false,
+    );
+    final lowDrive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+    for (final (what, effects, said, act) in [
+      (
+        'adding an effect',
+        chain,
+        'No processing left to add this',
+        (WidgetTester tester, VoidCallback fill) async {
+          tester
+              .element(find.byType(TracksView))
+              .read<StageEditCubit>()
+              .startAdding();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tap(find.byKey(const Key('fx_add_singles')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          // The sheet weighed it when it opened; the room went after that.
+          fill();
+          await tester.tap(
+            find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+          );
+        },
+      ),
+      (
+        'switching an effect on',
+        [offDrive],
+        'No processing left to turn this on',
+        (WidgetTester tester, VoidCallback fill) async {
+          fill();
+          Actions.invoke(
+            FocusManager.instance.primaryFocus!.context!,
+            const StageEncoderPressIntent(),
+          );
+        },
+      ),
+      (
+        'switching a rack on',
+        [
+          for (final fx in chain.take(2).cast<BuiltInEffect>())
+            fx.copyWith(rack: rack.copyWith(bypassed: true)),
+        ],
+        'No processing left to turn this on',
+        (WidgetTester tester, VoidCallback fill) async {
+          await openRackMenu(tester);
+          fill();
+          await tester.tap(find.byKey(const Key('fx_rack_option_on')));
+        },
+      ),
+      (
+        'turning a setting up',
+        [
+          lowDrive.copyWith(params: [for (final _ in lowDrive.params) 0]),
+        ],
+        'No processing left for this setting',
+        (WidgetTester tester, VoidCallback fill) {
+          fill();
+          return doubleTap(tester, 0);
+        },
+      ),
+    ]) {
+      testWidgets('$what with no room says so', (tester) async {
+        final edits = await openOn(tester, rig(effects: effects));
+        when(
+          () => repository.fxGrowthNs(
+            any(),
+            chainSwitches: any(named: 'chainSwitches'),
+          ),
+        ).thenAnswer(
+          (call) => cost(
+            call.positionalArguments.first as Map<FxAddress, List<TrackEffect>>,
+          ),
+        );
+        await act(tester, () {
+          when(() => repository.fxRoomNs).thenReturn(0);
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(said), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
+
+    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(),
+        destination: const FxDestination.allTracks(),
+      );
+      expect(find.text('All tracks'), findsWidgets);
+      expect(find.text('Effects on all eight together'), findsOneWidget);
+      expect(find.text('Effects on'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
 
     testWidgets("a rack's menu switches it, and names its rows "
         '(FxRackOptions)', (tester) async {
@@ -3318,7 +3416,40 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
+
+      // The tempo panel opened from elsewhere replaces the backing's.
+      StageTempoPanelHost.show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_backing_panel'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
     });
+
+    for (final (name, open, panel, from) in [
+      ('tempo', openTempoPanel, 'stage_tempo_panel', InteractionMode.record),
+      (
+        'backing',
+        openBackingPanel,
+        'stage_backing_panel',
+        InteractionMode.mute,
+      ),
+    ]) {
+      testWidgets('opening the $name panel from Speed goes back to '
+          '${from.name}, for the band it hangs from (SEG-58)', (tester) async {
+        control
+          ..setMode(from)
+          ..setMode(InteractionMode.speed);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        expect(key('stage_top_bar'), findsNothing);
+        unawaited(open());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(control.state.mode, from);
+        expect(key(panel), findsOneWidget);
+      });
+    }
 
     testWidgets('a second tap on the tempo closes it, with its motion, and '
         'it opens and closes again after (SEG-232)', (tester) async {
@@ -3614,6 +3745,34 @@ void main() {
     verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     verifyNever(() => bloc.add(const LooperMuteToggled(1)));
     expect(control.state.cursor, 1); // the digit still selects
+  });
+
+  testWidgets('a number key on a chain held off for room is refused with '
+      'why', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    control.setMode(InteractionMode.fx);
+    seed(
+      LooperState(
+        tracks: const [Track(), Track(channel: 1)],
+        fxHeld: {address},
+      ),
+    );
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(said.titles, contains('No processing left to turn this on'));
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
+    verifyNever(
+      () => repository.setTrackChainEnabled(channel: 1, enabled: false),
+    );
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('a number key runs its track switch binding in FX mode, bank '
@@ -4377,7 +4536,7 @@ void main() {
 
     expect(find.text('GUITAR'), findsOneWidget);
     expect(find.text('TRACK 1'), findsNothing);
-    expect(await settings.loadTrackName(0), 'GUITAR');
+    expect(await settings.loadTrackNames(), {0: 'GUITAR'});
   });
 
   group('mute-mode visuals', () {

@@ -157,7 +157,7 @@ class _LibraryViewState extends State<LibraryView> {
       id: id,
       name: name ?? id,
       recordings: session.audioToRepair,
-      liveSettings: context.read<SessionSettingsCoordinator>().current,
+      liveSettings: context.read<SessionSettingsCoordinator>().forConversion,
     );
     if (toOpen == null) return;
     final copy = toOpen.id == id ? null : toOpen;
@@ -221,15 +221,27 @@ class _LibraryViewState extends State<LibraryView> {
               current.status == SessionStatus.success,
           listener: _reselect,
         ),
-        // Pen 34's questions: a backup already on the drive, an
-        // interruption, no drive.
+        // A backup's questions: which drive; and pen 34's: a backup already
+        // on the drive, an interruption, no drive.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>
               previous.backup != current.backup &&
-              (current.backup is LibraryBackupConflict ||
+              (current.backup is LibraryBackupChoosingDrive ||
+                  current.backup is LibraryBackupConflict ||
                   current.backup is LibraryBackupInterrupted),
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),
+        ),
+        // New files go to the drive: why it did not eject before is old.
+        BlocListener<LibraryCubit, LibraryState>(
+          listenWhen: (previous, current) =>
+              previous.backup is! LibraryBackupRunning &&
+              current.backup is LibraryBackupRunning,
+          listener: (context, state) {
+            if (state.backup case LibraryBackupRunning(:final generation)) {
+              context.read<StorageCubit>().forgetEjectFailure(generation);
+            }
+          },
         ),
         // A restore added a session: the catalog shows it.
         BlocListener<LibraryCubit, LibraryState>(
