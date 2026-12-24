@@ -762,6 +762,8 @@ void main() {
   for (final (name, follow) in const [
     ('locked', TempoFollowState.noGrid),
     ('retimes', TempoFollowState.retimes),
+    // Loops from before any tempo was set (SEG-278).
+    ('first', TempoFollowState.free),
   ]) {
     for (final locale in const [Locale('en'), Locale('es')]) {
       final suffix = locale.languageCode == 'en' ? '' : '_es';

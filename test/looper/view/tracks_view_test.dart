@@ -50,6 +50,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
@@ -2888,6 +2889,7 @@ void main() {
           'stage_tempo_tap',
           'stage_tempo_half',
           'stage_tempo_double',
+          'stage_tempo_clear',
         ]) {
           expect(button(tester, control).onTap, isNull);
         }
@@ -2909,26 +2911,30 @@ void main() {
       });
     }
 
-    testWidgets('loops recorded with no tempo take a typed or tapped first '
-        'tempo, not a step', (tester) async {
-      seed(
-        const LooperState(
-          tempoFollow: TempoFollowState.noGrid,
-          tracks: [Track(state: TrackState.playing, lengthFrames: 100)],
-        ),
-      );
-      await pump(tester);
-      await open(tester);
+    for (final (name, transport, up, down) in [
+      ('no tempo yet', const TransportState(), 121.0, 120.0),
+      ('a tempo nothing used', manual, 85.0, 84.0),
+    ]) {
+      testWidgets('over loops recorded with no tempo, with $name, minus, plus '
+          'and Tap tempo work', (tester) async {
+        seed(
+          LooperState(
+            transport: transport,
+            tracks: const [Track(state: TrackState.playing, lengthFrames: 100)],
+          ),
+        );
+        await pump(tester);
+        await open(tester);
 
-      expect(button(tester, 'stage_tempo_tap').onTap, isNotNull);
-      for (final step in ['stage_tempo_minus', 'stage_tempo_plus']) {
-        expect(button(tester, step).onTap, isNull);
-        await tester.tap(key(step), warnIfMissed: false);
-      }
-      verifyNever(() => tempo.setTempo(any()));
-      await tester.tap(key('stage_tempo_tap'));
-      verify(() => tempo.tapTempo()).called(1);
-    });
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(up)).called(1);
+        await tester.tap(key('stage_tempo_minus'));
+        verify(() => tempo.setTempo(down)).called(1);
+        await tester.tap(key('stage_tempo_tap'));
+        verify(() => tempo.tapTempo()).called(1);
+        expect(find.text('Locked: the loops have no bar grid.'), findsNothing);
+      });
+    }
 
     testWidgets('a tempo a MIDI clock sets is locked, also before the clock '
         'arrives', (tester) async {
@@ -6379,6 +6385,32 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('^Unmute ')), findsOneWidget);
       await tester.tap(find.byKey(const Key('tracks_mute_0')));
       verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
+    });
+
+    testWidgets('a track that plays in reverse wears REV, and its tile says '
+        'so (SEG-143)', (tester) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              reversed: true,
+            ),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.text('REV'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_column_0')),
+          matching: find.byType(ReverseMark),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('Reverse')), findsOneWidget);
     });
 
     testWidgets('a Song names the pedal action on a column that is not '

@@ -845,16 +845,6 @@
         }
     },
     "storageUnknown": "Esta versión no puede leer el disco de la consola.",
-    "storageDeleteCapturesTitle": "Borrar capturas antiguas",
-    "storageDeleteCapturesConfirmBody": "Se borran permanentemente todas las capturas de más de {days} días. Las sesiones y tomas no se tocan.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Borrarlas",
     "aboutNameRow": "Nombre",
     "aboutRenameTitle": "Renombrar consola",
     "aboutSerialRow": "Número de serie",
@@ -908,6 +898,8 @@
     "powerSaveFailedTitle": "Segno sigue encendido",
     "powerSaveFailedBody": "No se pudo guardar la sesión, así que no se apagó nada.",
     "powerSaveFailedNote": "Tus loops siguen acá.",
+    "powerRestartFailedBody": "Segno no se pudo reiniciar.",
+    "powerShutDownFailedBody": "Segno no se pudo apagar.",
     "powerStayOn": "Seguir encendido",
     "powerSafeToSwitchOff": "Ya podés apagar",
     "powerRestarting": "Reiniciando",
@@ -930,7 +922,7 @@
     "libraryNewLoopStartWith": "Empezar con",
     "libraryNewLoopEmptyTracks": "Pistas vacías",
     "libraryNewLoopEdsSetup": "Ed’s setup",
-    "libraryNewLoopEdsSummary": "Las pistas 1 a 4 pasan a ser Guitar, Boom, RC20 y Vox, cada una con un sonido de Ed’s Rack.",
+    "libraryNewLoopEdsSummary": "Las pistas 1 a 4 pasan a ser Guitar, Boom, RC20 y Vox. RC20 va sin efectos; las demás, con Ed’s Rack.",
     "libraryNewLoopEdsLoading": "Cargando los sonidos de Ed’s Rack.",
     "libraryNewLoopEdsMissing": "No se pudieron leer los sonidos de Ed’s Rack, así que Ed’s setup no puede empezar.",
     "libraryNewLoopEdsOverBudget": "Ed’s setup superaría el presupuesto de efectos. Quita algunos efectos primero, o empieza sin ellos.",
@@ -985,6 +977,7 @@
     "stageBarsUnit": "{count, plural, =1{compás} other{compases}}",
     "stageLayersUnit": "{count, plural, =1{capa} other{capas}}",
     "stageNoBars": "—",
+    "stageReverseMarker": "REV",
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Efectos de pista activos",
     "a11yStageFxBypassed": "Efectos de pista en bypass",
@@ -2573,10 +2566,9 @@
     "setupStorageNoDriveBody": "Conecta una para copiar sesiones, tomas y sonidos.",
     "setupStorageSaveTo": "Las grabaciones de actuación se guardan en",
     "setupStorageFreeUp": "Liberar espacio",
-    "setupStorageCaptures": "Las capturas son exportaciones y stems. Ocupan {size} en total.",
-    "setupStorageCapturesPlain": "Las capturas son exportaciones y stems.",
-    "setupStorageDeleteCaptures": "Borrar capturas de más de {days} días",
-    "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
+    "setupStorageCaptures": "Las capturas son grabaciones de actuación y pistas de acompañamiento. Ocupan {size} en total.",
+    "setupStorageCapturesPlain": "Las capturas son grabaciones de actuación y pistas de acompañamiento.",
+    "setupStorageSessionsSub": "Abre la Biblioteca para borrar grabaciones o sesiones",
     "setupStorageDriveSpace": "{free} libres de {total}",
     "networkConnectedAt": "Conectado. Dirección {address}",
     "networkConnectedNoInternetAt": "Conectado. Sin internet. Dirección {address}",
