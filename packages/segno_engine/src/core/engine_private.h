@@ -4695,14 +4695,19 @@ static inline int le_track_timed(le_track* t) {
 /* Whether what is recorded holds the tempo (D6, SEG-278): some track has
  * content, and there is a beat grid, or a tempo that a recorded take or pass
  * used, or that a capture or an armed Record is about to. Loops recorded
- * before any tempo was set hold nothing. The callback's le_tempo_locked adds
- * the count-in; control reads it for the snapshot and for Clear tempo. */
+ * before any tempo was set hold nothing, nor does a take that waits for the
+ * external clock (#1228 Part 5): that clock sets the tempo until the take
+ * begins. The callback's le_tempo_locked adds the count-in; control reads it
+ * for the snapshot and for Clear tempo. */
 static inline int le_tempo_held(le_engine* e) {
   const int tempo = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
   int content = 0, used = load_i32(&e->a_loop_beats) > 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
-    if (tempo && load_i32(&t->a_pending)) used = 1;
+    if (tempo && load_i32(&t->a_pending) &&
+        load_i32(&t->a_pending_trigger) != LE_ARM_CLOCK) {
+      used = 1;
+    }
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_EMPTY) continue;
     content = 1;
