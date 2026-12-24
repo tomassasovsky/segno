@@ -307,6 +307,7 @@ void main() {
     when(() => looper.sessionTransport).thenReturn(const TransportState());
     when(() => looper.lengthSettingsSettled).thenReturn(true);
     when(() => looper.mixSettingsSettled).thenReturn(true);
+    when(looper.settleBounce).thenAnswer((_) async {});
     when(() => looper.mixRecoveryRequired).thenReturn(false);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
