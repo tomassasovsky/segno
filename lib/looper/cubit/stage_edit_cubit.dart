@@ -1,5 +1,6 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart' show FxAddress;
 import 'package:segno/looper/model/fx_destination.dart';
 
 /// The edit panel's tabs (SEG-240): a chain's
@@ -37,6 +38,11 @@ final class StageEditState extends Equatable {
 
   /// Whether the panel is open.
   bool get open => destination != null;
+
+  /// Whether the panel is open on the effects of the chain at [address], with
+  /// nothing over them.
+  bool showsEffects(FxAddress address) =>
+      tab == StageEditTab.effects && !adding && destination?.address == address;
 
   @override
   List<Object?> get props => [destination, tab, adding, rack];

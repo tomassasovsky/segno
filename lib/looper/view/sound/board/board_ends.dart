@@ -38,6 +38,7 @@ class BoardSource extends StatelessWidget {
     required this.label,
     required this.top,
     this.small = false,
+    this.note,
     this.onTap,
     super.key,
   });
@@ -53,6 +54,9 @@ class BoardSource extends StatelessWidget {
 
   /// Whether it is one of two.
   final bool small;
+
+  /// Smaller words under its name, or null.
+  final String? note;
 
   /// Opens what can be chosen about it, or null.
   final VoidCallback? onTap;
@@ -134,6 +138,21 @@ class BoardSource extends StatelessWidget {
               ),
             ),
           ),
+          if (note case final note?)
+            SizedBox(
+              width: 230,
+              child: AppText(
+                note,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.soundBoardPalette.muted,
+                  fontSize: 24,
+                  height: 1.15,
+                ),
+              ),
+            ),
         ],
       ),
     );

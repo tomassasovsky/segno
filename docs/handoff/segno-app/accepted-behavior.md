@@ -337,6 +337,11 @@ Sources:
    bank position; after it fires, release remains attached to that completed
    gesture. Resolve fixed targets by identity, never visible slot/name. Cancel
    pending gestures on invalidating navigation, disconnect or configuration.
+   Hold time in Setup › Pedals sets how long a hold takes on every pedal:
+   0.5 s, 0.8 s (the default) or 1.2 s, applied by the page's Save. The fill
+   on the screens and the pedal lights takes the same time, and Clear track's
+   hold keeps its short pause on top. A stored time that is not one of the
+   three loads as the nearest (SEG-173).
 4. LEDs represent function state: a toggle stays lit until toggled again. Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from

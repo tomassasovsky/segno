@@ -32,6 +32,42 @@ void main() {
     expect(find.byKey(const Key('notice_sentence_title')), findsOneWidget);
   });
 
+  for (final (width, wraps, said) in [
+    (600.0, false, 'RC-20 Acoustic guitar is off'),
+    (300.0, false, 'RC-20 is off'),
+    // Shorter on one line, before two.
+    (300.0, true, 'RC-20 is off'),
+    // Neither fits: the title stays alone.
+    (200.0, false, null),
+  ]) {
+    testWidgets('at ${width.toInt()} px${wraps ? ' over two lines' : ''} it '
+        'says ${said ?? 'no body'}', (tester) async {
+      await tester.pumpApp(
+        Center(
+          child: SizedBox(
+            width: width,
+            child: NoticeSentence(
+              title: 'Effects',
+              titleStyle: const TextStyle(fontSize: 12),
+              body: 'RC-20 Acoustic guitar is off',
+              shortBody: 'RC-20 is off',
+              bodyStyle: const TextStyle(fontSize: 12),
+              wraps: wraps,
+              maxLines: wraps ? 2 : null,
+            ),
+          ),
+        ),
+      );
+      final words = tester
+          .widgetList<RichText>(find.byType(RichText))
+          .map((text) => text.text.toPlainText())
+          .join(' ');
+      for (final body in ['RC-20 Acoustic guitar is off', 'RC-20 is off']) {
+        expect(words.contains(body), body == said, reason: words);
+      }
+    });
+  }
+
   testWidgets('a short track name is drawn whole', (tester) async {
     await pump(tester, source: 'VOX');
     expect(tester.takeException(), isNull);
