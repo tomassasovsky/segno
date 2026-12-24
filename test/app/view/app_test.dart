@@ -2061,6 +2061,70 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('a damaged signal is said once, on the outputs by their own '
+        'names (SEG-73)', (tester) async {
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      void counts(int first, int second) =>
+          engine.nextSnapshot = engine.nextSnapshot.copyWith(
+            outputChannels: 4,
+            outputBusCount: 2,
+            isRunning: true,
+            devicePresent: true,
+            outputFaultCounts: [first, second],
+          );
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      counts(0, 0);
+      await pumpApp(tester, NoopMainScreenLink());
+      ticks.add(null);
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
+      await tester.pumpAndSettle();
+      expect(context.read<OutputsCubit>().state.names[1], 'Phones');
+      // The Power screen holds it, and it is said when that goes.
+      noticesOf(tester).setHeld(held: true);
+      for (var i = 1; i <= 3; i++) {
+        counts(i, i);
+        ticks.add(null);
+        await tester.pump();
+      }
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      noticesOf(tester).setHeld(held: false);
+      await tester.pump();
+      expect(saidTitles.where((title) => title.startsWith('Damaged')), [
+        'Damaged signal on Outputs 1–2 and Phones',
+      ]);
+      // A name that loads late corrects the warning that is up.
+      unawaited(context.read<OutputsCubit>().rename(0, 'Main'));
+      await tester.pump();
+      expect(noticeTitles(tester), ['Damaged signal on Main and Phones']);
+      // The same device in a new engine lifetime: it is not said again.
+      final said = saidTitles.length;
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      ticks.add(null);
+      await tester.pump();
+      counts(4, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles, hasLength(said));
+      // Another device takes the warning down and ends the run, so its own
+      // first fault is said.
+      engine.runningDeviceName = 'Other Device';
+      ticks.add(null);
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      counts(5, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles.last, 'Damaged signal on Outputs 1–2');
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
     testWidgets('an Undo or Redo of a length edit that did nothing says so, '
         'in any mode (#1168)', (tester) async {
       final ticks = StreamController<void>.broadcast(sync: true);

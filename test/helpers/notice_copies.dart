@@ -385,4 +385,9 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.recordRefusedTitle,
     body: (l) => l.recordRefusedBody,
   ),
+  _copy(
+    'damaged signal on two outputs',
+    (l) => l.outputFaultTitle(l.outputTwoPairsLabel(1, 2, 3, 4)),
+    action: (l) => l.stageMenuSound,
+  ),
 ];
