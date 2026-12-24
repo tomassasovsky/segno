@@ -474,12 +474,16 @@ static void test_take_extra_heard_image(void) {
 }
 
 /* The device goes while the overdub is being laid down, and while a dub goes
- * on from it: the overdub stays, the unfinished dub does not. */
+ * on from it: the overdub stays, faded out where the unfinished dub, which
+ * does not, went on from it. */
 static void test_take_extra_reopen(void) {
   printf("test_take_extra_reopen\n");
+  const int force = le_test_heard_force;
   for (int dub = 0; dub < 2; ++dub) {
     const tx_take c = {100000, 500000, 0, 0, 150000, 0, dub};
+    le_test_heard_force = 1;
     le_engine* e = tx_record(&c);
+    le_test_heard_force = force;
     CHECK(le_engine_record(e, 1) == LE_OK);
     int64_t at = c.played;
     if (dub) {
@@ -496,7 +500,11 @@ static void test_take_extra_reopen(void) {
     CHECK(tx_track(e).state == LE_TRACK_STOPPED);
     CHECK(tx_track(e).undo_depth == 1);
     CHECK(tx_wrong(e, &c, 100000, 0, 0, 0) == 0);
-    CHECK(tx_wrong(e, &c, 100000, 1, 1, !dub) == 0);
+    CHECK(tx_wrong(e, &c, 100000, 1, 1, 1) == 0);
+    CHECK(le_heard_has(e, 1, 0, load_i32(&e->tracks[1].lanes[0].a_live)));
+    g_heard_check_failed = 0;
+    for (int k = 0; k < 16; ++k) heard_lockstep_check(e);
+    CHECK(!g_heard_check_failed);
     le_engine_destroy(e);
   }
 }

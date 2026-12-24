@@ -3325,18 +3325,50 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
   }
 }
 
+#ifndef LE_MIX_HEARD_TU
+/* Fades out the end of what the fold laid over [t]'s take, for a dub that no
+ * longer goes on from it: live over the take alone, which the shadow holds. */
+static void le_fold_fade_end(le_engine* e, le_track* t) {
+  const le_fold* f = &t->fold;
+  const int32_t ch = (int32_t)(t - e->tracks);
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane* ln = &t->lanes[l];
+    float* live[3] = {ln->pool[f->slot], NULL, NULL};
+    float* take[3] = {ln->pool[t->dub_slot], NULL, NULL};
+    if (live[0] == NULL || take[0] == NULL ||
+        ln->pool_cap[f->slot] < f->len || ln->pool_cap[t->dub_slot] < f->len) {
+      continue;
+    }
+    if (!le_heard_planes(e, ch, l, f->slot, &live[1], &live[2]) ||
+        !le_heard_planes(e, ch, l, t->dub_slot, &take[1], &take[2])) {
+      live[1] = NULL;
+    }
+    for (int32_t i = 0; i < f->fade; ++i) {
+      const int32_t q =
+          (int32_t)(((int64_t)f->src0 + f->extra - 1 - i + f->len) % f->len);
+      const float w = (float)i / (float)f->fade;
+      for (int p = 0; p < (live[1] != NULL ? 3 : 1); ++p) {
+        live[p][q] = take[p][q] + (live[p][q] - take[p][q]) * w;
+      }
+    }
+  }
+}
+
 /* A session whose first pass the fold began (SEG-276), at a reopen: the fold
  * runs to its end, the dub that went on from it is a partial pass and goes, and
  * what was played past the take's length stays, its layer complete for
  * le_engine_reopen_file_retired to file. */
-#ifndef LE_MIX_HEARD_TU
 void le_engine_reopen_fold(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
   if (t->dub_fold <= 0 || t->dub_slot < 0) return;
   le_fold_step(e, t, INT32_MAX);
   if (t->dub_fold <= 0) return; /* the take went under it */
-  if (t->dub_count > t->dub_fold && t->dub_count < t->dub_len) {
-    le_dub_revert(e, t, t->dub_count - t->dub_fold);
+  if (t->fold.on && t->dub_count < t->dub_len) {
+    if (t->dub_count > t->dub_fold) {
+      le_dub_revert(e, t, t->dub_count - t->dub_fold);
+    }
+    le_fold_fade_end(e, t);
     le_audio_rev_bump(t);
   }
   t->dub_count = t->dub_len;
