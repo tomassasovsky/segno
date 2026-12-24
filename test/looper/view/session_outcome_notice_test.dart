@@ -172,14 +172,19 @@ void main() {
       testWidgets('$name says its own outcome, then names both sessions', (
         tester,
       ) async {
+        final looper = _Looper();
+        when(() => looper.holdsBounce).thenReturn(false);
         final notices = NoticesCubit();
         addTearDown(notices.close);
         await tester.pumpApp(
-          Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showSessionOutcome(context, state),
-                child: const Text('show'),
+          RepositoryProvider<LooperRepository>.value(
+            value: looper,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSessionOutcome(context, state),
+                  child: const Text('show'),
+                ),
               ),
             ),
           ),
