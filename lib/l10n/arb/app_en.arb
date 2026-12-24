@@ -13,6 +13,19 @@
         }
     },
     "updateBannerUpdateAction": "Update…",
+    "updateReadyTitle": "Segno {version} is ready to install",
+    "@updateReadyTitle": {
+        "description": "The message when a downloaded update waits for Install and restart and Updates is not open.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "updateReadyOpen": "Open Updates",
+    "@updateReadyOpen": {
+        "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -6004,7 +6017,7 @@
     },
     "updatesPanelDownloading": "Downloading",
     "@updatesPanelDownloading": {
-        "description": "Updates page status panel title while the update downloads and installs."
+        "description": "Updates page status panel title while the update downloads."
     },
     "updatesPanelReady": "Ready to install",
     "@updatesPanelReady": {
@@ -6014,9 +6027,13 @@
     "@updatesPanelPaused": {
         "description": "Updates page status panel title when an install was cut off."
     },
-    "updatesPanelInstalling": "Installing",
-    "@updatesPanelInstalling": {
-        "description": "Updates page status panel title while the system installer is still writing an update that was started before the app last restarted."
+    "updatesPanelPreparing": "Preparing the update",
+    "@updatesPanelPreparing": {
+        "description": "Updates page status panel title once the download is done and the update is written to the console, also when it was started before the app last restarted."
+    },
+    "updatesPagePreparing": "This part cannot be cancelled. Keep the console switched on.",
+    "@updatesPagePreparing": {
+        "description": "Updates page status sentence while the downloaded update is written to the console."
     },
     "updatesPageRaucInstalling": "The update is still installing and cannot be stopped. Restart and Shut down wait until it finishes.",
     "@updatesPageRaucInstalling": {
