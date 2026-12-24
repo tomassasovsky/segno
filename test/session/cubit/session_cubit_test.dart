@@ -1281,6 +1281,20 @@ void main() {
       ).called(1),
     );
 
+    test('the state names the automatic name over its catalog', () {
+      expect(const SessionState().nextAutomaticName, 'New session 1');
+      expect(
+        const SessionState(
+          sessions: [
+            SessionSummary(id: 'a', name: 'New session 1'),
+            SessionSummary(id: 'b', name: 'new session 2'),
+            SessionSummary(id: 'c', name: 'friday-set'),
+          ],
+        ).nextAutomaticName,
+        'New session 3',
+      );
+    });
+
     blocTest<SessionCubit, SessionState>(
       'save with no open session saves under the next automatic name and '
       'makes it current (D4)',
