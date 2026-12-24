@@ -193,7 +193,7 @@ class PowerDialog extends StatelessWidget {
                     ? SystemButton(
                         key: const Key('power_discard'),
                         label: l10n.powerShutDownWithoutSaving,
-                        warning: true,
+                        quiet: true,
                         onPressed: cubit.askToDiscard,
                       )
                     : null,
@@ -256,7 +256,8 @@ class _RebuildOnState extends State<_RebuildOn> {
 }
 
 /// The power ring and the line under it; the session's name, where
-/// [line] has [_nameMark], in bold ink.
+/// [line] has [_nameMark], in bold ink. With Shut down without saving on the
+/// panel, the ring gives its room to space around the line.
 class _PowerOptionsBody extends StatelessWidget {
   /// The body for [reading]. An unnamed session with nothing in it is not
   /// saved, so the save promise would be untrue.
@@ -267,11 +268,13 @@ class _PowerOptionsBody extends StatelessWidget {
           : reading.sessionHasContent
           ? l10n.powerOptionsBodyUnnamed(_nameMark)
           : l10n.powerOptionsBodyEmpty,
-      note = stagedUpdate == null ? null : l10n.powerStagedUpdate(stagedUpdate);
+      note = stagedUpdate == null ? null : l10n.powerStagedUpdate(stagedUpdate),
+      ring = !reading.unsaved;
 
   final String line;
   final String session;
   final String? note;
+  final bool ring;
 
   @override
   Widget build(BuildContext context) {
@@ -280,21 +283,24 @@ class _PowerOptionsBody extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 132,
-          height: 132,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: context.systemPalette.line, width: 3),
+        if (ring) ...[
+          Container(
+            width: 132,
+            height: 132,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: context.systemPalette.line, width: 3),
+            ),
+            child: SystemGlyphIcon(
+              SystemGlyph.power,
+              size: 64,
+              color: context.stagePalette.ink,
+            ),
           ),
-          child: SystemGlyphIcon(
-            SystemGlyph.power,
-            size: 64,
-            color: context.stagePalette.ink,
-          ),
-        ),
-        const SizedBox(height: 36),
+          const SizedBox(height: 36),
+        ] else
+          const SizedBox(height: 20),
         AppText.rich(
           key: const Key('power_line'),
           TextSpan(
@@ -324,6 +330,7 @@ class _PowerOptionsBody extends StatelessWidget {
             style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
           ),
         ],
+        if (!ring) const SizedBox(height: 32),
       ],
     );
   }
@@ -407,8 +414,7 @@ class _ConfirmDiscardSheet extends StatelessWidget {
             maintainAnimation: true,
             maintainState: true,
             child: Padding(
-              // The button's row and the gap over it.
-              padding: const EdgeInsets.only(bottom: 14 + 64),
+              padding: const EdgeInsets.only(bottom: SystemSheet.footHeight),
               child: options,
             ),
           ),
