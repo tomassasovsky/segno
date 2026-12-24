@@ -56,6 +56,8 @@ class LooperState extends Equatable {
     this.undoableClear = UndoableClear.none,
     this.undoableClearTracks = const {},
     this.redoableClearAll = const {},
+    this.undoableBounceTracks = const {},
+    this.redoableBounceTracks = const {},
     this.editedSinceClear = const {},
     this.missingInputs = const [],
     this.missingOutputs = const [],
@@ -185,6 +187,13 @@ class LooperState extends Equatable {
   /// clears them all again; empty otherwise.
   final Set<int> redoableClearAll;
 
+  /// The tracks whose next Undo step is a Bounce that cleared its sources:
+  /// the Undo changes the destination and every source.
+  final Set<int> undoableBounceTracks;
+
+  /// As [undoableBounceTracks], for the next Redo step.
+  final Set<int> redoableBounceTracks;
+
   /// Whether the last undoable clear is a Clear all, which the cleared
   /// notice offers to undo.
   bool get clearAllUndoable => undoableClear == UndoableClear.all;
@@ -215,10 +224,19 @@ class LooperState extends Equatable {
   }
 
   /// Whether an Undo on [channel] changes that track alone: not when it
-  /// restores a Clear all, or another track's clear ([undoRestoresClear]).
-  bool undoIsTrackOnly(int channel) => undoableClearTracks.contains(channel)
-      ? undoableClearTracks.length == 1
-      : !undoRestoresClear(channel);
+  /// restores a Clear all, or another track's clear ([undoRestoresClear]),
+  /// or takes back a Bounce with its sources ([undoableBounceTracks]).
+  bool undoIsTrackOnly(int channel) =>
+      !undoableBounceTracks.contains(channel) &&
+      (undoableClearTracks.contains(channel)
+          ? undoableClearTracks.length == 1
+          : !undoRestoresClear(channel));
+
+  /// Whether a Redo on [channel] changes that track alone: not when it
+  /// repeats a Clear all or a Bounce that cleared its sources.
+  bool redoIsTrackOnly(int channel) =>
+      !redoableClearAll.contains(channel) &&
+      !redoableBounceTracks.contains(channel);
 
   /// Whether an Undo on [channel] does anything: its own history
   /// ([Track.canUndo]) or the last undoable clear ([undoRestoresClear]).
@@ -376,6 +394,8 @@ class LooperState extends Equatable {
     undoableClear,
     undoableClearTracks,
     redoableClearAll,
+    undoableBounceTracks,
+    redoableBounceTracks,
     editedSinceClear,
     missingInputs,
     missingOutputs,

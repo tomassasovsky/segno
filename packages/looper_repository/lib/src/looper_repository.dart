@@ -666,6 +666,8 @@ class LooperRepository {
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _outputFaults = StreamController<List<int>>.broadcast();
+  final _outputFaultCounts = <int, int>{};
   final _takeSnaps = StreamController<int>.broadcast();
   final _takeSnapCounts = <int, int>{};
 
@@ -1223,6 +1225,9 @@ class LooperRepository {
     _mixGeneration++;
     if (_pendingImages.isNotEmpty) _snapshotAndSettleImages();
     _pendingImages.clear();
+    // The next read is a new baseline: a fault met before the reopen is not
+    // the new device's.
+    _outputFaultCounts.clear();
     // A refused Record press belongs to the lifetime that refused it: never
     // start a take on a restarted engine or a loaded session for it.
     _recordRetry = null;
@@ -1506,6 +1511,19 @@ class LooperRepository {
     }
   }
 
+  /// Reports the outputs whose engine count of damaged signals rose since the
+  /// last snapshot, together (SEG-73). The first read of an engine lifetime is
+  /// the baseline, and a lower count only resets it.
+  void _noticeOutputFaults(EngineSnapshot snapshot) {
+    final risen = <int>[];
+    for (final (bus, count) in snapshot.outputFaultCounts.indexed) {
+      final seen = _outputFaultCounts[bus];
+      _outputFaultCounts[bus] = count;
+      if (seen != null && count > seen) risen.add(bus);
+    }
+    if (risen.isNotEmpty && !_outputFaults.isClosed) _outputFaults.add(risen);
+  }
+
   /// Reports each track whose engine count of free first takes that closed
   /// on their own beat rose since the last snapshot (SEG-226). The first
   /// read is the baseline, and a lower count (a new engine) only resets it.
@@ -1530,6 +1548,7 @@ class LooperRepository {
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
     _noticeTakeSnaps(snapshot);
+    _noticeOutputFaults(snapshot);
     final heardBefore = _laneHeard;
     _laneHeard = _heardLanesOf(snapshot);
     // A take that came back with its image (an Undo of a Clear, a recall)
@@ -2971,6 +2990,8 @@ class LooperRepository {
         )
         ? _clearRedoGroup
         : const {},
+    undoableBounceTracks: _groupedBounceTracks(s, redo: false),
+    redoableBounceTracks: _groupedBounceTracks(s, redo: true),
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -5334,6 +5355,15 @@ class LooperRepository {
       ),
     );
   }
+
+  /// The tracks whose next Undo step, or Redo step with [redo], is a Bounce
+  /// that cleared its sources.
+  Set<int> _groupedBounceTracks(EngineSnapshot s, {required bool redo}) => {
+    for (var channel = 0; channel < s.tracks.length; channel++)
+      if (_engine.bounceGroup(channel: channel, redo: redo)
+          case BounceGroup(:final sources) when sources.isNotEmpty)
+        channel,
+  };
 
   /// The newest Bounce in place, for Undo, or with [redo] the one undone
   /// last; `null` when there is none. It is `ready` unless a newer edit on one
@@ -10852,6 +10882,11 @@ class LooperRepository {
   /// with it on Stop instead of ringing out.
   Stream<int> get fxTakePrinted => _fxTakePrinted.stream;
 
+  /// Outputs (their stereo pairs, from 0) that just met a damaged signal, a
+  /// NaN or an infinity the engine played as silence (SEG-73). A fault that
+  /// goes on reports again up to ten times a second.
+  Stream<List<int>> get outputFaults => _outputFaults.stream;
+
   /// Undo or Redo taps on a track's length edit that did nothing (the
   /// channel), from any surface (#1168), that their own result could not
   /// report: the callback refused a posted tap because the length no longer
@@ -11618,6 +11653,7 @@ class LooperRepository {
     await _speedRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _outputFaults.close();
     await _takeSnaps.close();
     await _mixSettingsFailures.close();
     await _mixChanges.close();

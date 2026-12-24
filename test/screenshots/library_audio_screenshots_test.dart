@@ -18,6 +18,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
@@ -212,6 +213,7 @@ void main() {
     bool empty = false,
     bool unreadable = false,
     double? rendering,
+    StorageCubit? storageCubit,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -336,6 +338,9 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
           ],
           child: const LibraryPage(),
         ),
@@ -431,6 +436,54 @@ void main() {
     await press(tester, 'library_copy_start');
     await select(tester, 'Ambient set, take 3');
   });
+
+  // Which drive (SEG-185): both in, the chosen one pulled, both pulled.
+  for (final (name, left, locale) in [
+    ('which_drive', 2, null),
+    ('which_drive_pulled', 1, null),
+    ('which_drive_none', 0, null),
+    ('es_which_drive', 2, const Locale('es')),
+  ]) {
+    shoot(name, (tester) async {
+      Directory('${temp.path}/usb2').createSync();
+      final other = FakeDrive(
+        '${temp.path}/usb2',
+        storageIo: FakeStorageIo(),
+        generation: 4,
+        label: 'STUDIO',
+      );
+      addTearDown(other.close);
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      const space = {
+        3: (totalBytes: 32000000000, freeBytes: 24200000000),
+        4: (totalBytes: 128000000000, freeBytes: 101500000000),
+      };
+      await pump(
+        tester,
+        locale: locale,
+        volumes: FakeDrives([drive, other]),
+        storageCubit: mockStorageCubit(
+          state: StorageState(
+            volumes: [drive.volume, other.volume],
+            volumeSpace: space,
+          ),
+          states: states.stream,
+        ),
+      );
+      await copyTake(tester);
+      states.add(
+        StorageState(
+          volumes: [
+            other.volume,
+            drive.volume,
+          ].reversed.skip(2 - left).toList(),
+          volumeSpace: space,
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
+  }
 
   shoot('load_failed', (tester) => pump(tester, unreadable: true));
 

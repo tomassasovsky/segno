@@ -41,15 +41,15 @@ String controlActionLabel(
 };
 
 /// The selected track as Custom's pedals name it: its channel, and whether
-/// an Undo or a Redo there changes that track alone. After a Clear all they
-/// change every track, so they name none.
+/// an Undo or a Redo there changes that track alone. After a Clear all, or a
+/// Bounce that cleared its sources, they change others, so they name none.
 typedef SelectedTrack = ({int channel, bool undoAlone, bool redoAlone});
 
 /// The track at [cursor] as Custom's pedals name it.
 SelectedTrack selectedTrackOf(LooperState looper, int cursor) => (
   channel: cursor,
   undoAlone: looper.undoIsTrackOnly(cursor),
-  redoAlone: !looper.redoableClearAll.contains(cursor),
+  redoAlone: looper.redoIsTrackOnly(cursor),
 );
 
 /// How a pedal in Custom mode names [action] when it acts on the [selected]
