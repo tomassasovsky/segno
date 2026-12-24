@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/notices/notices.dart';
@@ -23,8 +24,8 @@ import 'package:segno/update/cubit/update_cubit.dart';
 /// installed, so once it is ready the restart follows after [restartDelay],
 /// counted down on the page with a Cancel (SEG-271). Only a download that
 /// ends while this page is on show counts down, and only when the restart
-/// would interrupt and ask nothing: no loop playing, no take, and no unnamed
-/// session with something in it.
+/// would interrupt and ask nothing: no loop or backing playing, no take, and
+/// no unnamed session with something in it.
 ///
 /// **Failures are said, not hidden.** An install cut off by a crash or a
 /// power loss comes back as Update paused, and a staged build that did not
@@ -88,7 +89,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
     final rig = currentPowerSnapshot(context);
     return !rig.takeInFlight &&
         (rig.currentSessionName != null || !rig.sessionHasContent) &&
-        !context.read<LooperBloc>().state.isPlaying;
+        !context.read<LooperBloc>().state.isPlaying &&
+        !context.read<BackingCubit>().state.backing.player.playing;
   }
 
   void _startRestart() {

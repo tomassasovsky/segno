@@ -27,6 +27,8 @@ import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -68,6 +70,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
+
+class _MockBackingCubit extends MockCubit<BackingCubitState>
+    implements BackingCubit;
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -1357,6 +1362,12 @@ void main() {
         channel: 'experimental',
       ),
     );
+    final backing = _MockBackingCubit();
+    whenListen(
+      backing,
+      const Stream<BackingCubitState>.empty(),
+      initialState: const BackingCubitState(backing: BackingState()),
+    );
     final session = _MockSessionCubit();
     whenListen(
       session,
@@ -1375,6 +1386,7 @@ void main() {
         providers: [
           BlocProvider<SessionCubit>.value(value: session),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
+          BlocProvider<BackingCubit>.value(value: backing),
         ],
         child: const UpdatesSettingsPage(),
       ),

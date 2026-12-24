@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
@@ -30,6 +33,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
+
+class _MockBackingCubit extends MockCubit<BackingCubitState>
+    implements BackingCubit;
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -93,6 +99,7 @@ void main() {
     UpdateState state, {
     LooperState looperState = const LooperState(),
     String? sessionName = 'set',
+    BackingState backingState = const BackingState(),
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -101,6 +108,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     whenListen(update, states.stream, initialState: state);
     whenListen(looper, looperStates.stream, initialState: looperState);
+    final backing = _MockBackingCubit();
+    whenListen(
+      backing,
+      const Stream<BackingCubitState>.empty(),
+      initialState: BackingCubitState(backing: backingState),
+    );
     final recorder = _MockRecorder();
     whenListen(
       recorder,
@@ -121,6 +134,7 @@ void main() {
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
+          BlocProvider<BackingCubit>.value(value: backing),
         ],
         child: MaterialApp(
           theme: AppTheme.neon,
@@ -400,7 +414,10 @@ void main() {
       await tester.pumpAndSettle();
       verify(
         () => power.restart(
-          const PowerSnapshot(currentSessionName: 'set'),
+          const PowerSnapshot(
+            currentSessionName: 'set',
+            sessionHasContent: false,
+          ),
           save: any(named: 'save'),
         ),
       ).called(1);
@@ -479,7 +496,10 @@ void main() {
       await tester.pumpAndSettle();
       verify(
         () => power.restart(
-          const PowerSnapshot(currentSessionName: 'set'),
+          const PowerSnapshot(
+            currentSessionName: 'set',
+            sessionHasContent: false,
+          ),
           save: any(named: 'save'),
         ),
       ).called(1);
@@ -649,6 +669,19 @@ void main() {
       expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
     });
 
+    testWidgets('not while the backing plays', (tester) async {
+      await pump(
+        tester,
+        downloading,
+        backingState: const BackingState(
+          player: BackingPlayerState(transport: BackingTransport.playing),
+        ),
+      );
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
     testWidgets('and stops when a loop starts', (tester) async {
       await pump(tester, downloading);
       await finish(tester);
@@ -663,7 +696,14 @@ void main() {
 
     testWidgets('not over an unnamed session, which it would have to ask '
         'about', (tester) async {
-      await pump(tester, downloading, sessionName: null);
+      await pump(
+        tester,
+        downloading,
+        sessionName: null,
+        looperState: const LooperState(
+          tracks: [Track(state: TrackState.stopped, lengthFrames: 1)],
+        ),
+      );
       await finish(tester);
       expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
       expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
