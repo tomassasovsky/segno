@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
@@ -26,15 +25,12 @@ import 'package:storage_repository/storage_repository.dart';
 /// app started. The free figure is the capacity read's alone, so the page
 /// never shows two free figures from two reads.
 ///
-/// **Deleting captures asks first**, and the figures afterwards come from a
-/// re-read. A build that cannot read the disk says so instead of drawing
-/// zeroes as facts.
+/// Nothing on this page deletes audio: that is done in the Library, which it
+/// opens. A build that cannot read the disk says so instead of drawing zeroes
+/// as facts.
 class StorageSettingsPage extends StatefulWidget {
   /// Creates a [StorageSettingsPage].
   const new({super.key});
-
-  /// How old a capture has to be for Free up space to delete it.
-  static const int retentionDays = 30;
 
   @override
   State<StorageSettingsPage> createState() => _StorageSettingsPageState();
@@ -727,25 +723,17 @@ class _SaveTo extends StatelessWidget {
   }
 }
 
-/// Free up space: what captures take, the button that deletes the old ones,
-/// and the way to the Library for sessions.
+/// Free up space: what captures are and take, and the way to the Library,
+/// where sessions and recordings are deleted.
 class _FreeUpBlock extends StatelessWidget {
   const new();
 
-  Future<void> _deleteCaptures(BuildContext context) async {
-    final l10n = context.l10n;
-    final cubit = context.read<ConsoleFactsCubit>();
-    final confirmed = await showConfirmSheet(
-      context,
-      title: l10n.storageDeleteCapturesTitle,
-      body: l10n.storageDeleteCapturesConfirmBody(
-        StorageSettingsPage.retentionDays,
-      ),
-      confirmLabel: l10n.storageDeleteCapturesConfirm,
-      destructive: true,
-    );
-    if (!confirmed) return;
-    await cubit.deleteCapturesOlderThan(StorageSettingsPage.retentionDays);
+  /// Opens the Library, and reads the disk again after it: what was deleted
+  /// there changes the figures here.
+  Future<void> _openLibrary(BuildContext context) async {
+    final facts = context.read<ConsoleFactsCubit>();
+    await openLibrary();
+    if (!facts.isClosed) await facts.load();
   }
 
   @override
@@ -770,32 +758,12 @@ class _FreeUpBlock extends StatelessWidget {
           key: const Key('storage_captures_sentence'),
           style: _sentence(context),
         ),
-        Row(
-          children: [
-            SetupButton(
-              key: const Key('storage_delete_captures'),
-              label: l10n.setupStorageDeleteCaptures(
-                StorageSettingsPage.retentionDays,
-              ),
-              onTap: state.hasStorage && !state.busy
-                  ? () => unawaited(_deleteCaptures(context))
-                  : null,
-            ),
-          ],
-        ),
-        // A refused write says so beside its button, and the figures stay.
-        if (state.actionFailed)
-          Text(
-            l10n.storageActionFailed,
-            key: const Key('storage_action_failed'),
-            style: _warning(context),
-          ),
         SetupLinkRow(
           key: const Key('storage_open_library'),
           label: l10n.storageSessionsTitle,
           sub: l10n.setupStorageSessionsSub,
           last: true,
-          onTap: () => unawaited(openLibrary()),
+          onTap: () => unawaited(_openLibrary(context)),
         ),
       ],
     );

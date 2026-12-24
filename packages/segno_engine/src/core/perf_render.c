@@ -855,8 +855,10 @@ typedef struct le_pr_segment {
   int owns_src;
   /* A segment the callback switches to without a fade (#1400): a
    * finalize's take (RECORD_END) starts at full gain, and a Cut stops at
-   * once. Here, in owns_src's padding, so the per-track build
-   * (LE_PR_MAX_SEGMENTS of these) does not grow. */
+   * once. LE_PR_SNAP_NEXT is a first take that ended after its frame was
+   * mixed: it is heard from the next frame (SEG-259). Here, in owns_src's
+   * padding, so the per-track build (LE_PR_MAX_SEGMENTS of these) does not
+   * grow. */
   int snap_in;
   const float* turn_src;
   int turn_power;
@@ -871,6 +873,8 @@ typedef struct le_pr_segment {
    * again), and the Speed's numer << 8 | denom << 16, the grain rate. */
   int32_t bridge_bits;
 } le_pr_segment;
+
+#define LE_PR_SNAP_NEXT 2
 
 #define LE_PR_BRIDGE_ON 1
 #define LE_PR_BRIDGE_TURN 2
@@ -1386,8 +1390,8 @@ static void le_pr_apply_span(le_pr_track_build* b, uint64_t frame,
  * a same-frame tie with the finalize that pushed the lock resolves correctly
  * regardless of how qsort ordered it). The lock is pushed at the exact frame
  * the master loop length is (re)established AND the loop clock's position
- * resets to 0 (finalize_master -> le_loop_clock_set_length,
- * engine_process.c); its arg_i carries the locked base length. */
+ * restarts (finalize_master -> le_loop_clock_set_length, engine_process.c);
+ * it carries the locked base length and the position of its own frame. */
 static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
                            uint64_t frame, uint64_t* out_frame,
                            int32_t* out_base, int32_t* out_pos) {
@@ -1464,9 +1468,9 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
  * The exception is a take the master lock landed INSIDE of (lock_frame >=
  * start_frame): that take (re)defined the master, and the lock IS the clock
  * reset — finalize_master logs it at the same frame as the RECORD_END
- * (phase 0), and a crossfade-deferred finalize (finalize_master_xfade)
- * resets the clock at the lock frame too, F captured seam frames after the
- * press — so the anchor there is the lock, never the record start. A
+ * (at the lock's position), and a crossfade-deferred finalize
+ * (finalize_master_xfade) resets the clock at the lock frame too, F captured
+ * seam frames after the press — so the anchor there is the lock, never the record start. A
  * hand-off lock landing exactly ON this take's RECORD_START yields the same
  * answer either way (the position was 0 right there).
  *
@@ -1500,6 +1504,35 @@ static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
                 (uint64_t)m->perf_arm_master_len;
   }
   return (start_pos + (end_frame - start_frame)) % (uint64_t)image_len;
+}
+
+/* Whether the RECORD_END at log index `at` ended a first take (one with its
+ * own lock on that frame) after the frame was mixed, so that the take is
+ * heard from the next one (SEG-259). A first take ends before the mix on a
+ * Record press (its own, or the one that moved the capture to another
+ * track), a Stop or a Clear, all logged on the frame, or when another track's
+ * take begins there on a sound. Every other end comes after it: the seam
+ * crossfade's, a length preset's, the longest loop's. A take over a running
+ * loop has ends the log does not tell apart (an unlogged finalize, a
+ * quantized end already on its boundary), so it keeps its logged frame. */
+static int le_pr_first_take_after_mix(const le_pr_log_entry* log,
+                                      int log_count, int at,
+                                      int32_t channel) {
+  const uint64_t frame = log[at].frame;
+  int i = at;
+  while (i > 0 && log[i - 1].frame == frame) --i;
+  int locked = 0;
+  for (; i < log_count && log[i].frame == frame; ++i) {
+    const int32_t code = log[i].cmd.code;
+    if (code == LE_PLOG_LOOP_LENGTH_LOCKED) locked = 1;
+    if (code == LE_CMD_RECORD) return 0;
+    if ((code == LE_CMD_STOP || code == LE_CMD_CLEAR) &&
+        log[i].cmd.arg_i == channel) {
+      return 0;
+    }
+    if (code == LE_PLOG_RECORD_START && log[i].cmd.arg_i != channel) return 0;
+  }
+  return locked;
 }
 
 /* Where a channel's audibility fades engage (#1400): the callback fades a
@@ -2286,7 +2319,10 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
            * logged with the finalize, whichever lands first in the file. */
           if (!build->load_failed) {
             build->segments[build->segment_count - 1].reversed = 0;
-            build->segments[build->segment_count - 1].snap_in = 1;
+            build->segments[build->segment_count - 1].snap_in =
+                le_pr_first_take_after_mix(log, log_count, i, channel)
+                    ? LE_PR_SNAP_NEXT
+                    : 1;
           }
         } else {
           build->load_failed = 1; /* present but unreadable, see above */
@@ -2430,7 +2466,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
     float x = 0.0f;
     if (audible) {
-      x = le_pr_segment_sample(seg, f, bridge) * play_gain;
+      if (seg->snap_in != LE_PR_SNAP_NEXT || f != seg->start_frame) {
+        x = le_pr_segment_sample(seg, f, bridge) * play_gain;
+      }
       play_index = le_pr_segment_index(seg, f);
     }
     if (tail_gain > 0.0f) {
