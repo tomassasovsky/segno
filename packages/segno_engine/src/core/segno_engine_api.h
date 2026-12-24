@@ -3103,10 +3103,11 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * set_time_signature / tap_tempo are accepted but IGNORED by the audio thread
  * (the published state is unchanged). A take or an overdub made while a tempo
  * is set uses it, and so does an armed Record, except one that waits for the
- * external clock. Loops recorded before any tempo was set use none (SEG-278): over them the tempo and the signature
- * change, tap and clear freely, and their audio, length and position stay. A
- * loaded session does not say which takes used its tempo, so all of them did.
- * Undoing or clearing what used the tempo releases the lock, and bringing it
+ * external clock. Loops recorded before any tempo was set use none (SEG-278):
+ * over them the tempo and the signature change, tap and clear freely, and
+ * their audio, length and position stay. A loaded session does not say which
+ * takes used its tempo, so all of them did. Undoing or clearing what used the
+ * tempo releases the lock, and bringing it
  * back takes it again; the tempo VALUE and its source survive the clear (a
  * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
