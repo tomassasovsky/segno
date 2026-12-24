@@ -385,7 +385,12 @@ class TracksCommands {
             final button =
                 PedalButton.values[PedalButton.track1.index + channel % 4];
             final bank = channel ~/ ControlState.tracksPerBank;
-            if (overlay.state.bindings.lookup(button, bank: bank) != null) {
+            // A chain held off for room is refused with a notice there.
+            final held = bloc.state.fxHeld.contains(
+              FxAddress(stage: FxStage.track, index: channel),
+            );
+            if (held ||
+                overlay.state.bindings.lookup(button, bank: bank) != null) {
               overlay.activateFootFxPedal(button);
               break;
             }

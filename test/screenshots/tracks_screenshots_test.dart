@@ -1503,7 +1503,7 @@ void main() {
   // pedal (#1750).
   // SEG-240, board FootFxStates: a chain on, one with effects off, an empty
   // one and one off; then more effects than fit, and in Spanish.
-  for (final scene in ['states', 'states_es', 'states_long']) {
+  for (final scene in ['states', 'states_es', 'states_held', 'states_long']) {
     testWidgets('Foot FX $scene', (tester) async {
       const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
       for (final (channel, name) in names.indexed) {
@@ -1533,6 +1533,10 @@ void main() {
       seed(
         LooperState(
           outputBusCount: 1,
+          // Track 1's own switch is on, but its chain does not fit.
+          fxHeld: {
+            if (scene == 'states_held') const FxAddress(stage: FxStage.track),
+          },
           outputChains: {
             if (scene == 'states_long')
               0: FxChainEnvelope(entries: [boom.first]),
