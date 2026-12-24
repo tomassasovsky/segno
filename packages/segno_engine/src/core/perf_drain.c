@@ -1231,6 +1231,9 @@ static int le_pd_write_staged_layer(le_perf_drain* d,
   char filename[64];
   if (entry->kind == 1)
     snprintf(filename, sizeof(filename), "restore-%d-%u.pcm", entry->channel, entry->restore_id);
+  else if (entry->kind == 2)
+    snprintf(filename, sizeof(filename), "played-%d-%llu-%d.pcm",
+             entry->channel, (unsigned long long)entry->frame, entry->slot);
   else
     snprintf(filename, sizeof(filename), "layer-%d-%llu-%d.pcm", entry->channel,
              (unsigned long long)entry->frame, entry->slot);
@@ -1949,6 +1952,16 @@ static int le_pd_write_sidecar(le_perf_drain* d, int report_disk_full,
   if (layer_overruns)
     off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
                    "  \"layer_overruns\": %u,\n", layer_overruns);
+  /* Facts a full log ring lost (SEG-50): any stem may be missing one, so the
+   * renderer fails them all. */
+  const uint32_t log_overruns =
+      atomic_load_explicit(&d->engine->a_perf_log_overruns,
+                           memory_order_relaxed) +
+      atomic_load_explicit(&d->engine->a_perf_log_ctrl_overruns,
+                           memory_order_relaxed);
+  if (log_overruns)
+    off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
+                   "  \"log_overruns\": %u,\n", log_overruns);
   /* The backing player (#1200) was playing and routed to the captured bus:
    * master.pcm may hold audio the stems never reproduce (the backing is not
    * perf-logged). A muted bus or a zero level still counts. */

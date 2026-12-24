@@ -5134,6 +5134,11 @@ LE_EXPORT int32_t le_midi_open(le_midi* m, const char* id,
  * detaches; attach again after opening. */
 LE_EXPORT int32_t le_midi_close(le_midi* m);
 
+/* 1 while the open port still receives from its device, else 0. A device
+ * unplugged and plugged back in is a new one: enumerate lists its id again,
+ * and a capture opened before must be opened again. */
+LE_EXPORT int32_t le_midi_connected(le_midi* m);
+
 /* Whether the capture's backend thread runs at real-time priority (#1228):
  * 1 granted, -1 refused by the OS (no RTPRIO), 0 not applicable (no port
  * open, or a backend whose OS owns the thread, as CoreMIDI does). */

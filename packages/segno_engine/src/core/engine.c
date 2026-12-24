@@ -455,6 +455,9 @@ static void le_clamp_shape(int32_t* sample_rate, int32_t* input_channels,
  * other engine field moves — the first step of both le_engine_configure and
  * a retained reopen. */
 static void le_engine_quiesce_workers(le_engine* engine) {
+  /* A capture this reconfigure ends keeps the images it played (SEG-50):
+   * staged while the slots still hold them. */
+  le_perf_stage_ending(engine);
   /* Loop-stage wet cache (part 2, [R2](d)): join the render worker and free
    * every cache allocation BEFORE any pool buffer is freed or re-pointed —
    * the worker's enqueue copies read pool memory, and the entries' wet buffers

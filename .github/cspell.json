@@ -1227,6 +1227,7 @@
     "uapi",
     "UART",
     "udevadm",
+    "veml",
     "udevd",
     "ulps",
     "unacked",

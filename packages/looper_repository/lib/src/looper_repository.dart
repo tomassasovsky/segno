@@ -4219,6 +4219,16 @@ class LooperRepository {
     if (state == engine.TrackState.empty) {
       // The Post entries this press's lanes would run live, lane by lane.
       final pressCharges = <FxAddress, List<TrackEffect>>{};
+      // One take waits for a sound at a time (SEG-258): the engine drops the
+      // other's wait when it takes this press, so that take charges nothing.
+      final leaving = {
+        if (_recordStart.live.soundStart)
+          for (final (other, track) in snapshot.tracks.indexed)
+            if (other != channel &&
+                track.state == engine.TrackState.empty &&
+                ArmTrigger.fromCode(track.pendingTrigger) == ArmTrigger.sound)
+              other,
+      };
       try {
         for (var lane = 0; lane < laneCount(channel); lane++) {
           final chain = _inheritableChain(channel, lane);
@@ -4250,7 +4260,8 @@ class LooperRepository {
           final at = FxAddress(stage: FxStage.loop, index: channel, lane: lane);
           final post = captured.sublist(fxPreCount(captured));
           final print =
-              post.isNotEmpty && !_takeChargeFits(pressCharges, at, post);
+              post.isNotEmpty &&
+              !_takeChargeFits(pressCharges, at, post, leaving);
           pressCharges[at] = print ? const [] : post;
           if (print) printed.add(lane);
           // A chain with no Pre run is recorded clean, its Post entries live
@@ -4414,23 +4425,27 @@ class LooperRepository {
   /// lane: each one's Post entries (#1741), its chain switched on. A take
   /// waiting for its start (a count-in, the next bar, a sound) keeps the
   /// lane's old chain until it lands, so every load counts these instead:
-  /// once landed, a take playing its image is never held (#1713).
-  Map<FxAddress, List<TrackEffect>> _takeChargesPending() => {
+  /// once landed, a take playing its image is never held (#1713). The takes
+  /// of the [leaving] tracks will not land.
+  Map<FxAddress, List<TrackEffect>> _takeChargesPending(Set<int> leaving) => {
     for (final MapEntry(key: channel, value: pending) in _pendingImages.entries)
-      for (final MapEntry(key: lane, value: effects)
-          in pending.inherited.entries)
-        FxAddress(stage: FxStage.loop, index: channel, lane: lane): effects
-            .sublist(fxPreCount(effects)),
+      if (!leaving.contains(channel))
+        for (final MapEntry(key: lane, value: effects)
+            in pending.inherited.entries)
+          FxAddress(stage: FxStage.loop, index: channel, lane: lane): effects
+              .sublist(fxPreCount(effects)),
   };
 
   /// Whether a take's [post] entries on lane [at] fit the budget beside
   /// [charges] (the Post entries of the same press's other lanes) and the
-  /// rest of the rig, the takes not landed yet included ([_fxLoadAt]),
-  /// their chains switched on as a take's come in.
+  /// rest of the rig, the takes not landed yet included ([_fxLoadAt]) but
+  /// those of the [leaving] tracks, their chains switched on as a take's come
+  /// in.
   bool _takeChargeFits(
     Map<FxAddress, List<TrackEffect>> charges,
     FxAddress at,
     List<TrackEffect> post,
+    Set<int> leaving,
   ) {
     final rate = _fxRate;
     final period = _fxPeriod;
@@ -4440,6 +4455,7 @@ class LooperRepository {
           period,
           replaced: replaced,
           switches: {for (final lane in replaced.keys) lane: true},
+          leaving: leaving,
         ) <=
         fxBudgetNs(rate, period: period);
   }
@@ -9732,7 +9748,8 @@ class LooperRepository {
   /// controls [reach] (by default the rig's, [setFxReach]) can turn on. A
   /// chain in [held] (the chains switched off because they did not fit,
   /// unless the caller asks about another set) charges nothing: it uses no
-  /// audio-thread time.
+  /// audio-thread time. The waiting takes of the [leaving] tracks count for
+  /// nothing.
   ///
   /// An effect is charged when its own switch, its rack's and its chain's
   /// are each on or reachable. The switches one control alternates take each
@@ -9744,10 +9761,11 @@ class LooperRepository {
     Set<FxAddress>? held,
     Map<FxAddress, bool> switches = const {},
     FxReach? reach,
+    Set<int> leaving = const {},
   }) {
     final off = held ?? _fxHeld;
     final controls = reach ?? _fxReach;
-    final pending = _takeChargesPending();
+    final pending = _takeChargesPending(leaving);
     final chains = <FxAddress, List<TrackEffect>>{
       ..._fxChains(),
       ...pending,
