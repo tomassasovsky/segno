@@ -66,6 +66,7 @@ void main() {
   setUp(() {
     looper = _MockLooperRepository();
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.fxReplayConfirmed).thenAnswer(
       (_) => const Stream<({int mixGeneration, int sessionRevision})>.empty(),
     );

@@ -40,8 +40,34 @@ class TracksCubit({
     }
   }
 
-  /// Renames track [channel] and persists the new [name].
+  /// Renames track [channel] and persists the new [name]. A failed save keeps
+  /// the name for this run.
   Future<void> rename(int channel, String name) async {
+    try {
+      await _rename(channel, name);
+    } on Object catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
+  }
+
+  /// Renames each channel in [names], for a new session's template. Every
+  /// name is tried, so one failed write does not leave the rest unwritten;
+  /// the first failure is thrown for the session to report.
+  Future<void> renameAll(Map<int, String> names) async {
+    (Object, StackTrace)? failure;
+    for (final MapEntry(key: channel, value: name) in names.entries) {
+      try {
+        await _rename(channel, name);
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> _rename(int channel, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
     _loadGeneration++;
