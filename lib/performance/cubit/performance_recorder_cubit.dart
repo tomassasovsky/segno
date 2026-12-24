@@ -93,6 +93,9 @@ class PerformanceRecorderCubit({
   this : super(const PerformanceRecorderIdle()) {
     _statusSubscription = _performance.captureStatus.listen(_onStatus);
     _refusalSubscription = _performance.armRefusals.listen(_onArmRefused);
+    _volumesSubscription = _storage?.volumes.listen(
+      (_) => unawaited(_recoverDriveTakes()),
+    );
   }
 
   /// The default `currentChains`: an empty rig, which is what
@@ -134,6 +137,14 @@ class PerformanceRecorderCubit({
 
   late final StreamSubscription<PerformanceCaptureStatus> _statusSubscription;
   late final StreamSubscription<PerformanceArmRefusal> _refusalSubscription;
+  StreamSubscription<List<RemovableVolume>>? _volumesSubscription;
+  Timer? _driveRetry;
+  bool _drivesChanged = false;
+  Future<void>? _driveRecovery;
+
+  /// Whether Internal's recovery is still to run or is running: a drive's
+  /// waits for it, as the two would compete for the one render.
+  bool _salvaging = true;
   Timer? _armedTicker;
   Timer? _renderPoller;
   Timer? _recoveringPoller;
@@ -218,7 +229,96 @@ class PerformanceRecorderCubit({
       // recovery itself blew up (a genuine bug escaping its guards), a
       // permanently-disabled record button must not be the second casualty.
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
+      _salvaging = false;
+      unawaited(_recoverDriveTakes());
     }
+  }
+
+  /// How long a drive that came back while the engine was busy waits before
+  /// its takes are tried again.
+  static const Duration _driveRetryInterval = Duration(seconds: 5);
+
+  /// Finishes, without asking, the takes each drive attached now was being
+  /// recorded to when it was pulled or the power was cut (SEG-58). The drive
+  /// is held meanwhile, so it is not ejected under its own recovery. A drive
+  /// mounted read-only is left alone.
+  Future<void> _recoverDriveTakes() async {
+    if (_storage == null || _salvaging || isClosed) return;
+    // A drive that arrives meanwhile is looked at once this ends.
+    _drivesChanged = true;
+    if (_driveRecovery != null) return;
+    _driveRetry?.cancel();
+    var again = false;
+    try {
+      while (_drivesChanged && !_salvaging && !isClosed) {
+        _drivesChanged = false;
+        final pass = _recoverOnDrives(_storage);
+        _driveRecovery = pass;
+        again = await pass;
+      }
+    } finally {
+      _driveRecovery = null;
+    }
+    if (again && !isClosed) {
+      _driveRetry = Timer(
+        _driveRetryInterval,
+        () => unawaited(_recoverDriveTakes()),
+      );
+    }
+  }
+
+  /// One pass over the drives attached now; true when one was busy.
+  ///
+  /// A take cannot be recorded meanwhile, so the record button reads busy, as
+  /// during [load]'s recovery.
+  Future<bool> _recoverOnDrives(StorageRepository storage) async {
+    var busy = false;
+    var shown = false;
+    try {
+      for (final volume in storage.current) {
+        final mountPoint = volume.mountPoint;
+        if (volume.status != RemovableVolumeStatus.mounted ||
+            mountPoint == null ||
+            !await _performance.hasDriveTakes(volume.fingerprint)) {
+          continue;
+        }
+        final HeldLease lease;
+        try {
+          lease = storage.acquire(
+            StorageDestination.removable(volume.generation),
+            WritePurpose.copy,
+          );
+        } on StorageFailure {
+          busy = true;
+          continue;
+        }
+        try {
+          final current = state;
+          if (current is PerformanceRecorderIdle &&
+              !current.recovering &&
+              _performance.armBusy == null) {
+            _emit(const PerformanceRecorderIdle(recovering: true));
+            shown = true;
+          }
+          final done = await _performance.recoverDriveTakes(
+            RecordingDrive(
+              fingerprint: volume.fingerprint,
+              label: volume.label,
+              mountPoint: mountPoint,
+            ),
+          );
+          if (!done) busy = true;
+        } finally {
+          lease.release();
+        }
+      }
+    } on Object catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
+    }
+    if (shown && !isClosed) {
+      _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
+    }
+    return busy;
   }
 
   /// Salvages again the takes the last recovery could not recover, the
@@ -234,9 +334,13 @@ class PerformanceRecorderCubit({
       return;
     }
     _emit(const PerformanceRecorderIdle(recovering: true));
+    _salvaging = true;
     try {
+      await _driveRecovery;
       await _performance.retryUnrecovered();
     } finally {
+      _salvaging = false;
+      unawaited(_recoverDriveTakes());
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
     }
   }
@@ -394,6 +498,7 @@ class PerformanceRecorderCubit({
         names: _currentNames(),
         root: target.root,
         scope: target.scope,
+        drive: target.drive,
       );
     } on Object {
       if (_performance.armedDirectory != null) {
@@ -432,13 +537,13 @@ class PerformanceRecorderCubit({
   /// Where this arm records, resolved from [_destination]: Internal, or a
   /// mounted USB drive under a `recording` lease. Null when the chosen drive
   /// cannot take a recording now (the lease is refused).
-  ({String? root, GuardScope scope})? _armTarget() {
+  ({String? root, GuardScope scope, RecordingDrive? drive})? _armTarget() {
     // A lease no take holds any more never outlives the next arm.
     _releaseLease();
     final destination = _destination();
     final storage = _storage;
     if (storage == null || destination is! RemovableDestination) {
-      return (root: null, scope: const GuardScope.internal());
+      return (root: null, scope: const GuardScope.internal(), drive: null);
     }
     final generation = destination.generation;
     final volume = storage.current
@@ -459,6 +564,11 @@ class PerformanceRecorderCubit({
     return (
       root: '$mountPoint/$usbPerformancesDirectory',
       scope: GuardScope.removable(generation),
+      drive: RecordingDrive(
+        fingerprint: volume.fingerprint,
+        label: volume.label,
+        mountPoint: mountPoint,
+      ),
     );
   }
 
@@ -941,6 +1051,8 @@ class PerformanceRecorderCubit({
     _armedTicker?.cancel();
     _renderPoller?.cancel();
     _recoveringPoller?.cancel();
+    _driveRetry?.cancel();
+    unawaited(_volumesSubscription?.cancel());
     unawaited(_statusSubscription.cancel());
     unawaited(_refusalSubscription.cancel());
     return super.close();

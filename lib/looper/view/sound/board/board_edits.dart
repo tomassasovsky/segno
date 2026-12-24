@@ -14,6 +14,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
@@ -46,7 +47,7 @@ class BoardEdits extends ChangeNotifier {
   final TempoCubit _tempo;
   final BackingMixCubit _backing;
   final InputsCubit _inputs;
-  final void Function(FxEditResult result) _report;
+  final void Function(FxEditResult result, FxEditAction action) _report;
 
   final List<_Step> _steps = [];
   bool _gone = false;
@@ -117,9 +118,10 @@ class BoardEdits extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Tells the player about [result], and answers whether it was let through.
-  bool _say(FxEditResult result) {
-    if (!_gone) _report(result);
+  /// Tells the player about [result] of [action], and answers whether it was
+  /// let through.
+  bool _say(FxEditResult result, [FxEditAction action = FxEditAction.add]) {
+    if (!_gone) _report(result, action);
     return result.status != FxEditStatus.refused &&
         result.status != FxEditStatus.overBudget;
   }
@@ -212,20 +214,25 @@ class BoardEdits extends ChangeNotifier {
       final result = _fx.setEffectEnabled(address, slotId, enabled: false);
       _say(result);
       if (result.committed) {
-        _push(() => _say(_fx.setEffectEnabled(address, slotId, enabled: true)));
+        _push(
+          () => _say(
+            _fx.setEffectEnabled(address, slotId, enabled: true),
+            FxEditAction.turnOn,
+          ),
+        );
       }
       return;
     }
     final back = <FxEditResult Function()>[];
     void on(FxEditResult result, FxEditResult Function() undo) {
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       if (result.committed) back.insert(0, undo);
     }
 
     if (!_chainOn(address)) {
       final saved = _chainSwitch(address);
       final result = _fx.setChainEnabled(address, enabled: true);
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       // A chain with no room stays silent, so the pedal's own switches stay
       // as the player left them.
       if (!result.committed) return;
@@ -271,7 +278,7 @@ class BoardEdits extends ChangeNotifier {
       final saved = _chainSwitch(address);
       if ((on ? _chainOn(address) : saved) == on) continue;
       final result = _fx.setChainEnabled(address, enabled: on);
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       // Undo leaves one that was only held off switched on, as it was.
       if (result.committed && saved != on) changed.add(address);
     }
@@ -279,14 +286,20 @@ class BoardEdits extends ChangeNotifier {
     _push(
       () => _all([
         for (final address in changed)
-          () => _say(_fx.setChainEnabled(address, enabled: !on)),
+          () => _say(
+            _fx.setChainEnabled(address, enabled: !on),
+            FxEditAction.turnOn,
+          ),
       ]),
     );
   }
 
   /// Sets control [param] of [slotId]. [keepParams] makes it a step.
   void setParam(FxDestination home, String slotId, int param, double value) =>
-      _say(_fx.setParameter(home.address!, slotId, param, value));
+      _say(
+        _fx.setParameter(home.address!, slotId, param, value),
+        FxEditAction.setting,
+      );
 
   /// Puts pedal [slotId], now [pedal], back to how it comes, as one step.
   void reset(FxDestination home, String slotId, TrackEffect pedal) {
@@ -295,7 +308,7 @@ class BoardEdits extends ChangeNotifier {
       for (final param in fxEntryResets(pedal).keys) param: pedal.params[param],
     };
     final result = _fx.resetEffect(home.address!, slotId);
-    _say(result);
+    _say(result, FxEditAction.setting);
     if (result.committed) keepParams(home, slotId, before);
   }
 
@@ -309,7 +322,10 @@ class BoardEdits extends ChangeNotifier {
   }) => _push(
     () => _all([
       for (final MapEntry(:key, :value) in before.entries)
-        () => _say(_fx.setParameter(home.address!, slotId, key, value)),
+        () => _say(
+          _fx.setParameter(home.address!, slotId, key, value),
+          FxEditAction.setting,
+        ),
     ]),
     at: at,
   );

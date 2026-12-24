@@ -31,7 +31,9 @@ class _FakeTrack {
 /// models per-lane PCM/state closely enough to exercise arm/disarm/
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
-class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
+class FakePerformanceEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   new({this.sampleRate = 48000});
 
   // The audition voice (#1178): records what it was asked to play and
@@ -847,6 +849,8 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars) =>
       EngineResult.ok;
+  @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
   @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;
   @override

@@ -111,6 +111,26 @@ void main() {
     expect(failures, isEmpty);
   });
 
+  test('a load no longer wanted when it has decoded is freed, and the old '
+      'file plays on', () async {
+    final a = await asset('a.wav');
+    final b = await asset('b.wav');
+    await repo.load(a.digest, play: true);
+    final gate = Completer<void>();
+    decoder.beforeDecode = () => gate.future;
+    var wanted = true;
+    final pending = repo.load(b.digest, play: true, stillWanted: () => wanted);
+    await Future<void>.delayed(Duration.zero);
+    wanted = false;
+    gate.complete();
+    expect(await pending, isFalse);
+    expect(repo.state.loaded, a.digest);
+    expect(repo.state.loading, isNull);
+    expect(repo.state.transport, BackingTransport.playing);
+    expect(decoder.mock.live, 1);
+    expect(failures, isEmpty);
+  });
+
   test('a later load supersedes an earlier one still decoding', () async {
     final a = await asset('a.wav');
     final b = await asset('b.wav');

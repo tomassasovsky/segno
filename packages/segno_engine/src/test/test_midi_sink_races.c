@@ -20,18 +20,32 @@
  *      for any push in flight, so no push ever writes a freed engine.
  *   3. Deterministic: a producer is parked inside the bracket; a detach on
  *      another thread must not return until the producer is released.
+ *   4. Clock send (#1228 Part 6): the MIDI-out thread sends Segno's own clock
+ *      and relays the producer's, while the control thread attaches, moves,
+ *      sets, detaches and frees outputs and changes the source, 3 000 times.
+ *   5. Deterministic: the MIDI-out thread is parked inside a send; a detach
+ *      must not return until it is released.
+ *   6. The MIDI-out thread keeps time: a clock of 120 ticks a second against
+ *      audio blocks at their real pace.
+ *   7. Thru (#1228 Part 7), with the real serial reader on a pseudo-terminal:
+ *      every byte comes back once and in order; then the reader runs against
+ *      Thru switched, the output opened and closed, and the input moved.
  *
- * Both run in the plain suite (the accounting is a functional property) and
+ * All run in the plain suite (the accounting is a functional property) and
  * in the native-tests-tsan job (NATIVE_TESTS_ONLY=races
  * EXTRA_CFLAGS="-fsanitize=thread -g"), where TSAN checks that every
  * cross-thread access is the atomic the header claims. The ASAN job runs the
  * destroy race against freed memory.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* posix_openpt, for le_test_pty.h */
+#endif
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -41,7 +55,10 @@ static void race_park(void);
 #define LE_MIDI_SINK_TEST_PARK(sink) race_park()
 
 #include "engine_private.h" /* le_engine (the ports, for the final check) */
+#include "le_midi_out_port.h"
 #include "le_midi_port.h"
+#include "le_midi_backend.h"
+#include "le_test_pty.h"
 #include "segno_engine_api.h"
 
 static int g_failures = 0;
@@ -74,7 +91,7 @@ static void* producer_main(void* arg) {
     }
     /* The other bracketed writer: every write a MIDI thread makes into
      * engine memory (the lost mark here; the clock relay and Thru rings
-     * later) sits inside the same enter/leave bracket as the push. */
+     * in tests 4 and 7) sits inside the same enter/leave bracket as the push. */
     if ((t & 63u) == 0u) le_midi_sink_mark_lost(&c->capture.sink);
   }
   return NULL;
@@ -220,10 +237,300 @@ static void test_detach_waits_for_parked_producer(void) {
   le_engine_destroy(c.engine);
 }
 
+/* ---- 4: outputs against the MIDI-out thread ---- */
+
+typedef struct fake_out {
+  le_midi_out_port port; /* first, like struct le_midi_out */
+  /* Written by the MIDI-out thread alone while attached, read by the control
+   * thread after the detach: a plain int, so TSAN sees a send that comes
+   * after it. */
+  int bytes;
+  uint8_t last_transport;
+} fake_out;
+
+static int32_t fake_send(le_midi_out_port* p, const uint8_t* data,
+                         int32_t len) {
+  fake_out* o = (fake_out*)(void*)p;
+  o->bytes += len;
+  if (data[0] == 0xFA || data[0] == 0xFC) o->last_transport = data[0];
+  return LE_OK;
+}
+
+static fake_out* fake_out_open(const char* device) {
+  fake_out* o = (fake_out*)calloc(1, sizeof(*o));
+  o->port.send = fake_send;
+  strcpy(o->port.device, device);
+  return o;
+}
+
+/* An engine with a loop of a beat at 300 BPM that plays. */
+static le_engine* clock_engine(void) {
+  static float pcm[9600];
+  le_engine* e = le_engine_create();
+  le_engine_configure(e, 48000, 1, 1, 48000);
+  CHECK(le_engine_restore_tempo(e, 300.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  CHECK(le_engine_import_track(e, 0, pcm, 9600) == LE_OK);
+  CHECK(le_engine_commit_session(e, 9600, 1) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  return e;
+}
+
+static void* clock_producer_main(void* arg) {
+  race_ctx* c = (race_ctx*)arg;
+  static const uint8_t kinds[] = {0xFA, 0xF8, 0xF8, 0xF8, 0xF2, 0xF8, 0xFC};
+  for (uint64_t i = 0;
+       !atomic_load_explicit(&c->stop, memory_order_acquire); ++i) {
+    (void)le_midi_sink_push(&c->capture.sink, kinds[i % 7], 0, 0, i);
+    atomic_fetch_add(&c->pushed, 1);
+    sched_yield();
+  }
+  return NULL;
+}
+
+static void test_outputs_against_the_scheduler(void) {
+  printf("test_outputs_against_the_scheduler\n");
+  static race_ctx c;
+  memset(&c, 0, sizeof(c));
+  c.engine = clock_engine();
+  strcpy(c.capture.sink.device, "source");
+  CHECK(le_engine_attach_midi_input(
+            c.engine, (le_midi*)(void*)&c.capture, 1) == LE_OK);
+  pthread_t producer, audio;
+  pthread_create(&producer, NULL, clock_producer_main, &c);
+  pthread_create(&audio, NULL, audio_main, &c);
+  fake_out* o[3] = {NULL, NULL, NULL};
+  long bytes = 0;
+  int owed = 0;
+  for (int i = 0; i < 3000; ++i) {
+    const int s = i % 3;
+    if (o[s] != NULL) {
+      CHECK(le_engine_detach_midi_out(c.engine, s) == LE_OK);
+      bytes += o[s]->bytes;
+      owed += o[s]->last_transport == 0xFA; /* never left started */
+      free(o[s]);
+    }
+    o[s] = fake_out_open(s == 0 ? "source" : "other");
+    CHECK(le_engine_set_clock_output(c.engine, s, i % 5 != 0, i % 4 != 0,
+                                     i % 21 - 10) == LE_OK);
+    CHECK(le_engine_attach_midi_out(c.engine, s, (le_midi_out*)(void*)o[s]) ==
+          LE_OK);
+    /* Clock off and on again under it; Play/Stop stays as it was. */
+    CHECK(le_engine_set_clock_output(c.engine, (s + 1) % 3, i % 7 != 0,
+                                     (i + 2) % 4 != 0 && i > 2, 0) == LE_OK);
+    if (i % 50 == 0) {
+      CHECK(le_engine_set_clock_sync(c.engine, i % 100 ? 1 : -1, 0, 0) ==
+            LE_OK);
+    }
+    if (i % 10 == 0) {
+      wait_for_push(&c);
+    }
+    if (i % 300 == 0) { /* the last one off ends the thread */
+      for (int k = 0; k < 3; ++k) {
+        CHECK(le_engine_detach_midi_out(c.engine, k) == LE_OK);
+        free(o[k]);
+        o[k] = NULL;
+      }
+    }
+  }
+  CHECK(bytes > 0);
+  CHECK(owed == 0);
+  /* Destroyed with outputs and the capture still attached. */
+  atomic_store(&c.stop, 1);
+  pthread_join(audio, NULL);
+  pthread_join(producer, NULL);
+  le_engine_destroy(c.engine);
+  for (int k = 0; k < 3; ++k) {
+    CHECK(o[k] == NULL || o[k]->port.detach == NULL);
+    free(o[k]);
+  }
+}
+
+/* ---- 5: a detach waits for the send in progress ---- */
+
+static _Atomic int g_send_parked, g_send_release;
+
+static int32_t parked_send(le_midi_out_port* p, const uint8_t* data,
+                           int32_t len) {
+  if (!atomic_exchange(&g_send_parked, 1)) {
+    while (!atomic_load(&g_send_release)) sched_yield();
+  }
+  return fake_send(p, data, len);
+}
+
+static void* out_detacher(void* arg) {
+  park_ctx* c = (park_ctx*)arg;
+  le_engine_detach_midi_out(c->engine, 0);
+  atomic_store(&c->detached, 1);
+  return NULL;
+}
+
+static void test_detach_waits_for_a_send(void) {
+  printf("test_detach_waits_for_a_send\n");
+  static park_ctx c;
+  memset(&c, 0, sizeof(c));
+  c.engine = clock_engine();
+  fake_out* o = fake_out_open("other");
+  o->port.send = parked_send;
+  CHECK(le_engine_set_clock_output(c.engine, 0, 1, 1, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(c.engine, 0, (le_midi_out*)(void*)o) ==
+        LE_OK);
+  float in[32] = {0}, out[32];
+  while (!atomic_load(&g_send_parked)) {
+    le_engine_process(c.engine, out, in, 32);
+    sched_yield();
+  }
+  pthread_t detacher;
+  pthread_create(&detacher, NULL, out_detacher, &c);
+  const struct timespec ms20 = {0, 20000000};
+  nanosleep(&ms20, NULL);
+  CHECK(!atomic_load(&c.detached));
+  atomic_store(&g_send_release, 1);
+  pthread_join(detacher, NULL);
+  CHECK(atomic_load(&c.detached));
+  free(o);
+  le_engine_destroy(c.engine);
+}
+
+/* ---- 6: the real clock ---- */
+
+static void test_scheduler_keeps_time(void) {
+  printf("test_scheduler_keeps_time\n");
+  le_engine* e = clock_engine();
+  fake_out* o = fake_out_open("other");
+  CHECK(le_engine_set_clock_output(e, 0, 1, 0, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(e, 0, (le_midi_out*)(void*)o) == LE_OK);
+  float in[480] = {0}, out[480];
+  struct timespec a, b;
+  clock_gettime(CLOCK_MONOTONIC, &a);
+  const struct timespec ms10 = {0, 10000000};
+  for (int i = 0; i < 50; ++i) { /* blocks of 10 ms */
+    le_engine_process(e, out, in, 480);
+    nanosleep(&ms10, NULL);
+  }
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  CHECK(le_engine_detach_midi_out(e, 0) == LE_OK);
+  const double s = (double)(b.tv_sec - a.tv_sec) +
+                   (double)(b.tv_nsec - a.tv_nsec) / 1e9;
+  printf("  %d ticks in %.3f s\n", o->bytes, s);
+  /* A busy machine stretches the sleeps, and the loop with them: the ticks
+   * are the loop's, 60 in the 0.5 s that it plays, never one for every time
+   * the thread looks. */
+  CHECK(o->bytes >= 40 && o->bytes <= (int)(s * 120.0) + 2);
+  free(o);
+  le_engine_destroy(e);
+}
+
+/* ---- 7: Thru ---- */
+
+/* midi.c is linked with the serial backend alone. */
+const le_midi_backend* le_midi_apple_backend(void) { return NULL; }
+const le_midi_backend* le_midi_linux_backend(void) { return NULL; }
+const le_midi_out_backend* le_midi_apple_out_backend(void) { return NULL; }
+const le_midi_out_backend* le_midi_linux_out_backend(void) { return NULL; }
+
+static void no_message(uint8_t s, uint8_t a, uint8_t b, uint64_t t) {
+  (void)s, (void)a, (void)b, (void)t;
+}
+
+typedef struct cable {
+  test_pty pty;
+  _Atomic int stop;
+} cable;
+
+/* A keyboard at the far end: notes in running status, clocks among them. */
+static void* cable_main(void* arg) {
+  cable* c = (cable*)arg;
+  const struct timespec us200 = {0, 200000};
+  for (int i = 0; !atomic_load(&c->stop); ++i) {
+    const uint8_t b[] = {0x90, (uint8_t)(i & 0x7F), 0xF8, 100,
+                         (uint8_t)(i & 0x7F), 0};
+    if (write(c->pty.far, b, sizeof(b)) != (ssize_t)sizeof(b)) break;
+    uint8_t back[256];
+    (void)test_pty_read(&c->pty, back, sizeof(back), 0);
+    nanosleep(&us200, NULL);
+  }
+  return NULL;
+}
+
+static void test_thru_on_a_serial_port(void) {
+  printf("test_thru_on_a_serial_port\n");
+  static race_ctx c;
+  static cable k;
+  memset(&c, 0, sizeof(c));
+  memset(&k, 0, sizeof(k));
+  c.engine = clock_engine();
+  CHECK(test_pty_open(&k.pty));
+  CHECK(le_midi_set_serial_port(k.pty.path) == LE_OK);
+  char id[256];
+  snprintf(id, sizeof(id), "din:%s", k.pty.path);
+  le_midi* in = le_midi_create();
+  le_midi_out* out = le_midi_out_create();
+  CHECK(le_midi_open(in, id, no_message) == LE_OK);
+  CHECK(le_midi_out_open(out, id) == LE_OK);
+  CHECK(le_engine_attach_midi_input(c.engine, in, 0) == LE_OK);
+  CHECK(le_engine_set_midi_thru(c.engine, 0, 1) == LE_OK);
+  CHECK(le_engine_set_clock_output(c.engine, 0, 1, 1, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(c.engine, 0, out) == LE_OK);
+  fake_out* usb = fake_out_open("usb");
+  CHECK(le_engine_set_clock_output(c.engine, 1, 1, 1, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(c.engine, 1, (le_midi_out*)(void*)usb) ==
+        LE_OK);
+  pthread_t audio, keys;
+  pthread_create(&audio, NULL, audio_main, &c);
+  int bad = 0;
+  for (int i = 0; i < 500; ++i) {
+    uint8_t b[] = {0x90, (uint8_t)(i & 0x7F), 0xF8, 100, 0xF0, 1, 0xF7};
+    uint8_t back[sizeof(b)];
+    CHECK(write(k.pty.far, b, sizeof(b)) == (ssize_t)sizeof(b));
+    bad += test_pty_read(&k.pty, back, sizeof(back), 2000) != sizeof(b) ||
+           memcmp(b, back, sizeof(b)) != 0;
+  }
+  CHECK(bad == 0);
+  uint8_t more[8];
+  CHECK(test_pty_read(&k.pty, more, sizeof(more), 20) == 0);
+
+  pthread_create(&keys, NULL, cable_main, &k);
+  for (int i = 0; i < 1000; ++i) {
+    const struct timespec us100 = {0, 100000};
+    nanosleep(&us100, NULL);
+    CHECK(le_engine_set_midi_thru(c.engine, 0, i % 3 != 0) == LE_OK);
+    if (i % 5 == 0) CHECK(le_midi_out_open(out, id) == LE_OK);
+    if (i % 5 < 2) {
+      CHECK(le_engine_attach_midi_out(c.engine, i % 2 ? 0 : 2, out) == LE_OK);
+    }
+    if (i % 7 == 0) {
+      CHECK(le_engine_attach_midi_input(c.engine, in, i % 4) == LE_OK);
+    }
+    if (i % 50 == 0) {
+      CHECK(le_midi_open(in, id, no_message) == LE_OK);
+      CHECK(le_engine_attach_midi_input(c.engine, in, 0) == LE_OK);
+    }
+  }
+  /* The input closed, then the engine gone, under the reader. */
+  le_midi_destroy(in);
+  in = le_midi_create();
+  CHECK(le_midi_open(in, id, no_message) == LE_OK);
+  CHECK(le_engine_attach_midi_input(c.engine, in, 0) == LE_OK);
+  atomic_store(&c.stop, 1);
+  pthread_join(audio, NULL);
+  le_engine_destroy(c.engine);
+  CHECK(usb->bytes > 0);
+  free(usb);
+  atomic_store(&k.stop, 1);
+  pthread_join(keys, NULL);
+  le_midi_destroy(in);
+  le_midi_out_destroy(out);
+  test_pty_close(&k.pty);
+}
+
 int main(void) {
   test_attach_detach_against_producer_and_audio();
   test_destroy_against_producer();
   test_detach_waits_for_parked_producer();
+  test_outputs_against_the_scheduler();
+  test_detach_waits_for_a_send();
+  test_scheduler_keeps_time();
+  test_thru_on_a_serial_port();
   if (g_failures == 0) {
     printf("ALL PASSED\n");
     return 0;

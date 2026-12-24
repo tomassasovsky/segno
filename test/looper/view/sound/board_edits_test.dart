@@ -10,6 +10,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -30,6 +31,7 @@ void main() {
   late _MockInputs inputs;
   late BoardEdits edits;
   late List<FxEditStatus> said;
+  late List<FxEditAction> asked;
   const home = FxDestination(kind: FxDestinationKind.recordedTrack, index: 0);
 
   setUpAll(() => registerFallbackValue(MonitorThrough.off));
@@ -39,6 +41,7 @@ void main() {
     looper = _MockLooper();
     inputs = _MockInputs();
     said = [];
+    asked = [];
     edits = BoardEdits(
       fx: fx,
       looper: looper,
@@ -46,7 +49,10 @@ void main() {
       tempo: _MockTempo(),
       backing: MockSoundBacking(),
       inputs: inputs,
-      report: (result) => said.add(result.status),
+      report: (result, action) {
+        said.add(result.status);
+        asked.add(action);
+      },
     )..here = (spot: const ChainSpot(home), open: 0, shared: null);
     addTearDown(edits.dispose);
     when(() => inputs.state).thenReturn(const InputsState());
@@ -76,6 +82,28 @@ void main() {
           result,
         );
       });
+
+  test('a change says what it asked for', () async {
+    const none = FxEditResult(FxEditStatus.overBudget);
+    when(() => fx.setEffectEnabled(home.address!, 'a', enabled: false))
+        .thenReturn(const FxEditResult(FxEditStatus.applied));
+    when(() => fx.setEffectEnabled(home.address!, 'a', enabled: true))
+        .thenReturn(none);
+    when(() => fx.setParameter(home.address!, 'a', 0, 1)).thenReturn(none);
+    await remove();
+    expect(asked.last, FxEditAction.add);
+    edits
+      ..toggle(
+        home,
+        BuiltInEffect(type: TrackEffectType.drive, slotId: 'a'),
+        shownOn: true,
+      )
+      ..setParam(home, 'a', 0, 1);
+    expect(asked.last, FxEditAction.setting);
+    await edits.undo();
+    expect(said.last, FxEditStatus.overBudget);
+    expect(asked.last, FxEditAction.turnOn);
+  });
 
   test('an undo with no room stays to be tried again', () async {
     await remove();

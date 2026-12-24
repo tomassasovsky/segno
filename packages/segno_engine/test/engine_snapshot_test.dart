@@ -1946,6 +1946,7 @@ void main() {
         // per-message totals (a MIDI clock would tick those 48 times a second).
         'instruments',
         'midiInput',
+        'clockSync',
       };
 
       final actual = _declaredFinalFields(

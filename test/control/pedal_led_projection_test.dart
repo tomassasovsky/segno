@@ -313,6 +313,16 @@ void main() {
       );
     });
 
+    test('a chain held off for room is dark, whatever its own switch', () {
+      const looper = LooperState(tracks: [Track(), Track(channel: 1)]);
+      const address = FxAddress(stage: FxStage.track);
+      expect(projectTrackLed(looper, overlay, 0), PedalTrackLed.blue);
+      final held = LooperState(tracks: looper.tracks, fxHeld: {address});
+      expect(projectTrackLed(held, overlay, 0), PedalTrackLed.off);
+      expect(projectTrackLed(held, overlay, 1), PedalTrackLed.blue);
+      expect(sameTrackChains(looper, held), isFalse);
+    });
+
     test('a bound Clear lights for what it drives; Rec/Play, Stop and Undo '
         'keep their jobs and their Record mode lights', () {
       const on = (lit: true, stale: false, press: null, hold: null);

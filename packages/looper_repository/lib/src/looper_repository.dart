@@ -5,11 +5,13 @@ import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/src/clock_outputs.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/audio_apply_result.dart';
 import 'package:looper_repository/src/models/audio_config.dart';
 import 'package:looper_repository/src/models/bounce.dart';
 import 'package:looper_repository/src/models/callback_window.dart';
+import 'package:looper_repository/src/models/clock_sync.dart';
 import 'package:looper_repository/src/models/engine_reopened.dart';
 import 'package:looper_repository/src/models/engine_status.dart';
 import 'package:looper_repository/src/models/fx_address.dart';
@@ -49,6 +51,8 @@ import 'package:segno_engine/segno_engine.dart'
         BuiltInEffect,
         CallbackWindowStats,
         ClickMode,
+        ClockLossPolicy,
+        ClockState,
         EngineConfig,
         EngineResult,
         FadeImage,
@@ -92,6 +96,7 @@ import 'package:segno_engine/segno_engine.dart'
         kInputTrimStepDb,
         kInstrumentSourceBase,
         kMaxChannels,
+        kMaxClockOffsetMs,
         kMaxInputTrimDb,
         kMaxLanes,
         kMaxOutputBuses,
@@ -101,7 +106,7 @@ import 'package:segno_engine/segno_engine.dart'
         kTrackEffectMax;
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show EngineResult, TrackState;
+    show ClockState, EngineResult, TrackState;
 
 part 'looper_bounce.dart';
 
@@ -172,7 +177,8 @@ class LooperRepository {
   /// reads, for the owners of other engine state (the instruments, #1197), so
   /// the engine is read once per poll; the composition root wires it, and
   /// [dispose] closes it. It receives snapshots only while [looperState] is
-  /// listened to, as the poll runs then.
+  /// listened to, as the poll runs then. [midiOutputs] lists the open MIDI
+  /// outputs [setClockOutputs] sends on; without it nothing is sent.
   new({
     required this._engine,
     this._ticker,
@@ -182,7 +188,11 @@ class LooperRepository {
     this._reconnectInterval = const Duration(seconds: 1),
     this._renderPollInterval = const Duration(milliseconds: 16),
     this._renderFreezeTimeout = const Duration(seconds: 2),
+    OpenMidiOutputs? midiOutputs,
   }) {
+    if (midiOutputs != null) {
+      _clockOutputs = ClockOutputs(engine: _engine, open: midiOutputs);
+    }
     _controller = StreamController<LooperState>.broadcast(
       onListen: _startPolling,
       onCancel: _stopPolling,
@@ -667,6 +677,8 @@ class LooperRepository {
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _outputFaults = StreamController<List<int>>.broadcast();
+  final _outputFaultCounts = <int, int>{};
   final _takeSnaps = StreamController<int>.broadcast();
   final _takeSnapCounts = <int, int>{};
 
@@ -745,6 +757,109 @@ class LooperRepository {
     running: () => _intendRunning,
     publish: () => _reproject(forcePublication: true),
   );
+
+  // ---- MIDI clock (#1228) ----
+
+  late final _clock = SettingsReceipt<ClockSettings>(
+    const ClockSettings(),
+    send: _sendClock,
+    running: () => _intendRunning,
+    publish: () => _reproject(forcePublication: true),
+    accepted: (_) => _clockUnconfirmed = false,
+  );
+
+  /// The engine may hold other clock settings than `_clock.live`: a request
+  /// was dropped before its answer, or a start's was not taken.
+  bool _clockUnconfirmed = false;
+  ClockOutputs? _clockOutputs;
+  final _sessionTempoSkipped = StreamController<double>.broadcast();
+
+  /// The clock settings in force, or that the next start applies. Segno's own
+  /// clock runs for the time a Session is loaded, so this is not what the
+  /// engine reports then (`TransportState.clock`).
+  ClockSettings get clockSettings => _clock.restart;
+
+  /// Refusals the engine answered after [setClockSettings] returned.
+  Stream<EngineResult> get clockSettingsFailures => _clock.failures;
+
+  /// The tempo of each Session opened while its loops follow a MIDI clock:
+  /// they play at the clock's tempo, not at this one.
+  Stream<double> get sessionTempoSkipped => _sessionTempoSkipped.stream;
+
+  /// Selects who sets the tempo. Running, the engine answers through
+  /// [settleClockSettings]; stopped, the next start applies it.
+  /// [EngineResult.syncLocked] when it changes the source while a track
+  /// records, overdubs or is armed, or a count-in runs;
+  /// [EngineResult.notReady] while a Session loads or an earlier request is
+  /// unanswered.
+  EngineResult setClockSettings(ClockSettings settings) {
+    if (_applyingSessionRevision != null) return EngineResult.notReady;
+    if (_clock.settled && _clock.recoveryRequired) {
+      // Never answered, as while the device is away: this one replaces it.
+      final owed = _clock.restart;
+      _clock
+        ..reset()
+        ..adopt(_clock.live, restart: owed);
+      _clockUnconfirmed = true;
+    }
+    final result = _clock.request(settings);
+    _reproject();
+    return result.isOk && _clock.settled ? _clock.lastResult : result;
+  }
+
+  /// Awaits the engine's answer to [setClockSettings].
+  Future<EngineResult> settleClockSettings() => _clock.settle();
+
+  /// Sets what each MIDI output is sent, by device id. An output that is not
+  /// open is sent it once it opens. At most [kMaxClockOutputs] at once.
+  void setClockOutputs(Map<String, ClockOutput> outputs) =>
+      _clockOutputs?.set(outputs);
+
+  ({EngineResult result, ReceiptCheck? check}) _sendClock(
+    ClockSettings settings,
+  ) {
+    if (!settings.isExternal) _rememberClockTempo(_engine.snapshot());
+    final sent = _engine.setClockSync(settings.toEngine);
+    return (
+      result: sent.result.toRepo,
+      check: () {
+        final clock = _engine.snapshot().clockSync;
+        if (clock.receipt != sent.request) return null;
+        final result = engineResultOfCode(clock.result);
+        return (
+          verdict: result.isOk
+              ? ReceiptVerdict.accepted
+              : ReceiptVerdict.refused,
+          result: result,
+        );
+      },
+    );
+  }
+
+  /// The tempo the loops have from the clock is the one a later start or
+  /// reopen restores, as a manual one: an older one would relabel them.
+  void _rememberClockTempo(EngineSnapshot snapshot) {
+    if (snapshot.tempoSource.toRepo != TempoSource.external) return;
+    _tempoBpm = snapshot.tempoBpm;
+    _tempoSource = TempoSource.manual;
+  }
+
+  /// Puts back the player's source after a Session load ran on Segno's own
+  /// clock, and asks again for one the engine never answered. The poll calls
+  /// it too, so a request that could not be made then is made later.
+  void _restoreClock() {
+    if (!_intendRunning ||
+        _applyingSessionRevision != null ||
+        !_clock.settled) {
+      return;
+    }
+    if (_clock.recoveryRequired) {
+      if (_engine.commandsSettled) _clock.recover();
+    } else if (_clockUnconfirmed || _clock.live != _clock.restart) {
+      _clock.request(_clock.restart);
+    }
+  }
+
   bool _sessionBootStartBlocked = false;
 
   /// Whether a loaded rig still owes its complete boot settings image.
@@ -1209,6 +1324,13 @@ class LooperRepository {
       entry.value?.complete(EngineResult.notReady);
       _pendingReceipts[entry.key] = null;
     }
+    // The engine may still apply a clock request dropped here: its value
+    // stands, and is asked for again.
+    final clock = _clock.pendingRestart;
+    if (clock != null) {
+      _clock.adopt(_clock.live, restart: clock);
+      _clockUnconfirmed = true;
+    }
     for (final receipt in <SettingsReceipt<Object>>[
       _clickMode,
       _clickVolume,
@@ -1219,12 +1341,16 @@ class LooperRepository {
       _timing,
       _length,
       _mix,
+      _clock,
     ]) {
       receipt.cancel();
     }
     _mixGeneration++;
     if (_pendingImages.isNotEmpty) _snapshotAndSettleImages();
     _pendingImages.clear();
+    // The next read is a new baseline: a fault met before the reopen is not
+    // the new device's.
+    _outputFaultCounts.clear();
     // A refused Record press belongs to the lifetime that refused it: never
     // start a take on a restarted engine or a loaded session for it.
     _recordRetry = null;
@@ -1508,6 +1634,19 @@ class LooperRepository {
     }
   }
 
+  /// Reports the outputs whose engine count of damaged signals rose since the
+  /// last snapshot, together (SEG-73). The first read of an engine lifetime is
+  /// the baseline, and a lower count only resets it.
+  void _noticeOutputFaults(EngineSnapshot snapshot) {
+    final risen = <int>[];
+    for (final (bus, count) in snapshot.outputFaultCounts.indexed) {
+      final seen = _outputFaultCounts[bus];
+      _outputFaultCounts[bus] = count;
+      if (seen != null && count > seen) risen.add(bus);
+    }
+    if (risen.isNotEmpty && !_outputFaults.isClosed) _outputFaults.add(risen);
+  }
+
   /// Reports each track whose engine count of free first takes that closed
   /// on their own beat rose since the last snapshot (SEG-226). The first
   /// read is the baseline, and a lower count (a new engine) only resets it.
@@ -1532,6 +1671,7 @@ class LooperRepository {
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
     _noticeTakeSnaps(snapshot);
+    _noticeOutputFaults(snapshot);
     final heardBefore = _laneHeard;
     _laneHeard = _heardLanesOf(snapshot);
     // A take that came back with its image (an Undo of a Clear, a recall)
@@ -2781,6 +2921,7 @@ class LooperRepository {
       _timing.observation,
       _length.observation,
       _mix.observation,
+      _clock.observation,
     ]) {
       if (observation?.check() ?? false) changed = true;
     }
@@ -2805,6 +2946,7 @@ class LooperRepository {
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
+    _restoreClock();
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
     _intactClearGroup();
@@ -2986,6 +3128,8 @@ class LooperRepository {
         )
         ? _clearRedoGroup
         : const {},
+    undoableBounceTracks: _groupedBounceTracks(s, redo: false),
+    redoableBounceTracks: _groupedBounceTracks(s, redo: true),
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -3052,6 +3196,7 @@ class LooperRepository {
         quantize: _quantize,
         division: _quantizeDiv,
       ),
+      clock: s.clockSync.toRepo,
     ),
     tracks:
         _importTracks ??
@@ -3138,9 +3283,8 @@ class LooperRepository {
       for (final at in _fxHoldNotice)
         if (fxChainHeld(at)) at,
     ]),
-    outputFxWaiting: List.unmodifiable(
-      _outputFxWaiting(s.outputBusCount, open: s.isRunning),
-    ),
+    missingInputs: _missingInputs(s),
+    missingOutputs: _missingOutputs(s),
     liveSources: _liveSources(s),
     armedTrack: _armedTrack,
     inputSetup: _inputSetup,
@@ -3293,7 +3437,9 @@ class LooperRepository {
   }) {
     if (_startRefused) return EngineResult.notReady;
     // The stopped engine still reports the rate the loops were recorded at.
-    final previousRate = _engine.snapshot().sampleRate;
+    final previous = _engine.snapshot();
+    final previousRate = previous.sampleRate;
+    _rememberClockTempo(previous);
     // A verdict an earlier attempt left pending (its open failed after
     // clearing, or its replay rolled back): what this reopen reports must
     // not hide it behind a "retained" over material that is already gone.
@@ -3608,6 +3754,18 @@ class LooperRepository {
         // output against driver clipping. No UI yet — the cache holds the
         // safety default.
         ..setLimiter(enabled: _limiterEnabled, ceiling: _limiterCeiling);
+      // A reopen keeps the Transpose bypass (#1179), which outlives the takes
+      // it plays: a rig emptied while the engine was stopped starts without.
+      final opened = _engine.snapshot();
+      if (opened.transposeBypass &&
+          opened.tracks.every(
+            (t) =>
+                t.state == engine.TrackState.empty &&
+                t.undoDepth == 0 &&
+                t.redoDepth == 0,
+          )) {
+        unawaited(setTransposeBypass(bypassed: false));
+      }
       // Re-apply the remembered record offset, 0 included: the audio setup
       // sets the offset the new device, rate and buffer were measured at, or
       // 0 when they never were, and a reopen must not bring back a figure from
@@ -3631,9 +3789,18 @@ class LooperRepository {
       // would clamp up to 30 BPM and falsely leave the grid on; the mode has
       // no such sentinel (`multi` IS the default), so it is always pushed,
       // like sync/quantize/click above.
+      // The engine keeps an external source through a stop and refuses a
+      // tempo under it, so one set while stopped goes in on Segno's own
+      // clock. The clock's tempo replaces it once pulses arrive.
+      final clock = _clock.restart;
       if (_tempoBpm > 0) {
+        if (_engine.snapshot().tempoBpm != _tempoBpm || !clock.isExternal) {
+          _engine.setClockSync(clock.internal.toEngine);
+        }
         _engine.restoreTempo(bpm: _tempoBpm, source: _tempoSource.toEngine);
       }
+      // A refusal does not stop the audio: the poll asks again.
+      if (!_clock.replay().isOk) _clockUnconfirmed = true;
       _engine
         ..setTimeSignature(_tsNum, _tsDen)
         ..setSyncTempo(on: _syncTempo)
@@ -3977,6 +4144,7 @@ class LooperRepository {
       if (snapshot.tempoBpm > 0) {
         _tempoBpm = snapshot.tempoBpm;
         _tempoSource = snapshot.tempoSource.toRepo;
+        _rememberClockTempo(snapshot);
       }
     }
     _intendRunning = false;
@@ -3986,6 +4154,7 @@ class LooperRepository {
     _offsetOwed = false;
     _refusedTarget = null;
     _clickVolume.retireLive();
+    _clock.retireLive();
     _stopReconnectPolling();
     // The engine tears down all plugin slots on stop; drop our stale handles so
     // a later param set doesn't address a freed slot.
@@ -5368,6 +5537,15 @@ class LooperRepository {
     );
   }
 
+  /// The tracks whose next Undo step, or Redo step with [redo], is a Bounce
+  /// that cleared its sources.
+  Set<int> _groupedBounceTracks(EngineSnapshot s, {required bool redo}) => {
+    for (var channel = 0; channel < s.tracks.length; channel++)
+      if (_engine.bounceGroup(channel: channel, redo: redo)
+          case BounceGroup(:final sources) when sources.isNotEmpty)
+        channel,
+  };
+
   /// The newest Bounce in place, for Undo, or with [redo] the one undone
   /// last; `null` when there is none. It is `ready` unless a newer edit on one
   /// of its tracks has to be undone first.
@@ -5658,7 +5836,12 @@ class LooperRepository {
                 rig.recordedTempoBpm > 300 ||
                 rig.recordedLengthFrames <= 0 ||
                 rig.tempoSource == TempoSource.none)) ||
-        rig.tracks.any((t) => t.spanFrames < 0 || t.anchorLap < 0) ||
+        rig.tracks.any(
+          (t) =>
+              t.spanFrames < 0 ||
+              t.anchorLap < 0 ||
+              t.transposeSemitones.abs() > 12,
+        ) ||
         rig.trackFollowTempoOverrides.keys.any((c) => c < 0 || c >= 8) ||
         rig.trackPitchModeOverrides.keys.any((c) => c < 0 || c >= 8)) {
       throw StateError('session audio and tempo cannot be restored');
@@ -5679,6 +5862,10 @@ class LooperRepository {
     );
     final revision = ++_sessionRevision;
     _applyingSessionRevision = revision;
+    final tempoSkipped =
+        _intendRunning &&
+        rig.tempoSource != TempoSource.none &&
+        _engine.snapshot().clockSync.state == engine.ClockState.synced;
     try {
       await _applySession(
         rig,
@@ -5687,8 +5874,15 @@ class LooperRepository {
         clearPollInterval: clearPollInterval,
         clearPollAttempts: clearPollAttempts,
       );
+      if (tempoSkipped) _sessionTempoSkipped.add(rig.tempoBpm);
     } finally {
-      if (_applyingSessionRevision == revision) _applyingSessionRevision = null;
+      if (_applyingSessionRevision == revision) {
+        _applyingSessionRevision = null;
+        _restoreClock();
+        // The settings changed after the last publication, and a clock
+        // request refused meanwhile is made again on this one.
+        if (!_controller.isClosed) _reproject(forcePublication: true);
+      }
     }
   }
 
@@ -5844,6 +6038,23 @@ class LooperRepository {
     // Musical settings belong to the session, not the connected interface.
     // Restore them before imported audio establishes the new shared clock.
     _requireSessionSetting(setTimeSignature(rig.tsNum, rig.tsDen));
+    // Under a MIDI clock the engine refuses the Session's tempo, and would
+    // read its takes as recorded at the clock's. Segno's own clock runs until
+    // they are in; back on the source, they are retimed to it.
+    await _clock.settle();
+    requireCurrent();
+    final clock = _clock.restart;
+    if (_intendRunning &&
+        (clock.isExternal || _clockUnconfirmed || _clock.recoveryRequired)) {
+      // A request the engine never answered must not refuse the Session: the
+      // source is asked for again after it.
+      _clock
+        ..reset()
+        ..adopt(_clock.live, restart: clock);
+      _requireSessionSetting(_clock.request(clock.internal, restart: clock));
+      _requireSessionSetting(await _clock.settle());
+      requireCurrent();
+    }
     _tempoBpm = rig.tempoBpm;
     _tempoSource = rig.tempoSource;
     if (_intendRunning) {
@@ -5956,6 +6167,14 @@ class LooperRepository {
       crownPrimary(channel: rig.primaryTrack);
     }
 
+    // The Transpose bypass outlives the takes it plays (#1179): the last
+    // session's goes with them here, and this one's comes last, so a load that
+    // fails leaves none.
+    if (_intendRunning && _engine.snapshot().transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: false));
+      requireCurrent();
+    }
+
     await _importSessionAudio(
       rig,
       revision: revision,
@@ -5978,6 +6197,13 @@ class LooperRepository {
         ),
       );
       _requireSessionSetting(await settleFollowTempo());
+      requireCurrent();
+    }
+
+    // Speed (#1179) needs material and a settled rig, so it follows the
+    // commit and the retime. The clear above left the engine at normal.
+    if (rig.tracks.isNotEmpty && rig.speed != SpeedFactor.normal) {
+      _requireSessionSetting(await setSpeed(rig.speed));
       requireCurrent();
     }
 
@@ -6048,6 +6274,8 @@ class LooperRepository {
     _fxHeld.clear();
     _fxHoldUnpushed.clear();
     _fxHoldNotice = const [];
+    // What this session uses is named even where the last one's was dismissed.
+    _missingDismissed = _noPorts;
     _fxRestoring = true;
     try {
       // A loaded target receives exactly one final recipe. Clearing it first
@@ -6203,6 +6431,10 @@ class LooperRepository {
       ),
     );
     requireCurrent();
+    if (rig.tracks.isNotEmpty && rig.transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: true));
+      requireCurrent();
+    }
 
     _monitorThrough.addAll(rig.trackMonitorThrough);
     _reproject();
@@ -6397,6 +6629,21 @@ class LooperRepository {
           throw StateError('failed to install Session Reverse: ${result.name}');
         }
       }
+      // So is the pitch (#1179): the track is dry until its render lands.
+      for (final track in rig.tracks) {
+        if (track.transposeSemitones == 0) continue;
+        requireCurrent();
+        final result = await installTranspose(
+          channel: track.channel,
+          semitones: track.transposeSemitones,
+        );
+        requireCurrent();
+        if (!result.isOk) {
+          throw StateError(
+            'failed to install Session Transpose: ${result.name}',
+          );
+        }
+      }
       // An empty session establishes no master: the engine stays free to define
       // a fresh loop length.
       // A retimed rig commits on its recorded master (#1179).
@@ -6436,6 +6683,7 @@ class LooperRepository {
                 final primary = track.lanes.first;
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
+                    actual.transpose.stored == track.transposeSemitones &&
                     actual.lengthFrames == primary.livePcm.length &&
                     actual.undoDepth == primary.undoCount &&
                     actual.redoDepth == primary.redoCount;
@@ -10321,43 +10569,86 @@ class LooperRepository {
   bool fxChainHeld(FxAddress address) =>
       _fxHeld.contains(address) && _chainAt(address).isNotEmpty;
 
-  /// Output destinations whose waiting notice the player took down, and the
-  /// device (by name and destination count) that was open then
-  /// ([dismissOutputFxWaitingNotice]): a reopen of the same device keeps
-  /// them dismissed, another device names them again.
-  Set<int> _outputFxWaitingDismissed = const {};
-  (String, int)? _outputFxWaitingDevice;
+  /// The inputs and outputs whose missing notice the player took down, and the
+  /// device (by name and size) that was open then
+  /// ([dismissMissingPortsNotice]): a reopen of the same device keeps them
+  /// dismissed. Another device, or another session, names them again.
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissed = _noPorts;
+  static const ({Set<int> inputs, Set<int> outputs}) _noPorts = (
+    inputs: {},
+    outputs: {},
+  );
+  (String, int, int)? _missingDismissedOn;
 
-  /// The output destinations at or past [busCount] that hold an effects
-  /// chain, in order, but those dismissed on this device; none while no
-  /// device is [open]. Their chains are kept and are applied when a device
-  /// with those outputs opens (each start replays them, #1421).
-  List<int> _outputFxWaiting(int busCount, {required bool open}) {
-    if (!open) return const [];
-    final dismissed = _outputFxWaitingDevice == (_engine.deviceName, busCount)
-        ? _outputFxWaitingDismissed
-        : const <int>{};
+  (String, int, int) _portsDevice(EngineSnapshot s) =>
+      (_engine.deviceName, s.inputChannels, s.outputBusCount);
+
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissedFor(
+    EngineSnapshot s,
+  ) => _missingDismissedOn == _portsDevice(s) ? _missingDismissed : _noPorts;
+
+  /// The inputs the rig uses that the open device lacks, in order, but those
+  /// dismissed on it: a track records one, it is always heard live, or it has
+  /// effects. All of it is kept, and works again on a device that has the
+  /// input (each start replays the routes and the chains). A device with no
+  /// inputs names none: every track is made to record the first one, so that
+  /// is not a choice to keep.
+  List<int> _missingInputs(EngineSnapshot s) {
+    if (!s.isRunning || s.inputChannels <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).inputs;
+    final used = {
+      for (final input in _monitorInputMode.keys)
+        if (monitorMode(input) == MonitorMode.on) input,
+      for (final MapEntry(:key, :value) in _monitorEffects.entries)
+        if (value.isNotEmpty) key,
+      for (var channel = 0; channel < s.tracks.length; channel++)
+        for (var lane = 0; lane < laneCount(channel); lane++)
+          _laneInput[(channel, lane)] ?? lane,
+    };
     return [
-      for (final bus in _outputEffects.keys.toList()..sort())
-        if (bus >= busCount &&
-            _outputEffects[bus]!.isNotEmpty &&
+      for (var input = s.inputChannels; input < kMaxChannels; input++)
+        if (used.contains(input) && !dismissed.contains(input)) input,
+    ];
+  }
+
+  /// The output destinations the rig uses that the open device lacks, as
+  /// [_missingInputs]: a track, a live input or the click plays through one,
+  /// or it has effects (#1421).
+  List<int> _missingOutputs(EngineSnapshot s) {
+    if (!s.isRunning || s.outputBusCount <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).outputs;
+    // A click that is off plays nowhere.
+    var mask = _clickMode.live == ClickMode.off ? 0 : _clickMask;
+    for (final input in _monitorInputMode.keys) {
+      if (monitorMode(input) != MonitorMode.off) mask |= monitorOutput(input);
+    }
+    for (var channel = 0; channel < s.tracks.length; channel++) {
+      for (var lane = 0; lane < laneCount(channel); lane++) {
+        mask |= _laneOutput[(channel, lane)] ?? const Lane().outputMask;
+      }
+    }
+    return [
+      for (var bus = s.outputBusCount; bus < kMaxOutputBuses; bus++)
+        if ((outputMaskDrivesBus(mask, bus) ||
+                (_outputEffects[bus]?.isNotEmpty ?? false)) &&
             !dismissed.contains(bus))
           bus,
     ];
   }
 
-  /// Takes down the notice about effects kept for outputs the open device
-  /// lacks; the chains stay kept. It comes back when another device opens.
-  void dismissOutputFxWaitingNotice() {
+  /// Takes down the notice about inputs and outputs the open device lacks;
+  /// what uses them stays as it is.
+  void dismissMissingPortsNotice() {
     final s = _engine.snapshot();
-    final waiting = _outputFxWaiting(s.outputBusCount, open: s.isRunning);
-    if (waiting.isEmpty) return;
-    final device = (_engine.deviceName, s.outputBusCount);
-    _outputFxWaitingDismissed = {
-      if (_outputFxWaitingDevice == device) ..._outputFxWaitingDismissed,
-      ...waiting,
-    };
-    _outputFxWaitingDevice = device;
+    final inputs = _missingInputs(s);
+    final outputs = _missingOutputs(s);
+    if (inputs.isEmpty && outputs.isEmpty) return;
+    final before = _missingDismissedFor(s);
+    _missingDismissed = (
+      inputs: {...before.inputs, ...inputs},
+      outputs: {...before.outputs, ...outputs},
+    );
+    _missingDismissedOn = _portsDevice(s);
     _reproject();
   }
 
@@ -11172,6 +11463,11 @@ class LooperRepository {
   /// with it on Stop instead of ringing out.
   Stream<int> get fxTakePrinted => _fxTakePrinted.stream;
 
+  /// Outputs (their stereo pairs, from 0) that just met a damaged signal, a
+  /// NaN or an infinity the engine played as silence (SEG-73). A fault that
+  /// goes on reports again up to ten times a second.
+  Stream<List<int>> get outputFaults => _outputFaults.stream;
+
   /// Undo or Redo taps on a track's length edit that did nothing (the
   /// channel), from any surface (#1168), that their own result could not
   /// report: the callback refused a posted tap because the length no longer
@@ -11640,11 +11936,20 @@ class LooperRepository {
     return block;
   }
 
+  /// What [crownPrimary] would do with [channel] now: open, the reason
+  /// it is refused, or `playing`, the answer a "stop and switch" confirmation
+  /// stands for. A stopped engine holds no takes to measure: open.
+  LooperModeGate timingTrackGate({required int channel}) => _intendRunning
+      ? _engine.timingTrackGate(channel: channel).toRepo
+      : LooperModeGate.open;
+
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
-  /// Held until the next start when the engine is not running (see
-  /// [_pendingCrown]). There is no "un-crown" call: the engine crowns the
-  /// first completed take by itself and clears the crown when the session
-  /// empties, so moving it explicitly means crowning a different channel.
+  /// In Sync and Band its take becomes the shared loop: the playing tracks
+  /// stop, and no recording changes. Held until the next start when the
+  /// engine is not running (see [_pendingCrown]). There is no "un-crown"
+  /// call: the engine crowns the first completed take by itself and clears
+  /// the crown when the session empties, so moving it explicitly means
+  /// crowning a different channel.
   EngineResult crownPrimary({required int channel}) {
     if (!_intendRunning) {
       _pendingCrown = channel;
@@ -11938,10 +12243,14 @@ class LooperRepository {
     await _speedRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _outputFaults.close();
     await _takeSnaps.close();
     await _mixSettingsFailures.close();
     await _mixChanges.close();
     await _mix.dispose();
+    await _clock.dispose();
+    await _clockOutputs?.dispose();
+    await _sessionTempoSkipped.close();
     await _controller.close();
   }
 }

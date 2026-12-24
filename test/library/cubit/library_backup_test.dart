@@ -162,7 +162,7 @@ void main() {
       expect(guards.active, isEmpty);
       expect(
         cubit.state.backup,
-        const LibraryBackupDone(id: id, name: 'Evening loop'),
+        const LibraryBackupDone(id: id, name: 'Evening loop', generation: 3),
       );
     });
 

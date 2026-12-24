@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v25** schema. Decode accepts the current schema only (see
+current **v26** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -20,22 +20,21 @@ sessions/
   <id>/                   # an Unfiled bundle; the directory name is the session's identity
     session.json          # the manifest (source of truth)
     mixdown.wav           # flattened preview: every unmuted lane's live buffer summed
-    track0_lane0_L0.wav   # per (track, lane, layer-ordinal) mono 32-bit-float WAV
-    track0_lane0_L0_heard.wav  # v19: that layer's heard image, stereo 32-bit float
-    track0_lane0_L1.wav
-    track0_lane0_L2.wav
-    track0_lane1_L0.wav
-    track1_lane0_L0.wav
-    ...
+    audio/                # every recording, named by the SHA-256 of its samples
+      <hex>.wav           # a layer: mono 32-bit-float WAV
+      <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
+      ...
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
 
 The **manifest is the only source of truth** inside a bundle. WAV files are
-opaque and named purely by index (`track{channel}_lane{lane}_L{ordinal}.wav`,
-and `track{channel}_lane{lane}_L{ordinal}_heard.wav` for a heard image); a file
-the manifest does not reference is ignored on load and pruned on the
-next save.
+opaque. A save names each one by its content, so a file never changes under
+its name and equal recordings are stored once. A bundle saved before that
+(SEG-58) has them beside the manifest, named by place
+(`track{channel}_lane{lane}_L{ordinal}.wav`, `..._heard.wav` for a heard
+image); it opens the same, and its next save links them into `audio/`. A file the
+manifest does not reference is ignored on load and left out of the next save.
 
 **Identity and name.** A bundle's directory name is its id for its whole life
 (`s-YYYYMMDD-HHMMSS` for bundles the Library creates; older bundles keep the
@@ -51,16 +50,44 @@ builds, which ignore unknown keys.
 
 **Folders.** A directory under `sessions/` with no manifest is a folder, one
 level deep; bundles directly under the root are "Unfiled". Moving a bundle is
-a directory rename. A manifest-less directory that holds layer WAVs or a
-`mixdown.wav` is an interrupted save, not a folder: the catalog lists it
+a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
+or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
 
-**Saving over a bundle.** A save never edits an existing bundle in place.
-It writes the whole new bundle beside it as `<id>.saving`, then renames the
-old one to `<id>.old`, the new one to `<id>`, and deletes `<id>.old`. A
-failure before the renames leaves the previous save untouched. The catalog
-lists neither suffix, and on its next read it undoes a swap a power cut
-interrupted (`<id>.old` without `<id>` is put back) and removes leftovers.
+**Saving.** A new session is written in its own directory: an empty
+`mixdown.wav` first, then the audio, then the manifest, every file and
+directory flushed (`fsync`). Until the manifest is there it is an interrupted
+save (above). A save never edits a bundle in place. It writes the whole new
+bundle the same way beside it as `<id>.<mark>.next`, where the mark is the
+start of the SHA-256 of the manifest it replaces, then renames the old one to `<id>.old`, the new one to `<id>`, and
+deletes `<id>.old`. A failure before the renames leaves the previous save
+untouched. A recording the previous save already holds, checked by its size,
+header and digest, is hard-linked and not written again; a damaged one is
+written afresh. A save whose new audio does not fit is refused before any is
+written.
+
+**After a power cut.** The catalog lists none of the suffixes, and its next
+read ends what was interrupted:
+
+- A finished stage is put in place, whichever side of the renames the cut fell
+  on, while the save it replaces still matches its mark. Otherwise an earlier
+  build ran in between, and the stage becomes a session of its own.
+- An unfinished one never replaces anything. While it holds a recording the
+  session does not, compared by content, it is kept as an interrupted save (above), under the
+  session's id if that is free and a new one otherwise. Nothing in the app
+  shows it yet. With nothing of its own it is deleted.
+- `<id>.old` is put back when `<id>` is missing, and deleted beside a whole
+  `<id>`.
+- `<id>.deleting.saving`, the name a session takes while it is deleted, and
+  `<id>.copying.saving`, an unfinished Duplicate or restore, are deleted.
+
+**After a rollback.** A build from before SEG-58 opens, saves, copies and backs
+up these bundles: it follows the manifest's paths, and its save names the audio
+by place again. It draws no waveform for audio in `audio/`. It deletes every
+directory named `*.saving`, so only what may be deleted is named that way. It
+hides an unfinished save, and lists a finished stage as a second session of the
+same name until this build puts it in place or gives it its own id.
+
 The stage is registered before it is created, so a catalog read during a
 save never takes it for a leftover. A failed second rename puts `<id>.old`
 back at once. The parent directory is flushed (`fsync`) after the renames,
@@ -90,6 +117,41 @@ was saved before identities were. It opens as it always did, and the next
 save writes its identity. Nothing guesses one. The schema version did not
 change for these keys, as it did not for `name`: a bundle without them reads
 as before, and an older build ignores them.
+
+**Missing or damaged audio.** An open checks every file with an identity,
+those only Undo, Redo or a heard image play included, before it reads any into
+the rig. One that is missing or does not match refuses the open and names every
+place that plays it; so does an unverified file that is missing. Nothing is
+opened in part, so no save can drop the reference. A repair searches the
+bundles on Internal and the backups on the connected drives for files that
+match the identity, whatever their name, and puts them under the names the
+manifest already holds: the manifest is not written. Each copy is written to
+`audio/.<n>.part`, flushed and checked before the first is renamed. A damaged
+file is moved to `<name>.damaged` in the bundle's own directory. Later saves
+carry it over as a hard link; Duplicate and backups leave it out, as it may not
+even be readable.
+
+**Opening without lost audio.** When the search ends and a recording has no
+copy, the session can be copied to a new one that holds only what can be played
+(`copyWithoutAudio`). The original is only read. The new bundle is staged as a
+Duplicate is, takes the first free `<name> (n)`, and holds its own copy of every
+file its manifest names, those found elsewhere included, but no mixdown until
+its first save. Per track:
+
+- A lost heard image is left out: the clean take plays through the effects.
+- When the live image is lost, the newest one below it that Undo reaches over
+  overdubs alone plays instead. A length edit or a Peel is never crossed. Every
+  lane goes back together, to where the most lanes have their image.
+- Undo and Redo keep the unbroken run of images around the one that plays.
+  Redo is dropped when that is not the saved live image.
+- A lane with no image there holds silence as long as the lanes beside it, so
+  its mix and routing stay and the lanes still load together.
+- A track with no image to play is left out of `tracks` and is empty. Its
+  level, pan, effects, lane count, inputs and outputs stay, and the crown moves
+  on if it had it. The level and pan of its single lanes go with the take, as
+  they do for any empty track.
+
+With no track left there is no such copy.
 
 **Mixdown.** `mixdown.wav` is written when the saved mix has any audible
 content and deleted when it has none (every track empty or muted), so a
@@ -210,11 +272,11 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v25)
+## Manifest schema (v26)
 
 ```jsonc
 {
-  "version": 19,
+  "version": 26,
   "sampleRate": 48000,
   "channels": 1,
   "baseLengthFrames": 96000,
@@ -236,10 +298,10 @@ string per chain.
           "inputChannel": 0,
           "recordedInput": 0,       // v18: see "The input a take came from"
           "layers": [
-            { "file": "track0_lane0_L0.wav" },
-            { "file": "track0_lane0_L1.wav" },
+            { "file": "audio/3f1a….wav" },
+            { "file": "audio/92c0….wav" },
             // v19: see "What a take was heard as"
-            { "file": "track0_lane0_L2.wav", "heard": "track0_lane0_L2_heard.wav" }
+            { "file": "audio/b7e4….wav", "heard": "audio/05dd…_stereo.wav" }
           ],
           // "pan" and "balance" are written only off their defaults (0, 1).
           "history": [                // v12: one entry per undo/redo step
@@ -250,7 +312,8 @@ string per chain.
           "undoCount": 1,
           "redoCount": 1
         }
-      ]
+      ],
+      "transposeSemitones": 0       // v26: see "Speed and Transpose"
     }
   ],
 
@@ -323,7 +386,11 @@ string per chain.
   "trackPitchModeOverrides": {},    // channel -> mode name
 
   // --- v25: a track's effects heard on the inputs it records (SEG-125) ---
-  "trackMonitorThrough": {}         // channel -> "armed" or "recording"
+  "trackMonitorThrough": {},        // channel -> "armed" or "recording"
+
+  // --- v26: how the takes play (#1179) ---
+  "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
+  "transposeBypass": false
 }
 ```
 
@@ -389,9 +456,21 @@ same holds in reverse for state that has no audio to hang on —
 `oneShotChannels` is session-level precisely so a flag armed on an empty
 channel survives a save.
 
+### Speed and Transpose (v26)
+
+`speed` plays every take at one factor. `transposeSemitones` is the pitch the
+player set on a track, -12 to 12, and `transposeBypass` plays every track at
+its recorded pitch with those kept. The layer WAVs are always the takes as
+recorded. Recall installs each pitch after the import and before the commit (as
+it does Fade and Reverse), sets the speed once the takes are committed and any
+retime is done, and turns the bypass on last. A transposed track plays at its
+recorded pitch until its render is ready. New session drops all three
+with the takes. The mixdown is the takes as recorded: it leaves Speed and
+Transpose out, as it does Reverse.
+
 ## Versioning
 
-Writing is always the current version (v25). `Session.fromJson` accepts the
+Writing is always the current version (v26). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -531,3 +610,6 @@ envelope):
   loads with every track off. v20 to v23 (the instruments, a Live device's
   sound, the notes of the instruments' buttons, and no pedal map) and v24 (the
   tracks' names, SEG-252) are described at `Session.formatVersion`.
+- **v26** — how the takes play (#1179): the `speed`, each track's
+  `transposeSemitones` and the `transposeBypass`. No earlier schema saved
+  them, so an older bundle opens at its recorded speed and pitch, as it did.

@@ -55,6 +55,7 @@ import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -2057,6 +2058,70 @@ void main() {
         contains('Overdub is unavailable while the track is reversed'),
       );
       await tester.pump(const Duration(seconds: 6));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    testWidgets('a damaged signal is said once, on the outputs by their own '
+        'names (SEG-73)', (tester) async {
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      void counts(int first, int second) =>
+          engine.nextSnapshot = engine.nextSnapshot.copyWith(
+            outputChannels: 4,
+            outputBusCount: 2,
+            isRunning: true,
+            devicePresent: true,
+            outputFaultCounts: [first, second],
+          );
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      counts(0, 0);
+      await pumpApp(tester, NoopMainScreenLink());
+      ticks.add(null);
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
+      await tester.pumpAndSettle();
+      expect(context.read<OutputsCubit>().state.names[1], 'Phones');
+      // The Power screen holds it, and it is said when that goes.
+      noticesOf(tester).setHeld(held: true);
+      for (var i = 1; i <= 3; i++) {
+        counts(i, i);
+        ticks.add(null);
+        await tester.pump();
+      }
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      noticesOf(tester).setHeld(held: false);
+      await tester.pump();
+      expect(saidTitles.where((title) => title.startsWith('Damaged')), [
+        'Damaged signal on Outputs 1–2 and Phones',
+      ]);
+      // A name that loads late corrects the warning that is up.
+      unawaited(context.read<OutputsCubit>().rename(0, 'Main'));
+      await tester.pump();
+      expect(noticeTitles(tester), ['Damaged signal on Main and Phones']);
+      // The same device in a new engine lifetime: it is not said again.
+      final said = saidTitles.length;
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      ticks.add(null);
+      await tester.pump();
+      counts(4, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles, hasLength(said));
+      // Another device takes the warning down and ends the run, so its own
+      // first fault is said.
+      engine.runningDeviceName = 'Other Device';
+      ticks.add(null);
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      counts(5, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles.last, 'Damaged signal on Outputs 1–2');
+      await tester.pump(const Duration(seconds: 31));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
@@ -4303,6 +4368,148 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a USB update that fails away from its page is said once '
+        'nothing covers the message bar, and its button opens Install from '
+        'USB (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openAboutSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isTrue);
+      expect(saidTitles.last, 'USB update failed');
+
+      await pressNoticeAction(tester, AppNoticeId.usbUpdateFailed);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsbUpdatePage), findsOneWidget);
+      expect(
+        find.text('The USB drive was removed before the package was copied.'),
+        findsOneWidget,
+      );
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
+    testWidgets('a USB run leaves the encoder on Install from USB back on '
+        'Updates, and a failure seen there is not shown again (SEG-253)', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final usb = tester
+          .element(find.byType(TracksView))
+          .read<UsbUpdateCubit>();
+      final back = find.byKey(const Key('setup_leading')).hitTestable();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      final load = find.byKey(const Key('updates_load_usb'));
+      Focus.of(
+        tester.element(find.descendant(of: load, matching: find.byType(Text))),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      final focused = FocusManager.instance.primaryFocus;
+      expect(focused?.debugLabel, 'UpdatesUsb');
+
+      unawaited(openUsbUpdate());
+      await tester.pumpAndSettle();
+      // Its bar runs until the copy ends, so nothing settles.
+      usb.emit(const UsbUpdateState(phase: UsbUpdatePhase.installing));
+      await tester.pump();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UsbUpdatePage), findsNothing);
+      expect(FocusManager.instance.primaryFocus, focused);
+
+      unawaited(openUsbUpdate());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // On its way out: Updates shows nothing, the page still says why.
+      expect(find.byKey(const Key('updates_usb_failed_notice')), findsNothing);
+      expect(
+        find.text('The package could not be installed. Nothing was changed.'),
+        findsOneWidget,
+      );
+      // The drive goes, or the like, before the page is gone: kept.
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails with Updates open is not said again '
+        'when it closes (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
     testWidgets('Dismiss puts the ready message away', (tester) async {
       await pumpAppWithUpdates(
         tester,
@@ -5809,6 +6016,48 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 40));
       expect(control.state, before, reason: 'the controls did not change');
+      expect(undoJob(), 'Undo');
+    });
+
+    testWidgets("in Custom the readout's Undo drops the track's name once a "
+        'Bounce cleared its sources (SEG-64)', (tester) async {
+      _console(tester);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      final control = tester
+          .element(find.byType(LooperPage))
+          .read<ControlCubit>();
+      control
+        ..emit(
+          control.state.copyWith(
+            pedalSetup: control.state.pedalSetup.withCustom(
+              PedalButton.undo,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.undo),
+              ),
+            ),
+          ),
+        )
+        ..setMode(InteractionMode.custom);
+      await tester.pump(const Duration(milliseconds: 40));
+      String undoJob() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Undo')
+          .job;
+      expect(undoJob(), 'Undo TRACK 1');
+
+      engine.bounceGroups[(0, redo: false)] = const le.BounceGroup(
+        destination: 2,
+        sources: {0, 1},
+        whole: true,
+      );
+      ticks.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
       expect(undoJob(), 'Undo');
     });
 

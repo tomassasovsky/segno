@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:session_repository/session_repository.dart';
 
+import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
 
 /// [SessionRepository.saveKeepingAudio] tells what the rig still has of the
@@ -20,6 +21,7 @@ void main() {
   });
   tearDown(() {
     SessionRepository.debugOnSaveWrite = null;
+    SessionRepository.debugOnDirectorySync = null;
     root.deleteSync(recursive: true);
   });
 
@@ -103,5 +105,166 @@ void main() {
     engine.seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
 
     expect(await saveKeeping(repository(), 's-a'), isNotNull);
+  });
+
+  group('over a bundle that is replaced whole (SEG-58)', () {
+    Map<String, List<int>> filesOf(String path) => {
+      for (final file in Directory(
+        path,
+      ).listSync(recursive: true).whereType<File>())
+        file.path.substring(path.length + 1): file.readAsBytesSync(),
+    };
+
+    List<String> entries() => [
+      for (final entity in root.listSync())
+        entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+    ]..sort();
+
+    test('one that is refused writes nothing, there or beside it', () async {
+      final sessions = repository();
+      await save(sessions, 's-a');
+      final before = filesOf(bundle('s-a'));
+      engine.seedTrack(0, Float32List.fromList([2, 2, 2, 2]));
+      final writes = <String>[];
+      SessionRepository.debugOnSaveWrite = writes.add;
+
+      expect(await saveKeeping(sessions, 's-a'), isNull);
+
+      expect(writes, isEmpty);
+      expect(filesOf(bundle('s-a')), before);
+      expect(entries(), ['s-a']);
+    });
+
+    test('one with an overdub on top writes only that, and keeps the take '
+        'under it', () async {
+      final take = Float32List.fromList([1, 1, 1, 1]);
+      engine.seedLayers(0, [take]);
+      final sessions = repository();
+      await save(sessions, 's-a');
+      engine.seedLayers(0, [
+        take,
+        Float32List.fromList([2, 2, 2, 2]),
+      ], undoDepth: 1);
+      final writes = <String>[];
+      SessionRepository.debugOnSaveWrite = writes.add;
+
+      expect(await saveKeeping(sessions, 's-a'), isNotNull);
+
+      expect(writes.where((path) => path.contains('/audio/')), hasLength(1));
+      expect((await sessions.read(bundle('s-a'))).laneStems[(0, 0)], [
+        [1, 1, 1, 1],
+        [2, 2, 2, 2],
+      ]);
+    });
+
+    test('one that fails at any write leaves the session whole, and the next '
+        'one still writes it in place', () async {
+      final take = Float32List.fromList([1, 1, 1, 1]);
+      engine.seedLayers(0, [take]);
+      final sessions = repository();
+      await save(sessions, 's-a');
+      final before = filesOf(bundle('s-a'));
+      engine.seedLayers(0, [
+        take,
+        Float32List.fromList([2, 2, 2, 2]),
+      ], undoDepth: 1);
+      var failAt = 0;
+      while (true) {
+        var seen = 0;
+        SessionRepository.debugOnSaveWrite = (_) {
+          if (seen++ == failAt) throw const FileSystemException('disk full');
+        };
+        try {
+          expect(await saveKeeping(sessions, 's-a'), isNotNull);
+          break;
+        } on FileSystemException {
+          expect(filesOf(bundle('s-a')), before, reason: 'write $failAt');
+          expect(entries(), ['s-a'], reason: 'write $failAt');
+        }
+        failAt++;
+      }
+
+      expect(failAt, greaterThan(3));
+      expect(
+        (await sessions.read(bundle('s-a'))).laneStems[(0, 0)],
+        hasLength(2),
+      );
+    });
+
+    test('one that fails once its bundle is in place knows what is there: '
+        'the next one writes in place, or keeps it', () async {
+      final take = Float32List.fromList([1, 1, 1, 1]);
+      final overdub = Float32List.fromList([2, 2, 2, 2]);
+      engine.seedLayers(0, [take]);
+      final sessions = repository();
+      await save(sessions, 's-a');
+      engine.seedLayers(0, [take, overdub], undoDepth: 1);
+      SessionRepository.debugOnDirectorySync = (path) {
+        if (path == root.path) throw const FileSystemException('sync failed');
+      };
+      await expectLater(
+        saveKeeping(sessions, 's-a'),
+        throwsA(isA<FileSystemException>()),
+      );
+      SessionRepository.debugOnDirectorySync = null;
+      final placed = await sessions.read(bundle('s-a'));
+      expect(placed.laneStems[(0, 0)], hasLength(2));
+
+      expect(await saveKeeping(sessions, 's-a'), isNotNull);
+
+      // Another overdub in its place: the one that was written is kept.
+      engine.seedLayers(0, [
+        take,
+        Float32List.fromList([3, 3, 3, 3]),
+      ], undoDepth: 1);
+      SessionRepository.debugOnDirectorySync = (path) {
+        if (path == root.path) throw const FileSystemException('sync failed');
+      };
+      await expectLater(
+        save(sessions, 's-a'),
+        throwsA(isA<FileSystemException>()),
+      );
+      SessionRepository.debugOnDirectorySync = null;
+      engine.seedLayers(0, [take, overdub], undoDepth: 1);
+
+      expect(await saveKeeping(sessions, 's-a'), isNull);
+      expect((await sessions.read(bundle('s-a'))).laneStems[(0, 0)]!.last, [
+        3,
+        3,
+        3,
+        3,
+      ]);
+    });
+
+    test('a session a power cut left mid-swap is put back, and not written '
+        'over', () async {
+      await save(repository(), 's-a');
+      final before = filesOf(bundle('s-a'));
+      Directory(bundle('s-a')).renameSync('${bundle('s-a')}.old');
+      engine.seedTrack(0, Float32List.fromList([2, 2, 2, 2]));
+      final sessions = repository();
+
+      final saved = await sessions.saveKeepingAudio(
+        await sessions.bundlePathOf('s-a'),
+        settings: const SessionSettings(),
+      );
+
+      expect(saved, isNull);
+      expect(filesOf(bundle('s-a')), before);
+      expect(entries(), ['s-a']);
+    });
+
+    test('one whose recording is damaged on disk writes it again from the '
+        'rig', () async {
+      final sessions = repository();
+      await save(sessions, 's-a');
+      final file = File(layerPath(bundle('s-a'))!);
+      final good = file.readAsBytesSync();
+      file.writeAsBytesSync([...good]..[good.length - 1] ^= 1);
+
+      expect(await saveKeeping(sessions, 's-a'), isNotNull);
+
+      expect(File(layerPath(bundle('s-a'))!).readAsBytesSync(), good);
+    });
   });
 }
