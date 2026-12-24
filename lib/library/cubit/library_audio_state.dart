@@ -104,9 +104,10 @@ final class LibraryExportChoosing extends LibraryAudioExport {
   List<Object?> get props => [key, drive];
 }
 
-/// Copying (`LibAudioCopying`).
+/// Copying (`LibAudioCopying`), or rendering the stems of a DAW project.
 final class LibraryExportRunning extends LibraryAudioExport {
-  /// Creates the running copy of [name] to [drive].
+  /// Creates the running copy of [name] to [drive]; with no [drive], the
+  /// render of its stems for `Make DAW project`.
   const new(
     super.key, {
     required this.name,
@@ -118,13 +119,15 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// What is being copied.
   final String name;
 
-  /// The drive's label; empty when it has none.
-  final String drive;
+  /// The drive's label, empty when it has none; null while the stems of a
+  /// DAW project render, which go to no drive.
+  final String? drive;
 
-  /// The share of its bytes copied.
+  /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
-  /// Whether `Cancel` was pressed and the copy is stopping.
+  /// Whether `Cancel` is no longer offered: it was pressed and the job is
+  /// stopping, or a DAW project's files are being written.
   final bool cancelling;
 
   @override
@@ -268,6 +271,7 @@ class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
   const new({
     this.loaded = false,
+    this.failedFolders = const {},
     this.folder = LibraryAudioFolder.performances,
     this.query = '',
     this.recordings = const [],
@@ -284,6 +288,9 @@ class LibraryAudioState extends Equatable {
 
   /// Whether the lists have been read once.
   final bool loaded;
+
+  /// The lists whose last read failed; they are empty then.
+  final Set<LibraryAudioFolder> failedFolders;
 
   /// The list that shows.
   final LibraryAudioFolder folder;
@@ -323,6 +330,9 @@ class LibraryAudioState extends Equatable {
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
 
+  /// Whether the last read of the list that shows failed.
+  bool get loadFailed => failedFolders.contains(folder);
+
   /// The list's items that match the search.
   List<LibraryAudioItem> get items {
     final needle = query.trim().toLowerCase();
@@ -355,6 +365,7 @@ class LibraryAudioState extends Equatable {
   /// Returns a copy for the next emit.
   LibraryAudioState copyWith({
     bool? loaded,
+    Set<LibraryAudioFolder>? failedFolders,
     LibraryAudioFolder? folder,
     String? query,
     List<LibraryRecording>? recordings,
@@ -376,6 +387,7 @@ class LibraryAudioState extends Equatable {
     bool clearError = false,
   }) => LibraryAudioState(
     loaded: loaded ?? this.loaded,
+    failedFolders: failedFolders ?? this.failedFolders,
     folder: folder ?? this.folder,
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
@@ -397,6 +409,7 @@ class LibraryAudioState extends Equatable {
   @override
   List<Object?> get props => [
     loaded,
+    failedFolders,
     folder,
     query,
     recordings,

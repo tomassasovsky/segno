@@ -51,7 +51,7 @@ extension _FootLengthControl on ControlCubit {
   bool _dispatchLengthAction(FootLengthAction action, int? slot) {
     switch (action) {
       case FootLengthAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootLengthAction.recordPlay:
         return _recAdvance(state.cursor);
       case FootLengthAction.undo:
