@@ -47,9 +47,7 @@ Future<void> printFacts({
   console board flash record under `/data/segno`) and never starts a
   process. Volume capacity comes from the caller's `diskSpace` function; the
   app passes the engine's `statvfs` reading.
-- `removeCaptures` deletes nothing and returns 0. The repository's
-  `deleteCapturesOlderThan` is the retention policy the app calls. Plugin
-  bytes in a local reading are always 0 (plugin data is counted in
+- Plugin bytes in a local reading are always 0 (plugin data is counted in
   `systemBytes`).
 
 ## Testing
