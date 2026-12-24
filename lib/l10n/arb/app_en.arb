@@ -8087,9 +8087,9 @@
             }
         }
     },
-    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "stageFootModeChipBack": "{mode}. Tap to exit.",
     "@stageFootModeChipBack": {
-        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "description": "Accessible name of the band's foot-mode chip, which leaves the mode when tapped.",
         "placeholders": {
             "mode": {
                 "type": "String"
@@ -10710,7 +10710,7 @@
             }
         }
     },
-    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Tracks.",
+    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Record or Mute, whichever you were in last.",
     "@setupPedalsModeHelp": {
         "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
     },

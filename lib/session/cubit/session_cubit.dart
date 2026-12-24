@@ -854,6 +854,7 @@ class SessionCubit({
             ),
           );
           applied = true;
+          _controls.newSessionStarted();
           var namesSaved = true;
           if (template != null) {
             try {
