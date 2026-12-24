@@ -154,7 +154,7 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   Retry runs only that again, and Stay on lights the pedal again. While
   something is unsaved, "Save … first" has a switch, on every time the card
   opens. With it off, Shut down and Restart ask once more, then skip only the
-  session save. With an update staged, the Restart tile says that it installs
+  session save. After a failed save, Retry asks it again. With an update staged, the Restart tile says that it installs
   it, and Updates' Install and restart goes through the same path. A take or
   transfer in flight (record, overdub, count-in, punch-tail, a performance
   still being saved, USB copy or eject): Keep playing only — stop the take,
