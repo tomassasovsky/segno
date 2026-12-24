@@ -2350,7 +2350,6 @@
     "@libraryPreviewUnreadable": {
         "description": "Preview card when the manifest does not decode."
     },
-    "stageSettings": "Settings",
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
     "@stageBarsUnit": {
         "placeholders": {
@@ -5376,22 +5375,6 @@
                 "type": "int"
             }
         }
-    },
-    "footMixerBank": "BANK",
-    "@footMixerBank": {
-        "description": "Foot Mixer performance surface: footMixerBank."
-    },
-    "footMixerMode": "MODE",
-    "@footMixerMode": {
-        "description": "Foot Mixer performance surface: footMixerMode."
-    },
-    "footMixerClear": "CLEAR",
-    "@footMixerClear": {
-        "description": "Foot Mixer performance surface: footMixerClear."
-    },
-    "footMixerUndo": "UNDO",
-    "@footMixerUndo": {
-        "description": "Foot Mixer performance surface: footMixerUndo."
     },
     "footMixerFailure": "The Mixer change could not be completed. Try again.",
     "@footMixerFailure": {
@@ -8483,22 +8466,6 @@
     "@actionModeSpeed": {
         "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
     },
-    "footSpeedAllRecorded": "All recorded tracks",
-    "@footSpeedAllRecorded": {
-        "description": "Heading of the Speed face: the factor applies to every recorded track."
-    },
-    "footSpeedPitch": "Pitch",
-    "@footSpeedPitch": {
-        "description": "Label before the pitch change the speed factor brings."
-    },
-    "footSpeedLoopDuration": "Loop duration",
-    "@footSpeedLoopDuration": {
-        "description": "Label before how long the loop lasts at the factor, against its recorded length."
-    },
-    "footSpeedNoRecordedAudio": "No recorded audio",
-    "@footSpeedNoRecordedAudio": {
-        "description": "The Speed face with no recorded track."
-    },
     "footSpeedHalf": "Half speed",
     "@footSpeedHalf": {
         "description": "Pedal caption and action: play at half speed."
@@ -8534,10 +8501,6 @@
     "speedRecordRefused": "Recording is unavailable while the loop plays at another speed",
     "@speedRecordRefused": {
         "description": "A record or punch-in refused while Speed is not 1x."
-    },
-    "footSpeedBank": "Bank",
-    "@footSpeedBank": {
-        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
     },
     "instrumentsClose": "Close Instruments",
     "@instrumentsClose": {

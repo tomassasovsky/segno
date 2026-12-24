@@ -18,7 +18,6 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
-import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -360,65 +359,59 @@ class _TracksBody extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
-                      // Speed has no stage board yet: its own face.
-                      child: mode == InteractionMode.speed
-                          ? const FootSpeedView()
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // The band holds the stage's messages and
-                                // must-act conditions (#1562), so the run
-                                // below never moves for them.
-                                const StageTopBar(),
-                                FootModeSwitch(
-                                  Padding(
-                                    // The boards' grid (`STAGE / Multi`):
-                                    // 24 off each edge, 16 above and below,
-                                    // four 456 px columns 16 apart on the
-                                    // 1920 px stage.
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: TracksView.margin,
-                                      vertical: TracksView.gap,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The band holds the stage's messages and
+                          // must-act conditions (#1562), so the run
+                          // below never moves for them.
+                          const StageTopBar(),
+                          FootModeSwitch(
+                            Padding(
+                              // The boards' grid (`STAGE / Multi`):
+                              // 24 off each edge, 16 above and below,
+                              // four 456 px columns 16 apart on the
+                              // 1920 px stage.
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TracksView.margin,
+                                vertical: TracksView.gap,
+                              ),
+                              child: Row(
+                                key: const Key('stage_track_run'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: TracksView.gap,
+                                children: [
+                                  // _TrackSlot supplies its own
+                                  // Expanded, so a slot with no track
+                                  // takes no flex and its siblings
+                                  // widen.
+                                  for (final channel in bankTracks)
+                                    _TrackSlot(
+                                      channel: channel,
+                                      name: l10n.displayTrackName(
+                                        tracksState.nameOf(channel),
+                                        channel,
+                                      ),
+                                      selected: channel == overlay.cursor,
+                                      mode: mode,
+                                      view: view,
+                                      bars: barsOf(channel),
+                                      quantizeDiv: chrome.quantizeDiv,
+                                      recDub: chrome.recDub,
+                                      beats: beatsOf(channel),
+                                      looperMode: chrome.looperMode,
+                                      clearFill:
+                                          overlay.trackClearHold.channel ==
+                                              channel
+                                          ? overlay.trackClearHold
+                                          : null,
                                     ),
-                                    child: Row(
-                                      key: const Key('stage_track_run'),
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      spacing: TracksView.gap,
-                                      children: [
-                                        // _TrackSlot supplies its own
-                                        // Expanded, so a slot with no track
-                                        // takes no flex and its siblings
-                                        // widen.
-                                        for (final channel in bankTracks)
-                                          _TrackSlot(
-                                            channel: channel,
-                                            name: l10n.displayTrackName(
-                                              tracksState.nameOf(channel),
-                                              channel,
-                                            ),
-                                            selected: channel == overlay.cursor,
-                                            mode: mode,
-                                            view: view,
-                                            bars: barsOf(channel),
-                                            quantizeDiv: chrome.quantizeDiv,
-                                            recDub: chrome.recDub,
-                                            beats: beatsOf(channel),
-                                            looperMode: chrome.looperMode,
-                                            clearFill:
-                                                overlay
-                                                        .trackClearHold
-                                                        .channel ==
-                                                    channel
-                                                ? overlay.trackClearHold
-                                                : null,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
                     ),
                     // The edit panel over the stage (SEG-233).
                     const StageEditLayer(),

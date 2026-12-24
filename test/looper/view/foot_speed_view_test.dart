@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -20,7 +21,16 @@ class _Tracks extends MockCubit<TracksState> implements TracksCubit;
 
 const _recorded = [
   Track(state: TrackState.playing, lengthFrames: 48000),
-  Track(channel: 1),
+  Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+  Track(channel: 2),
+];
+
+const _factorPedals = <PedalButton>[
+  PedalButton.undo,
+  PedalButton.track1,
+  PedalButton.track2,
+  PedalButton.track3,
+  PedalButton.track4,
 ];
 
 void main() {
@@ -35,120 +45,138 @@ void main() {
     looper = _Looper();
     tracks = _Tracks();
     whenListen(
-      control,
-      const Stream<ControlState>.empty(),
-      initialState: const ControlState(mode: InteractionMode.speed),
-    );
-    whenListen(
       tracks,
       const Stream<TracksState>.empty(),
       initialState: const TracksState(names: []),
     );
   });
 
-  Future<void> pump(WidgetTester tester, LooperState state) async {
+  Future<void> pump(
+    WidgetTester tester,
+    LooperState state, {
+    int bank = 0,
+  }) async {
     whenListen(looper, const Stream<LooperState>.empty(), initialState: state);
+    whenListen(
+      control,
+      const Stream<ControlState>.empty(),
+      initialState: ControlState(
+        mode: InteractionMode.speed,
+        activeBank: bank,
+        cursor: bank * ControlState.tracksPerBank,
+      ),
+    );
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
-      MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootSpeedView()),
+      RepositoryProvider<LooperRepository>.value(
+        value: liveLooperRepository(),
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootSpeedView()),
+        ),
       ),
     );
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_speed_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
-  Semantics pedalSemantics(WidgetTester tester, PedalButton button) => find
-      .ancestor(of: pedal(button), matching: find.byType(Semantics))
-      .evaluate()
-      .map((element) => element.widget as Semantics)
-      .firstWhere((semantics) => semantics.properties.button ?? false);
+  Finder readings(String text) =>
+      find.descendant(of: find.byType(FootReading), matching: find.text(text));
 
-  String textOf(WidgetTester tester, String key) => tester
-      .widget<Text>(
-        find.descendant(of: find.byKey(Key(key)), matching: find.byType(Text)),
+  bool isOn(WidgetTester tester, PedalButton button) => tester
+      .widget<FootSwitchedCard>(
+        find.descendant(
+          of: pedal(button),
+          matching: find.byType(FootSwitchedCard),
+        ),
       )
-      .data!;
+      .switched
+      .on;
 
-  for (final (factor, label, pitch, duration, lit) in [
-    (SpeedFactor.normal, '1×', '0 st', '1×', PedalButton.undo),
-    (SpeedFactor.half, '½×', '−12 st', '2×', PedalButton.track1),
-    (SpeedFactor.eightfold, '8×', '+36 st', '1/8', PedalButton.track4),
+  for (final (factor, label, pitch, lit) in [
+    (SpeedFactor.normal, '1×', '0 st', PedalButton.undo),
+    (SpeedFactor.half, '½×', '−12 st', PedalButton.track1),
+    (SpeedFactor.twice, '2×', '+12 st', PedalButton.track2),
+    (SpeedFactor.fourfold, '4×', '+24 st', PedalButton.track3),
+    (SpeedFactor.eightfold, '8×', '+36 st', PedalButton.track4),
   ]) {
-    testWidgets('$label reads its pitch and duration and lights its pedal '
-        '(pen 15/01-03)', (tester) async {
+    testWidgets('$label: each recorded column says it and its pitch, and only '
+        'its pedal is on', (tester) async {
       await pump(tester, LooperState(tracks: _recorded, speed: factor));
-      expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-      expect(find.text('All recorded tracks'), findsOneWidget);
-      expect(textOf(tester, 'foot_speed_factor'), label);
-      expect(textOf(tester, 'foot_speed_pitch'), pitch);
-      expect(textOf(tester, 'foot_speed_duration'), duration);
-      for (final button in [
-        PedalButton.undo,
-        PedalButton.track1,
-        PedalButton.track2,
-        PedalButton.track3,
-        PedalButton.track4,
-      ]) {
-        expect(
-          pedalSemantics(tester, button).properties.selected,
-          button == lit,
-          reason: '$button',
-        );
+      expect(find.byType(FootReading), findsNWidgets(2));
+      expect(readings(label), findsNWidgets(2));
+      expect(readings(pitch), findsNWidgets(2));
+      for (final button in _factorPedals) {
+        expect(isOn(tester, button), button == lit, reason: '$button');
       }
     });
   }
 
-  testWidgets('the pedals carry the five factors', (tester) async {
+  testWidgets('a screen reader hears each factor in words, and which is on', (
+    tester,
+  ) async {
     await pump(tester, const LooperState(tracks: _recorded));
-    for (final caption in [
-      'Normal speed',
-      'Half speed',
-      'Double speed',
-      '4 times speed',
-      '8 times speed',
+    for (final (label, on) in [
+      ('Normal speed', true),
+      ('Half speed', false),
+      ('Double speed', false),
+      ('4 times speed', false),
+      ('8 times speed', false),
     ]) {
-      expect(find.text(caption), findsOneWidget, reason: caption);
+      final node = find.bySemanticsLabel(RegExp('^$label\n'));
+      expect(node, findsOneWidget, reason: label);
+      expect(
+        tester.getSemantics(node).label.endsWith('\nOn'),
+        on,
+        reason: label,
+      );
     }
   });
 
-  testWidgets('an empty loop reads No recorded audio and the factor pedals '
-      'take no contact (pen 15/04)', (tester) async {
-    await pump(tester, const LooperState(tracks: [Track(), Track(channel: 1)]));
-    expect(find.byKey(const Key('foot_speed_empty')), findsOneWidget);
-    expect(find.byKey(const Key('foot_speed_factor')), findsNothing);
-    for (final button in [
-      PedalButton.undo,
-      PedalButton.track1,
-      PedalButton.track4,
-      PedalButton.clear,
-      PedalButton.bank,
-    ]) {
-      expect(pedalSemantics(tester, button).properties.enabled, isFalse);
-      await tester.tap(pedal(button), warnIfMissed: false);
-      await tester.pump();
-      verifyNever(() => control.footSpeedPressed(button, any()));
-    }
-    expect(pedalSemantics(tester, PedalButton.mode).properties.enabled, isTrue);
-  });
-
-  testWidgets('a factor pedal admits its contact', (tester) async {
-    await pump(tester, const LooperState(tracks: _recorded));
-    final gesture = await tester.startGesture(
-      tester.getCenter(pedal(PedalButton.track2)),
+  testWidgets('a loop in the other bank keeps the factors available', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const LooperState(tracks: _recorded, speed: SpeedFactor.twice),
+      bank: 1,
     );
+    expect(find.byType(FootReading), findsNothing);
+    expect(isOn(tester, PedalButton.track2), isTrue);
+  });
+
+  testWidgets('with nothing recorded no factor is offered and only Exit '
+      'takes a contact', (tester) async {
+    await pump(tester, const LooperState(tracks: [Track(), Track(channel: 1)]));
+    expect(find.byType(FootReading), findsNothing);
+    expect(find.byType(FootSwitchedCard), findsNothing);
+    await tester.tap(pedal(PedalButton.track1));
     await tester.pump();
-    verify(() => control.footSpeedPressed(PedalButton.track2, any())).called(1);
-    await gesture.up();
+    verifyNever(() => control.footSpeedPressed(PedalButton.track1, any()));
+    await tester.tap(pedal(PedalButton.mode));
     await tester.pump();
+    verify(() => control.footSpeedPressed(PedalButton.mode, any())).called(1);
+  });
+
+  testWidgets('a factor pedal is a contact of its footswitch', (tester) async {
+    await pump(tester, const LooperState(tracks: _recorded));
+    for (final button in [PedalButton.track2, PedalButton.undo]) {
+      final gesture = await tester.startGesture(
+        tester.getCenter(pedal(button)),
+      );
+      await tester.pump();
+      verify(() => control.footSpeedPressed(button, any())).called(1);
+      await gesture.up();
+      await tester.pump();
+      verify(() => control.footSpeedReleased(button, any())).called(1);
+    }
   });
 }

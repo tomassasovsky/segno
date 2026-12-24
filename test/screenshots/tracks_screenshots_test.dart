@@ -674,47 +674,74 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // The accepted Speed frames (Penpot 15 Performance · Speed): Normal, Half
-  // speed, Eight times, an empty loop, and the Spanish strings; and the
-  // stage's Loop speed marker (15/05).
-  for (final scene in ['normal', 'half', 'eight', 'empty', 'spanish']) {
-    testWidgets('Foot Speed $scene accepted scene', (tester) async {
-      Track track(int channel) => Track(
-        channel: channel,
-        state: TrackState.playing,
-        lengthFrames: 48000,
-      );
+  // Speed in the track columns (SEG-277): each factor, an empty rig,
+  // Loop colours, and the Spanish words.
+  for (final (scene, speed, locale) in [
+    ('half', SpeedFactor.half, 'en'),
+    ('normal', SpeedFactor.normal, 'en'),
+    ('twice', SpeedFactor.twice, 'en'),
+    ('fourfold', SpeedFactor.fourfold, 'en'),
+    ('eightfold', SpeedFactor.eightfold, 'en'),
+    ('empty', SpeedFactor.normal, 'en'),
+    ('loop_colours', SpeedFactor.twice, 'en'),
+    ('half', SpeedFactor.half, 'es'),
+    ('normal', SpeedFactor.normal, 'es'),
+    ('empty', SpeedFactor.normal, 'es'),
+  ]) {
+    testWidgets('Foot Speed $scene scene, $locale', (tester) async {
+      Track track(int channel, TrackState state) =>
+          Track(channel: channel, state: state, lengthFrames: 192000);
       seed(
         LooperState(
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
             deviceName: 'Segno',
+            sampleRate: 48000,
             inputChannels: 2,
             outputChannels: 2,
           ),
-          speed: switch (scene) {
-            'half' || 'spanish' => SpeedFactor.half,
-            'eight' => SpeedFactor.eightfold,
-            _ => SpeedFactor.normal,
-          },
+          transport: scene == 'empty'
+              ? const TransportState()
+              : const TransportState(
+                  tempoBpm: 120,
+                  masterLengthFrames: 96000 * 2,
+                  loopBars: 2,
+                ),
+          speed: speed,
           tracks: scene == 'empty'
               ? [
                   for (var channel = 0; channel < 8; channel++)
                     Track(channel: channel),
                 ]
-              : [track(0), track(1), const Track(channel: 2), track(4)],
+              : [
+                  track(0, TrackState.playing),
+                  track(1, TrackState.playing),
+                  track(2, TrackState.stopped),
+                  const Track(channel: 3),
+                ],
         ),
       );
+      if (scene == 'loop_colours') {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      if (scene != 'empty') {
+        levels(
+          const MeterLevels(
+            tracks: [TrackLevels(peak: 0.7), TrackLevels(peak: 0.45)],
+          ),
+        );
+      }
       control.setMode(InteractionMode.speed);
-      await pump(
-        tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
-      );
+      await pump(tester, locale: Locale(locale));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),
-        matchesGoldenFile('goldens/foot_speed_$scene.png'),
+        matchesGoldenFile('goldens/foot_speed_${scene}_$locale.png'),
       );
     }, skip: !rendersScreenshots);
   }
