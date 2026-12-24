@@ -204,9 +204,8 @@ class _OnScreenKeyboardHostState extends State<OnScreenKeyboardHost> {
     final layout = layoutForInputType(field?.keyboardType);
     // The keyboard's rows, plus the panel's own 24 px inset. Sized from the
     // keys rather than guessed, so a key-height change cannot silently
-    // overflow the panel.
-    final rows = layout == OnScreenKeyboardLayout.numeric ? 5 : 4;
-    final height = open ? OnScreenKeyboard.heightOf(rows) + 48 : 0.0;
+    // overflow the panel. Five rows: the number pad's and the symbols'.
+    final height = open ? OnScreenKeyboard.heightOf(5) + 48 : 0.0;
     final media = MediaQuery.of(context);
 
     // The SAME shape open or closed. Returning the child bare when closed

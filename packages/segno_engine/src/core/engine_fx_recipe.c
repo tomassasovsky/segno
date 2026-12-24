@@ -273,6 +273,69 @@ int32_t le_engine_set_fx_recipe(le_engine* e, int owner, int ch, int lane,
   return LE_OK;
 }
 
+/* Logs lane [lane]'s new chain [r], which [t] now holds, for perf_render:
+ * the chain's switch and length, then what each slot holds and the settings
+ * that moved. [renewed] and [moved] say which slots took another entry and
+ * which of a slot's settings changed; [was_count] is the length before. The
+ * snapshot's view takes the values too, so it logs only later granular edits
+ * (snapshot_lane_fx). The lane's first recipe after the arm logs every
+ * setting, whatever the arm snapshot held. */
+static void lane_recipe_log(le_engine* e, int ch, int lane,
+                            const le_recipe_target* t, const le_fx_recipe* r,
+                            int32_t was_count, uint64_t renewed,
+                            const uint32_t* moved, uint64_t frame) {
+  _Static_assert(LE_FX_PARAMS <= 32, "moved is one bit per setting");
+  _Static_assert(LE_FX_WIDTHS <= 256, "fx_entry_log.type is a byte");
+  int32_t* const view_type = e->fx_snap.lane_type[ch][lane];
+  float(*const view)[LE_FX_PARAMS] = e->fx_snap.lane_params[ch][lane];
+  const int first = !((e->perf.lane_fx_logged[ch] >> lane) & 1);
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
+  e->perf.lane_fx_logged[ch] |= (uint8_t)(1u << lane);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
+      .lanef = {ch, lane, (float)r->enabled}});
+  le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
+      .fxcount = {ch, lane, r->count, r->pre_count}});
+  for (int s = 0; s < r->count || s < was_count; ++s) {
+    const int32_t ty = load_i32(&t->type[s]);
+    const int renew = (renewed >> s) & 1;
+    int flags = load_i32(&t->slot_enabled[s]) ? LE_PLOG_FX_ENTRY_ENABLED : 0;
+    if (r->enabled) flags |= LE_PLOG_FX_ENTRY_CHAIN_ON;
+    if (renew) flags |= LE_PLOG_FX_ENTRY_RENEWED;
+    if (le_fx_enable_settled_bypassed(t->fx, s)) {
+      flags |= LE_PLOG_FX_ENTRY_FROM_BYPASS;
+    }
+    le_plog_push(e, frame, (le_command){.code = LE_PLOG_LANE_FX_ENTRY,
+        .fx_entry_log = {(uint8_t)ch, (uint8_t)lane, (uint8_t)s,
+                         (uint8_t)flags, (uint8_t)load_i32(&t->in[s]),
+                         (uint8_t)load_i32(&t->out[s]), (uint8_t)ty,
+                         (uint8_t)load_i32(&t->rack[s]), load_f32(&t->pan[s]),
+                         load_f32(&t->level[s])}});
+    float base[LE_FX_PARAMS];
+    if (renew) le_fx_defaults(ty, base);
+    const int32_t w = s < r->count ? le_fx_param_width(ty) : 0;
+    for (int k = 0; k < w; ++k) {
+      const float v = r->params[s][k];
+      /* A kept entry's setting is logged when it differs from the slot's or
+       * from the last view: a granular edit since that view is not logged
+       * yet. */
+      if (first || (renew ? v != base[k]
+                          : ((moved[s] >> k) & 1u) || view[s][k] != v)) {
+        le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_LANE_FX_PARAM,
+            .fx = {ch, lane, LE_PLOG_FX_PARAM_PACK(s, k),
+                   (int32_t)f32_to_bits(v)}});
+      }
+      view[s][k] = v;
+    }
+    view_type[s] = ty;
+  }
+  /* A fact the full ring dropped: the next recipe logs the lane whole. */
+  if (atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) !=
+      drops) {
+    e->perf.lane_fx_logged[ch] &= (uint8_t)~(1u << lane);
+  }
+}
+
 void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) {
   if (!p) return;
   for (int lane = 0; lane < LE_MAX_LANES; ++lane) {
@@ -281,7 +344,8 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
     if (!recipe_target(e, p->owner, p->channel, lane, &t)) return;
     const le_fx_recipe* r = le_prepared_recipe(p, lane);
     /* Which slots now hold a different entry than before: those reset
-     * (and, on an output bus, log their type for perf_render to reset too).
+     * (and, on an output bus or a lane, are logged for perf_render to reset
+     * too).
      * An entry kept where it was, with its type, keeps its DSP state, so a
      * publish that only moves settings leaves every tail sounding. State
      * never moves between slots: an entry that lands in another slot (an
@@ -289,6 +353,7 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
      * which entry a slot holds (#1421). */
     _Static_assert(LE_FX_MAX <= 64, "renewed is one bit per slot");
     uint64_t renewed = 0;
+    uint32_t moved[LE_FX_MAX]; /* one bit per setting that changed */
     /* The count the chain was running: a renewed slot inside it replaces an
      * entry that was sounding (le_fx_entry_renew). */
     const int32_t was_count = load_i32(t.count);
@@ -312,7 +377,12 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
          * another type's setting. Row and type land in the same callback,
          * so no kernel runs on another type's settings. */
         const int32_t width = le_fx_param_width(ty);
-        for (int k = 0; k < width; ++k) store_f32(&t.param[s][k], r->params[s][k]);
+        moved[s] = 0;
+        for (int k = 0; k < width; ++k) {
+          const float v = r->params[s][k];
+          if (load_f32(&t.param[s][k]) != v) moved[s] |= 1u << k;
+          store_f32(&t.param[s][k], v);
+        }
         if (retyped) {
           for (int k = width; k < LE_FX_PARAMS; ++k) store_f32(&t.param[s][k], 0.0f);
         }
@@ -372,18 +442,8 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
           .arg_i = p->channel, .arg_f = (float)r->enabled});
     }
     if (p->owner == LE_FX_OWNER_LANE) {
-      /* A lane recipe is not in the perf log (perf_render keeps the
-       * arm-time lane chain), so its settings must not be logged either:
-       * the snapshot logs a lane parameter that differs from its last view
-       * (snapshot_lane_fx), and this makes the recipe's values that view. */
-      le_fx_snapshot* snap = &e->fx_snap;
-      for (int s = 0; s < r->count; ++s) {
-        snap->lane_type[p->channel][lane][s] = r->type[s];
-        const int32_t w = le_fx_param_width(r->type[s]);
-        for (int k = 0; k < w; ++k) {
-          snap->lane_params[p->channel][lane][s][k] = r->params[s][k];
-        }
-      }
+      lane_recipe_log(e, p->channel, lane, &t, r, was_count, renewed, moved,
+                      frame);
     }
     store_i32(t.count, r->count); if (t.pre) store_i32(t.pre, r->pre_count);
     store_i32(t.enabled, r->enabled);

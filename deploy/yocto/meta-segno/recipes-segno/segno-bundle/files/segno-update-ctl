@@ -193,8 +193,8 @@ progress() { echo "PROGRESS $1"; }
 # Set while the attempt marker belongs to a run that can still fail
 # cleanly; a failure exit then removes it.
 attempt_open=""
-# The download or rauc client running in the background, so a kill reaches
-# it rather than waiting out a 30-minute download.
+# The command running in the background (a download, the checksum, a rauc
+# client), so a kill reaches it rather than waiting out a 30-minute download.
 child=""
 
 # A failed install leaves no trace: its work dir and its attempt marker go.
@@ -316,7 +316,7 @@ do_install() {
     trap _on_terminate INT TERM
     progress 0
 
-    if ! curl -fsSL --max-time 30 -o "$work/manifest.json" \
+    if ! run_child curl -fsSL --max-time 30 -o "$work/manifest.json" \
          "$BASE_URL/$channel/manifest.json"; then
         log "manifest fetch failed ($channel)"; return 1
     fi
@@ -342,7 +342,10 @@ do_install() {
     # Defence in depth: manifest sha256 (RAUC also verifies the bundle's own
     # X.509 signature against the baked-in keyring — that is the real boundary).
     if [ -n "$sha" ]; then
-        actual=$(sha256sum "$work/$bundle" | cut -d' ' -f1)
+        if ! run_child sha256sum "$work/$bundle" >"$work/bundle.sha256"; then
+            log "could not checksum the bundle"; return 1
+        fi
+        actual=$(cut -d' ' -f1 "$work/bundle.sha256")
         if [ "$actual" != "$sha" ]; then
             log "sha256 mismatch (want $sha got $actual) — refusing"; return 1
         fi
@@ -428,6 +431,8 @@ install_bundle() {
     mkfifo "$fifo"
     rauc install "$bundle_path" >"$fifo" 2>&1 &
     child=$!
+    # `read` needs no run_child: a trapped signal interrupts it at once, as it
+    # does `wait`, in bash, dash and busybox ash alike.
     while IFS= read -r line; do
         pct=$(printf '%s' "$line" | sed -n 's/^ *\([0-9]\{1,3\}\)% .*/\1/p')
         [ -n "$pct" ] && progress $((from + pct * (100 - from) / 100))
@@ -482,7 +487,8 @@ do_install_file() {
 
     # `rauc info` verifies the signature against the keyring before it
     # prints anything; a bundle it cannot verify is refused here.
-    if ! rauc info --output-format=json "$path" >"$work/info.json" 2>"$work/info.err"; then
+    if ! run_child rauc info --output-format=json "$path" \
+         >"$work/info.json" 2>"$work/info.err"; then
         log "rauc info refused $path: $(cat "$work/info.err" 2>/dev/null)"
         refuse '{"error":"unverified"}'
     fi

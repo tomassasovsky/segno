@@ -150,7 +150,7 @@ enum FxChip {
 /// action's cue and the clearing bar over it.
 ///
 /// Tapping the column below the name selects the track, or in Mute does what
-/// its pedal does; a long press stops it. Tapping the name renames.
+/// its pedal does. Tapping the name renames.
 class TrackColumn extends StatelessWidget {
   /// Creates a [TrackColumn].
   const new({
@@ -419,19 +419,13 @@ class TrackColumn extends StatelessWidget {
                               control.selectTrack(track.channel);
                             }
                           },
-                          child: GestureDetector(
-                            key: Key('tracks_tileStop_${track.channel}'),
-                            behavior: HitTestBehavior.opaque,
-                            onLongPress: () =>
-                                bloc.add(LooperStopPressed(track.channel)),
-                            // A message this track caused takes the loop's
-                            // place for as long as it is up (#1562), and steps
-                            // aside for a queued action's cue.
-                            child: TrackNotice(
-                              channel: track.channel,
-                              yields: queued,
-                              child: body,
-                            ),
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
+                          child: TrackNotice(
+                            channel: track.channel,
+                            yields: queued,
+                            child: body,
                           ),
                         ),
                       ),

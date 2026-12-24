@@ -116,6 +116,7 @@ typedef struct le_clock_follow {
   /* Acquisition, and re-fitting after a tempo step. */
   le_clock_fit fit;
   int32_t refit;        /* Synced, but the period is being re-fitted */
+  int32_t refit_pulses; /* pulses since the re-fit began */
   int32_t n_oor;
   double oor_prev;
   /* Tracking. */
