@@ -34,6 +34,19 @@ void main() {
       expect(client.isDisposed, isTrue);
     });
 
+    test('a port whose device was unplugged is no longer connected', () {
+      final bindings = FakeMidiBindings();
+      final client = MidiClient(bindings: bindings);
+      addTearDown(client.dispose);
+      expect(client.isConnected, isFalse);
+      client.open('a', _ignore);
+      expect(client.isConnected, isTrue);
+      bindings.connected = false;
+      expect(client.isConnected, isFalse);
+      client.open('a', _ignore);
+      expect(client.isConnected, isTrue);
+    });
+
     group('enumerate', () {
       test('projects native ports into MidiInputPorts', () {
         const ports = <MidiInputPort>[
