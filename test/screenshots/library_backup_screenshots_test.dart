@@ -19,6 +19,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
@@ -29,6 +30,8 @@ import 'package:storage_repository/testing.dart';
 import '../helpers/helpers.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockSessionSettings extends Mock implements SessionSettingsCoordinator;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
@@ -161,6 +164,9 @@ void main() {
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: storage ?? drive),
+          RepositoryProvider<SessionSettingsCoordinator>.value(
+            value: _MockSessionSettings(),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -216,6 +222,37 @@ void main() {
     hold.complete();
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
+
+  // The result with Eject, then the drive out or still in (SEG-179).
+  for (final (name, status, failed, locale) in [
+    ('done', RemovableVolumeStatus.mounted, false, null),
+    ('done_safe', RemovableVolumeStatus.ejected, false, null),
+    ('done_eject_failed', RemovableVolumeStatus.mounted, true, null),
+    ('done_es', RemovableVolumeStatus.mounted, false, const Locale('es')),
+  ]) {
+    testWidgets('Backed up, with Eject: $name', (tester) async {
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        locale: locale,
+        storageCubit: mockStorageCubit(
+          state: StorageState(volumes: [drive.volume]),
+          states: states.stream,
+        ),
+      );
+      await backUp(tester);
+      drive.status = status;
+      states.add(
+        StorageState(
+          volumes: [drive.volume],
+          ejectFailed: failed ? drive.generation : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Backed up, with the changes saved apart', (tester) async {
     const apart = (session: 'Evening loop', changes: 'New session 5');
@@ -382,6 +419,114 @@ void main() {
     await tester.pumpAndSettle();
     await shot('restored');
   }, skip: !rendersScreenshots);
+
+  // A session whose recordings are missing or damaged (SEG-58): what to
+  // find, the copies of one, all found, and none found.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    testWidgets('Missing audio, $locale', (tester) async {
+      registerFallbackValue(repairRecordings.first);
+      var copies = const <AudioCopy>[
+        internalCopy,
+        AudioCopy(
+          path: '/usb/Segno/Sessions/s-cur/audio/a.wav',
+          sessionName: 'Evening loop',
+          onDrive: true,
+        ),
+      ];
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => copies);
+      await openLibrary(tester, locale: locale);
+      Future<void> fail(List<AudioToRepair> recordings, int count) async {
+        sessionStates.add(
+          SessionState(
+            status: SessionStatus.failure,
+            failureCount: count,
+            error: SessionError.audioDamaged,
+            audioToRepair: recordings,
+            failedSessionId: _id,
+            sessions: [_current],
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(String key) async {
+        await tester.tap(find.byKey(Key('session_repair_$key')));
+        await tester.pumpAndSettle();
+      }
+
+      final code = locale.languageCode;
+      await fail([...repairRecordings, unverifiedRecording], 1);
+      await shot('missing_audio_$code');
+      await tap('find_0');
+      await shot('missing_audio_copies_$code');
+      await tap('back');
+      await tap('cancel');
+      await shot('missing_audio_cancelled_$code');
+      await fail(repairRecordings, 2);
+      await tap('find_0');
+      await tap('use_0');
+      await tap('find_1');
+      await tap('use_0');
+      await shot('missing_audio_ready_$code');
+      await tap('cancel');
+
+      // One recording has a copy, chosen, and the other has none.
+      when(() => sessions.withoutAudio(any(), any())).thenAnswer(
+        (_) async => const SessionWithoutAudio(empty: [], less: [1]),
+      );
+      when(
+        () => sessions.findCopies(
+          repairRecordings.last,
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => const []);
+      await fail(repairRecordings, 3);
+      await shot('missing_audio_one_found_$code');
+      await tap('find_0');
+      await tap('use_0');
+      await shot('missing_audio_without_one_$code');
+      await tap('cancel');
+
+      // The longest line: most tracks lose something, and one recording was
+      // saved before copies could be checked.
+      copies = const [];
+      when(() => sessions.withoutAudio(any(), any())).thenAnswer(
+        (_) async =>
+            const SessionWithoutAudio(empty: [1, 2, 3, 4], less: [5, 6, 7]),
+      );
+      await fail([...repairRecordings, unverifiedRecording], 4);
+      await shot('missing_audio_without_$code');
+      await tap('cancel');
+
+      when(() => sessions.withoutAudio(any(), any()))
+          .thenAnswer((_) async => null);
+      await fail(repairRecordings, 5);
+      await shot('missing_audio_nothing_left_$code');
+      await tap('cancel');
+
+      final searching = Completer<List<AudioCopy>>();
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) => searching.future);
+      await fail(repairRecordings, 6);
+      await shot('missing_audio_searching_$code');
+      await tap('find_1');
+      searching.complete(const []);
+      await tester.pumpAndSettle();
+      await shot('missing_audio_none_$code');
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Retry an interrupted copy', (tester) async {
     drive

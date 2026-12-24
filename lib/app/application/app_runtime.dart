@@ -198,6 +198,31 @@ class AppRuntime {
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
+    sessionSettings = SessionSettingsCoordinator(
+      looper: repository,
+      mix: mix,
+      fx: fxPersistence,
+      owners: owners,
+      tempo: tempo,
+      playback: playback,
+      record: record,
+      timing: timing,
+      fade: fade,
+      backing: SessionBackingPort(
+        player: backingPlayer,
+        settings: backingSettings,
+      ),
+      instruments: this.instruments,
+      trackNames: SessionTrackNamesPort(
+        settle: tracks.settle,
+        holdRenames: tracks.holdRenames,
+        current: () => tracks.state.given,
+        loadConsole: () =>
+            settings.loadConsoleTrackNames(tracks.state.names.length),
+        install: tracks.install,
+        save: tracks.save,
+      ),
+    );
     session = SessionCubit(
       log: AppLog.sink,
       repository: sessions,
@@ -207,31 +232,7 @@ class AppRuntime {
       mixSettings: mix,
       mixPersistence: mixPersistence,
       fxPersistence: fxPersistence,
-      captureSettings: SessionSettingsCoordinator(
-        looper: repository,
-        mix: mix,
-        fx: fxPersistence,
-        owners: owners,
-        tempo: tempo,
-        playback: playback,
-        record: record,
-        timing: timing,
-        fade: fade,
-        backing: SessionBackingPort(
-          player: backingPlayer,
-          settings: backingSettings,
-        ),
-        instruments: this.instruments,
-        trackNames: SessionTrackNamesPort(
-          settle: tracks.settle,
-          holdRenames: tracks.holdRenames,
-          current: () => tracks.state.given,
-          loadConsole: () =>
-              settings.loadConsoleTrackNames(tracks.state.names.length),
-          install: tracks.install,
-          save: tracks.save,
-        ),
-      ),
+      captureSettings: sessionSettings,
       controls: sessions.controls,
       guards: guards,
     );
@@ -285,6 +286,9 @@ class AppRuntime {
 
   late final ControlCubit control;
   late final SessionCubit session;
+
+  /// The player's settings as a session keeps them.
+  late final SessionSettingsCoordinator sessionSettings;
 
   /// The track names. Owned here rather than by the widget tree because a
   /// session saves and brings them (SEG-252).

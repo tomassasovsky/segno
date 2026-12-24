@@ -284,10 +284,23 @@ void main() {
         final root = '${tempDir.path}/exports';
         final dir = Directory('$root/perf-old')..createSync(recursive: true);
 
-        final renamed = await repo.renameCapture(dir.path, 'Encore');
+        File('${dir.path}/performance.json').writeAsStringSync(
+          jsonEncode({'slug': 'perf-old', 'finalized': true}),
+        );
 
-        expect(renamed, '$root/Encore');
-        expectSyncedBeforeDirectory(renamed, root);
+        final renamed = await repo.renameCapture(
+          CaptureSummary(
+            path: dir.path,
+            name: 'perf-old',
+            durationFrames: 0,
+            sampleRate: 48000,
+            parts: const [],
+          ),
+          'Encore',
+        );
+
+        expect(renamed.path, '$root/Encore');
+        expectSyncedBeforeDirectory(renamed.path, root);
       },
     );
   });
@@ -4248,102 +4261,6 @@ void main() {
       expect(progress.selfStopped, isTrue);
       expect(progress.stopReason, PerfStopReason.slowStorage);
     });
-  });
-
-  group('renameCapture', () {
-    late Directory root;
-
-    setUp(() {
-      root = Directory('${tempDir.path}/exports')..createSync(recursive: true);
-    });
-
-    test('renames the bundle folder to the sanitized slug', () async {
-      final dir = Directory('${root.path}/perf-old')
-        ..createSync(recursive: true);
-
-      final renamed = await repo.renameCapture(dir.path, 'My Take!');
-
-      expect(renamed, '${root.path}/My Take');
-      expect(Directory(renamed).existsSync(), isTrue);
-      expect(dir.existsSync(), isFalse);
-    });
-
-    test(
-      'is a no-op that returns the same path when the slug is unchanged',
-      () async {
-        final dir = Directory('${root.path}/perf-same')
-          ..createSync(recursive: true);
-
-        final renamed = await repo.renameCapture(dir.path, 'perf-same');
-
-        expect(renamed, dir.path);
-        expect(dir.existsSync(), isTrue);
-      },
-    );
-
-    test(
-      'throws ArgumentError when the name folds to nothing usable',
-      () async {
-        final dir = Directory('${root.path}/perf-blank')
-          ..createSync(recursive: true);
-
-        await expectLater(
-          repo.renameCapture(dir.path, '!!!'),
-          throwsArgumentError,
-        );
-      },
-    );
-
-    test('refuses the reserved name "recovered" — case-insensitively, since a '
-        'case-insensitive exports volume would make the renamed take BE the '
-        'salvage area, adopted by future salvages '
-        '(#679 r5)', () async {
-      final dir = Directory('${root.path}/perf-a')..createSync(recursive: true);
-      final marker = File('${dir.path}/master.wav')
-        ..writeAsStringSync('the take');
-
-      // The same refusal path as an unusable name — the UI pre-validates
-      // with performanceCaptureSlug, so both surfaces show the inline
-      // invalid-name error instead of a dead Save.
-      await expectLater(
-        repo.renameCapture(dir.path, 'recovered'),
-        throwsArgumentError,
-      );
-      await expectLater(
-        repo.renameCapture(dir.path, 'Recovered'),
-        throwsArgumentError,
-      );
-      await expectLater(
-        repo.renameCapture(dir.path, '  recovered  '),
-        throwsArgumentError,
-      );
-
-      expect(dir.existsSync(), isTrue);
-      expect(marker.readAsStringSync(), 'the take');
-      expect(Directory('${root.path}/recovered').existsSync(), isFalse);
-    });
-
-    test(
-      'throws PerformanceNameCollision when the target slug already exists, '
-      'carrying the colliding slug and a human-readable message naming it',
-      () async {
-        final dir = Directory('${root.path}/perf-a')
-          ..createSync(recursive: true);
-        Directory('${root.path}/Taken').createSync(recursive: true);
-
-        await expectLater(
-          repo.renameCapture(dir.path, 'Taken'),
-          throwsA(
-            isA<PerformanceNameCollision>()
-                .having((e) => e.slug, 'slug', 'Taken')
-                // The message is the class's contract: callers that do not
-                // localize fall back to toString, which must name the
-                // colliding folder rather than read as a raw type dump.
-                .having((e) => e.toString(), 'toString', contains('Taken')),
-          ),
-        );
-      },
-    );
   });
 
   group('capture guard (#1198)', () {

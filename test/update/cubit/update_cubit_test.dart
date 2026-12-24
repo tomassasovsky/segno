@@ -761,6 +761,33 @@ void main() {
     );
   });
 
+  group('a package staged from a USB drive (SEG-187)', () {
+    blocTest<UpdateCubit, UpdateState>(
+      'names its drive, until a download replaces it',
+      setUp: () {
+        when(() => updates.stagedDrive).thenReturn(3);
+        when(() => updates.stagedVersion()).thenAnswer((_) async => _v2Number);
+        when(() => updates.downloadAndStage(_v2))
+            .thenAnswer((_) => const Stream.empty());
+      },
+      build: build,
+      act: (cubit) async {
+        usbReports.add(UsbInstallReport.staged);
+        await pumpEventQueue();
+        expect(cubit.state.phase, UpdatePhase.staged);
+        expect(cubit.state.stagedDrive, 3);
+        cubit.emit(
+          cubit.state.copyWith(phase: UpdatePhase.available, available: _v2),
+        );
+        await cubit.startDownload();
+      },
+      verify: (cubit) {
+        expect(cubit.state.phase, UpdatePhase.staged);
+        expect(cubit.state.stagedDrive, isNull);
+      },
+    );
+  });
+
   group('an install RAUC is still writing at startup (#1498)', () {
     UpdateCubit polling() => UpdateCubit(
       updates: updates,

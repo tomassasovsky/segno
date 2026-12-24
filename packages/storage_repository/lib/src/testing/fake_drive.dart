@@ -129,7 +129,11 @@ class FakeDrive implements StorageRepository {
   final List<WritePurpose> held = [];
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
     leasePurposes.add(purpose);
     if (leaseRefusal case final refusal?) throw refusal;
     held.add(purpose);
@@ -223,6 +227,20 @@ class FakeDrive implements StorageRepository {
       for (final e in root.listSync(recursive: true))
         if (e is File) e.path.substring(mount.length + 1),
     ]..sort();
+  }
+
+  /// The reads held on the drive, in order.
+  final List<YieldingRead> reads = [];
+
+  @override
+  YieldingRead? beginYieldingRead(int generation, ReadPurpose purpose) {
+    final read = YieldingRead(
+      generation: generation,
+      purpose: purpose,
+      onRelease: reads.remove,
+    );
+    reads.add(read);
+    return read;
   }
 
   /// Reports a change to listeners.
@@ -324,12 +342,15 @@ class FakeDrives implements StorageRepository {
       };
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) =>
-      drives
-          .firstWhere(
-            (d) => destination == StorageDestination.removable(d.generation),
-          )
-          .acquire(destination, purpose);
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) => drives
+      .firstWhere(
+        (d) => destination == StorageDestination.removable(d.generation),
+      )
+      .acquire(destination, purpose, item: item);
 
   @override
   Future<String> exportToDrive(

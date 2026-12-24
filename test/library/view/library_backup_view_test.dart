@@ -239,6 +239,70 @@ void main() {
     expect(drive.files, isEmpty);
   });
 
+  testWidgets('Eject on the result: Ejecting with Cancel, then Safe to remove '
+      'once the drive is out, and a failed eject says so', (tester) async {
+    final states = StreamController<StorageState>.broadcast();
+    addTearDown(states.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume]),
+      states: states.stream,
+    );
+    await openLibrary(tester, storageCubit: storage);
+    await backUp(tester);
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
+    expect(find.text(l10n.libraryBackedUp), findsOneWidget);
+
+    final eject = find.byKey(const Key('library_eject'));
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(() => storage.eject(drive.generation)).called(1);
+    // The tap alone does not say it is safe.
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+
+    states.add(
+      StorageState(volumes: [drive.volume], ejectFailed: drive.generation),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    expect(
+      find.descendant(of: eject, matching: find.text(l10n.storageEject)),
+      findsOneWidget,
+    );
+
+    drive.status = RemovableVolumeStatus.ejecting;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbEjecting), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(storage.cancelEject).called(1);
+
+    drive.status = RemovableVolumeStatus.ejected;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
+    expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while something else is written to the '
+      'drive', (tester) async {
+    final storage = mockStorageCubit(
+      state: StorageState(
+        volumes: [drive.volume],
+        holders: {
+          drive.generation: const {WritePurpose.recording},
+        },
+      ),
+    );
+    await openLibrary(tester, storageCubit: storage);
+    await backUp(tester);
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
   testWidgets('Back up to USB of a rig that no longer holds the open '
       "session's audio: the drive gets the session asked for, which stays "
       'selected, and the header says where the changes went (SEG-138)', (

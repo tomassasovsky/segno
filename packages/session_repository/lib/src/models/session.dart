@@ -267,19 +267,20 @@ class SessionLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
-  /// This lane with [layers] in place of its own.
-  SessionLane withLayers(List<SessionLayer> layers) => SessionLane(
-    lane: lane,
-    volume: volume,
-    muted: muted,
-    outputMask: outputMask,
-    inputChannel: inputChannel,
-    layers: layers,
-    history: history,
-    pan: pan,
-    balance: balance,
-    recordedInput: recordedInput,
-  );
+  /// This lane with [layers] in place of its own, and [history] when given.
+  SessionLane withLayers(List<SessionLayer> layers, {TrackHistory? history}) =>
+      SessionLane(
+        lane: lane,
+        volume: volume,
+        muted: muted,
+        outputMask: outputMask,
+        inputChannel: inputChannel,
+        layers: layers,
+        history: history ?? this.history,
+        pan: pan,
+        balance: balance,
+        recordedInput: recordedInput,
+      );
 
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -1586,6 +1587,42 @@ class Session {
     instruments: instruments,
     trackNames: trackNames,
   );
+
+  /// This session named [name] with [tracks], some of its own less what is
+  /// lost (SEG-58). A track that is not among them is empty, and keeps every
+  /// setting a session holds for an empty one: its level, pan, effects, and
+  /// the source, output and count of its lanes. The crown goes with its take.
+  Session withTracks(List<SessionTrack> tracks, {required String name}) {
+    final kept = {for (final track in tracks) track.channel};
+    final emptied = [
+      for (final track in this.tracks)
+        if (!kept.contains(track.channel)) track,
+    ];
+    return Session.fromJson({
+      ...toJson(),
+      'name': name,
+      'tracks': [for (final track in tracks) track.toJson()],
+      if (emptied.any((track) => track.channel == primaryTrack))
+        'primaryTrack': -1,
+      'laneInputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.inputChannel,
+        ...laneInputs,
+      }),
+      'laneOutputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.outputMask,
+        ...laneOutputs,
+      }),
+      'laneCounts': _channelMapToJson({
+        for (final track in emptied)
+          track.channel: track.lanes.map((l) => l.lane).reduce(math.max) + 1,
+        ...laneCounts,
+      }),
+    });
+  }
 
   /// Serializes this session manifest to a JSON map. Always writes the
   /// current [formatVersion].

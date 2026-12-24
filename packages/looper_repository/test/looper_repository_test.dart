@@ -6935,6 +6935,15 @@ void main() {
       expect(engine.lastCrownedChannel, 2);
     });
 
+    test('timingTrackGate is the engine answer, and open while stopped', () {
+      final repo = buildRepo();
+      engine.timingTrackGates[1] = le.LooperModeGate.spans;
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.open);
+      repo.startEngine(const EngineConfig());
+      expect(repo.timingTrackGate(channel: 0), LooperModeGate.open);
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.spans);
+    });
+
     test('crownPrimary applies immediately while running', () {
       buildRepo()
         ..startEngine(const EngineConfig())
