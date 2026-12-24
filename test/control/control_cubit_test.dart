@@ -330,6 +330,7 @@ void main() {
       when(() => looper.allMonitors()).thenReturn(const {});
       when(() => looper.allLaneChains()).thenReturn(const {});
       when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.inputChainRests(any())).thenReturn(false);
       when(() => looper.outputEffects(any())).thenReturn(const []);
       when(() => looper.masterGain).thenReturn(1);
       when(() => looper.clearAll(any())).thenReturn(EngineResult.ok);
@@ -6097,6 +6098,56 @@ void main() {
             await pumpEventQueue();
             expect(chainEnabled[3], isFalse);
             expect(cubit.state.heldMomentary, isEmpty);
+          },
+        );
+
+        test(
+          'a pedal does nothing to a chain at rest, but ends what it held on '
+          'it (SEG-256)',
+          () async {
+            const chain = FxChainTarget(
+              FxAddress(stage: FxStage.input, index: 1),
+            );
+            var on = false;
+            var rests = true;
+            when(() => looper.allMonitors())
+                .thenReturn({1: const InputMonitor(input: 1)});
+            when(() => looper.monitorEffects(1)).thenReturn(const []);
+            when(() => looper.inputChainRests(1)).thenAnswer((_) => rests);
+            when(() => looper.monitorChainEnabled(1)).thenAnswer((_) => on);
+            when(
+              () => looper.setMonitorChainEnabled(
+                input: 1,
+                enabled: any(named: 'enabled'),
+              ),
+            ).thenAnswer((call) {
+              on = call.namedArguments[#enabled] as bool;
+              return EngineResult.ok;
+            });
+            await cubit.setGlobalBindings(
+              PedalBindingSet([
+                PedalBinding(
+                  key: const PedalBindingKey(
+                    button: PedalButton.track1,
+                    bank: 0,
+                  ),
+                  target: chain.canonicalString(),
+                  behavior: BindingBehavior.momentary,
+                ),
+              ]),
+            );
+            await press(PedalButton.track1);
+            expect(on, isFalse);
+            expect(cubit.state.heldMomentary, isEmpty);
+            await release(PedalButton.track1);
+            expect(on, isFalse);
+
+            rests = false;
+            await press(PedalButton.track1);
+            expect(on, isTrue);
+            rests = true;
+            await release(PedalButton.track1);
+            expect(on, isFalse);
           },
         );
 
