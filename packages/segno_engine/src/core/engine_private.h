@@ -1975,6 +1975,14 @@ typedef struct le_track {
    * 0 once a later pass of the session runs (its pre-image never sounded
    * settled, so no render can name it). */
   uint32_t pass_key;
+  /* Whether the material in a slot has used the tempo (SEG-278): a take or
+   * an overdub pass recorded while one was set. Per slot, so an Undo, a Redo
+   * or a Clear Undo brings the answer back with its material. The callback
+   * writes it where it fills a slot; le_track_timed reads the live one. */
+  _Atomic int32_t a_slot_timed[LE_POOL_SLOTS];
+  /* Audio-side: the same answer for the content the pass in progress backs
+   * up, filed on its shadow at retire (le_file_pass_key). */
+  int32_t pass_timed;
 
   _Atomic int32_t a_state;
   _Atomic int32_t a_undo_depth; /* published PEELABLE layer count — see
@@ -3646,9 +3654,11 @@ struct le_engine {
   int32_t launch_order[LE_MAX_TRACKS];
   int32_t launch_count;
   int launch_committing;
-  /* 1 while a start fires after its frame was mixed: a grid-armed fire on the
-   * transport step and the count-in downbeat. Such a take captures from the
-   * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
+  /* 1 while a start or a take's end fires after its frame was mixed: a
+   * grid-armed fire on the transport step, the count-in downbeat, and an end
+   * the record head reaches. A start captures from the NEXT frame, so
+   * handle_record stamps its RECORD_START one frame later; an ended take is
+   * heard from the next frame (finalize_master's lock position). */
   int fire_after_mix;
   /* 1 while the transport step runs: the record heads have counted the frame
    * it is for (finalize_new_track's lead). */
@@ -4779,6 +4789,39 @@ static inline int le_mode_take_fits(int32_t mode, int32_t base,
     return 1;
   }
   return (int64_t)base * lap % base_lap == 0;
+}
+
+/* Whether the audio track [t] plays has used the tempo (a_slot_timed). */
+static inline int le_track_timed(le_track* t) {
+  const int32_t s = load_i32(&t->lanes[0].a_live);
+  return s >= 0 && s < LE_POOL_SLOTS && load_i32(&t->a_slot_timed[s]);
+}
+
+/* Whether what is recorded holds the tempo (D6, SEG-278): some track has
+ * content, and there is a beat grid, or a tempo that a recorded take or pass
+ * used, or that a capture or an armed Record is about to. Loops recorded
+ * before any tempo was set hold nothing, nor does a take that waits for the
+ * external clock (#1228 Part 5): that clock sets the tempo until the take
+ * begins. The callback's le_tempo_locked adds the count-in; control reads it
+ * for the snapshot and for Clear tempo. */
+static inline int le_tempo_held(le_engine* e) {
+  const int tempo = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
+  int content = 0, used = load_i32(&e->a_loop_beats) > 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (tempo && load_i32(&t->a_pending) &&
+        load_i32(&t->a_pending_trigger) != LE_ARM_CLOCK) {
+      used = 1;
+    }
+    const int32_t st = load_i32(&t->a_state);
+    if (st == LE_TRACK_EMPTY) continue;
+    content = 1;
+    if (tempo && (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
+                  le_track_timed(t))) {
+      used = 1;
+    }
+  }
+  return content && used;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */

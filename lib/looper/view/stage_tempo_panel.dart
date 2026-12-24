@@ -132,7 +132,6 @@ class StageTempoPanel extends StatelessWidget {
 typedef _TempoFacts = ({
   double bpm,
   bool locked,
-  bool firstStays,
   bool clockOwns,
   TempoFollowState follow,
 });
@@ -197,7 +196,7 @@ class _TempoControlsState extends State<_TempoControls> {
   void _step(double delta) {
     _setRefused(null);
     final looper = context.read<LooperBloc>().state;
-    if (tempoLocked(looper) || firstTempoStays(looper)) return;
+    if (tempoLocked(looper)) return;
     final live = _liveTempo(looper);
     final pending = _pending;
     final base =
@@ -256,13 +255,11 @@ class _TempoControlsState extends State<_TempoControls> {
       return (
         bpm: _liveTempo(state),
         locked: tempoLocked(state),
-        firstStays: firstTempoStays(state),
         clockOwns: clockOwnsTempo(state),
-        follow: tempoHold(state),
+        follow: state.tempoFollow,
       );
     });
     final live = !tempo.locked;
-    final steps = live && !tempo.firstStays;
     final bpm = tempo.bpm;
     final (min, max) = kTempoRange;
     // Why the tempo can't move, or what moving it does, in place of the
@@ -287,7 +284,7 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_minus'),
               label: '−',
               semanticLabel: l10n.stageTempoSlower,
-              onStep: steps && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
+              onStep: live && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
             ),
             Expanded(
               child: StagePanelTap(
@@ -366,7 +363,7 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_plus'),
               label: '+',
               semanticLabel: l10n.stageTempoFaster,
-              onStep: steps && bpm < max ? () => _step(1) : null,
+              onStep: live && bpm < max ? () => _step(1) : null,
             ),
           ],
         ),
@@ -405,17 +402,15 @@ class _TempoControlsState extends State<_TempoControls> {
                   ? () => _set(bpm * 2)
                   : null,
             ),
-            // Live under a tempo lock: the engine says why it keeps the
-            // tempo.
+            // Live while the loops follow the tempo: the engine keeps it for
+            // them and says why.
             StagePanelButton(
               key: const Key('stage_tempo_clear'),
               label: l10n.stageTempoClear,
               semanticLabel: l10n.loopTempoClear,
               width: 156,
               height: 96,
-              onTap: bpm > 0 && !tempo.clockOwns
-                  ? () => unawaited(_clear())
-                  : null,
+              onTap: live && bpm > 0 ? () => unawaited(_clear()) : null,
             ),
           ],
         ),

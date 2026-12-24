@@ -1719,6 +1719,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
+      store_i32(&t->a_slot_timed[t->dub_slot], t->pass_timed); /* SEG-278 */
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -4832,8 +4833,6 @@ static int le_clear_tempo_blocked(le_engine* engine) {
       engine->clock_commands_posted !=
           atomic_load_explicit(&engine->a_clock_commands_applied,
                                memory_order_acquire)) return 1;
-  const int grid = load_i32(&engine->a_loop_beats) > 0 ||
-                   load_i32(&engine->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (load_i32(&t->a_pending) ||
@@ -4843,9 +4842,8 @@ static int le_clear_tempo_blocked(le_engine* engine) {
             atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
       return 1;
     }
-    if (grid && le_effective_state(t) != LE_TRACK_EMPTY) return 1;
   }
-  return 0;
+  return le_tempo_held(engine);
 }
 
 int32_t le_engine_clear_tempo(le_engine* engine) {
