@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -377,6 +378,105 @@ void main() {
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
       expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
+    });
+
+    group('a session with recordings lost for good (SEG-58)', () {
+      Map<String, List<int>> filesOf(String dir) => {
+        for (final file in Directory(dir).listSync(recursive: true))
+          if (file is File) file.path: file.readAsBytesSync(),
+      };
+
+      /// Saves a session with a take, a track of two lanes and a third track,
+      /// then loses the first of the two lanes and the third track. Gives the
+      /// original's directory and the recordings its Open names.
+      Future<(String, List<AudioToRepair>)> lose() async {
+        expect(looper.setLaneCount(channel: 1, count: 2), EngineResult.ok);
+        expect(await looper.settleMixSettings(), EngineResult.ok);
+        expect(
+          looper.setLaneInput(channel: 1, lane: 1, inputChannel: 1),
+          EngineResult.ok,
+        );
+        expect(await looper.settleMixSettings(), EngineResult.ok);
+        take(1, .25);
+        take(2, .3);
+        await session.saveAs('Evening');
+        final id = await idOf('Evening');
+        final path = await sessions.bundlePathOf(id);
+        final saved = (await sessions.read(path)).session;
+        expect(saved.tracks[1].lanes, hasLength(2));
+        File('$path/${saved.tracks.last.lanes.first.layers.last.file}')
+            .deleteSync();
+        // Both lanes heard the same input, so they share a file: the first
+        // one gets a recording of its own, which is nowhere.
+        final manifest = File('$path/${Session.manifestName}');
+        final json =
+            jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>;
+        final track = (json['tracks'] as List)[1] as Map<String, dynamic>;
+        final lane = (track['lanes'] as List).first as Map<String, dynamic>;
+        ((lane['layers'] as List).single as Map<String, dynamic>)
+          ..['file'] = 'audio/${'0' * 64}.wav'
+          ..['audioId'] = 'sha256:${'0' * 64}'
+          ..remove('heard')
+          ..remove('heardAudio');
+        manifest.writeAsStringSync(jsonEncode(json));
+        await session.newLoop();
+        await session.open(id);
+        expect(session.state.error, SessionError.audioDamaged);
+        return (path, session.state.audioToRepair);
+      }
+
+      test('opens as a new session the engine plays, and every later save '
+          'goes there', () async {
+        final (original, lost) = await lose();
+        final before = filesOf(original);
+
+        final id = await sessions.copyWithoutAudio(
+          original.split('/').last,
+          recordings: lost,
+        );
+        await session.openCopy(id);
+
+        expect(session.state.errorMessage, isNull);
+        expect(session.state.status, SessionStatus.success);
+        expect(session.state.currentSessionId, id);
+        expect(session.state.currentSessionName, 'Evening (2)');
+        expect(engine.exportTrackLane(1, 0), everyElement(0));
+        expect(engine.exportTrackLane(1, 1), isNot(everyElement(0)));
+        expect(engine.snapshot().tracks[2].state, le.TrackState.empty);
+        expect(filesOf(original), before);
+
+        // By hand, and by itself before another session opens.
+        take(3, .4);
+        await session.save();
+        expect(session.state.status, SessionStatus.success);
+        take(4, .2);
+        await session.newLoop();
+        final kept = await sessions.read(await sessions.bundlePathOf(id));
+        expect(kept.session.tracks.map((t) => t.channel), [0, 1, 3, 4]);
+        expect(filesOf(original), before);
+      });
+
+      test('that then does not open leaves the original and nothing '
+          'else', () async {
+        final (original, lost) = await lose();
+        final before = filesOf(original);
+        final names = {for (final s in await sessions.listSessions()) s.id};
+        final id = await sessions.copyWithoutAudio(
+          original.split('/').last,
+          recordings: lost,
+        );
+        final other = guards.enter(
+          GuardKind.deviceChange,
+          const GuardScope.internal(),
+          purpose: 'audio apply',
+        );
+        await session.openCopy(id);
+        other.release();
+
+        expect(session.state.currentSessionId, isNot(id));
+        expect({for (final s in await sessions.listSessions()) s.id}, names);
+        expect(filesOf(original), before);
+      });
     });
   });
 }

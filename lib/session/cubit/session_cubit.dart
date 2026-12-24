@@ -607,57 +607,89 @@ class SessionCubit({
     return _open(id);
   }
 
-  Future<void> _open(SessionId id) => _run(subject: id, () async {
+  /// Opens the session [id], just made from one that could not open
+  /// (SEG-58). When it does not open, it is deleted: the one it was made from
+  /// has everything in it.
+  Future<void> openCopy(SessionId id) async {
+    await _open(id, copy: true);
+    // Loaded, or loaded and waiting for its boot settings to be saved.
+    if (state.currentSessionId == id || _pendingLoadedId == id) return;
+    await discardCopy(id);
+  }
+
+  /// Deletes the session [id] that was made to be opened and is not
+  /// ([openCopy]). One that cannot be deleted stays in the Library.
+  Future<void> discardCopy(SessionId id) async {
     try {
-      return await _captureSettings.runExclusive(() async {
-        // The target is read and validated first (read-only: a refusal
-        // leaves every bundle as it was), so an Open the target refuses
-        // never withdraws the player's arms or Count-in, nor stops a take
-        // (#1178 Part 4 lows review, 1).
-        final path = await _repository.bundlePathOf(id);
-        final (:bundle, :conversion) = await _repository.open(
-          path,
-          liveSettings: _captureSettings.current,
-        );
-        _endListen();
-        await _endCaptures();
-        await _preserveOutgoing();
-        // The header shows the manifest's name; a bundle saved before names
-        // were metadata shows its directory name, as the catalog does.
-        final loadedName = bundle.session.name ?? id;
-        final (:sessions, :notice, :unavailable) = await _applyRig(
-          id: id,
-          name: loadedName,
-          rig: rigFromBundle(bundle),
-          fade: FadeDurations(
-            defaultMs: bundle.session.defaultFadeDurationMs,
-            overrides: bundle.session.trackFadeDurationOverrides,
-          ),
-          backing: (
-            backing: bundle.session.backing,
-            clickPan: bundle.session.clickPan,
-          ),
-          instruments: bundle.session.instruments,
-          path: path,
-          conversion: conversion,
-        );
-        await _recordOpenedFingerprint();
-        return _ActionResult(
-          SessionOutcome.loaded,
-          currentId: id,
-          currentName: loadedName,
-          sessions: sessions,
-          conversion: notice,
-          unavailableInstruments: unavailable,
-        );
-      });
-    } on _SessionBootException {
-      rethrow;
-    } on Object {
-      _fxPersistence.cancelSessionLoad();
-      rethrow;
+      await _repository.deleteSession(id);
+    } on Object catch (error, stack) {
+      _log.error('session: copy not deleted', error: error, stack: stack);
     }
-  }, reserveSessionLoad: true);
+    await refreshSessions();
+  }
+
+  /// The player's settings as a save would write them.
+  SessionSettings get liveSettings => _captureSettings.current();
+
+  // A [copy] that is refused is deleted, so its failure is shown on no
+  // session.
+  Future<void> _open(SessionId id, {bool copy = false}) =>
+      _run(subject: copy ? null : id, () async {
+        try {
+          return await _captureSettings.runExclusive(() async {
+            // The target is read and validated first (read-only: a refusal
+            // leaves every bundle as it was), so an Open the target refuses
+            // never withdraws the player's arms or Count-in, nor stops a take
+            // (#1178 Part 4 lows review, 1).
+            final path = await _repository.bundlePathOf(id);
+            final (:bundle, :conversion) = await _repository.open(
+              path,
+              liveSettings: _captureSettings.current,
+            );
+            _endListen();
+            await _endCaptures();
+            await _preserveOutgoing();
+            // The header shows the manifest's name; a bundle saved before names
+            // were metadata shows its directory name, as the catalog does.
+            final loadedName = bundle.session.name ?? id;
+            final (:sessions, :notice, :unavailable) = await _applyRig(
+              id: id,
+              name: loadedName,
+              rig: rigFromBundle(bundle),
+              fade: FadeDurations(
+                defaultMs: bundle.session.defaultFadeDurationMs,
+                overrides: bundle.session.trackFadeDurationOverrides,
+              ),
+              backing: (
+                backing: bundle.session.backing,
+                clickPan: bundle.session.clickPan,
+              ),
+              instruments: bundle.session.instruments,
+              path: path,
+              conversion: conversion,
+            );
+            await _recordOpenedFingerprint();
+            return _ActionResult(
+              SessionOutcome.loaded,
+              currentId: id,
+              currentName: loadedName,
+              sessions: sessions,
+              conversion: notice,
+              unavailableInstruments: unavailable,
+            );
+          });
+        } on _SessionBootException {
+          rethrow;
+        } on SessionAudioDamaged catch (error) {
+          _fxPersistence.cancelSessionLoad();
+          // Nothing to find for a copy that is about to go.
+          if (copy) throw StateError('the new session cannot be read: $error');
+          rethrow;
+        } on Object {
+          _fxPersistence.cancelSessionLoad();
+          rethrow;
+        }
+      }, reserveSessionLoad: true);
 
   /// Starts a new session (plan D9): saves the outgoing rig first when it has
   /// changed (plan D7), clears every track and its history, keeps the

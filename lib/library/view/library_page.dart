@@ -110,7 +110,8 @@ class _LibraryViewState extends State<LibraryView> {
     final selected = library.state.selectedId;
     final current = session.currentSessionId;
     final SessionId? next;
-    if (session.outcome == SessionOutcome.savedAs) {
+    if (session.outcome == SessionOutcome.savedAs ||
+        session.outcome == SessionOutcome.loaded) {
       next = current;
     } else if (selected != null &&
         session.sessions.any((s) => s.id == selected)) {
@@ -130,15 +131,26 @@ class _LibraryViewState extends State<LibraryView> {
     // A sheet already over the page is answered first.
     if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
-    final repaired = await showSessionRepair(
+    final cubit = context.read<SessionCubit>();
+    final openId = await showSessionRepair(
       context,
       id: id,
       name: name ?? id,
       recordings: session.audioToRepair,
+      liveSettings: () => cubit.liveSettings,
     );
+    if (openId == null) return;
+    final copy = openId != id;
+    if (!context.mounted) {
+      if (copy) await cubit.discardCopy(openId);
+      return;
+    }
     // Asked again here: a track may have started while the copies were found.
-    if (!repaired || !context.mounted) return;
-    await openWithConfirm(context, SessionSummary(id: id, name: name ?? id));
+    await openWithConfirm(
+      context,
+      SessionSummary(id: openId, name: name ?? id),
+      copy: copy,
+    );
   }
 
   void _dismissOnSelection(BuildContext context, LibraryState _) {

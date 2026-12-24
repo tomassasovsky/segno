@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -43,11 +42,14 @@ void main() {
 
   tearDown(() => drive.close());
 
-  SessionRepairCubit build() => SessionRepairCubit(
+  SessionRepairCubit build([
+    List<AudioToRepair> recordings = repairRecordings,
+  ]) => SessionRepairCubit(
     sessions: sessions,
     storage: drive,
     id: 's-a',
-    recordings: repairRecordings,
+    recordings: recordings,
+    liveSettings: () => const SessionSettings(loopBars: 3),
   );
 
   Future<void> chooseBoth(SessionRepairCubit cubit) async {
@@ -57,73 +59,258 @@ void main() {
     cubit.choose(usbCopy);
   }
 
-  blocTest<SessionRepairCubit, SessionRepairState>(
-    'finds copies on Internal and on the drive, and takes the one chosen',
-    build: build,
-    act: (cubit) async {
-      await cubit.find(missing);
-      cubit.choose(internalCopy);
-    },
-    expect: () => [
-      SessionRepairState(recordings: repairRecordings, finding: missing),
-      SessionRepairState(
-        recordings: repairRecordings,
-        finding: missing,
-        copies: const [internalCopy, usbCopy],
-      ),
-      SessionRepairState(
-        recordings: repairRecordings,
-        chosen: {missing: internalCopy},
-      ),
-    ],
-    verify: (cubit) {
-      expect(cubit.state.toFind, 1);
+  /// Answers every search with the copies [of] gives.
+  void searchFinds(FutureOr<List<AudioCopy>> Function(AudioToRepair) of) =>
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer(
+        (call) async =>
+            await of(call.positionalArguments.first as AudioToRepair),
+      );
+
+  test('looks for every recording at once, on Internal and on the drive, and '
+      'takes the one chosen', () async {
+    final cubit = build();
+    addTearDown(cubit.close);
+    expect(cubit.state.searching, isTrue);
+    await pumpEventQueue();
+    expect(cubit.state.searching, isFalse);
+    expect(cubit.state.found, {
+      missing: const [internalCopy, usbCopy],
+      damaged: const [internalCopy, usbCopy],
+    });
+    for (final recording in repairRecordings) {
       verify(
         () => sessions.findCopies(
-          missing,
+          recording,
           backups: ['/usb/Segno/Sessions'],
           stopped: any(named: 'stopped'),
         ),
       ).called(1);
+    }
+
+    await cubit.find(missing);
+    expect(cubit.state.copies, const [internalCopy, usbCopy]);
+    cubit.choose(internalCopy);
+    expect(cubit.state.finding, isNull);
+    expect(cubit.state.toFind, 1);
+    expect(cubit.state.offered, isNull);
+    verifyNever(() => sessions.withoutAudio(any(), any()));
+    verifyNever(
+      () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+    );
+  });
+
+  test('a search that fails found nothing', () async {
+    searchFinds((_) => throw const FileSystemException('gone'));
+    final cubit = build();
+    addTearDown(cubit.close);
+    await cubit.find(missing);
+    expect(cubit.state.copies, isEmpty);
+  });
+
+  test('the recording shown is looked for first, and Back leaves nothing '
+      'chosen', () async {
+    final searches = <AudioToRepair, Completer<List<AudioCopy>>>{};
+    searchFinds((r) => (searches[r] = Completer()).future);
+    final cubit = build();
+    addTearDown(cubit.close);
+    await pumpEventQueue();
+    expect(searches.keys, [missing]);
+    final first = searches[missing]!;
+    unawaited(cubit.find(damaged));
+    await pumpEventQueue();
+    expect(searches.keys, [missing, damaged]);
+    cubit
+      ..back()
+      ..choose(internalCopy);
+    expect(cubit.state.chosen, isEmpty);
+
+    // The one left behind does not count: it was stopped part way.
+    first.complete(const []);
+    searches[damaged]!.complete(const [usbCopy]);
+    await pumpEventQueue();
+    expect(cubit.state.found.keys, [damaged]);
+    searches[missing]!.complete(const [internalCopy]);
+    await pumpEventQueue();
+    expect(cubit.state.found, {
+      damaged: const [usbCopy],
+      missing: const [internalCopy],
+    });
+  });
+
+  group('opening without the lost recordings', () {
+    const without = SessionWithoutAudio(empty: [1], less: [2]);
+
+    setUp(() {
+      searchFinds((r) => r == missing ? const [usbCopy] : const []);
+      when(() => sessions.withoutAudio(any(), any()))
+          .thenAnswer((_) async => without);
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => 's-new');
+      when(() => sessions.deleteSession(any())).thenAnswer((_) async {});
+    });
+
+    Future<void> chooseTheOther(SessionRepairCubit cubit) async {
+      await pumpEventQueue();
+      await cubit.find(missing);
+      cubit.choose(usbCopy);
+    }
+
+    test('is offered once every search ended and the copies there are were '
+        'chosen, and uses them', () async {
+      final last = Completer<List<AudioCopy>>();
+      searchFinds((r) => r == missing ? const [usbCopy] : last.future);
+      final cubit = build([...repairRecordings, unverifiedRecording]);
+      addTearDown(cubit.close);
+      await chooseTheOther(cubit);
+      expect(cubit.state.searching, isTrue);
+      expect(cubit.state.offered, isNull);
+      await cubit.openWithout();
+
+      last.complete(const []);
+      await pumpEventQueue();
+      expect(cubit.state.offered, without);
+      verify(() => sessions.withoutAudio('s-a', [damaged, unverifiedRecording]))
+          .called(1);
+
+      await cubit.openWithout();
+      expect(cubit.state.openId, 's-new');
+      final live =
+          verify(
+                () => sessions.copyWithoutAudio(
+                  's-a',
+                  recordings: [...repairRecordings, unverifiedRecording],
+                  copies: {missing: usbCopy},
+                  liveSettings: captureAny(named: 'liveSettings'),
+                  stopped: any(named: 'stopped'),
+                ),
+              ).captured.single
+              as SessionSettings Function();
+      expect(live().loopBars, 3);
       verifyNever(
         () =>
             sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
       );
-    },
-  );
+    });
 
-  blocTest<SessionRepairCubit, SessionRepairState>(
-    'a search that fails found nothing',
-    setUp: () => when(
-      () => sessions.findCopies(
-        any(),
-        backups: any(named: 'backups'),
-        stopped: any(named: 'stopped'),
-      ),
-    ).thenThrow(const FileSystemException('gone')),
-    build: build,
-    act: (cubit) => cubit.find(missing),
-    verify: (cubit) => expect(cubit.state.copies, isEmpty),
-  );
+    test('is not offered while a copy that was found is not chosen', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(cubit.state.isLost(damaged), isTrue);
+      expect(cubit.state.offered, isNull);
+    });
 
-  test('a search left with Back shows nothing when it ends', () async {
-    final found = Completer<List<AudioCopy>>();
-    when(
-      () => sessions.findCopies(
-        any(),
-        backups: any(named: 'backups'),
-        stopped: any(named: 'stopped'),
-      ),
-    ).thenAnswer((_) => found.future);
-    final cubit = build();
-    addTearDown(cubit.close);
-    final search = cubit.find(missing);
-    cubit
-      ..back()
-      ..choose(internalCopy);
-    found.complete(const [internalCopy]);
-    await search;
-    expect(cubit.state, const SessionRepairState(recordings: repairRecordings));
+    test('is not offered when nothing is left to play, or that cannot be '
+        'told', () async {
+      for (final answer in <Future<SessionWithoutAudio?> Function()>[
+        () async => null,
+        () async => throw const FileSystemException('gone'),
+      ]) {
+        when(() => sessions.withoutAudio(any(), any()))
+            .thenAnswer((_) => answer());
+        final cubit = build();
+        addTearDown(cubit.close);
+        await chooseTheOther(cubit);
+        expect(cubit.state.searching, isFalse);
+        expect(cubit.state.offered, isNull);
+        await cubit.openWithout();
+        expect(cubit.state.openId, isNull);
+      }
+    });
+
+    test('a drive that comes withdraws the offer until it was searched, and '
+        'one being ejected does not end a search', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      await chooseTheOther(cubit);
+      expect(cubit.state.offered, without);
+
+      final asked = Completer<List<AudioCopy>>();
+      bool Function()? stopped;
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((call) {
+        stopped = call.namedArguments[#stopped] as bool Function();
+        return asked.future;
+      });
+      drive
+        ..status = RemovableVolumeStatus.readOnly
+        ..announce();
+      await pumpEventQueue();
+      expect(cubit.state.chosen, {missing: usbCopy});
+      expect(cubit.state.offered, isNull);
+
+      drive.reads.single.requestStop();
+      expect(stopped!(), isTrue);
+      asked.complete(const []);
+      await pumpEventQueue();
+      expect(cubit.state.searching, isTrue);
+      expect(cubit.state.offered, isNull);
+
+      // The eject was refused: the drive is as it was before.
+      searchFinds((_) => const []);
+      drive
+        ..status = RemovableVolumeStatus.mounted
+        ..announce();
+      await pumpEventQueue();
+      expect(cubit.state.offered, without);
+    });
+
+    test('a failure is said, keeps the offer and can be tried again', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      await chooseTheOther(cubit);
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenThrow(const FileSystemException('full'));
+      await cubit.openWithout();
+      expect(cubit.state.failure, SessionRepairFailure.failed);
+      expect(cubit.state.openId, isNull);
+      expect(cubit.state.offered, without);
+    });
+
+    test('one made after the sheet went is deleted', () async {
+      final made = Completer<SessionId>();
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) => made.future);
+      final cubit = build();
+      await chooseTheOther(cubit);
+      final open = cubit.openWithout();
+      await cubit.close();
+      made.complete('s-new');
+      await open;
+      verify(() => sessions.deleteSession('s-new')).called(1);
+    });
   });
 
   test('never looks for a recording no copy can be checked against', () async {
@@ -149,7 +336,7 @@ void main() {
     addTearDown(cubit.close);
     await chooseBoth(cubit);
     await cubit.repair();
-    expect(cubit.state.repaired, isTrue);
+    expect(cubit.state.openId, 's-a');
     verify(
       () => sessions.repairAudio('s-a', {
         missing: internalCopy,
@@ -186,7 +373,7 @@ void main() {
       await cubit.repair();
       expect(cubit.state.failure, failure);
       expect(cubit.state.chosen, chosen);
-      expect(cubit.state.repaired, isFalse);
+      expect(cubit.state.openId, isNull);
     });
   }
 
@@ -204,22 +391,21 @@ void main() {
       stopped = call.namedArguments[#stopped] as bool Function();
       return found.future;
     });
-    final cubit = build();
+    final cubit = build([damaged]);
     addTearDown(cubit.close);
-    final search = cubit.find(damaged);
     expect(drive.reads.single.purpose, ReadPurpose.audioCopy);
     expect(stopped!(), isFalse);
     drive.reads.single.requestStop();
     expect(stopped!(), isTrue);
     found.complete(const []);
-    await search;
+    await pumpEventQueue();
     expect(drive.reads, isEmpty);
 
-    // Leaving the search stops it too.
+    // Closing the sheet stops it too.
     found = Completer();
     final again = cubit.find(damaged);
     expect(stopped!(), isFalse);
-    cubit.back();
+    await cubit.close();
     expect(stopped!(), isTrue);
     found.complete(const []);
     await again;

@@ -13,17 +13,20 @@ import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// Asks for a copy of each of [recordings], which stopped the session [id]
-/// from opening (SEG-58), and puts them in place. True once the session can
-/// open; Cancel, or a tap outside, changes nothing and gives false.
-Future<bool> showSessionRepair(
+/// from opening (SEG-58), and puts them in place, or makes a new session
+/// without the ones that have none. Gives the session to open; Cancel, or a
+/// tap outside, changes nothing and gives null. [liveSettings] fills in what a
+/// session of an older schema did not hold.
+Future<SessionId?> showSessionRepair(
   BuildContext context, {
   required SessionId id,
   required String name,
   required List<AudioToRepair> recordings,
-}) async {
+  required SessionSettings Function() liveSettings,
+}) {
   final sessions = context.read<SessionRepository>();
   final storage = context.read<StorageRepository>();
-  final repaired = await showSystemSheet<bool>(
+  return showSystemSheet<SessionId>(
     context,
     builder: (_) => BlocProvider(
       create: (_) => SessionRepairCubit(
@@ -31,11 +34,11 @@ Future<bool> showSessionRepair(
         storage: storage,
         id: id,
         recordings: recordings,
+        liveSettings: liveSettings,
       ),
       child: SessionRepairSheet(name: name),
     ),
   );
-  return repaired ?? false;
 }
 
 /// The sheet: the recordings to find, and the copies found of one of them.
@@ -47,19 +50,19 @@ class SessionRepairSheet extends StatelessWidget {
   /// The session's name.
   final String name;
 
-  /// Closes this sheet, whatever opened over it meanwhile.
-  static void _close(BuildContext context) {
+  /// Closes this sheet to open [id], whatever opened over it meanwhile.
+  static void _close(BuildContext context, SessionId id) {
     final route = ModalRoute.of(context)!;
     final navigator = Navigator.of(context);
-    route.isCurrent ? navigator.pop(true) : navigator.removeRoute(route, true);
+    route.isCurrent ? navigator.pop(id) : navigator.removeRoute(route, id);
   }
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SessionRepairCubit>();
     return BlocConsumer<SessionRepairCubit, SessionRepairState>(
-      listenWhen: (previous, current) => !previous.repaired && current.repaired,
-      listener: (context, _) => _close(context),
+      listenWhen: (previous, current) => previous.openId != current.openId,
+      listener: (context, state) => _close(context, state.openId!),
       builder: (context, state) => PopScope(
         // While the copies are written nothing closes the sheet: the session
         // would not open after they land.
@@ -243,6 +246,7 @@ class SessionRepairList extends StatelessWidget {
     final l10n = context.l10n;
     final cubit = context.read<SessionRepairCubit>();
     final failure = state.failure;
+    final offered = state.offered;
     return SystemSheet(
       width: 1100,
       title: l10n.sessionRepairTitle,
@@ -258,9 +262,15 @@ class SessionRepairList extends StatelessWidget {
           key: const Key('session_repair_open'),
           label: state.repairing
               ? l10n.sessionRepairCopying
+              : offered != null
+              ? l10n.sessionRepairOpenWithout
               : l10n.sessionRepairTitle,
-          onPressed: state.ready && !state.repairing
+          onPressed: state.repairing
+              ? null
+              : state.ready
               ? () => unawaited(cubit.repair())
+              : offered != null
+              ? () => unawaited(cubit.openWithout())
               : null,
         ),
       ],
@@ -280,6 +290,8 @@ class SessionRepairList extends StatelessWidget {
         ),
         failed: failure != null,
         line: switch (failure) {
+          null when offered != null => sessionWithoutText(l10n, offered),
+          null when state.searching => l10n.sessionRepairSearching,
           null => l10n.sessionRepairStays,
           SessionRepairFailure.copyGone => l10n.sessionRepairCopyGone,
           SessionRepairFailure.busy => l10n.operationBusy('other'),
@@ -294,6 +306,8 @@ class SessionRepairList extends StatelessWidget {
                   .join(', '),
               detail: recording.identity == null
                   ? l10n.sessionRepairUnverified
+                  : state.isLost(recording)
+                  ? l10n.sessionRepairLost
                   : switch (recording.problem) {
                       AudioProblem.missing => l10n.sessionRepairMissing,
                       AudioProblem.damaged => l10n.sessionRepairDamaged,
@@ -303,7 +317,7 @@ class SessionRepairList extends StatelessWidget {
                       l10n.sessionRepairRowReady,
                       style: SheetNameRow.style(context),
                     )
-                  : recording.identity == null
+                  : state.isLost(recording)
                   ? null
                   : SystemButton(
                       key: Key('session_repair_find_$i'),
@@ -387,3 +401,19 @@ String audioPlaceText(AppLocalizations l10n, AudioPlace place) => [
     l10n.sessionRepairLayer(place.layer + 1),
   if (place.heard) l10n.sessionRepairHeard,
 ].join(' · ');
+
+/// What opening without the lost recordings does: which tracks play less,
+/// and that it is a new session.
+String sessionWithoutText(AppLocalizations l10n, SessionWithoutAudio without) {
+  String tracks(List<int> channels) =>
+      channels.map((channel) => channel + 1).join(', ');
+  final SessionWithoutAudio(:empty, :less) = without;
+  final plays = [
+    if (empty.isNotEmpty)
+      l10n.sessionRepairEmptyTracks(empty.length, tracks(empty)),
+    if (less.isNotEmpty)
+      l10n.sessionRepairLessTracks(less.length, tracks(less)),
+    if (empty.isEmpty && less.isEmpty) l10n.sessionRepairAllPlay,
+  ].join(' ');
+  return '$plays\n${l10n.sessionRepairNewSession}';
+}

@@ -707,11 +707,13 @@ class LibraryPreviewActions extends StatelessWidget {
 /// Opens [summary] through [SessionCubit.open], asking first while any track
 /// plays or captures (plan D8): `Stop playback and open <name>?` with
 /// `Cancel` / `Open`. A running device with every track stopped or empty
-/// is not asked; Cancel changes nothing.
+/// is not asked; Cancel changes nothing. A [copy] was made for this Open
+/// ([SessionCubit.openCopy]), and goes when it is not opened.
 Future<void> openWithConfirm(
   BuildContext context,
-  SessionSummary summary,
-) async {
+  SessionSummary summary, {
+  bool copy = false,
+}) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
   final l10n = context.l10n;
@@ -729,11 +731,14 @@ Future<void> openWithConfirm(
       body: l10n.libraryOpenInterruptBody,
       confirmLabel: l10n.libraryOpenConfirm,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      if (copy) await session.discardCopy(summary.id);
+      return;
+    }
   }
   // An Open ends Listen (plan D10).
   library.stopListening();
-  await session.open(summary.id);
+  await (copy ? session.openCopy(summary.id) : session.open(summary.id));
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview

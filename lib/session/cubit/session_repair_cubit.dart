@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/library/application/audio_export.dart';
@@ -9,48 +10,54 @@ import 'package:storage_repository/storage_repository.dart';
 
 part 'session_repair_state.dart';
 
-/// Finds an intact copy of each recording that stopped the session [_id]
-/// from opening, on Internal and on the connected drives, and puts them in
-/// place together (SEG-58). Until then nothing is written: closing it leaves
-/// the session as it was.
+/// Looks for an intact copy of each recording that stopped the session [_id]
+/// from opening, on Internal and on the connected drives, and puts the ones
+/// chosen in place together (SEG-58). When some have no copy anywhere, it can
+/// make a new session without them instead, and this one stays as it is.
+/// Until then nothing is written: closing it leaves the session as it was.
 class SessionRepairCubit({
   required final SessionRepository _sessions,
   required final StorageRepository _storage,
   required final SessionId _id,
   required List<AudioToRepair> recordings,
+
+  /// The player's settings now, for a session of an older schema.
+  required final SessionSettings Function() _liveSettings,
 }) extends Cubit<SessionRepairState> {
-  /// Creates the cubit for the session with its [recordings].
+  /// Creates the cubit for the session with its [recordings] and starts
+  /// looking for them.
   this : super(SessionRepairState(recordings: recordings)) {
+    _drives = _drivesIn(_storage.current);
     _volumes = _storage.volumes.listen(_onVolumes);
+    unawaited(_look());
   }
 
   late final StreamSubscription<List<RemovableVolume>> _volumes;
 
-  /// Counts the searches: only the last one asked for is shown.
+  /// The drives the last search was for.
+  late Set<(int, String?, RemovableVolumeStatus)> _drives;
+
+  /// Counts the searches: only the last one begun goes on.
   int _search = 0;
 
-  /// Looks for copies of [recording] and shows them to choose from.
+  /// Shows the copies of [recording] to choose from, looking for them before
+  /// any other's.
   Future<void> find(AudioToRepair recording) async {
     if (state.repairing || recording.identity == null) return;
-    emit(state.copyWith(finding: () => recording, copies: () => null));
-    await _look(recording);
+    emit(state.copyWith(finding: () => recording));
+    if (state.copies == null) await _look();
   }
 
   /// Back to the recordings, with nothing chosen.
-  void back() {
-    _search++;
-    emit(state.copyWith(finding: () => null, copies: () => null));
-  }
+  void back() => emit(state.copyWith(finding: () => null));
 
   /// Takes [copy] for the recording being looked for.
   void choose(AudioCopy copy) {
     final recording = state.finding;
     if (recording == null) return;
-    _search++;
     emit(
       state.copyWith(
         finding: () => null,
-        copies: () => null,
         chosen: {...state.chosen, recording: copy},
       ),
     );
@@ -59,17 +66,43 @@ class SessionRepairCubit({
   /// Puts every chosen copy in place. All of them or none: a failure keeps
   /// the choices, less the copy that is gone.
   Future<void> repair() async {
-    if (!state.ready || state.repairing) return;
+    if (!state.ready) return;
+    await _write((stopped) async {
+      await _sessions.repairAudio(_id, state.chosen, stopped: stopped);
+      return _id;
+    });
+  }
+
+  /// Makes a new session with what this one still plays, without the
+  /// recordings that have no copy. This one is not written.
+  Future<void> openWithout() async {
+    if (state.offered == null) return;
+    await _write(
+      (stopped) => _sessions.copyWithoutAudio(
+        _id,
+        recordings: state.recordings,
+        copies: state.chosen,
+        liveSettings: _liveSettings,
+        stopped: stopped,
+      ),
+    );
+  }
+
+  /// Runs [write], which answers the session to open, holding the drives the
+  /// chosen copies are on.
+  Future<void> _write(
+    Future<SessionId> Function(bool Function(AudioCopy copy) stopped) write,
+  ) async {
+    if (state.repairing) return;
     emit(state.copyWith(repairing: true));
+    SessionId? openId;
     SessionRepairFailure? failure;
     var chosen = state.chosen;
     try {
-      await _reading(
-        (drives) => _sessions.repairAudio(
-          _id,
-          chosen,
+      openId = await _reading(
+        (drives) => write(
           // A drive that could not be held is leaving, or gone.
-          stopped: (copy) =>
+          (copy) =>
               copy.onDrive &&
               !drives.entries.any(
                 (d) => _isOn(d.key, copy) && !d.value.isStopRequested,
@@ -85,23 +118,89 @@ class SessionRepairCubit({
     } on Object {
       failure = SessionRepairFailure.failed;
     }
-    if (isClosed) return;
-    if (failure != null) chosen = _stillThere(chosen, _storage.current);
+    if (isClosed) {
+      // The page went while it was made: nobody is left to open it.
+      if (openId != null && openId != _id) {
+        try {
+          await _sessions.deleteSession(openId);
+        } on Object {
+          // It stays in the Library.
+        }
+      }
+      return;
+    }
+    if (failure == null) {
+      emit(state.copyWith(repairing: false, openId: openId));
+      return;
+    }
+    // A copy that is gone, and drives that changed meanwhile, are looked for
+    // again.
+    final drives = _drivesIn(_storage.current);
+    final again =
+        failure == SessionRepairFailure.copyGone || !setEquals(drives, _drives);
+    _drives = drives;
     emit(
       state.copyWith(
         repairing: false,
-        repaired: failure == null,
         failure: failure,
-        chosen: chosen,
+        chosen: _stillThere(chosen, _storage.current),
+        found: again ? const {} : null,
+        without: again ? () => null : null,
       ),
     );
+    if (again) await _look();
   }
 
-  Future<void> _look(AudioToRepair recording) async {
+  /// Looks for every recording without a copy, one after another, the one
+  /// being shown first.
+  Future<void> _look() async {
     final search = ++_search;
-    List<AudioCopy> copies;
+    while (true) {
+      final recording = _next();
+      if (recording == null) break;
+      final copies = await _copiesOf(recording, search);
+      if (isClosed || search != _search) return;
+      // A drive is being ejected: [_onVolumes] looks again without it.
+      if (copies == null) return;
+      emit(
+        state.copyWith(
+          found: {...state.found, recording: copies},
+          failure: state.failure,
+        ),
+      );
+    }
+    final lost = state.recordings.where(state.isLost).toList();
+    if (lost.isEmpty) return;
+    SessionWithoutAudio? without;
     try {
-      copies = await _reading(
+      without = await _sessions.withoutAudio(_id, lost);
+    } on Object {
+      // Its manifest cannot be read now: nothing to offer.
+      return;
+    }
+    if (isClosed || search != _search) return;
+    emit(state.copyWith(without: () => without, failure: state.failure));
+  }
+
+  AudioToRepair? _next() {
+    bool waits(AudioToRepair r) =>
+        r.identity != null && !state.found.containsKey(r);
+    final shown = state.finding;
+    if (shown != null && waits(shown)) return shown;
+    return state.recordings
+        .where((r) => waits(r) && !state.chosen.containsKey(r))
+        .firstOrNull;
+  }
+
+  /// The copies of [recording], or null when a drive gave way before all of
+  /// it was looked at.
+  Future<List<AudioCopy>?> _copiesOf(
+    AudioToRepair recording,
+    int search,
+  ) async {
+    var gaveWay = false;
+    try {
+      final copies = await _reading(
         (drives) => _sessions.findCopies(
           recording,
           backups: [
@@ -111,14 +210,13 @@ class SessionRepairCubit({
           stopped: () =>
               isClosed ||
               search != _search ||
-              drives.values.any((read) => read.isStopRequested),
+              (gaveWay |= drives.values.any((read) => read.isStopRequested)),
         ),
       );
+      return gaveWay ? null : copies;
     } on Object {
-      copies = const [];
+      return gaveWay ? null : const [];
     }
-    if (isClosed || search != _search) return;
-    emit(state.copyWith(copies: () => copies));
   }
 
   /// Runs [body] with the drives it may read by their mounts, each held for a
@@ -150,21 +248,34 @@ class SessionRepairCubit({
   static bool _isOn(String mount, AudioCopy copy) =>
       copy.onDrive && copy.path.startsWith('$mount/');
 
-  /// A copy on a drive that left is no longer chosen, and one being looked
-  /// for may have come.
+  /// The drives as far as a search can tell them apart.
+  static Set<(int, String?, RemovableVolumeStatus)> _drivesIn(
+    List<RemovableVolume> volumes,
+  ) => {
+    for (final volume in volumes)
+      (volume.generation, volume.mountPoint, volume.status),
+  };
+
+  /// A copy on a drive that left is no longer chosen, and one looked for may
+  /// have come.
   void _onVolumes(List<RemovableVolume> volumes) {
-    // The copy under way looks at the drives itself when it ends.
-    if (state.repairing) return;
+    // A write under way looks at the drives itself when it ends.
+    if (state.repairing || state.openId != null) return;
+    final drives = _drivesIn(volumes);
+    if (setEquals(drives, _drives)) return;
+    _drives = drives;
     final chosen = _stillThere(state.chosen, volumes);
-    if (chosen.length != state.chosen.length) {
-      emit(
-        state.copyWith(chosen: chosen, failure: SessionRepairFailure.copyGone),
-      );
-    }
-    if (state.finding case final recording?) {
-      emit(state.copyWith(copies: () => null, failure: state.failure));
-      unawaited(_look(recording));
-    }
+    emit(
+      state.copyWith(
+        found: const {},
+        without: () => null,
+        chosen: chosen,
+        failure: chosen.length != state.chosen.length
+            ? SessionRepairFailure.copyGone
+            : state.failure,
+      ),
+    );
+    unawaited(_look());
   }
 
   static Map<AudioToRepair, AudioCopy> _stillThere(

@@ -40,6 +40,8 @@ import '../../helpers/test_log.dart';
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
+class _MockSessionControls extends Mock implements SessionControls;
+
 class _MockLooperRepository extends Mock implements LooperRepository;
 
 class _MockPerformanceRepository extends Mock implements PerformanceRepository;
@@ -616,6 +618,38 @@ void main() {
       ],
       verify: (_) => verifyNever(() => looper.applySession(any())),
     );
+
+    // The original of the copy 'X' is never named: only 'X' is.
+    for (final (what, error, code) in <(String, Object, SessionError)>[
+      (
+        'has recordings to find',
+        const SessionAudioDamaged(repairRecordings),
+        SessionError.unknown,
+      ),
+      (
+        'is at another rate',
+        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
+        SessionError.sampleRateMismatch,
+      ),
+    ]) {
+      test('a copy that $what is deleted, and asks for nothing '
+          '(SEG-58)', () async {
+        stubRead(error);
+        when(() => repository.deleteSession(any())).thenAnswer((_) async {});
+        when(repository.listSessions).thenAnswer((_) async => const []);
+        final cubit = build();
+        addTearDown(cubit.close);
+
+        await cubit.openCopy('X');
+
+        expect(cubit.state.error, code);
+        expect(cubit.state.failedSessionId, isNull);
+        expect(cubit.state.audioToRepair, isEmpty);
+        expect(cubit.state.currentSessionId, isNull);
+        verify(() => repository.deleteSession('X')).called(1);
+        verifyNever(() => looper.applySession(any()));
+      });
+    }
 
     blocTest<SessionCubit, SessionState>(
       'open classifies a corrupt overdub-layer stack',
@@ -1470,6 +1504,33 @@ void main() {
         verifyNever(() => repository.commitConversion(any(), any()));
       },
     );
+
+    test('a copy whose settings could not be saved is loaded, so it is kept '
+        '(SEG-58)', () async {
+      stubCatalog();
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: _session,
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
+          ),
+        ),
+      );
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
+      final controls = _MockSessionControls();
+      when(() => controls.commands).thenAnswer((_) => const Stream.empty());
+      when(controls.sessionLoaded).thenThrow(StateError('boot'));
+      final cubit = build(controls: controls);
+      addTearDown(cubit.close);
+
+      await cubit.openCopy('A');
+
+      expect(cubit.state.bootRecoveryRequired, isTrue);
+      verifyNever(() => repository.deleteSession(any()));
+    });
 
     group('an older session', () {
       void stubConvertedOpen() {

@@ -1756,6 +1756,71 @@ void main() {
       verify(() => session.open('s-gig')).called(1);
     });
 
+    for (final confirmed in [true, false]) {
+      testWidgets('a session made without the lost recordings is '
+          '${confirmed ? 'opened' : 'deleted when it is not opened'} '
+          '(SEG-58)', (tester) async {
+        when(
+          () => repository.findCopies(
+            any(),
+            backups: any(named: 'backups'),
+            stopped: any(named: 'stopped'),
+          ),
+        ).thenAnswer((_) async => const []);
+        when(() => repository.withoutAudio(any(), any())).thenAnswer(
+          (_) async => const SessionWithoutAudio(empty: [1], less: []),
+        );
+        when(
+          () => repository.copyWithoutAudio(
+            any(),
+            recordings: any(named: 'recordings'),
+            copies: any(named: 'copies'),
+            liveSettings: any(named: 'liveSettings'),
+            stopped: any(named: 'stopped'),
+          ),
+        ).thenAnswer((_) async => 's-copy');
+        when(() => session.openCopy(any())).thenAnswer((_) async {});
+        when(() => session.discardCopy(any())).thenAnswer((_) async {});
+        final states = StreamController<SessionState>();
+        addTearDown(states.close);
+        await openLibrary(
+          tester,
+          states: states.stream,
+          looperState: withTrack(TrackState.playing),
+        );
+        states.add(
+          SessionState(
+            status: SessionStatus.failure,
+            failureCount: 1,
+            error: SessionError.audioDamaged,
+            audioToRepair: repairRecordings,
+            failedSessionId: 's-gig',
+            currentSessionId: 's-cur',
+            sessions: _catalog,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('session_repair_open')));
+        await tester.pumpAndSettle();
+        verifyNever(() => session.openCopy(any()));
+
+        await tester.tap(
+          find.byKey(
+            Key('console_confirm_${confirmed ? 'confirm' : 'cancel'}'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        verifyNever(() => session.open(any()));
+        if (confirmed) {
+          verify(() => session.openCopy('s-copy')).called(1);
+          verifyNever(() => session.discardCopy(any()));
+        } else {
+          verify(() => session.discardCopy('s-copy')).called(1);
+          verifyNever(() => session.openCopy(any()));
+        }
+      });
+    }
+
     for (final (what, armed) in const [
       ('armed to record', Track(pending: true)),
       ('waiting on Count-in', Track(pendingLaunch: PendingLaunchAction.record)),

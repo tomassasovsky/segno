@@ -16,13 +16,13 @@ class _MockSessionRepository extends Mock implements SessionRepository;
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
-  bool? repaired;
+  SessionId? openId;
   late SessionRepository sessions;
 
   setUpAll(() => registerFallbackValue(repairRecordings.first));
 
   setUp(() {
-    repaired = null;
+    openId = null;
     sessions = _MockSessionRepository();
     when(
       () => sessions.findCopies(
@@ -52,11 +52,12 @@ void main() {
         ],
         child: Builder(
           builder: (context) => TextButton(
-            onPressed: () async => repaired = await showSessionRepair(
+            onPressed: () async => openId = await showSessionRepair(
               context,
               id: 's-a',
               name: 'Evening loop',
               recordings: recordings,
+              liveSettings: SessionSettings.new,
             ),
             child: const Text('open'),
           ),
@@ -101,7 +102,7 @@ void main() {
 
     await tap(tester, 'session_repair_open');
     expect(find.byType(SessionRepairSheet), findsNothing);
-    expect(repaired, isTrue);
+    expect(openId, 's-a');
   });
 
   testWidgets('Cancel changes nothing', (tester) async {
@@ -113,21 +114,25 @@ void main() {
     verifyNever(
       () => sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
     );
-    expect(repaired, isFalse);
+    expect(openId, isNull);
   });
 
-  testWidgets('with no copy it says to connect the drive, and Back returns', (
-    tester,
-  ) async {
+  testWidgets('a search that ends with no copy while its page shows says to '
+      'connect the drive, and Back returns', (tester) async {
+    final searched = Completer<List<AudioCopy>>();
     when(
       () => sessions.findCopies(
         any(),
         backups: any(named: 'backups'),
         stopped: any(named: 'stopped'),
       ),
-    ).thenAnswer((_) async => const []);
+    ).thenAnswer((_) => searched.future);
     await openSheet(tester);
+    expect(find.text(l10n.sessionRepairSearching), findsOneWidget);
     await tap(tester, 'session_repair_find_0');
+    expect(find.text(l10n.sessionRepairSearching), findsOneWidget);
+    searched.complete(const []);
+    await tester.pumpAndSettle();
     expect(find.text(l10n.sessionRepairNone), findsOneWidget);
     await tap(tester, 'session_repair_back');
     expect(find.byType(SessionRepairList), findsOneWidget);
@@ -161,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('settings'), findsOneWidget);
     expect(find.byType(SessionRepairSheet, skipOffstage: false), findsNothing);
-    expect(repaired, isTrue);
+    expect(openId, 's-a');
   });
 
   testWidgets('nothing closes it while the copies are written, and a failure '
@@ -182,6 +187,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.sessionRepairFailed), findsOneWidget);
     expect(find.text(l10n.sessionRepairReady), findsOneWidget);
-    expect(repaired, isNull);
+    expect(openId, isNull);
+  });
+
+  group('when copies are nowhere', () {
+    void findNone({required SessionWithoutAudio? left}) {
+      when(
+        () => sessions.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => const []);
+      when(() => sessions.withoutAudio(any(), any()))
+          .thenAnswer((_) async => left);
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => 's-new');
+    }
+
+    testWidgets('it says which tracks play less, and opens a new session '
+        'without them', (tester) async {
+      findNone(
+        left: const SessionWithoutAudio(empty: [1, 2], less: [3]),
+      );
+      await openSheet(tester);
+      expect(find.text(l10n.sessionRepairLost), findsNWidgets(2));
+      expect(find.text(l10n.sessionRepairFind), findsNothing);
+      expect(
+        find.text(
+          'Tracks 2, 3 will be empty. Track 4 will be incomplete.\n'
+          'Opens as a new session. This one stays as it is.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.sessionRepairOpenWithout), findsOneWidget);
+
+      await tap(tester, 'session_repair_open');
+      expect(find.byType(SessionRepairSheet), findsNothing);
+      expect(openId, 's-new');
+      verifyNever(
+        () =>
+            sessions.repairAudio(any(), any(), stopped: any(named: 'stopped')),
+      );
+    });
+
+    testWidgets('with only Undo or effects lost it says every track plays', (
+      tester,
+    ) async {
+      findNone(
+        left: const SessionWithoutAudio(empty: [], less: []),
+      );
+      await openSheet(tester);
+      expect(find.textContaining(l10n.sessionRepairAllPlay), findsOneWidget);
+    });
+
+    testWidgets('with nothing left to play there is no button for it', (
+      tester,
+    ) async {
+      findNone(left: null);
+      await openSheet(tester);
+      expect(find.text(l10n.sessionRepairOpenWithout), findsNothing);
+      await tap(tester, 'session_repair_open');
+      expect(find.byType(SessionRepairSheet), findsOneWidget);
+      verifyNever(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      );
+    });
   });
 }
