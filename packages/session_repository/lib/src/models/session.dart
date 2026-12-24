@@ -1123,6 +1123,7 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.instruments = const SessionInstruments(),
     this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
@@ -1246,6 +1247,10 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      trackMonitorThrough: _readTrackOverrides(
+        json['trackMonitorThrough'] as Map<String, dynamic>,
+        (value) => _readEnum(value, MonitorThrough.values),
+      ),
       instruments: SessionInstruments.fromJson(json['instruments']),
       trackNames: _readTrackOverrides(
         json['trackNames'] as Map<String, dynamic>,
@@ -1267,8 +1272,9 @@ class Session {
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
   /// carries no pedal map: the console's map is the only one. Since 24
-  /// (SEG-252) a session carries the names of its tracks.
-  static const int formatVersion = 24;
+  /// (SEG-252) a session carries the names of its tracks. Since 25 (SEG-125)
+  /// it carries when each track's effects are heard on the inputs it records.
+  static const int formatVersion = 25;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1462,6 +1468,10 @@ class Session {
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
 
+  /// When each track's effects are heard on the inputs it records (schema 25,
+  /// SEG-125). A track that is not here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
+
   /// The instruments' definitions and removed-instrument labels (schema 20,
   /// #1197 D7). Lane routes and monitors name their sources like any input's.
   final SessionInstruments instruments;
@@ -1570,6 +1580,8 @@ class Session {
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    // It belongs to the effects, and goes with them.
+    trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
     trackNames: trackNames,
@@ -1657,6 +1669,10 @@ class Session {
       for (final entry in trackPitchModeOverrides.entries)
         '${entry.key}': entry.value.name,
     },
+    'trackMonitorThrough': {
+      for (final entry in trackMonitorThrough.entries)
+        '${entry.key}': entry.value.name,
+    },
     'instruments': instruments.toJson(),
   };
 
@@ -1731,6 +1747,7 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
+          _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
           instruments == other.instruments &&
           _mapEquals(trackNames, other.trackNames);
 
@@ -1788,6 +1805,7 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    _mapHash(trackMonitorThrough),
     _mapHash(trackNames),
     instruments,
   ]);

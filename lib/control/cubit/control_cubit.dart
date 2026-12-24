@@ -418,6 +418,7 @@ class ControlCubit({
     _midiMessageSub = midiDevices?.messages.listen(_onMidiInput);
     _tunerSub = _tunerSettings.changes.listen(_onTunerPreferences);
     _looper.setFxReach(fxReachOf(state));
+    _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
@@ -1607,6 +1608,11 @@ class ControlCubit({
   // through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
 
+  // Whether Custom or FX was entered from Record, directly or through the
+  // other (SEG-125). Sessions keeps it for the mode it returns to.
+  // [_fxReturn] cannot say: a new pedal setup resets it.
+  bool _reachedFromRecord = false;
+
   // The Sessions face returns to the mode that entered it (#1910).
   InteractionMode _sessionsReturn = InteractionMode.record;
 
@@ -2266,17 +2272,21 @@ class ControlCubit({
     }
   }
 
-  EngineResult _setTrackMute({required bool muted, required int channel}) =>
-      applyTrackMute(
-        looper: _looper,
-        settings: _settings,
-        persistence: _fxPersistence,
-        channel: channel,
-        muted: muted,
-        onError: (error, stack) {
-          if (!isClosed) addError(error, stack);
-        },
-      );
+  EngineResult _setTrackMute({
+    required bool muted,
+    required int channel,
+    bool byStop = false,
+  }) => applyTrackMute(
+    looper: _looper,
+    settings: _settings,
+    persistence: _fxPersistence,
+    channel: channel,
+    muted: muted,
+    byStop: byStop,
+    onError: (error, stack) {
+      if (!isClosed) addError(error, stack);
+    },
+  );
 
   /// Rec mode: advance the cursor track through record / overdub / play. A
   /// muted loop is only brought back (SEG-141): unmuted while it runs, with
@@ -2524,7 +2534,10 @@ class ControlCubit({
   /// the grid end when Record timing quantizes it. Until then the pass runs
   /// on and the mute waits for the park. A track already stopped (after a
   /// Once end or a second Stop) only gets the spare
-  /// ([LooperRepository.spareTail]) ahead of its mute.
+  /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode, and in
+  /// Custom reached from it, the mute is marked as Stop's, which leaves live
+  /// playing heard through the track's effects (SEG-125); an assigned Stop's
+  /// elsewhere is ordinary.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2551,7 +2564,13 @@ class ControlCubit({
         return false;
       }
     }
-    return _setTrackMute(muted: true, channel: channel).isOk;
+    return _setTrackMute(
+      muted: true,
+      channel: channel,
+      byStop:
+          state.mode == InteractionMode.record ||
+          (state.mode == InteractionMode.custom && _reachedFromRecord),
+    ).isOk;
   }
 
   /// Parks the play transport: freezes EVERY running content track (muted
@@ -5469,6 +5488,16 @@ class ControlCubit({
     }
   }
 
+  /// Tells the engine which track counts as armed (SEG-125): the selected one
+  /// in Record mode, and in Custom and FX reached from it, also while the
+  /// Sessions face is open over those two. The repository
+  /// passes on only a change, and repeats it after a restart.
+  void _sendArmedTrack() => _looper.setArmedTrack(
+    state.mode == InteractionMode.record || _reachedFromRecord
+        ? state.cursor
+        : null,
+  );
+
   @override
   void emit(ControlState state) {
     final external = state.pedalSetup.external;
@@ -5478,7 +5507,17 @@ class ControlCubit({
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
+    final from = this.state.mode;
     super.emit(state);
+    if (state.mode != from) {
+      _reachedFromRecord = switch (state.mode) {
+        InteractionMode.custom || InteractionMode.fx =>
+          from == InteractionMode.record || _reachedFromRecord,
+        InteractionMode.sessions => _reachedFromRecord,
+        _ => false,
+      };
+    }
+    _sendArmedTrack();
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
     // What the controls can turn on is what the effects budget reserves room

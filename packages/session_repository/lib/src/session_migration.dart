@@ -93,6 +93,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   21: _addButtonNotes,
   22: _dropPedalMap,
   23: _addTrackNames,
+  24: _addMonitorThrough,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -582,6 +583,11 @@ void _addTrackNames(Map<String, dynamic> m, SessionMigrationContext c) =>
       for (final MapEntry(:key, :value) in c.live.trackNames.entries)
         '$key': value,
     }, live: true);
+
+/// 24 → 25: when each track's effects are heard on the inputs it records
+/// (SEG-125). They never were before, so every track is off.
+void _addMonitorThrough(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackMonitorThrough', <String, dynamic>{});
 
 // ---- shared pieces ----
 

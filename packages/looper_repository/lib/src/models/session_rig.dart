@@ -231,6 +231,7 @@ class SessionRig {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
   });
 
   /// The tempo the takes were laid down at and the master length it
@@ -253,6 +254,10 @@ class SessionRig {
 
   /// Explicit Pitch choices; missing tracks inherit.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (SEG-125);
+  /// a track absent here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// Whether the takes sit on a retimed master: the recall commits them at
   /// the recorded pair and retimes to [tempoBpm]. Never in Free or Song,

@@ -106,6 +106,7 @@ void main() {
     'v22_button_notes',
     'v23_console_pedals',
     'v24_track_names',
+    'v25_monitor_through',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -117,7 +118,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v24') ? isNull : isNotNull,
+        name.startsWith('v25') ? isNull : isNotNull,
       );
     });
   }

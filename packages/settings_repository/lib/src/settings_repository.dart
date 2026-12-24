@@ -2398,6 +2398,22 @@ class SettingsRepository {
   Future<void> clearTrackFxChain(int channel) =>
       _store.remove(_trackFxChainKey(channel));
 
+  String _trackMonitorThroughKey(int channel) =>
+      'track_monitor_through.$channel';
+
+  /// Loads when track [channel]'s effects are heard on the inputs it records,
+  /// by name (`armed` or `recording`), or `null` for never. Stored apart from
+  /// the chain, which can be saved and placed on another track.
+  Future<String?> loadTrackMonitorThrough(int channel) =>
+      _store.getString(_trackMonitorThroughKey(channel));
+
+  /// Saves when track [channel]'s effects are heard on the inputs it records:
+  /// a [mode] by name, or `null` for never.
+  Future<void> saveTrackMonitorThrough(int channel, String? mode) =>
+      mode == null
+      ? _store.remove(_trackMonitorThroughKey(channel))
+      : _store.setString(_trackMonitorThroughKey(channel), mode);
+
   /// Loads output destination [bus]'s persisted post-sum chain as an opaque
   /// encoded envelope string (see `encodeFxChain`), or `null` if none is
   /// saved.

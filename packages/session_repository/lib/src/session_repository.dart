@@ -19,6 +19,7 @@ import 'package:segno_engine/segno_engine.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         TempoSource,
@@ -209,6 +210,7 @@ class SessionSettings {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.instruments = const SessionInstruments(),
     this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
@@ -282,6 +284,7 @@ class SessionSettings {
       trackPitchModeOverrides = Map.unmodifiable(
         source.trackPitchModeOverrides,
       ),
+      trackMonitorThrough = Map.unmodifiable(source.trackMonitorThrough),
       instruments = _detachedInstruments(source.instruments),
       trackNames = Map.unmodifiable(source.trackNames);
 
@@ -396,6 +399,10 @@ class SessionSettings {
 
   /// Explicit Pitch choices for any track.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (SEG-125);
+  /// a track absent here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// The output setup (slice 3b), persisted session-level.
   final SessionOutputSetup outputSetup;
@@ -3346,6 +3353,7 @@ class SessionRepository {
       trackFollowTempoOverrides: settings.trackFollowTempoOverrides,
       defaultPitchMode: settings.defaultPitchMode,
       trackPitchModeOverrides: settings.trackPitchModeOverrides,
+      trackMonitorThrough: settings.trackMonitorThrough,
       clickMode: settings.clickMode,
       clickOutputMask: settings.clickMask,
       clickVolume: settings.clickVolume,

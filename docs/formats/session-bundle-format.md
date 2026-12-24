@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v19** schema. Decode accepts the current schema only (see
+current **v25** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -250,7 +250,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v19)
+## Manifest schema (v25)
 
 ```jsonc
 {
@@ -360,7 +360,10 @@ string per chain.
   "defaultFollowTempo": true,
   "trackFollowTempoOverrides": {},  // channel -> bool
   "defaultPitchMode": "unchanged",  // or "followsSpeed"
-  "trackPitchModeOverrides": {}     // channel -> mode name
+  "trackPitchModeOverrides": {},    // channel -> mode name
+
+  // --- v25: a track's effects heard on the inputs it records (SEG-125) ---
+  "trackMonitorThrough": {}         // channel -> "armed" or "recording"
 }
 ```
 
@@ -428,7 +431,7 @@ channel survives a save.
 
 ## Versioning
 
-Writing is always the current version (v19). `Session.fromJson` accepts the
+Writing is always the current version (v25). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -563,3 +566,8 @@ envelope):
 - **v19** — each layer's heard image (`heard`, #1713). Earlier schemas
   recorded none, and a layer without one plays clean through its lane's chain
   as it always did, so a v18 bundle converts with nothing filled in.
+- **v25** — when each track's effects are heard on the inputs it records
+  (`trackMonitorThrough`, SEG-125). They never were before, so an older bundle
+  loads with every track off. v20 to v23 (the instruments, a Live device's
+  sound, the notes of the instruments' buttons, and no pedal map) and v24 (the
+  tracks' names, SEG-252) are described at `Session.formatVersion`.

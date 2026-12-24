@@ -444,6 +444,22 @@ enum TempoFollowState {
   };
 }
 
+/// When a track's own effects are heard on the inputs it records (SEG-125).
+/// Mirrors the native `LE_MONITOR_THROUGH_*` codes.
+enum MonitorThrough {
+  /// Never: the default.
+  off,
+
+  /// While the track is armed, waits to record or records.
+  armed,
+
+  /// While the track records or overdubs.
+  recording;
+
+  /// The native code.
+  int get code => index;
+}
+
 /// What happens to a following track's pitch when a tempo change retimes it
 /// (#1179). Mirrors the native Pitch setting's values.
 enum PitchMode {
