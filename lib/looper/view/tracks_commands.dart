@@ -92,18 +92,31 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 
@@ -457,7 +470,25 @@ void showSessionOutcome(BuildContext context, SessionState state) {
             unawaited(session.undoDroppedAudio());
           },
   );
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
   if (notice != null) notices.show(notice);
+}
+
+/// The message for an action that left the outgoing session as it was, since
+/// the rig held less audio, and saved the rig as a session of its own
+/// (SEG-138), or null when it did not. A message of its own beside the
+/// outcome's, so neither takes the other's room.
+Notice? sessionKeptApartNotice(SessionState state) {
+  final apart = state.savedApart;
+  if (apart == null) return null;
+  return Notice(
+    id: AppNoticeId.sessionKeptApart,
+    title: (l10n) => l10n.sessionKeptApart(apart.session, apart.changes),
+    detailed: true,
+  );
 }
 
 /// The message for a settled session action, or null when the outcome is
@@ -528,7 +559,9 @@ Notice? sessionOutcomeNotice(
           return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
-        case SessionOutcome.newLoop when state.keptSessionName != null:
+        // [sessionKeptApartNotice] says it when the rig was saved apart.
+        case SessionOutcome.newLoop
+            when state.keptSessionName != null && state.savedApart == null:
           final kept = state.keptSessionName!;
           return Notice(
             id: AppNoticeId.session,

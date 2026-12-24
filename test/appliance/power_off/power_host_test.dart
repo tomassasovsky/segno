@@ -115,7 +115,7 @@ void main() {
         const Stream<SessionState>.empty(),
         initialState: const SessionState(),
       );
-      when(() => session.save()).thenAnswer((_) async {});
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {});
       when(() => session.refreshSessions()).thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
@@ -512,7 +512,7 @@ void main() {
         expect(cubit.state.refusal, PowerRefusal.update);
         expect(find.text('Wait for the update'), findsOneWidget);
         expect(log, isEmpty);
-        verifyNever(() => session.save());
+        verifyNever(() => session.saveKeepingAudio());
 
         await tester.tap(find.byKey(const Key('power_keep_playing')));
         await settle(tester);
@@ -520,7 +520,7 @@ void main() {
         requestRestart(context);
         await settle(tester);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verify(() => session.save()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
     });
 
@@ -612,7 +612,7 @@ void main() {
       await settle(tester);
       stopFails = false;
       final written = Completer<void>();
-      when(() => session.save()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await tester.tap(find.byKey(const Key('power_retry')));
       await expectClosesShowing(tester, find.text('Segno is staying on'));
       expect(cubit.state.phase, PowerPhase.saving);
@@ -665,13 +665,13 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('the panel goes as the save starts (#1553)', (tester) async {
       named();
       final written = Completer<void>();
-      when(() => session.save()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await openOptions(tester);
 
       await tester.tap(find.byKey(const Key('power_shut_down')));
@@ -694,7 +694,7 @@ void main() {
 
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('requestRestart (Install and restart) needs no dialog', (
@@ -707,7 +707,7 @@ void main() {
       await settle(tester);
 
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     group('empty unnamed session', () {
@@ -737,7 +737,7 @@ void main() {
 
         expect(cubit.state.phase, PowerPhase.goodbye);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verifyNever(() => session.save());
+        verifyNever(() => session.saveKeepingAudio());
       });
 
       testWidgets('Power options says nothing is saved; Shut down halts', (
@@ -758,7 +758,7 @@ void main() {
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
         expect(find.byKey(const Key('power_dialog')), findsNothing);
         expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-        verifyNever(() => session.save());
+        verifyNever(() => session.saveKeepingAudio());
       });
 
       testWidgets('a prepared backing is saved', (tester) async {
@@ -780,7 +780,7 @@ void main() {
         await settle(tester);
 
         expect(cubit.state.phase, PowerPhase.goodbye);
-        verify(() => session.save()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
 
       testWidgets('no backing player mounted counts as content', (
@@ -794,7 +794,7 @@ void main() {
         await settle(tester);
 
         expect(cubit.state.phase, PowerPhase.goodbye);
-        verify(() => session.save()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
 
       testWidgets('a take that finishes while Power options is open replaces '
@@ -826,7 +826,7 @@ void main() {
       tester,
     ) async {
       named();
-      when(() => session.save()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',
@@ -850,6 +850,28 @@ void main() {
       expect(cubit.state.phase, PowerPhase.idle);
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(log, ['stop', 'flush']);
+    });
+
+    testWidgets('a rig saved as its own session: the goodbye names that '
+        'session (SEG-138)', (tester) async {
+      named();
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
+        when(() => session.state).thenReturn(
+          const SessionState(
+            currentSessionName: 'New session 5',
+            status: SessionStatus.success,
+            outcome: SessionOutcome.savedAs,
+            savedApart: (session: 'set', changes: 'New session 5'),
+          ),
+        );
+      });
+      await openOptions(tester);
+
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.session, 'New session 5');
     });
 
     testWidgets('a failed save reads the storage, and says when Internal is '
@@ -889,7 +911,7 @@ void main() {
       expect(cubit.state.phase, PowerPhase.idle);
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(log.last, 'pedal back');
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('a save that fails at once keeps Segno is staying on up '
@@ -912,7 +934,7 @@ void main() {
     testWidgets('Install and restart that fails to save opens Stay on / '
         'Retry', (tester) async {
       named();
-      when(() => session.save()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',
@@ -955,7 +977,7 @@ void main() {
           'fresh listing, and Shut down saves it as that with no question', (
         tester,
       ) async {
-        when(() => session.save()).thenAnswer(
+        when(() => session.saveKeepingAudio()).thenAnswer(
           (_) async => show(
             const SessionState(
               currentSessionId: 'c',
@@ -985,7 +1007,7 @@ void main() {
         expect(cubit.state.phase, PowerPhase.goodbye);
         expect(cubit.state.session, 'New session 3');
         expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-        verify(() => session.save()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
         expect(find.byKey(const Key('power_underlay')), findsOneWidget);
       });
 
@@ -1026,7 +1048,7 @@ void main() {
 
       testWidgets('a save that fails opens Segno is staying on and does '
           'not halt', (tester) async {
-        when(() => session.save()).thenAnswer(
+        when(() => session.saveKeepingAudio()).thenAnswer(
           (_) async => show(
             const SessionState(
               status: SessionStatus.failure,

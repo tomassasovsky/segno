@@ -640,6 +640,15 @@ void main() {
           captureStillValid: any(named: 'captureStillValid'),
         ),
       ).thenAnswer((_) async => _session);
+      when(
+        () => repository.saveKeepingAudio(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).thenAnswer((_) async => _session);
     }
 
     blocTest<SessionCubit, SessionState>(
@@ -1514,6 +1523,8 @@ void main() {
         verify: (_) {
           verifyInOrder([
             () => looper.applySession(any()),
+            // Before any wait, so nothing recorded since passes for it.
+            () => repository.noteOpened('A'),
             () => repository.commitConversion('/root/A', _conversion),
           ]);
           // The settings the old session never carried come from the
@@ -1619,15 +1630,26 @@ void main() {
         ),
       );
 
-      void verifyNoSave() => verifyNever(
-        () => repository.save(
-          any(),
-          chains: any(named: 'chains'),
-          settings: any(named: 'settings'),
-          name: any(named: 'name'),
-          captureStillValid: any(named: 'captureStillValid'),
-        ),
-      );
+      void verifyNoSave() {
+        verifyNever(
+          () => repository.save(
+            any(),
+            chains: any(named: 'chains'),
+            settings: any(named: 'settings'),
+            name: any(named: 'name'),
+            captureStillValid: any(named: 'captureStillValid'),
+          ),
+        );
+        verifyNever(
+          () => repository.saveKeepingAudio(
+            any(),
+            chains: any(named: 'chains'),
+            settings: any(named: 'settings'),
+            name: any(named: 'name'),
+            captureStillValid: any(named: 'captureStillValid'),
+          ),
+        );
+      }
 
       test('the target is read first, then a changed named rig is saved to '
           'its identity, then the target applied', () async {
@@ -1648,7 +1670,7 @@ void main() {
             '/root/B',
             liveSettings: any(named: 'liveSettings'),
           ),
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -1743,7 +1765,7 @@ void main() {
           await cubit.save();
           liveFingerprint = 'edited';
           when(
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               any(),
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -1758,6 +1780,79 @@ void main() {
           expect(cubit.state.error, SessionError.saveFailed);
           expect(cubit.state.currentSessionId, 'A');
           verifyNever(() => looper.applySession(any()));
+        },
+      );
+
+      group(
+        'when the rig holds less audio than the open session (SEG-138)',
+        () {
+          const apart = (session: 'A', changes: 'New session 3');
+
+          Future<SessionCubit> withLessAudio() async {
+            stubOpen();
+            when(
+              () => repository.saveKeepingAudio(
+                '/root/A',
+                chains: any(named: 'chains'),
+                settings: any(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).thenAnswer((_) async => null);
+            final cubit = build();
+            addTearDown(cubit.close);
+            cubit.emit(
+              const SessionState(
+                currentSessionId: 'A',
+                currentSessionName: 'A',
+              ),
+            );
+            await cubit.save();
+            clearInteractions(repository);
+            liveFingerprint = 'cleared';
+            return cubit;
+          }
+
+          test('it is saved as the next New session, and the outcome names '
+              'both', () async {
+            final cubit = await withLessAudio();
+
+            await cubit.open('B');
+
+            verifySavedTo('/root/new', name: 'New session 3').called(1);
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.currentSessionId, 'B');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open that fails after it names both, and the new session is '
+              'current', () async {
+            final cubit = await withLessAudio();
+            when(() => looper.applySession(any()))
+                .thenThrow(StateError('refused'));
+
+            await cubit.open('B');
+
+            expect(cubit.state.status, SessionStatus.failure);
+            expect(cubit.state.currentSessionName, 'New session 3');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open whose boot settings failed names both once a retry '
+              'lands', () async {
+            final boot = _BootStore()..fail = true;
+            boot.release.complete();
+            settings = SettingsRepository(store: boot);
+            final cubit = await withLessAudio();
+            await cubit.open('B');
+            expect(cubit.state.error, SessionError.bootPersistence);
+            boot.fail = false;
+
+            await cubit.retryLoadedSession();
+
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.savedApart, apart);
+          });
         },
       );
 
@@ -1903,7 +1998,7 @@ void main() {
                 liveSettings: any(named: 'liveSettings'),
               ),
               () => looper.stopRecordControl(channel: 1),
-              () => repository.save(
+              () => repository.saveKeepingAudio(
                 '/root/A',
                 chains: any(named: 'chains'),
                 settings: any(named: 'settings'),
@@ -1958,7 +2053,7 @@ void main() {
           verifyInOrder([
             () => looper.cancelArm(channel: 1),
             looper.cancelCountIn,
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -2098,6 +2193,17 @@ void main() {
           captureStillValid: any(named: 'captureStillValid'),
         ),
       );
+
+      VerificationResult verifyPreservedTo(String path, {String? name}) =>
+          verify(
+            () => repository.saveKeepingAudio(
+              path,
+              chains: any(named: 'chains'),
+              settings: any(named: 'settings'),
+              name: name ?? any(named: 'name'),
+              captureStillValid: any(named: 'captureStillValid'),
+            ),
+          );
 
       void stubAudioInRig() {
         when(() => looper.state).thenReturn(
@@ -2280,7 +2386,7 @@ void main() {
 
         verifyInOrder([
           () => looper.stopRecordControl(channel: 1),
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2307,7 +2413,7 @@ void main() {
           await cubit.newLoop();
 
           verifyInOrder([
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -2339,7 +2445,7 @@ void main() {
         await cubit.newLoop();
 
         verifyNever(
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2361,7 +2467,7 @@ void main() {
         clearInteractions(repository);
         liveFingerprint = 'edited';
         when(
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2441,7 +2547,7 @@ void main() {
         stubAudioInRig();
         clearInteractions(repository);
         await cubit.open('B');
-        verifySavedTo('/root/new', name: 'New session 3').called(1);
+        verifyPreservedTo('/root/new', name: 'New session 3').called(1);
       });
 
       test('tells the controls a session loaded, and releases a held '
@@ -2647,6 +2753,25 @@ void main() {
           expect(cubit.state.trackNamesNotSaved, isFalse);
         });
 
+        test('an empty chain clears the effects its track had', () async {
+          stubNewLoop();
+          stubLiveChains();
+          final cubit = buildWithNames();
+          addTearDown(cubit.close);
+          await cubit.recordBaseline();
+
+          await cubit.newLoop(
+            template: const NewLoopTemplate(
+              trackChains: {0: FxChainEnvelope()},
+              names: {0: 'RC20'},
+            ),
+          );
+
+          final rig = applied.single;
+          expect(rig.trackChains[0]!.entries, isEmpty);
+          expect(rig.trackChains[5]!.entries, outgoing.entries);
+        });
+
         test('without a template the chains are left as they were', () async {
           stubNewLoop();
           stubLiveChains();
@@ -2680,7 +2805,7 @@ void main() {
 
           await cubit.newLoop(template: template);
 
-          verifySavedTo('/root/A', name: 'A').called(1);
+          verifyPreservedTo('/root/A', name: 'A').called(1);
           verifyNever(() => looper.applySession(any()));
           verifyNever(repository.newSessionId);
           expect(renamed, isEmpty);

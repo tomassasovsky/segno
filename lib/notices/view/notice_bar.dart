@@ -103,9 +103,15 @@ class NoticeBarMessage extends StatelessWidget {
     this.fallback,
     this.trackCards,
     this.rise = false,
+    this.twoLines = false,
     this.leaves = const {},
     super.key,
   });
+
+  /// Whether a message too long for one line goes to two smaller ones, as on
+  /// the stage band, rather than being cut: for a bar whose own controls
+  /// leave the message little room.
+  final bool twoLines;
 
   /// Must-act messages a page shows in its own way, by id: left unsaid.
   final Set<String> leaves;
@@ -140,18 +146,26 @@ class NoticeBarMessage extends StatelessWidget {
     );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
-      current = _PassingMessage(
+      current = Center(
         key: ValueKey('message_${channel}_${shown.notice.id}'),
-        shown: shown,
-        channel: channel,
-        onCard: trackCards,
-        band: rise,
+        widthFactor: 1,
+        // As high as the bar, whatever holds it, so the line is drawn on
+        // the bar's edge and not under the words (SEG-274).
+        child: SizedBox(
+          height: double.infinity,
+          child: _PassingMessage(
+            shown: shown,
+            channel: channel,
+            onCard: trackCards,
+            band: rise || twoLines,
+          ),
+        ),
       );
     } else if (banner != null) {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,
-        band: rise,
+        band: rise || twoLines,
       );
     } else {
       current = KeyedSubtree(
@@ -239,7 +253,6 @@ class _PassingMessage extends StatelessWidget {
     this.channel,
     this.onCard,
     this.band = false,
-    super.key,
   });
 
   final ShownNotice shown;

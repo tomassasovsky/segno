@@ -7,26 +7,6 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
-/// A client that reads fine and refuses every write.
-class _FailingWriteClient implements ConsoleFactsClient {
-  @override
-  Future<int> retiredBluetoothPairings() async => 0;
-
-  final _inner = FakeConsoleFactsClient(latency: Duration.zero);
-
-  @override
-  bool get isSupported => true;
-
-  @override
-  Future<StorageReading> storage() => _inner.storage();
-
-  @override
-  Future<ConsoleFactsReading> facts() => _inner.facts();
-
-  @override
-  Future<int> removeCaptures(int days) async => throw StateError('read-only');
-}
-
 /// A client that throws every read.
 class _FailingClient implements ConsoleFactsClient {
   @override
@@ -40,9 +20,6 @@ class _FailingClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
-
-  @override
-  Future<int> removeCaptures(int days) async => throw StateError('no disk');
 }
 
 void main() {
@@ -90,41 +67,6 @@ void main() {
         expect(cubit.state.hasStorage, isFalse);
       },
     );
-
-    test('the housekeeping action re-reads rather than modelling its own '
-        'effect', () async {
-      final cubit = build();
-      addTearDown(cubit.close);
-      await cubit.load();
-      final before = cubit.state.storage.captureBytes;
-
-      await cubit.deleteCapturesOlderThan(30);
-
-      // The figure came back off the client, not off arithmetic here.
-      expect(cubit.state.storage.captureBytes, lessThan(before));
-      expect(cubit.state.status, ConsoleFactsStatus.ready);
-      expect(cubit.state.busy, isFalse);
-    });
-
-    test('a housekeeping write that throws does NOT invalidate a good '
-        'read', () async {
-      final cubit = build(client: _FailingWriteClient());
-      addTearDown(cubit.close);
-      await cubit.load();
-      expect(cubit.state.hasStorage, isTrue);
-
-      await cubit.deleteCapturesOlderThan(30);
-
-      // The figures were measured; the WRITE is what failed.
-      expect(cubit.state.hasStorage, isTrue);
-      expect(cubit.state.storage.captureBytes, greaterThan(0));
-      expect(cubit.state.actionFailed, isTrue);
-      expect(cubit.state.busy, isFalse);
-
-      // The next good read clears it.
-      await cubit.load();
-      expect(cubit.state.actionFailed, isFalse);
-    });
 
     test('a read that throws IS the case where nothing can be drawn', () async {
       final cubit = build(client: _FailingClient());

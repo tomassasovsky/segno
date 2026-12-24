@@ -13,6 +13,19 @@
         }
     },
     "updateBannerUpdateAction": "Update…",
+    "updateReadyTitle": "Segno {version} is ready to install",
+    "@updateReadyTitle": {
+        "description": "The message when a downloaded update waits for Install and restart and Updates is not open.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "updateReadyOpen": "Open Updates",
+    "@updateReadyOpen": {
+        "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -101,6 +114,18 @@
     "sessionSavedWithoutAudioUndo": "Undo",
     "@sessionSavedWithoutAudioUndo": {
         "description": "Action on the saved-without-audio notice: puts back the takes the Clear all cleared and saves the session again with them."
+    },
+    "sessionKeptApart": "{session} kept as it was. Your changes are in {changes}.",
+    "@sessionKeptApart": {
+        "description": "Stage notice after opening another session or starting a new one: the session that was open still held recordings the player had cleared, so it was left alone and what was on stage was saved as a session of its own.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            },
+            "changes": {
+                "type": "String"
+            }
+        }
     },
     "sessionAudioNotRestored": "The audio did not come back. The session was not saved again.",
     "@sessionAudioNotRestored": {
@@ -1816,16 +1841,6 @@
     "@storageUnknown": {
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
-    "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
-    "@storageDeleteCapturesConfirmBody": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "storageDeleteCapturesConfirm": "Delete them",
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
@@ -2108,9 +2123,9 @@
     },
     "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
-        "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
+        "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
@@ -2392,6 +2407,10 @@
     "stageNoBars": "—",
     "@stageNoBars": {
         "description": "Bars figure of a track with no counted bars."
+    },
+    "stageReverseMarker": "REV",
+    "@stageReverseMarker": {
+        "description": "The mark on a track that plays in reverse."
     },
     "stageFxMarker": "FX",
     "a11yStageFxActive": "Track effects active",
@@ -6015,7 +6034,7 @@
     },
     "updatesPanelDownloading": "Downloading",
     "@updatesPanelDownloading": {
-        "description": "Updates page status panel title while the update downloads and installs."
+        "description": "Updates page status panel title while the update downloads."
     },
     "updatesPanelReady": "Ready to install",
     "@updatesPanelReady": {
@@ -6025,9 +6044,13 @@
     "@updatesPanelPaused": {
         "description": "Updates page status panel title when an install was cut off."
     },
-    "updatesPanelInstalling": "Installing",
-    "@updatesPanelInstalling": {
-        "description": "Updates page status panel title while the system installer is still writing an update that was started before the app last restarted."
+    "updatesPanelPreparing": "Preparing the update",
+    "@updatesPanelPreparing": {
+        "description": "Updates page status panel title once the download is done and the update is written to the console, also when it was started before the app last restarted."
+    },
+    "updatesPagePreparing": "This part cannot be cancelled. Keep the console switched on.",
+    "@updatesPagePreparing": {
+        "description": "Updates page status sentence while the downloaded update is written to the console."
     },
     "updatesPageRaucInstalling": "The update is still installing and cannot be stopped. Restart and Shut down wait until it finishes.",
     "@updatesPageRaucInstalling": {
@@ -8211,7 +8234,7 @@
     "footPeelOriginal": "Original",
     "footPeelNext": "Peels next",
     "footPeelStays": "Stays",
-    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelUndoNote": "Undo brings it back.",
     "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
     "footPeelOriginalNote": "Original only: nothing to peel.",
     "footPeelLayerAction": "Peel layer {number}",
@@ -8428,7 +8451,42 @@
         }
     },
     "footFxNoEffects": "No effects",
-    "footCustomStopAll": "Stop all",
+    "selectedTrackRecordPlay": "Rec/Play {name}",
+    "@selectedTrackRecordPlay": {
+        "description": "Custom mode: a pedal assigned Record / Play, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackStop": "Stop {name}",
+    "@selectedTrackStop": {
+        "description": "Custom mode: a pedal assigned Stop, with the selected track it stops.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackUndo": "Undo {name}",
+    "@selectedTrackUndo": {
+        "description": "Custom mode: a pedal assigned Undo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackRedo": "Redo {name}",
+    "@selectedTrackRedo": {
+        "description": "Custom mode: a pedal assigned Redo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
         "description": "Sessions foot mode: how the track pedals work, beside the page."
@@ -9700,7 +9758,7 @@
     "@readoutPedalHelpSpeed": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Undo brings it back. Rec/Play and Stop work as usual.",
     "@readoutPedalHelpPeel": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
@@ -10249,7 +10307,7 @@
     "@setupStorageFreeUp": {
         "description": "The Storage page's housekeeping block."
     },
-    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "setupStorageCaptures": "Captures are performance recordings and backing tracks. They take {size} in all.",
     "@setupStorageCaptures": {
         "description": "What captures are, and their size, already worded (\"6.2 GB\").",
         "placeholders": {
@@ -10258,20 +10316,11 @@
             }
         }
     },
-    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "setupStorageCapturesPlain": "Captures are performance recordings and backing tracks.",
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
-    "setupStorageDeleteCaptures": "Delete captures over {days} days",
-    "@setupStorageDeleteCaptures": {
-        "description": "The housekeeping button.",
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
-    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "setupStorageSessionsSub": "Open the Library to delete recordings or sessions",
     "@setupStorageSessionsSub": {
         "description": "Under Sessions and takes, the row that opens the Library."
     },
