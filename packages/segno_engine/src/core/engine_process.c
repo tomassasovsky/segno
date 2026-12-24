@@ -1732,14 +1732,6 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
     e->snap_save_ch = -1;
   }
   le_take_snap_reset(t);
-  /* The master loop length is established (or re-established, on a hand-off
-   * finalize) right here — this is the live-record-path call site for the
-   * LE_PLOG_LOOP_LENGTH_LOCKED transport fact (the other is LE_CMD_COMMIT_
-   * SESSION, for session import), with the position the clock goes on from
-   * (0 but after a snapped late press). */
-  le_plog_push(e, frame,
-              (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                           .lock_log = {len, phase}});
   /* Free/Song mode (B2b + B4, index Architecture §4): this track's OWN
    * clock, not the shared master. Neither mode has a single shared loop
    * (song-mode-spec §1: Free is "four un-synced, independently playing"
@@ -1768,6 +1760,18 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
    * session tempo from THIS take's length" step below is Multi-mode-only. */
   const int32_t mode = load_i32(&e->a_looper_mode);
   const int free_mode = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;
+  /* The master loop length is established (or re-established, on a hand-off
+   * finalize) right here — this is the live-record-path call site for the
+   * LE_PLOG_LOOP_LENGTH_LOCKED transport fact (the other is LE_CMD_COMMIT_
+   * SESSION, for session import), with the position of this frame. After the
+   * mix, the shared clock still ticks on this frame and the next one plays
+   * position + 1; a track's own clock does not, and the next frame plays its
+   * index 0, so this frame's position is the loop's last (SEG-259). */
+  le_plog_push(e, frame,
+              (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                           .lock_log = {len, free_mode && e->fire_after_mix
+                                                 ? len - 1
+                                                 : phase}});
   if (free_mode) {
     le_loop_clock_set_length(&t->free_clock, len);
     t->free_iteration = 0; /* this track's own loop just (re)started */
@@ -8827,6 +8831,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
   for (int t = 0; t < tc; ++t) {
     if (st[t] != LE_TRACK_RECORDING) continue;
     le_track* tr = &e->tracks[t];
+    e->fire_after_mix = 1; /* a take ended here sounds from the next frame */
     if (e->clock.length == 0) {
       tr->record_pos++;
       if (tr->xfade_capture > 0) {
@@ -8873,6 +8878,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
       }
     }
+    e->fire_after_mix = 0;
   }
   if (e->clock.length > 0) {
     int any_active = 0;

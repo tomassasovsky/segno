@@ -41,8 +41,9 @@ typedef struct le_command {
       float arg_f;
     };
     struct { /* LE_PLOG_LOOP_LENGTH_LOCKED: the length (aliases arg_i) and
-              * the position the clock goes on from (SEG-226; 0 but after a
-              * snapped late press). */
+              * the loop position of its frame (SEG-226; 0 but after a snapped
+              * late press, or in Free and Song a take that ended after its
+              * frame was mixed, SEG-259). */
       int32_t len, position;
     } lock_log;
     struct { /* SET_CLICK_MODE: one callback-confirmed scalar request. */
