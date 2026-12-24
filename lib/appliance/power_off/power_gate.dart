@@ -11,6 +11,7 @@ class PowerSnapshot extends Equatable {
     this.transferInFlight = false,
     this.updateInFlight = false,
     this.currentSessionName,
+    this.automaticName = 'New session 1',
     this.sessionHasContent = true,
   });
 
@@ -28,16 +29,19 @@ class PowerSnapshot extends Equatable {
   /// with an earlier build staged boots into that build.
   final bool updateInFlight;
 
-  /// Open named session, or null when the save becomes Save As.
+  /// Open named session, or null when the save takes [automaticName].
   final String? currentSessionName;
+
+  /// The name an unnamed session is saved under; by default the first one,
+  /// on an empty catalog.
+  final String automaticName;
 
   /// Whether the open session holds something a restart would lose without
   /// a session save: recorded audio, or a prepared or loaded backing setup.
   /// Everything else in a session (settings, FX chains, the mix, bindings)
   /// is already in the settings store and comes back at boot. An unnamed
-  /// session without content restarts and halts with no Save As and no
-  /// session write. Defaults to true, so a snapshot that does not say keeps
-  /// the save.
+  /// session without content restarts and halts with no session write.
+  /// Defaults to true, so a snapshot that does not say keeps the save.
   final bool sessionHasContent;
 
   @override
@@ -46,6 +50,7 @@ class PowerSnapshot extends Equatable {
     transferInFlight,
     updateInFlight,
     currentSessionName,
+    automaticName,
     sessionHasContent,
   ];
 }

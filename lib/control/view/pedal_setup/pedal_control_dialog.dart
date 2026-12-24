@@ -93,7 +93,9 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
     return SystemSheet(
       key: const Key('pedal_control_dialog'),
       width: _width,
-      title: l10n.actionScoped(labels.destination, labels.name),
+      title: labels.effectRemoved
+          ? labels.destination
+          : l10n.actionScoped(labels.destination, labels.name),
       actions: [
         SystemButton(
           key: const Key('external_remove_control'),
@@ -116,7 +118,9 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
       ],
       child: !labels.available
           ? _RuleLabel(
-              l10n.expressionUnavailableNote,
+              labels.effectRemoved
+                  ? l10n.bindingEffectRemoved
+                  : l10n.expressionUnavailableNote,
               color: context.surface.warning,
             )
           : switch (_control) {

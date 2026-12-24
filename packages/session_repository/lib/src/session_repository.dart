@@ -1010,8 +1010,15 @@ class SessionRepository {
   /// compared case-insensitively so an automatic name never differs from an
   /// existing one by case alone. This only skips numbers and never refuses;
   /// a name the player picks collides case-sensitively ([_requireFreeName]).
-  Future<String> nextAutomaticName(String prefix) async {
-    final taken = {for (final s in await listSessions()) s.name.toLowerCase()};
+  Future<String> nextAutomaticName(String prefix) async =>
+      automaticNameAfter(prefix, await listSessions());
+
+  /// [nextAutomaticName] over [catalog], a listing already read.
+  static String automaticNameAfter(
+    String prefix,
+    Iterable<SessionSummary> catalog,
+  ) {
+    final taken = {for (final s in catalog) s.name.toLowerCase()};
     for (var n = 1; ; n++) {
       final candidate = '$prefix $n';
       if (!taken.contains(candidate.toLowerCase())) return candidate;
@@ -1585,6 +1592,52 @@ class SessionRepository {
     SessionChains chains = const SessionChains(),
     String? name,
     bool Function()? captureStillValid,
+  }) async => (await _save(
+    directory,
+    settings: settings,
+    chains: chains,
+    name: name,
+    captureStillValid: captureStillValid,
+  ))!;
+
+  /// Saves as [save] does, unless the write would take recorded audio away
+  /// from the bundle already at [directory] (SEG-138): then nothing is
+  /// written and the result is null. A save nobody asked for uses this.
+  ///
+  /// The audio compared is what this save captured, so a clear landing just
+  /// before the capture is seen. Audio is lost when a lane the bundle holds
+  /// is missing or holds fewer layers, or when a take or layer the bundle was
+  /// given is no longer in the rig: recorded over, or undone and then
+  /// replaced. A layer the engine dropped itself counts too: the oldest, when
+  /// a track's history is full, and a snapped take's length as pressed, once
+  /// another track has content. Layers added on top lose nothing.
+  ///
+  /// What the bundle was given is known from its last [save] or [noteOpened]
+  /// in this run; a bundle holding audio that neither covers, or whose
+  /// manifest cannot be read, counts as losing it. No audio is read from the
+  /// disk to tell.
+  Future<Session?> saveKeepingAudio(
+    String directory, {
+    required SessionSettings settings,
+    SessionChains chains = const SessionChains(),
+    String? name,
+    bool Function()? captureStillValid,
+  }) => _save(
+    directory,
+    settings: settings,
+    chains: chains,
+    name: name,
+    captureStillValid: captureStillValid,
+    keepAudio: true,
+  );
+
+  Future<Session?> _save(
+    String directory, {
+    required SessionSettings settings,
+    required SessionChains chains,
+    required String? name,
+    required bool Function()? captureStillValid,
+    bool keepAudio = false,
   }) async {
     // Capture intent before any asynchronous audio or file work begins.
     final savedSettings = SessionSettings._detached(settings);
@@ -1593,6 +1646,7 @@ class SessionRepository {
       throw StateError('session changed before save capture');
     }
     final captured = _capture(savedSettings);
+    if (keepAudio && _wouldLoseAudio(directory, captured)) return null;
     // The commit: the guard is taken where the bundle starts to change, and
     // a refusal leaves it untouched.
     final guard = _guards.enter(
@@ -1601,16 +1655,82 @@ class SessionRepository {
       purpose: writePurpose,
     );
     try {
-      return await _saveCaptured(
+      final saved = await _saveCaptured(
         directory,
         captured,
         chains,
         savedSettings,
         name,
       );
+      _stored[_basename(directory)] = captured.images;
+      return saved;
     } finally {
       guard.release();
     }
+  }
+
+  /// The images the bundle of each session saved or opened in this run holds,
+  /// by the engine's keys ([AudioEngine.exportImageKeys]) per track; no key
+  /// names two contents in the engine's life. By id, so a session moved to a
+  /// folder is still known.
+  final _stored = <SessionId, Map<int, List<int>>>{};
+
+  /// Records that the rig is what session [id]'s bundle holds, once an Open
+  /// has applied it, so [saveKeepingAudio] can tell what the rig still has of
+  /// it.
+  void noteOpened(SessionId id) {
+    final tracks = _engine.snapshot().tracks;
+    _stored[id] = {
+      for (var i = 0; i < tracks.length; i++)
+        if (_isSettled(tracks[i])) i: _engine.exportImageKeys(i),
+    };
+  }
+
+  /// Whether a save exports [track]: a recording or overdubbing track's
+  /// buffer is being written by the audio thread, so exporting it would race.
+  static bool _isSettled(TrackSnapshot track) =>
+      (track.state == engine.TrackState.playing ||
+          track.state == engine.TrackState.stopped) &&
+      track.lengthFrames > 0;
+
+  /// Whether writing [captured] over the bundle at [directory] would take
+  /// recorded audio away from it, as [saveKeepingAudio] counts it.
+  bool _wouldLoseAudio(String directory, _Capture captured) {
+    if (!_isBundle(directory)) return false;
+    final Session stored;
+    try {
+      stored = decodeSessionManifest(
+        File('$directory/${Session.manifestName}').readAsStringSync(),
+      ).session;
+    } on Object {
+      // What cannot be read cannot be shown to be safe to replace.
+      return true;
+    }
+    final layers = {
+      for (final track in captured.tracks)
+        for (final lane in track.lanes)
+          (track.channel, lane.lane): lane.layers.length,
+    };
+    if (stored.tracks.any(
+      (track) => track.lanes.any(
+        (lane) =>
+            (layers[(track.channel, lane.lane)] ?? 0) < lane.layers.length,
+      ),
+    )) {
+      return true;
+    }
+    if (stored.tracks.isEmpty) return false;
+    // As many layers as before; whether they are the same ones, only the
+    // engine's keys tell.
+    final known = _stored[_basename(directory)];
+    if (known == null) return true;
+    return stored.tracks.any((track) {
+      final given = known[track.channel];
+      final held = {...?captured.images[track.channel]};
+      return given == null ||
+          track.lanes.any((lane) => given.length < lane.layers.length) ||
+          !given.every(held.contains);
+    });
   }
 
   Future<Session> _saveCaptured(
@@ -2484,15 +2604,10 @@ class SessionRepository {
     final playsHeard = <(int, int)>{};
     final tracks = <SessionTrack>[];
     final trackLevels = <int, double>{};
+    final images = <int, List<int>>{};
     for (var i = 0; i < snapshot.tracks.length; i++) {
       final track = snapshot.tracks[i];
-      // Only export settled tracks: a recording/overdubbing track's buffer is
-      // being written by the audio thread, so exporting it would race.
-      if (track.state != engine.TrackState.playing &&
-          track.state != engine.TrackState.stopped) {
-        continue;
-      }
-      if (track.lengthFrames <= 0) continue;
+      if (!_isSettled(track)) continue;
       final cap = _loopCapFrames(snapshot);
       _checkLength('track $i length', track.lengthFrames, cap);
       // The kinds name the images (#1164): a redo-side Peel marker holds
@@ -2564,6 +2679,7 @@ class SessionRepository {
         );
       }
       if (lanes.isEmpty) continue;
+      images[i] = _engine.exportImageKeys(i);
       // Save uses its detached confirmed settings (absence means unity).
       trackLevels[i] = settings.trackLevels[i] ?? 1;
       tracks.add(
@@ -2586,6 +2702,7 @@ class SessionRepository {
       playsHeard: playsHeard,
       tracks: tracks,
       trackLevels: trackLevels,
+      images: images,
     );
   }
 
@@ -2850,6 +2967,7 @@ class _Capture {
     required this.laneStems,
     required this.tracks,
     required this.trackLevels,
+    this.images = const {},
     this.heardStems = const {},
     this.playsHeard = const {},
   });
@@ -2864,6 +2982,10 @@ class _Capture {
   final Set<(int, int)> playsHeard;
   final List<SessionTrack> tracks;
   final Map<int, double> trackLevels;
+
+  /// The key of every image each track holds, saved or not
+  /// ([AudioEngine.exportImageKeys]).
+  final Map<int, List<int>> images;
 }
 
 bool _sameLengths(List<int> a, List<int> b) {
