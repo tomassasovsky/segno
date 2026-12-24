@@ -1762,6 +1762,82 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // SEG-143: a track that plays in reverse wears REV in every track view; the
+  // Mute scene has the fullest header, in Spanish.
+  for (final (scene, view) in const [
+    ('meters', TrackView.meters),
+    ('waves', TrackView.waves),
+    ('rings', TrackView.rings),
+    ('mute_es', TrackView.meters),
+  ]) {
+    testWidgets('a reversed track: $scene', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      await appearance.choose(appearance.state.copyWith(trackView: view));
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(peak: 0.95),
+            TrackLevels(peak: 0.5),
+            TrackLevels(peak: 0.6),
+          ],
+        ),
+      );
+      final effects = [BuiltInEffect(type: TrackEffectType.drive)];
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            const Track(
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+            ),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+              effects: effects,
+            ),
+            Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              muted: true,
+              reversed: true,
+              effects: effects,
+            ),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      if (scene == 'mute_es') control.setMode(InteractionMode.mute);
+      await pump(
+        tester,
+        locale: scene == 'mute_es' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_reverse_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // SEG-229: a Song names each section pedal's next action in a word chip.
   for (final locale in const ['en', 'es']) {
     testWidgets('Song sections name the pedal action ($locale)', (
@@ -1805,6 +1881,7 @@ void main() {
   for (final scene in const [
     'open',
     'locked',
+    'first',
     'sound',
     'spanish',
     'unset',
@@ -1829,12 +1906,13 @@ void main() {
                   tempoBpm: 84,
                   tempoSource: TempoSource.manual,
                 ),
-          // Locked: loops recorded with no tempo have no bar grid to retime.
+          // Locked: a take recorded off the bar grid used the tempo. First:
+          // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
               : TempoFollowState.free,
           tracks: [
-            if (scene == 'locked')
+            if (scene == 'locked' || scene == 'first')
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
