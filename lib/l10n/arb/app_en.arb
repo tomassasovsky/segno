@@ -2170,22 +2170,18 @@
     "@libraryNewLoopEdsNoInputs": {
         "description": "The New session sheet with Ed's setup chosen and no input to record: usually no audio interface is connected."
     },
-    "libraryNewLoopNamesShared": "Track names are shared by every session.",
-    "@libraryNewLoopNamesShared": {
-        "description": "The New session sheet with Ed's setup chosen: the track names it writes also show in every other session."
-    },
-    "libraryNewLoopNameReplaced": "{name} is replaced.",
+    "libraryNewLoopNameReplaced": "The name {name} is replaced.",
     "@libraryNewLoopNameReplaced": {
-        "description": "Follows libraryNewLoopNamesShared when one custom track name is replaced.",
+        "description": "The New session sheet with Ed's setup chosen, when it replaces one custom track name.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "libraryNewLoopNamesReplaced": "{names} and {last} are replaced.",
+    "libraryNewLoopNamesReplaced": "The names {names} and {last} are replaced.",
     "@libraryNewLoopNamesReplaced": {
-        "description": "Follows libraryNewLoopNamesShared when several custom track names are replaced: all but the last, comma separated, then the last.",
+        "description": "The New session sheet with Ed's setup chosen, when it replaces several custom track names: all but the last, comma separated, then the last.",
         "placeholders": {
             "names": {
                 "type": "String"

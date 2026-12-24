@@ -92,6 +92,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
+  23: _addTrackNames,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -573,6 +574,14 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
     c.note('pedalBindings', "dropped; the console's pedal map applies");
   }
 }
+
+/// 23 → 24: a session carries its tracks' names (SEG-252). Before, the names
+/// were the console's, so a session opens with those.
+void _addTrackNames(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackNames', {
+      for (final MapEntry(:key, :value) in c.live.trackNames.entries)
+        '$key': value,
+    }, live: true);
 
 // ---- shared pieces ----
 
