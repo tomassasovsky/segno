@@ -377,6 +377,8 @@ void main() {
           create: (_) =>
               FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
+        // The mode, which openTempoPanel and openBackingPanel read there.
+        BlocProvider<ControlCubit>.value(value: control),
         // The edit panel over the stage, which openFx opens.
         BlocProvider(create: (_) => StageEditCubit()),
         BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
@@ -417,7 +419,6 @@ void main() {
                 BlocProvider<LooperBloc>.value(value: bloc),
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
-                BlocProvider<ControlCubit>.value(value: control),
                 BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
@@ -3104,13 +3105,31 @@ void main() {
       expect(key('stage_backing_panel'), findsOneWidget);
 
       // The tempo panel opened from elsewhere replaces the backing's.
-      expect(StageTempoPanelHost.onScreen, isTrue);
       StageTempoPanelHost.show();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_backing_panel'), findsNothing);
       expect(key('stage_tempo_panel'), findsOneWidget);
     });
+
+    for (final (name, open, panel) in [
+      ('tempo', openTempoPanel, 'stage_tempo_panel'),
+      ('backing', openBackingPanel, 'stage_backing_panel'),
+    ]) {
+      testWidgets('opening the $name panel from Speed leaves Speed for the '
+          'band it hangs from (SEG-58)', (tester) async {
+        control.setMode(InteractionMode.speed);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        expect(key('stage_top_bar'), findsNothing);
+        unawaited(open());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(control.state.mode, InteractionMode.record);
+        expect(key(panel), findsOneWidget);
+      });
+    }
 
     testWidgets('a second tap on the tempo closes it, with its motion, and '
         'it opens and closes again after (SEG-232)', (tester) async {

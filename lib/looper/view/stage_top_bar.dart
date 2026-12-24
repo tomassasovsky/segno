@@ -810,9 +810,6 @@ typedef _TempoFacts = ({double bpm, bool hasTempo, int tsNum, int tsDen});
 
 /// The tempo panel of the band on screen, for what opens it from elsewhere.
 abstract final class StageTempoPanelHost {
-  /// Whether there is a band to show it from.
-  static bool get onScreen => _TempoBlockState._onScreen != null;
-
   /// Shows it; nothing without a band.
   static void show() {
     final panel = _TempoBlockState._onScreen?._panel;

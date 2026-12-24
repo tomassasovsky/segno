@@ -28,8 +28,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
-import 'package:segno/looper/view/stage_backing_panel.dart';
-import 'package:segno/looper/view/stage_top_bar.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Raises the console's standing conditions as must-act messages, and clears
@@ -156,17 +155,21 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   /// Opens [where]. The click and the backing choose their outputs in their
-  /// own panels, which hang from the stage's band; Speed has no band, so
-  /// Sound opens there.
+  /// own panels.
   static void _openMissingPorts(SoundSpot? where) => unawaited(switch (where) {
-    PlayerSpot(player: SoundPlayer.click) when StageTempoPanelHost.onScreen =>
-      openTempoPanel(),
-    PlayerSpot(player: SoundPlayer.backing)
-        when StageBackingPanelHost.onScreen =>
-      openBackingPanel(),
+    PlayerSpot(player: SoundPlayer.click) => openTempoPanel(),
+    PlayerSpot(player: SoundPlayer.backing) => openBackingPanel(),
     ChainSpot(:final destination) => openSound(item: destination),
-    _ => openSound(),
+    null => openSound(),
   });
+
+  /// Whether what uses the missing ports is no longer where the notice's
+  /// button leads, as when a track is taken off one.
+  bool _missingPortsMoved() => switch (_raised[AppNoticeId.missingPorts]) {
+    _MissingPorts(:final inputs, :final outputs, :final where) =>
+      _missingPortsSpot(inputs, outputs) != where,
+    _ => false,
+  };
 
   /// Inputs and outputs the rig uses that the open device lacks (#1421): named
   /// once per device and session, logged when named, until the player
@@ -408,7 +411,8 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.fxHoldNotice != current.fxHoldNotice ||
             previous.inputSetup.pairs != current.inputSetup.pairs ||
             !listEquals(previous.missingInputs, current.missingInputs) ||
-            !listEquals(previous.missingOutputs, current.missingOutputs),
+            !listEquals(previous.missingOutputs, current.missingOutputs) ||
+            _missingPortsMoved(),
         listener: (_, _) => _sync(),
       ),
       BlocListener<LooperBloc, LooperState>(
@@ -431,6 +435,14 @@ class _StandingNoticesState extends State<StandingNotices> {
       BlocListener<BackingMixCubit, BackingMixState>(
         listenWhen: (previous, current) =>
             previous.mix.outputMask != current.mix.outputMask,
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<TempoCubit, TempoState>(
+        listenWhen: (_, _) => _missingPortsMoved(),
+        listener: (_, _) => _sync(),
+      ),
+      BlocListener<MonitorCubit, MonitorState>(
+        listenWhen: (_, _) => _missingPortsMoved(),
         listener: (_, _) => _sync(),
       ),
       BlocListener<InputsCubit, InputsState>(listener: (_, _) => _sync()),

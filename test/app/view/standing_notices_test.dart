@@ -527,6 +527,31 @@ void main() {
       expect(find.text('Open click'), findsOneWidget);
     });
 
+    testWidgets('its button follows what still uses the output', (
+      tester,
+    ) async {
+      clickMask = 0xC;
+      LooperState playing(int mask) => LooperState(
+        status: const EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        outputBusCount: 1,
+        missingOutputs: const [1],
+        tracks: [
+          Track(lanes: [Lane(inputChannel: 0, outputMask: mask)]),
+        ],
+      );
+      await pump(tester, looperState: playing(0xF));
+      expect(find.text('Open Sound'), findsOneWidget);
+      looperStates.add(playing(0x3));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Open click'), findsOneWidget);
+    });
+
     testWidgets('its button opens Sound', (tester) async {
       await pump(
         tester,
