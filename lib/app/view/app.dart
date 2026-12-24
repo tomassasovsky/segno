@@ -58,6 +58,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
@@ -719,6 +720,14 @@ class _AppState extends State<App> {
           BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
+          // The Library's Use as backing, which goes on when it closes.
+          BlocProvider(
+            create: (context) => LibraryBackingCubit(
+              player: _runtime.backingPlayer,
+              sessions: context.read<SessionRepository>(),
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
           // The edit panel over the stage (SEG-233): opened from the stage,

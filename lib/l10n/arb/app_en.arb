@@ -6582,6 +6582,71 @@
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
     },
+    "libraryUseAsBacking": "Use as backing",
+    "@libraryUseAsBacking": {
+        "description": "Library > Audio: loads the selected file in the backing player."
+    },
+    "libraryBackingAdding": "Adding {name} to Backing…",
+    "@libraryBackingAdding": {
+        "description": "Library > Audio: the file is being copied for the backing player.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingLoaded": "Loaded in Backing.",
+    "@libraryBackingLoaded": {
+        "description": "Library > Audio: Use as backing is done."
+    },
+    "libraryBackingAdded": "Added to Backing, not loaded.",
+    "@libraryBackingAdded": {
+        "description": "Library > Audio: something else took the backing player meanwhile, so this file is not loaded."
+    },
+    "libraryBackingAddedNoDevice": "Added to Backing, but not loaded: no audio interface is running.",
+    "@libraryBackingAddedNoDevice": {
+        "description": "Library > Audio: Use as backing without audio."
+    },
+    "libraryBackingAddedNoMemory": "Added to Backing, but there is not enough memory to load it.",
+    "@libraryBackingAddedNoMemory": {
+        "description": "Library > Audio: Use as backing without memory."
+    },
+    "libraryBackingAddedNotLoaded": "Added to Backing, but it could not be loaded.",
+    "@libraryBackingAddedNotLoaded": {
+        "description": "Library > Audio: Use as backing, the load failed."
+    },
+    "libraryBackingTooLong": "Too long for Backing: a file can be up to 15 minutes.",
+    "@libraryBackingTooLong": {
+        "description": "Library > Audio: Use as backing refused a long file."
+    },
+    "libraryBackingNotCopied": "Could not copy the file to Backing.",
+    "@libraryBackingNotCopied": {
+        "description": "Library > Audio: Use as backing could not write its copy."
+    },
+    "libraryBackingFailed": "This file cannot be used as backing.",
+    "@libraryBackingFailed": {
+        "description": "Library > Audio: Use as backing refused the file."
+    },
+    "libraryBackingReplaceTitle": "Replace the backing?",
+    "@libraryBackingReplaceTitle": {
+        "description": "Question before Use as backing stops a backing file that plays."
+    },
+    "libraryBackingReplaceBody": "{playing} is playing. It stops, and {name} is loaded in its place, stopped.",
+    "@libraryBackingReplaceBody": {
+        "description": "Body of the question before Use as backing stops a backing file that plays.",
+        "placeholders": {
+            "playing": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingReplace": "Replace",
+    "@libraryBackingReplace": {
+        "description": "Confirms that Use as backing stops the backing file that plays."
+    },
     "libraryAudioName": "Recording name",
     "@libraryAudioName": {
         "description": "Title and field label of the keyboard sheet that renames a performance recording in Library > Audio."
