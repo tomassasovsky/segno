@@ -4377,6 +4377,86 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);
 
+      // SEG-156: each refusal names what was asked for.
+      for (final (name, act) in [
+        (
+          'fx_no_room_add',
+          (WidgetTester tester, VoidCallback fill) async {
+            stageEdits.startAdding();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.byKey(const Key('fx_add_singles')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            fill();
+            await tester.tap(
+              find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+            );
+          },
+        ),
+        (
+          'fx_no_room_turn_on',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            await tester.tap(find.byKey(const Key('fx_chain_switch')));
+          },
+        ),
+        (
+          'fx_no_room_setting',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            for (var i = 0; i < 2; i++) {
+              await tester.tap(find.byKey(const ValueKey(('edit_tile', 0))));
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          },
+        ),
+      ]) {
+        testWidgets('$name$tag', (tester) async {
+          stubWrites();
+          // A chain the player switched off: the panel does not say that
+          // there is no room for it, so the band does.
+          final chainOn = name != 'fx_no_room_turn_on';
+          when(() => repository.trackChainEnabled(any())).thenReturn(chainOn);
+          final low = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+          final effects = [
+            low.copyWith(params: [for (final _ in low.params) 0]),
+          ];
+          when(() => repository.trackEffects(any())).thenReturn(effects);
+          when(repository.allTrackChains).thenReturn({
+            1: FxChainEnvelope(chainEnabled: chainOn, entries: effects),
+          });
+          seed(rig(effects: effects, chainOn: chainOn));
+          await openPanel(
+            tester,
+            const FxDestination.recordedTrack(1),
+            locale: locale,
+          );
+          await act(tester, () {
+            // Every change grows what the chain costs.
+            var cost = 1000;
+            when(
+              () => repository.fxGrowthNs(
+                any(),
+                chainSwitches: any(named: 'chainSwitches'),
+              ),
+            ).thenAnswer((_) => cost--);
+            when(() => repository.fxRoomNs).thenReturn(0);
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byKey(const Key('notice_bar_text')), findsOneWidget);
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            findsNothing,
+          );
+          await shoot(tester, '$name$tag');
+          await tester.pump(const Duration(seconds: 7));
+          stageEdits.dismiss();
+          await tester.pump(const Duration(milliseconds: 400));
+        }, skip: !rendersScreenshots);
+      }
+
       testWidgets('a track that records two inputs$tag', (tester) async {
         stubWrites();
         seed(

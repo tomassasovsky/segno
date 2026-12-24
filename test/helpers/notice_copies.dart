@@ -354,7 +354,9 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.loopSettingsRefusedBody,
   ),
   _copy('fx refused', (l) => l.fxChangeNotApplied),
-  _copy('fx over budget', (l) => l.fxOverBudget),
+  _copy('fx no room to add', (l) => l.fxNoRoomToAdd),
+  _copy('fx no room to turn on', (l) => l.fxNoRoomToTurnOn),
+  _copy('fx no room for a setting', (l) => l.fxNoRoomForSetting),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
     'preset saved',
