@@ -3743,6 +3743,18 @@ class LooperRepository {
         // output against driver clipping. No UI yet — the cache holds the
         // safety default.
         ..setLimiter(enabled: _limiterEnabled, ceiling: _limiterCeiling);
+      // A reopen keeps the Transpose bypass (#1179), which outlives the takes
+      // it plays: a rig emptied while the engine was stopped starts without.
+      final opened = _engine.snapshot();
+      if (opened.transposeBypass &&
+          opened.tracks.every(
+            (t) =>
+                t.state == engine.TrackState.empty &&
+                t.undoDepth == 0 &&
+                t.redoDepth == 0,
+          )) {
+        unawaited(setTransposeBypass(bypassed: false));
+      }
       // Re-apply the remembered record offset, 0 included: the audio setup
       // sets the offset the new device, rate and buffer were measured at, or
       // 0 when they never were, and a reopen must not bring back a figure from
@@ -5811,7 +5823,12 @@ class LooperRepository {
                 rig.recordedTempoBpm > 300 ||
                 rig.recordedLengthFrames <= 0 ||
                 rig.tempoSource == TempoSource.none)) ||
-        rig.tracks.any((t) => t.spanFrames < 0 || t.anchorLap < 0) ||
+        rig.tracks.any(
+          (t) =>
+              t.spanFrames < 0 ||
+              t.anchorLap < 0 ||
+              t.transposeSemitones.abs() > 12,
+        ) ||
         rig.trackFollowTempoOverrides.keys.any((c) => c < 0 || c >= 8) ||
         rig.trackPitchModeOverrides.keys.any((c) => c < 0 || c >= 8)) {
       throw StateError('session audio and tempo cannot be restored');
@@ -6136,6 +6153,14 @@ class LooperRepository {
       crownPrimary(channel: rig.primaryTrack);
     }
 
+    // The Transpose bypass outlives the takes it plays (#1179): the last
+    // session's goes with them here, and this one's comes last, so a load that
+    // fails leaves none.
+    if (_intendRunning && _engine.snapshot().transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: false));
+      requireCurrent();
+    }
+
     await _importSessionAudio(
       rig,
       revision: revision,
@@ -6158,6 +6183,13 @@ class LooperRepository {
         ),
       );
       _requireSessionSetting(await settleFollowTempo());
+      requireCurrent();
+    }
+
+    // Speed (#1179) needs material and a settled rig, so it follows the
+    // commit and the retime. The clear above left the engine at normal.
+    if (rig.tracks.isNotEmpty && rig.speed != SpeedFactor.normal) {
+      _requireSessionSetting(await setSpeed(rig.speed));
       requireCurrent();
     }
 
@@ -6385,6 +6417,10 @@ class LooperRepository {
       ),
     );
     requireCurrent();
+    if (rig.tracks.isNotEmpty && rig.transposeBypass) {
+      _requireSessionSetting(await setTransposeBypass(bypassed: true));
+      requireCurrent();
+    }
 
     _monitorThrough.addAll(rig.trackMonitorThrough);
     _reproject();
@@ -6579,6 +6615,21 @@ class LooperRepository {
           throw StateError('failed to install Session Reverse: ${result.name}');
         }
       }
+      // So is the pitch (#1179): the track is dry until its render lands.
+      for (final track in rig.tracks) {
+        if (track.transposeSemitones == 0) continue;
+        requireCurrent();
+        final result = await installTranspose(
+          channel: track.channel,
+          semitones: track.transposeSemitones,
+        );
+        requireCurrent();
+        if (!result.isOk) {
+          throw StateError(
+            'failed to install Session Transpose: ${result.name}',
+          );
+        }
+      }
       // An empty session establishes no master: the engine stays free to define
       // a fresh loop length.
       // A retimed rig commits on its recorded master (#1179).
@@ -6618,6 +6669,7 @@ class LooperRepository {
                 final primary = track.lanes.first;
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
+                    actual.transpose.stored == track.transposeSemitones &&
                     actual.lengthFrames == primary.livePcm.length &&
                     actual.undoDepth == primary.undoCount &&
                     actual.redoDepth == primary.redoCount;

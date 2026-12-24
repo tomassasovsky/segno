@@ -100,6 +100,7 @@ class SessionRigTrack {
     required this.reversed,
     this.spanFrames = 0,
     this.anchorLap = 0,
+    this.transposeSemitones = 0,
   });
 
   /// Track channel index.
@@ -119,6 +120,9 @@ class SessionRigTrack {
   /// The lap the take was played on (#854): imported with the take, so the
   /// commit places it there against the others rather than on lap 0.
   final int anchorLap;
+
+  /// The saved pitch in semitones, installed before Session commit (#1179).
+  final int transposeSemitones;
 
   /// The track's lanes, each with its own audio, routing, and mix. Lane 0 is
   /// first — it is the primary import that resets the track's undo state.
@@ -232,6 +236,8 @@ class SessionRig {
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
     this.trackMonitorThrough = const {},
+    this.speed = SpeedFactor.normal,
+    this.transposeBypass = false,
   });
 
   /// The tempo the takes were laid down at and the master length it
@@ -258,6 +264,12 @@ class SessionRig {
   /// When each track's effects are heard on the inputs it records (SEG-125);
   /// a track absent here is off.
   final Map<int, MonitorThrough> trackMonitorThrough;
+
+  /// The speed the takes play at, set once they are in (#1179).
+  final SpeedFactor speed;
+
+  /// Whether every track plays at its recorded pitch, the saved ones kept.
+  final bool transposeBypass;
 
   /// Whether the takes sit on a retimed master: the recall commits them at
   /// the recorded pair and retimes to [tempoBpm]. Never in Free or Song,

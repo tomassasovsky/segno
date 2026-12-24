@@ -22,6 +22,7 @@ import 'package:segno_engine/segno_engine.dart'
         MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory,
         TrackState;
@@ -2965,6 +2966,7 @@ class SessionRepository {
           fadeAmount: track.fade.amount,
           reversed: track.reversed,
           anchorLap: _anchorOf(track),
+          transposeSemitones: track.transpose.stored,
           lanes: [
             for (var l = 0; l < track.lanes.length; l++)
               SessionLane(
@@ -3471,6 +3473,7 @@ class SessionRepository {
           anchorLap: _anchorOf(track),
           fadeAmount: track.fade.amount,
           reversed: track.reversed,
+          transposeSemitones: track.transpose.stored,
           lanes: lanes,
         ),
       );
@@ -3618,6 +3621,13 @@ class SessionRepository {
       defaultPitchMode: settings.defaultPitchMode,
       trackPitchModeOverrides: settings.trackPitchModeOverrides,
       trackMonitorThrough: settings.trackMonitorThrough,
+      // Transforms of the takes (#1179), so the engine's, like Fade and
+      // Reverse. A session without takes has none to play at a speed or to
+      // bypass.
+      speed: captured.tracks.isEmpty
+          ? SpeedFactor.normal
+          : snapshot.speed.toRepo,
+      transposeBypass: captured.tracks.isNotEmpty && snapshot.transposeBypass,
       clickMode: settings.clickMode,
       clickOutputMask: settings.clickMask,
       clickVolume: settings.clickVolume,

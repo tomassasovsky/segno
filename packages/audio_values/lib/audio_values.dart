@@ -11,6 +11,7 @@ export 'src/looper_mode.dart';
 export 'src/monitor_through.dart';
 export 'src/pitch_mode.dart';
 export 'src/record_timing.dart';
+export 'src/speed_factor.dart';
 export 'src/tempo_source.dart';
 export 'src/track_history.dart';
 export 'src/track_state.dart';
