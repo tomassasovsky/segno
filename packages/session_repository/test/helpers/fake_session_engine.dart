@@ -570,6 +570,7 @@ class FakeSessionEngine
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     _tracks[channel].muted = muted;
     return EngineResult.ok;
@@ -901,6 +902,8 @@ class FakeSessionEngine
   @override
   EngineResult setLooperMode(LooperMode mode) => EngineResult.ok;
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+  @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;
   @override
   EngineResult setOneShot({required int channel, required bool oneShot}) =>
@@ -1006,6 +1009,18 @@ class FakeSessionEngine
   @override
   EngineResult setTrackFxChainEnabled({
     required int channel,
+    required bool enabled,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setArmedTrack(int? channel) => EngineResult.ok;
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
     required bool enabled,
   }) => EngineResult.ok;
   @override

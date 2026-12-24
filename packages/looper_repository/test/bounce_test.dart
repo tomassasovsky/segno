@@ -388,6 +388,32 @@ void main() {
     expect(repo.bounceRevision, 0);
   });
 
+  test("Stop's mute on one of its tracks is still Stop's", () async {
+    final (:outcome) = await parked();
+    expect(repo.setMute(muted: true, byStop: true), EngineResult.ok);
+    engine.answerWithheld();
+    expect((await outcome).result, EngineResult.tracksChanged);
+    expect(engine.stopMutes, [(0, 0)]);
+  });
+
+  test('an input that moves meanwhile leaves its empty destination, heard '
+      'through its effects, alone', () async {
+    repo.setMonitorThrough(channel: 2, mode: MonitorThrough.armed);
+    final (:outcome) = await parked();
+    engine.sourceImages.clear();
+    expect(
+      repo.applyMixSettings(
+        repo.mixSettingsSnapshot.copyWith(
+          inputSetup: InputSetup(pan: const {0: -0.5}),
+        ),
+      ),
+      EngineResult.ok,
+    );
+    expect(engine.sourceImages, isEmpty);
+    engine.answerWithheld();
+    expect((await outcome).landed, isTrue);
+  });
+
   test('a Clear on one of its tracks goes first', () async {
     final (:outcome) = await parked();
     engine.calls.clear();

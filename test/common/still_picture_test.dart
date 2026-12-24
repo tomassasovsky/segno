@@ -42,6 +42,39 @@ void main() {
     RenderStillPicture picture(WidgetTester tester) =>
         tester.renderObject(find.byType(StillPicture));
 
+    // First, so that it is the first picture of the run.
+    testWidgets('in turn, draws nothing until its picture is taken', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        StillPicturesInTurn(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 2; i++)
+                  StillPicture(
+                    child: CustomPaint(
+                      size: const Size(100, 50),
+                      painter: _Painter(const Color(0xFF00FF00), () => drawn++),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(drawn, 0);
+      final seen = <int>[];
+      while (tester.binding.hasScheduledFrame) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(drawn);
+      }
+      expect(seen, containsAllInOrder([1, 2]));
+      expect(drawn, 2);
+    });
+
     testWidgets('shows the picture it took, without drawing the child again', (
       tester,
     ) async {
@@ -245,38 +278,6 @@ void main() {
         await pump(tester, look: 'a');
         expect(picture(tester).taken, 1);
       });
-    });
-
-    testWidgets('in turn, draws nothing until its picture is taken', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        StillPicturesInTurn(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < 2; i++)
-                  StillPicture(
-                    child: CustomPaint(
-                      size: const Size(100, 50),
-                      painter: _Painter(const Color(0xFF00FF00), () => drawn++),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-      expect(drawn, 0);
-      final seen = <int>[];
-      while (tester.binding.hasScheduledFrame) {
-        await tester.pump(const Duration(milliseconds: 16));
-        seen.add(drawn);
-      }
-      expect(seen, containsAllInOrder([1, 2]));
-      expect(drawn, 2);
     });
 
     testWidgets('draws the child itself while it is turned', (tester) async {

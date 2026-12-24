@@ -267,19 +267,20 @@ class SessionLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
-  /// This lane with [layers] in place of its own.
-  SessionLane withLayers(List<SessionLayer> layers) => SessionLane(
-    lane: lane,
-    volume: volume,
-    muted: muted,
-    outputMask: outputMask,
-    inputChannel: inputChannel,
-    layers: layers,
-    history: history,
-    pan: pan,
-    balance: balance,
-    recordedInput: recordedInput,
-  );
+  /// This lane with [layers] in place of its own, and [history] when given.
+  SessionLane withLayers(List<SessionLayer> layers, {TrackHistory? history}) =>
+      SessionLane(
+        lane: lane,
+        volume: volume,
+        muted: muted,
+        outputMask: outputMask,
+        inputChannel: inputChannel,
+        layers: layers,
+        history: history ?? this.history,
+        pan: pan,
+        balance: balance,
+        recordedInput: recordedInput,
+      );
 
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -1123,7 +1124,9 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1245,7 +1248,15 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      trackMonitorThrough: _readTrackOverrides(
+        json['trackMonitorThrough'] as Map<String, dynamic>,
+        (value) => _readEnum(value, MonitorThrough.values),
+      ),
       instruments: SessionInstruments.fromJson(json['instruments']),
+      trackNames: _readTrackOverrides(
+        json['trackNames'] as Map<String, dynamic>,
+        (value) => value! as String,
+      ),
     );
   }
 
@@ -1261,8 +1272,10 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one.
-  static const int formatVersion = 23;
+  /// carries no pedal map: the console's map is the only one. Since 24
+  /// (SEG-252) a session carries the names of its tracks. Since 25 (SEG-125)
+  /// it carries when each track's effects are heard on the inputs it records.
+  static const int formatVersion = 25;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1429,6 +1442,10 @@ class Session {
   /// The click's balance, `-1..1` (schema 15, #1200 D6); 0 is centre.
   final double clickPan;
 
+  /// The names the player gave the tracks, by channel (schema 24, SEG-252). A
+  /// track that is not here has its default name.
+  final Map<int, String> trackNames;
+
   /// The tempo the takes were laid down at and the master length it measured
   /// (#1179, schema 16); both 0 when the takes are at [tempoBpm] on
   /// [baseLengthFrames] or there is no grid. A recall commits the takes at
@@ -1451,6 +1468,10 @@ class Session {
 
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (schema 25,
+  /// SEG-125). A track that is not here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
 
   /// The instruments' definitions and removed-instrument labels (schema 20,
   /// #1197 D7). Lane routes and monitors name their sources like any input's.
@@ -1560,9 +1581,48 @@ class Session {
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    // It belongs to the effects, and goes with them.
+    trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
+    trackNames: trackNames,
   );
+
+  /// This session named [name] with [tracks], some of its own less what is
+  /// lost (SEG-58). A track that is not among them is empty, and keeps every
+  /// setting a session holds for an empty one: its level, pan, effects, and
+  /// the source, output and count of its lanes. The crown goes with its take.
+  Session withTracks(List<SessionTrack> tracks, {required String name}) {
+    final kept = {for (final track in tracks) track.channel};
+    final emptied = [
+      for (final track in this.tracks)
+        if (!kept.contains(track.channel)) track,
+    ];
+    return Session.fromJson({
+      ...toJson(),
+      'name': name,
+      'tracks': [for (final track in tracks) track.toJson()],
+      if (emptied.any((track) => track.channel == primaryTrack))
+        'primaryTrack': -1,
+      'laneInputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.inputChannel,
+        ...laneInputs,
+      }),
+      'laneOutputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.outputMask,
+        ...laneOutputs,
+      }),
+      'laneCounts': _channelMapToJson({
+        for (final track in emptied)
+          track.channel: track.lanes.map((l) => l.lane).reduce(math.max) + 1,
+        ...laneCounts,
+      }),
+    });
+  }
 
   /// Serializes this session manifest to a JSON map. Always writes the
   /// current [formatVersion].
@@ -1633,6 +1693,7 @@ class Session {
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
+    'trackNames': _channelMapToJson(trackNames),
     'recordedTempoBpm': recordedTempoBpm,
     'recordedLengthFrames': recordedLengthFrames,
     'defaultFollowTempo': defaultFollowTempo,
@@ -1643,6 +1704,10 @@ class Session {
     'defaultPitchMode': defaultPitchMode.name,
     'trackPitchModeOverrides': {
       for (final entry in trackPitchModeOverrides.entries)
+        '${entry.key}': entry.value.name,
+    },
+    'trackMonitorThrough': {
+      for (final entry in trackMonitorThrough.entries)
         '${entry.key}': entry.value.name,
     },
     'instruments': instruments.toJson(),
@@ -1719,7 +1784,9 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
-          instruments == other.instruments;
+          _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
+          instruments == other.instruments &&
+          _mapEquals(trackNames, other.trackNames);
 
   // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
@@ -1775,6 +1842,8 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    _mapHash(trackMonitorThrough),
+    _mapHash(trackNames),
     instruments,
   ]);
 }

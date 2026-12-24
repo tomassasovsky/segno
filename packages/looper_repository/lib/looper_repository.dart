@@ -10,6 +10,7 @@ export 'package:audio_values/audio_values.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
         TempoSource,

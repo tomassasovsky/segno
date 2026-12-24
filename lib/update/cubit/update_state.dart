@@ -66,6 +66,7 @@ class UpdateState extends Equatable {
     this.rollback,
     this.usbInstalling = false,
     this.raucInstalling = false,
+    this.stagedDrive,
   });
 
   /// The current phase of the flow.
@@ -118,6 +119,10 @@ class UpdateState extends Equatable {
   /// mid-install leaves no download or USB run in this state to say so.
   final bool raucInstalling;
 
+  /// The drive the build in [UpdatePhase.staged] came from in this run, as
+  /// its volume generation: it can come out once nothing else uses it.
+  final int? stagedDrive;
+
   /// Whether a newer build is currently on offer (available or staged).
   bool get hasUpdate => available != null;
 
@@ -135,7 +140,7 @@ class UpdateState extends Equatable {
   /// Copies this state, overriding the given fields. Set [clearAvailable] to
   /// drop the available manifest (there is no other way to null it), and
   /// [clearError] to clear a previous error message; [clearInterrupted] and
-  /// [clearRollback] drop those the same way.
+  /// [clearRollback] and [clearStagedDrive] drop those the same way.
   UpdateState copyWith({
     UpdatePhase? phase,
     bool? supported,
@@ -155,6 +160,8 @@ class UpdateState extends Equatable {
     bool clearRollback = false,
     bool? usbInstalling,
     bool? raucInstalling,
+    int? stagedDrive,
+    bool clearStagedDrive = false,
   }) {
     return UpdateState(
       phase: phase ?? this.phase,
@@ -171,6 +178,7 @@ class UpdateState extends Equatable {
       rollback: clearRollback ? null : (rollback ?? this.rollback),
       usbInstalling: usbInstalling ?? this.usbInstalling,
       raucInstalling: raucInstalling ?? this.raucInstalling,
+      stagedDrive: clearStagedDrive ? null : (stagedDrive ?? this.stagedDrive),
     );
   }
 
@@ -190,5 +198,6 @@ class UpdateState extends Equatable {
     rollback,
     usbInstalling,
     raucInstalling,
+    stagedDrive,
   ];
 }

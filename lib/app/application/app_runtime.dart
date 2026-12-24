@@ -34,6 +34,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -190,13 +191,38 @@ class AppRuntime {
       // each session load and the release of held momentaries.
       sessions: sessions.controls,
     );
-    // Loaded on its own, as the widget tree used to: a name that cannot be
-    // read must not hold up the session baseline in [start].
+    // Loaded on its own. The session baseline in [start] waits for the names;
+    // ones that cannot be read leave it without one.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
+    sessionSettings = SessionSettingsCoordinator(
+      looper: repository,
+      mix: mix,
+      fx: fxPersistence,
+      owners: owners,
+      tempo: tempo,
+      playback: playback,
+      record: record,
+      timing: timing,
+      fade: fade,
+      backing: SessionBackingPort(
+        player: backingPlayer,
+        settings: backingSettings,
+      ),
+      instruments: this.instruments,
+      trackNames: SessionTrackNamesPort(
+        settle: tracks.settle,
+        holdRenames: tracks.holdRenames,
+        current: () => tracks.state.given,
+        loadConsole: () =>
+            settings.loadConsoleTrackNames(tracks.state.names.length),
+        install: tracks.install,
+        save: tracks.save,
+      ),
+    );
     session = SessionCubit(
       log: AppLog.sink,
       repository: sessions,
@@ -206,24 +232,8 @@ class AppRuntime {
       mixSettings: mix,
       mixPersistence: mixPersistence,
       fxPersistence: fxPersistence,
-      captureSettings: SessionSettingsCoordinator(
-        looper: repository,
-        mix: mix,
-        fx: fxPersistence,
-        owners: owners,
-        tempo: tempo,
-        playback: playback,
-        record: record,
-        timing: timing,
-        fade: fade,
-        backing: SessionBackingPort(
-          player: backingPlayer,
-          settings: backingSettings,
-        ),
-        instruments: this.instruments,
-      ),
+      captureSettings: sessionSettings,
       controls: sessions.controls,
-      renameTracks: tracks.renameAll,
       guards: guards,
     );
     backingView = BackingCubit(player: backingPlayer);
@@ -277,8 +287,11 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
-  /// The track names and stage view. Owned here rather than by the widget
-  /// tree because a New session template writes track names (#1513).
+  /// The player's settings as a session keeps them.
+  late final SessionSettingsCoordinator sessionSettings;
+
+  /// The track names. Owned here rather than by the widget tree because a
+  /// session saves and brings them (SEG-252).
   late final TracksCubit tracks;
 
   /// What the player calls each hardware input. Owned here, beside [tracks],

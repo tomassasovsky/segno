@@ -55,8 +55,8 @@ class LooperBloc({
     on<LooperFxHoldNoticeDismissed>(
       (_, _) => _repository.dismissFxHoldNotice(),
     );
-    on<LooperOutputFxWaitingDismissed>(
-      (_, _) => _repository.dismissOutputFxWaitingNotice(),
+    on<LooperMissingPortsDismissed>(
+      (_, _) => _repository.dismissMissingPortsNotice(),
     );
     on<LooperVolumeChanged>((event, _) {
       unawaited(
@@ -674,9 +674,6 @@ class LooperBloc({
       );
     });
     on<LooperCutSoundPressed>((_, _) => _repository.cutSound());
-    on<LooperCrownPrimaryPressed>(
-      (event, _) => _repository.crownPrimary(channel: event.channel),
-    );
     on<LooperPlayAllPressed>((_, _) {
       final looper = state;
       final content = looper.tracks.where((track) => track.hasContent);
