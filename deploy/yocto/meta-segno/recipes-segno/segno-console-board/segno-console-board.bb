@@ -35,6 +35,8 @@ FIRMWARE_DIR = "${THISDIR}/../../../../../firmware"
 FILESEXTRAPATHS:prepend := "${FIRMWARE_DIR}/console_board:${FIRMWARE_DIR}/libraries/SegnoRing/src:"
 
 SRC_URI = "file://segno-console-flash \
+           file://segno-link-starting \
+           file://segno-starting-shutdown \
            file://segno-console-flash.service \
            file://pi5-swd.cfg \
            file://segno-ring-flash.c \
@@ -104,12 +106,19 @@ do_install() {
 
     install -d ${D}${bindir}
     install -m 0755 ${UNPACKDIR}/segno-console-flash ${D}${bindir}/segno-console-flash
+    install -m 0755 ${UNPACKDIR}/segno-link-starting ${D}${bindir}/segno-link-starting
     install -m 0755 ${B}/segno-ring-flash ${D}${bindir}/segno-ring-flash
 
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/segno-console-flash.service ${D}${systemd_system_unitdir}/
     install -m 0644 ${UNPACKDIR}/segno-ring-flash.service ${D}${systemd_system_unitdir}/
+
+    # systemd-shutdown runs what it finds here last of all, over the links that
+    # nothing else uses any more.
+    install -d ${D}${systemd_unitdir}/system-shutdown
+    install -m 0755 ${UNPACKDIR}/segno-starting-shutdown ${D}${systemd_unitdir}/system-shutdown/segno-starting
 }
 
 FILES:${PN} += "${libdir}/segno/console-board ${libdir}/segno/ring-board \
-                ${bindir}/segno-console-flash ${bindir}/segno-ring-flash"
+                ${bindir}/segno-console-flash ${bindir}/segno-ring-flash \
+                ${bindir}/segno-link-starting ${systemd_unitdir}/system-shutdown/segno-starting"

@@ -123,13 +123,9 @@ double? readSpotLevel(BuildContext context, SoundSpot spot) => switch (spot) {
 
 /// The outputs [spot] plays through as a mask, or null for what has none to
 /// choose. Watched.
-int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
-  PlayerSpot(player: SoundPlayer.backing) =>
-    context.select<BackingMixCubit, int>((c) => c.state.mix.outputMask),
-  PlayerSpot(player: SoundPlayer.click) => context.select<TempoCubit, int>(
-    (c) => c.state.clickOutputMask,
-  ),
-  ChainSpot(:final destination) => switch (destination.kind) {
+int? watchSpotMask(BuildContext context, ChainSpot spot) {
+  final destination = spot.destination;
+  return switch (destination.kind) {
     FxDestinationKind.liveInput => context.select<MonitorCubit, int>(
       (c) => c.state.forInput(destination.index).outputMask,
     ),
@@ -140,8 +136,8 @@ int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
               (b) => TrackRoute.of(b.state, destination.index).mask,
             ),
     FxDestinationKind.output => null,
-  },
-};
+  };
+}
 
 /// What the board says under the name of an [input] the interface lacks, or
 /// null. A removed instrument's name already says so. Watched.

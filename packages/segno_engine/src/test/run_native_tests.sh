@@ -88,7 +88,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; esac
 # A fixed count, not one per CPU, so every machine and every CI job splits
 # the suite the same way and a test that leans on an earlier one fails
 # everywhere or nowhere.
-CORE_SHARDS="${SEGNO_CORE_SHARDS:-16}"
+CORE_SHARDS="${SEGNO_CORE_SHARDS:-32}"
 
 # Every entry of the core suite's main must go through SHARD, or the shards
 # would each run it (a bare call is not lost, but runs once per shard). The

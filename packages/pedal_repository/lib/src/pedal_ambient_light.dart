@@ -5,24 +5,19 @@ import 'package:equatable/equatable.dart';
 /// What the console board says about its light sensor (`PEDAL_AMBIENT_*`).
 /// Declaration order is the wire value.
 enum PedalLightSensor {
-  /// Nothing on J22: the pin follows the pad's own pulls, or sits at ground.
+  /// Nothing answers on J22.
   none,
 
-  /// The sensor is fitted and [PedalAmbientLight.level] is its reading.
+  /// The sensor is fitted and [PedalAmbientLight.level] is its light.
   reading,
-
-  /// The sensor is at the top of its range: a smaller load resistor would
-  /// read this light. [PedalAmbientLight.level] is that top.
-  aboveRange,
 }
 
 /// The light at the console's plate, as the board reports it once a second
 /// (`AmbientLightMessage`, #1564).
 ///
-/// [level] is the board's smoothed ADC reading on a log scale, not lux: the
-/// sensor's gain is unknown to the board (the parts' bins span 9x and the
-/// lens is sanded flat), so the app calibrates it against a dark and a
-/// bright reading the owner captures.
+/// [level] is the smoothed light on a log scale and [lux] the same in lux.
+/// The sensor is calibrated at the factory, but it sits behind the plate's
+/// white diffuser, so it reads less than the room.
 class PedalAmbientLight extends Equatable {
   /// Creates a [PedalAmbientLight].
   const new({required this.sensor, this.level = 0})
@@ -37,23 +32,27 @@ class PedalAmbientLight extends Equatable {
     sensor: PedalLightSensor.none,
   );
 
-  /// Level steps per doubling of the reading
+  /// Level steps per doubling of the light
   /// (`PEDAL_AMBIENT_STEPS_PER_DOUBLING`).
   static const int stepsPerDoubling = 16;
+
+  /// The light at level 0 is one of these per lux
+  /// (`PEDAL_AMBIENT_UNITS_PER_LUX`).
+  static const int unitsPerLux = 16;
 
   /// Whether the board has a sensor.
   final PedalLightSensor sensor;
 
-  /// The reading on a log scale: `counts = 2^(level / 16)`, 0 for one count
-  /// or less and without a sensor.
+  /// The light on a log scale, `0..255`: 0 for 1/16 lux or less and without
+  /// a sensor, 64 for 1 lux, 255 for 3900 lux or more.
   final int level;
 
   /// Whether a sensor is fitted.
   bool get fitted => sensor != PedalLightSensor.none;
 
-  /// The reading in ADC counts (of 4095), to within 3 %: what the
-  /// owner reads in Settings to calibrate. 0 without a sensor.
-  int get counts => fitted ? math.pow(2, level / stepsPerDoubling).round() : 0;
+  /// The light in lux, to within 3 %: 0 in the dark and without a sensor.
+  double get lux =>
+      level == 0 ? 0 : math.pow(2, level / stepsPerDoubling) / unitsPerLux;
 
   @override
   List<Object?> get props => [sensor, level];

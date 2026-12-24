@@ -6070,6 +6070,15 @@
     "@updatesPageInstallRestart": {
         "description": "Updates page button that restarts into the staged build through the power flow."
     },
+    "updatesRestartCountdown": "Restarting in {seconds} s",
+    "@updatesRestartCountdown": {
+        "description": "Updates page title after a download: the console installs the update and restarts by itself when the seconds run out, unless Cancel is pressed.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "updatesPageRestart": "Restart",
     "@updatesPageRestart": {
         "description": "Updates page button that restarts the console through the power flow, so the boot-time check repairs a read-only boot partition."
@@ -7033,7 +7042,7 @@
     },
     "weakChargerToast": "This charger offers {watts} W",
     "@weakChargerToast": {
-        "description": "One-time toast at boot when the charger offers less than 90 W.",
+        "description": "Toast when the charger offers less than 90 W: at boot, and each time the offer drops while the console runs.",
         "placeholders": {
             "watts": {
                 "type": "String"
@@ -7081,13 +7090,9 @@
     "@consoleLedsNoteHolding": {
         "description": "Note while Automatic follows the last light reading because the console board has not reported one since it reconnected."
     },
-    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.7 or later and a sensor on J22.",
+    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.10 or later and a sensor on J22.",
     "@consoleLedsNoteNotReported": {
         "description": "Note when the console board says nothing about a light sensor: it is disconnected or its firmware predates the sensor."
-    },
-    "consoleLedsNoteAboveRange": "The light sensor is at the top of its range. Fit a smaller load resistor, then calibrate again.",
-    "@consoleLedsNoteAboveRange": {
-        "description": "Note when the light sensor reads at the top of its range."
     },
     "consoleLedsSensorPanel": "Light sensor",
     "@consoleLedsSensorPanel": {
@@ -7105,42 +7110,23 @@
     "@consoleLedsSensorNone": {
         "description": "No light sensor is fitted."
     },
-    "consoleLedsSensorAboveRange": "At the top of its range",
-    "@consoleLedsSensorAboveRange": {
-        "description": "The light sensor reads at the top of its range."
-    },
-    "consoleLedsReadingRow": "Reading",
+    "consoleLedsReadingRow": "Light at the console",
     "@consoleLedsReadingRow": {
-        "description": "Row: the light sensor's raw reading."
+        "description": "Row: the light the sensor sees, in lux."
     },
-    "consoleLedsReadingValue": "{counts} of 4095",
+    "consoleLedsReadingValue": "{lux} lux",
     "@consoleLedsReadingValue": {
-        "description": "The light sensor's raw ADC reading out of its full scale.",
+        "description": "An amount of light in lux, for example 0.4 lux or 120 lux.",
         "placeholders": {
-            "counts": {
-                "type": "int"
+            "lux": {
+                "type": "double",
+                "format": "decimalPattern"
             }
         }
-    },
-    "consoleLedsDarkRow": "Dark room",
-    "@consoleLedsDarkRow": {
-        "description": "Row and button: the light sensor reading captured in a dark room."
-    },
-    "consoleLedsBrightRow": "Bright room",
-    "@consoleLedsBrightRow": {
-        "description": "Row and button: the light sensor reading captured in a bright room."
     },
     "consoleLedsNowRow": "LEDs now",
     "@consoleLedsNowRow": {
         "description": "Row: the brightness the console LEDs show now."
-    },
-    "consoleLedsCalibrate": "Calibrate",
-    "@consoleLedsCalibrate": {
-        "description": "Heading of the light sensor calibration section."
-    },
-    "consoleLedsCalibrateNote": "In a dark room, with the lights as they are on stage, wait 10 seconds and tap Dark room. Then do the same in a bright room. Each takes the Reading on the right. Dark room needs half the Bright room reading or less, and Bright room twice the Dark room reading or more.",
-    "@consoleLedsCalibrateNote": {
-        "description": "How to calibrate the light sensor."
     },
     "loopTempoEdit": "Type a tempo",
     "@loopTempoEdit": {
@@ -8285,22 +8271,9 @@
             }
         }
     },
-    "footFxChainOn": "Chain on",
-    "@footFxChainOn": {
-        "description": "FX foot mode: the strip over a chain that is on."
-    },
     "footFxChainOff": "Chain off",
     "@footFxChainOff": {
         "description": "FX foot mode: the strip over a chain that is off."
-    },
-    "footFxTargetOn": "{name} on",
-    "@footFxTargetOn": {
-        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
     },
     "footFxTargetOff": "{name} off",
     "@footFxTargetOff": {
@@ -8317,6 +8290,28 @@
         "placeholders": {
             "place": {
                 "type": "String"
+            }
+        }
+    },
+    "footFxChain": "Chain",
+    "@footFxChain": {
+        "description": "The FX foot mode's card when its pedal turns the whole chain of the column's own track on or off; On or Off stands beside it."
+    },
+    "footFxOn": "On",
+    "@footFxOn": {
+        "description": "Beside an FX pedal's name: what it switches is on."
+    },
+    "footFxThisTracksChain": "This track’s chain",
+    "@footFxThisTracksChain": {
+        "description": "Heads the effects in an FX column: the chain of that column's own track."
+    },
+    "footFxPlaceChainTitle": "{place} chain",
+    "@footFxPlaceChainTitle": {
+        "description": "Names a chain outside the column's own track, over its effects and on its pedal's card: Input 2 chain.",
+        "placeholders": {
+            "place": {
+                "type": "String",
+                "example": "Input 2"
             }
         }
     },
@@ -9298,7 +9293,7 @@
     "@pedalLightsPlaying": {
         "description": "Pedal lights: the light of a pedal whose loop is heard."
     },
-    "pedalLightsSelected": "Selected",
+    "pedalLightsSelected": "Armed",
     "@pedalLightsSelected": {
         "description": "Pedal lights: the light of the selected track's pedal."
     },
@@ -9326,7 +9321,7 @@
     "@pedalLightsPlayingWhen": {
         "description": "Beside Playing on the Pedal lights page: when it shows."
     },
-    "pedalLightsSelectedWhen": "The track you are on, not playing",
+    "pedalLightsSelectedWhen": "The track you are on, in Tracks",
     "@pedalLightsSelectedWhen": {
         "description": "Beside Selected on the Pedal lights page: when it shows."
     },
@@ -9346,7 +9341,7 @@
     "@pedalLightsPlayingNote": {
         "description": "Note over the colours of the Playing light."
     },
-    "pedalLightsSelectedNote": "The pedal of the track you are on lights in this colour.",
+    "pedalLightsSelectedNote": "In Tracks, the pedal of the track you are on lights in this colour.",
     "@pedalLightsSelectedNote": {
         "description": "Note over the colours of the Selected light."
     },
@@ -10063,7 +10058,7 @@
     "@setupCheckForUpdates": {
         "description": "Setup > Updates: block title for the automatic check."
     },
-    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "setupCheckForUpdatesHelp": "Never downloads by itself. It asks first.",
     "@setupCheckForUpdatesHelp": {
         "description": "Setup > Updates: help under Check for updates."
     },
@@ -11207,19 +11202,6 @@
     "@stageBackingNext": {
         "description": "Backing panel At the end choice: play the next file in the list."
     },
-    "stageBackingRoute": "Plays on {outputs} · Routing ›",
-    "@stageBackingRoute": {
-        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
-        "placeholders": {
-            "outputs": {
-                "type": "String"
-            }
-        }
-    },
-    "stageBackingRouteNone": "Plays on no output · Routing ›",
-    "@stageBackingRouteNone": {
-        "description": "Backing panel foot when the backing is routed nowhere."
-    },
     "a11yStageBackingRow": "{name}, {state}",
     "@a11yStageBackingRow": {
         "description": "Screen reader name of a backing panel row.",
@@ -12251,5 +12233,9 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "stagePanelPlaysOn": "Plays on",
+    "@stagePanelPlaysOn": {
+        "description": "Heading over the outputs the backing or the click plays on, in their panels."
     }
 }

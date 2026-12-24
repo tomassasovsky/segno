@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/top_bar_layout.dart';
+import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
@@ -249,6 +250,40 @@ void main() {
       expect(line.width, moreOrLessEquals(row.width / 2, epsilon: 0.5));
       expect(line.center.dx, moreOrLessEquals(row.center.dx));
       await tester.pumpAndSettle(const Duration(seconds: 3));
+    });
+
+    testWidgets("in the Library's header the line is on the header's edge, as "
+        'wide as the message (SEG-274)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        const Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: NoticeBar(
+              child: LibraryHeader(
+                leading: SizedBox.square(dimension: 64),
+                title: Row(children: [Expanded(child: NoticeBarMessage())]),
+              ),
+            ),
+          ),
+        ),
+        notices: notices,
+      );
+      notices.show(_saved());
+      await tester.pump();
+      final header = tester.getRect(find.byType(LibraryHeader));
+      final row = tester.getRect(find.byKey(const Key('notice_bar_saved')));
+      final line = tester.getRect(
+        find.byKey(const Key('notice_bar_time_left')),
+      );
+      // On the header's own 2 px rule.
+      expect(line.bottom, header.bottom - 2);
+      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+      expect(line.top - row.bottom, greaterThanOrEqualTo(16));
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets("with an action, the line starts exactly the group's width, "
