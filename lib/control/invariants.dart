@@ -399,8 +399,9 @@ final List<ControlInvariant> controlInvariants = [
     return null;
   }),
   // FX mode's LED rule: every track LED reads the Track-stage chain flag and
-  // nothing else — blue engaged, dark bypassed (R8: the meaning changes per
-  // mode, the wire does not). A channel the engine does not expose reads dark.
+  // whether it is held off for room — blue engaged, dark otherwise (R8: the
+  // meaning changes per mode, the wire does not). A channel the engine does
+  // not expose reads dark.
   // Named for the unbound case, which is still most of them: a switch with no
   // binding stomps its own channel's Track-stage chain, so its LED mirrors
   // that flag. A BOUND switch drives something else entirely — a chain on any
@@ -412,7 +413,10 @@ final List<ControlInvariant> controlInvariants = [
       final bound = c.boundChains.containsKey(ch);
       final on = bound
           ? c.boundChains[ch] ?? false
-          : _trackAt(c.looper, ch)?.chainEnabled ?? false;
+          : (_trackAt(c.looper, ch)?.chainEnabled ?? false) &&
+                !c.looper.fxHeld.contains(
+                  FxAddress(stage: FxStage.track, index: ch),
+                );
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
         return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '

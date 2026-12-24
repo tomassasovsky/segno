@@ -129,7 +129,11 @@ class FakeDrive implements StorageRepository {
   final List<WritePurpose> held = [];
 
   @override
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
     leasePurposes.add(purpose);
     if (leaseRefusal case final refusal?) throw refusal;
     held.add(purpose);
@@ -286,6 +290,96 @@ class FakeDrive implements StorageRepository {
 
   /// Closes the change stream.
   Future<void> close() => _changes.close();
+
+  /// Anything a test does not drive is not part of this fake.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+/// A console with several drives plugged in: each call goes to the drive it
+/// names.
+class FakeDrives implements StorageRepository {
+  /// Creates the storage holding [drives].
+  new(this.drives);
+
+  /// The drives, in the order they were plugged in.
+  final List<FakeDrive> drives;
+
+  final StreamController<List<RemovableVolume>> _changes =
+      StreamController<List<RemovableVolume>>.broadcast();
+
+  @override
+  Stream<List<RemovableVolume>> get volumes => _changes.stream;
+
+  @override
+  List<RemovableVolume> get current => [
+    for (final drive in drives) ...drive.current,
+  ];
+
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
+  /// Reports a change to listeners.
+  void announce() => _changes.add(current);
+
+  /// Closes every change stream.
+  Future<void> close() async {
+    await _changes.close();
+    for (final drive in drives) {
+      await drive.close();
+    }
+  }
+
+  @override
+  Future<StorageVolume?> space(StorageDestination destination) async =>
+      switch (destination) {
+        RemovableDestination(:final generation) =>
+          await drives
+              .firstWhere((d) => d.generation == generation)
+              .space(destination),
+        InternalDestination() => null,
+      };
+
+  @override
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) => drives
+      .firstWhere(
+        (d) => destination == StorageDestination.removable(d.generation),
+      )
+      .acquire(destination, purpose, item: item);
+
+  @override
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    void Function(String step)? onSwapStep,
+  }) => drives
+      .firstWhere((d) => d.generation == generation)
+      .exportToDrive(
+        plan,
+        generation: generation,
+        policy: policy,
+        purpose: purpose,
+        onProgress: onProgress,
+        cancelled: cancelled,
+        onSwapStep: onSwapStep,
+      );
+
+  /// The repository's own reading of a drive's text files.
+  @override
+  Future<Map<String, String>> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
 
   /// Anything a test does not drive is not part of this fake.
   @override

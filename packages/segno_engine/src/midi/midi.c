@@ -24,6 +24,7 @@
  */
 #include "le_midi_backend.h"
 #include "le_midi_internal.h"
+#include "le_midi_out_port.h"
 #include "le_midi_port.h"
 
 #include <stdatomic.h>
@@ -333,6 +334,7 @@ int32_t le_midi_close(le_midi* m) {
     m->backend->close(m); /* idempotent: no-op when no state is set */
   }
   m->backend_state = NULL;
+  m->sink.device[0] = '\0';
   /* The producer is quiescent: no old ring entry may reach a later port. */
   atomic_store_explicit(&m->head, 0, memory_order_relaxed);
   atomic_store_explicit(&m->tail, 0, memory_order_relaxed);
@@ -371,6 +373,9 @@ int32_t le_midi_open(le_midi* m, const char* id, le_midi_event_cb cb) {
     le_midi_close(m);
   }
 
+  /* One id for a device's input and its output, unless the backend knows
+   * better (le_midi_set_device). */
+  le_midi_set_device(m, id);
   /* Publish the callback before the backend starts pushing/draining. */
   atomic_store_explicit(&m->cb, cb, memory_order_release);
   const int32_t rc = m->backend->open(m, id);
@@ -379,6 +384,7 @@ int32_t le_midi_open(le_midi* m, const char* id, le_midi_event_cb cb) {
     atomic_store_explicit(&m->cb, NULL, memory_order_release);
     if (m->backend->close != NULL) m->backend->close(m);
     m->backend_state = NULL;
+    m->sink.device[0] = '\0';
     return rc;
   }
   atomic_store_explicit(&m->is_open, 1, memory_order_release);
@@ -392,10 +398,34 @@ int32_t le_midi_open(le_midi* m, const char* id, le_midi_event_cb cb) {
  * forward straight to the backend, which owns all OS-specific work. */
 
 struct le_midi_out {
+  /* What the engine sees (#1228 Part 6). MUST stay the first member, like
+   * le_midi's sink. */
+  le_midi_out_port port;
   const le_midi_out_backend* backend; /* compiled-in per-OS backend (may be NULL) */
   void* backend_state;                /* OS state owned by the backend while open */
   _Atomic int is_open;                /* 1 between a successful open and a close */
 };
+
+_Static_assert(offsetof(struct le_midi_out, port) == 0,
+               "le_midi_out must begin with its le_midi_out_port");
+
+static void le_midi_copy_device(char* to, const char* device) {
+  strncpy(to, device != NULL ? device : "", LE_MIDI_DEVICE_CHARS - 1);
+  to[LE_MIDI_DEVICE_CHARS - 1] = '\0';
+}
+
+void le_midi_set_device(le_midi* m, const char* device) {
+  if (m != NULL) le_midi_copy_device(m->sink.device, device);
+}
+
+void le_midi_out_set_device(le_midi_out* m, const char* device) {
+  if (m != NULL) le_midi_copy_device(m->port.device, device);
+}
+
+static int32_t le_midi_out_port_send(le_midi_out_port* p, const uint8_t* data,
+                                     int32_t len) {
+  return le_midi_out_send((le_midi_out*)(void*)p, data, len);
+}
 
 const le_midi_out_backend* le_midi_out_select_backend(void) {
 #if defined(__APPLE__)
@@ -421,6 +451,7 @@ le_midi_out* le_midi_out_create(void) {
   le_midi_out* m = (le_midi_out*)calloc(1, sizeof(le_midi_out));
   if (m == NULL) return NULL;
   atomic_store_explicit(&m->is_open, 0, memory_order_relaxed);
+  m->port.send = le_midi_out_port_send;
   m->backend = le_midi_out_select_backend();
   m->backend_state = NULL;
   return m;
@@ -428,6 +459,9 @@ le_midi_out* le_midi_out_create(void) {
 
 int32_t le_midi_out_close(le_midi_out* m) {
   if (m == NULL) return LE_ERR_INVALID;
+  /* Off the engine first: its thread may be in the middle of a send. */
+  if (m->port.detach != NULL) m->port.detach(&m->port);
+  m->port.device[0] = '\0';
   if (m->backend != NULL && m->backend->close != NULL) {
     m->backend->close(m); /* idempotent: no-op when no state is set */
   }
@@ -459,10 +493,12 @@ int32_t le_midi_out_open(le_midi_out* m, const char* id) {
     le_midi_out_close(m);
   }
 
+  le_midi_out_set_device(m, id);
   const int32_t rc = m->backend->open(m, id);
   if (rc != LE_OK) {
     if (m->backend->close != NULL) m->backend->close(m);
     m->backend_state = NULL;
+    m->port.device[0] = '\0';
     return rc;
   }
   atomic_store_explicit(&m->is_open, 1, memory_order_release);

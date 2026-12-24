@@ -106,6 +106,7 @@ SessionPreview _previewOf(String id) {
     },
     fxCount: summary.fxCount,
     sampleRate: 48000,
+    trackNames: const {0: 'VERSE', 1: 'CHORUS', 2: 'BRIDGE', 3: 'OUTRO'},
     hasMixdown: id == 's-1',
     looperMode: summary.looperMode ?? LooperMode.multi,
   );

@@ -886,6 +886,7 @@ void main() {
         settings: const SessionSettings(
           tempoBpm: 120,
           tempoSource: TempoSource.manual,
+          trackNames: {2: 'Bass'},
         ),
         chains: SessionChains(
           laneChains: [
@@ -901,6 +902,7 @@ void main() {
 
       expect(preview.summary.name, 'Evening loop');
       expect(preview.sampleRate, 48000);
+      expect(preview.trackNames, {2: 'Bass'});
       expect(preview.fxCount, 6);
       expect(preview.backingCount, 0);
       expect(preview.tracks.map((t) => t.channel), [0, 2]);
@@ -1004,6 +1006,8 @@ void main() {
 
       expect(preview.tracks.map((t) => t.channel), [0, 1, 2]);
       expect(preview.tracks.first.layers, 3);
+      // Saved before sessions carried names (SEG-252).
+      expect(preview.trackNames, isNull);
       // Lane 2, lane 1, track 1, Master and monitor 0: one entry each but
       // lane 0's two.
       expect(preview.fxCount, 6);

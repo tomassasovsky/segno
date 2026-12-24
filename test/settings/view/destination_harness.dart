@@ -45,6 +45,7 @@ import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
@@ -81,6 +82,9 @@ class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// A mock for the destination harness.
 class MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+/// A mock for the destination harness.
+class MockStorageRepository extends Mock implements StorageRepository;
 
 /// A mock for the destination harness.
 class MockWaveformWindowCubit extends MockCubit<WaveformWindowState>
@@ -189,6 +193,9 @@ class DestinationHarness {
 
   /// The guard table touch calibration holds its guard in.
   final GuardRegistry guards = GuardRegistry();
+
+  /// The drives the Updates page reads: none.
+  final MockStorageRepository storage = MockStorageRepository();
 
   /// The Track display link calibration draws its targets through.
   MainScreenLink link = NoopMainScreenLink();
@@ -336,6 +343,7 @@ class DestinationHarness {
     addTearDown(() => unawaited(pedal.close()));
     addTearDown(() => unawaited(facts.close()));
 
+    when(() => storage.current).thenReturn(const []);
     await tester.pumpWidget(
       MultiRepositoryProvider(
         providers: [
@@ -347,6 +355,7 @@ class DestinationHarness {
             value: TouchCalibrationRepository(client: touch),
           ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
+          RepositoryProvider<StorageRepository>.value(value: storage),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
           RepositoryProvider.value(
             value: const ApplianceHost(isConsole: false),
