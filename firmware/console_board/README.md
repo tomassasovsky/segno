@@ -27,8 +27,9 @@ runs the encoder and the ring. segno runs the behavior machine.
 The encoder and its 35-pixel LED ring are on the ring carrier, run by its own
 XIAO. Over the ring link the Pico sends a five-byte ring state derived from each
 app frame — the activity colour, the master level, and whether the app is live,
-the transport active, a loop loaded and the LEDs dimmed — at once on every frame and every
-100 ms otherwise. The XIAO sends cumulative encoder and button counters every
+the transport active, a loop loaded and the LEDs dimmed — on every frame and every
+100 ms otherwise, always right after one of the XIAO's snapshots, while the XIAO is
+quiet (firmware 2.12, SEG-273). The XIAO sends cumulative encoder and button counters every
 20 ms; the Pico turns them into one `ENCODER` frame per click and one
 `ENCODER_BUTTON` frame per edge, exactly what the v2 board sent from its own
 pins. A rebooted or silent XIAO replays no turns and releases a held button.
@@ -370,7 +371,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0b 05 (HELLO, protocol 12, fw 2.11), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0c 02 (HELLO, protocol 12, fw 2.12), once a second
 ```
 
 ## Bring-up record

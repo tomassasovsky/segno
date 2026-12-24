@@ -213,8 +213,11 @@ typedef enum le_clock_state {
   LE_CLOCK_STATE_LOST = 3,
 } le_clock_state;
 
-/* What happens to the loops when an external clock is lost (#1228 D5). The
- * setting is stored now; the engine acts on it from #1228 Part 5. */
+/* What happens to the loops when an external clock is lost (#1228 D5): they
+ * play on at its last tempo, or stop. Either way takes and overdubs end,
+ * stopped, with everything recorded (playing on, one a press had ended already
+ * plays), what was armed or counting in is cancelled, and a clock that comes
+ * back starts nothing. */
 typedef enum le_clock_loss_policy {
   LE_CLOCK_LOSS_KEEP_PLAYING = 0,
   LE_CLOCK_LOSS_STOP_LOOPS = 1,
@@ -265,9 +268,8 @@ typedef enum le_command_code {
   LE_CMD_SET_VOLUME = 7,/* arg_f = 0..LE_MAX_GAIN */
   LE_CMD_SET_MUTE = 8,  /* arg_f = 0 (unmute) or 1 (mute) */
   /* ---- tempo grid (D6/D7). SET_TEMPO / SET_TIME_SIGNATURE / TAP_TEMPO are
-   * REJECTED (no-op) while the tempo is locked: any track has content AND a
-   * grid exists (loop_bars > 0 or tempo_source != none). Only clearing every
-   * track releases the lock. */
+   * REJECTED (no-op) while the tempo is locked: any track has content AND
+   * there is a beat grid or a tempo the content used. */
   LE_CMD_SET_TEMPO = 9,  /* arg_f = bpm, clamped to 30..300; sets
                           * tempo_source = manual (last writer wins) */
   LE_CMD_SET_TIME_SIGNATURE = 10, /* arg_i = numerator, arg_f = denominator
@@ -287,7 +289,8 @@ typedef enum le_command_code {
                                   * (arg_f = track, arg_i = output bitmask) */
   LE_CMD_ARM = 16,    /* arg_i = track: arm a quantized record (fire at loop
                        * top). arg_f selects the trigger: 0 = grid/loop-top
-                       * (quantize), 1 = input level (auto-record), 3 = a
+                       * (quantize), 1 = input level (auto-record), 2 =
+                       * the external clock (LE_ARM_CLOCK), 3 = a
                        * Song or Band Record waiting for the sounding
                        * section's end (#1323; le_engine_record). */
   LE_CMD_DISARM = 17, /* arg_i = track: cancel a pending quantized record
@@ -1354,7 +1357,10 @@ typedef struct le_track_snapshot {
   int32_t position_frames;
   /* Trailing (accepted design, slice 1): what the arm reported by `pending`
    * waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-   * signal at the recording input (Sound start), 3 = a Song or Band Record
+   * signal at the recording input (Sound start), 2 = the external clock
+   * (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+   * the take begins on the downbeat of its next Start or Continue, or with
+   * Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
    * waiting for the sounding section's end (#1323); -1 while nothing is
    * pending. The stage names
    * the boundary from this rather than guessing from the settings. */
@@ -2121,15 +2127,28 @@ typedef struct le_snapshot {
    * clock left a track with Follow tempo Off at its recorded speed, off the
    * song's tempo, since the source was selected. */
   uint32_t clock_detaches;
+  /* Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+   * which its Continue plays from where they stopped (bit t: track t). 0 with
+   * none; a local Play or Record forgets them. */
+  uint32_t clock_resume_mask;
+  /* Trailing (#1228 Part 4): how many Song Positions were ignored because
+   * the rig was playing, recording, armed, counting in or about to start,
+   * since the source was selected. */
+  uint32_t clock_spp_refused;
+  /* Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
+   * that no length could hold, so they were cut; 0 when it kept them all. Read
+   * with clock_losses. */
+  uint32_t clock_cut_frames;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
- * 4a). With no content the tempo is free. With content it retimes the shared
- * clock only on a bar grid (Multi, Sync or Band with a tempo) with at least
- * one track following, and never while a track records, overdubs, is armed
- * or launching, or a count-in runs. */
+ * 4a). With no content, or only loops recorded before any tempo was set
+ * (SEG-278), the tempo is free. With content that used the tempo it retimes
+ * the shared clock only on a bar grid (Multi, Sync or Band with a tempo)
+ * with at least one track following, and never while a track records,
+ * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
-  LE_TEMPO_FOLLOW_FREE = 0,        /* no content: the tempo changes freely */
+  LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
   LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
@@ -3080,11 +3099,18 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * default in place (no tempo ever set, quantize_div off, click mode off,
  * count-in 0) the engine behaves exactly like the tempo-free build.
  *
- * Tempo LOCK (D6): while any track has content AND a grid exists
- * (loop_bars > 0 or tempo_source != none), set_tempo / set_time_signature /
- * tap_tempo are accepted but IGNORED by the audio thread (the published state
- * is unchanged). Clearing every track releases the lock; the tempo VALUE and
- * its source survive the clear (a derived tempo outlives its source loop).
+ * Tempo LOCK (D6): while any track has content AND there is a beat grid
+ * (loop_beats > 0) or a tempo that content used, set_tempo /
+ * set_time_signature / tap_tempo are accepted but IGNORED by the audio thread
+ * (the published state is unchanged). A take or an overdub made while a tempo
+ * is set uses it, and so does an armed Record, except one that waits for the
+ * external clock. Loops recorded before any tempo was set use none (SEG-278):
+ * over them the tempo and the signature change, tap and clear freely, and
+ * their audio, length and position stay. A loaded session does not say which
+ * takes used its tempo, so all of them did. Undoing or clearing what used the
+ * tempo releases the lock, and bringing it
+ * back takes it again; the tempo VALUE and its source survive the clear (a
+ * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
  * set_tempo and tap_tempo when a following track plays on a bar grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */

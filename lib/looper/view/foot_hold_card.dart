@@ -499,16 +499,18 @@ class _HoldLine extends StatelessWidget {
       LayoutId(
         id: _HoldSlot.text,
         child: FootSwap(
-          child: AppText(
-            text,
+          child: FittedBox(
             key: ValueKey(text),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 24,
-              height: 1.2,
-              fontWeight: FontWeight.w700,
-              color: textColour,
+            fit: BoxFit.scaleDown,
+            child: AppText(
+              text,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 24,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: textColour,
+              ),
             ),
           ),
         ),

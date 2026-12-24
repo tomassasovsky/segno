@@ -1570,6 +1570,10 @@ static inline le_hist_entry le_hist_layer(int32_t slot) {
 /* le_track::park's flag (#1782); its low LE_MAX_LANES bits are lanes. */
 #define LE_PARK_ARMED 0x80000000u
 
+/* le_track::pending_trigger and LE_CMD_ARM's: the take waits for the external
+ * clock (#1228 Part 5). */
+#define LE_ARM_CLOCK 2
+
 typedef struct le_track {
   _Atomic uint32_t a_gain_bits; /* independent whole-track playback gain */
   le_fade fade; /* callback-owned; never changes saved Mixer gain */
@@ -1944,6 +1948,14 @@ typedef struct le_track {
    * 0 once a later pass of the session runs (its pre-image never sounded
    * settled, so no render can name it). */
   uint32_t pass_key;
+  /* Whether the material in a slot has used the tempo (SEG-278): a take or
+   * an overdub pass recorded while one was set. Per slot, so an Undo, a Redo
+   * or a Clear Undo brings the answer back with its material. The callback
+   * writes it where it fills a slot; le_track_timed reads the live one. */
+  _Atomic int32_t a_slot_timed[LE_POOL_SLOTS];
+  /* Audio-side: the same answer for the content the pass in progress backs
+   * up, filed on its shadow at retire (le_file_pass_key). */
+  int32_t pass_timed;
 
   _Atomic int32_t a_state;
   _Atomic int32_t a_undo_depth; /* published PEELABLE layer count — see
@@ -1994,8 +2006,10 @@ typedef struct le_track {
   int32_t pending_record; /* audio-thread-local: a deferred record is armed. */
   int32_t pending_trigger; /* what fires the pending record: 0 = next base-loop
                             * top (quantize), 1 = input level threshold
-                            * (sound-activated auto-record), 3 = the Song/Band
-                            * handoff (#1323). */
+                            * (sound-activated auto-record), 2 = the external
+                            * clock (LE_ARM_CLOCK, #1228 Part 5), 3 = the
+                            * Song/Band handoff (#1323). */
+  uint32_t arm_seq;        /* the order it was armed in (le_engine.arm_seq) */
   int32_t record_pos; /* audio-thread-local shared write head, driving every
                        * active lane. Defining track: linear frame count. New
                        * track over a master: the absolute phase (segment*base +
@@ -3546,6 +3560,7 @@ struct le_engine {
   int32_t click_free_frame; /* frames into the current free-run beat */
   int32_t click_free_fpb;   /* frames per beat, refreshed at each beat */
   int32_t click_free_beat;  /* 0..ts_num-1 within the free-run bar */
+  int32_t click_free_lead;  /* frames the next free-run began before now */
 
   /* Audio-thread-local backing voices (#1200). `backing_cur` is the loaded
    * buffer and owns it; `backing_fade` is an outgoing sound fading out over
@@ -3578,9 +3593,11 @@ struct le_engine {
   int32_t launch_order[LE_MAX_TRACKS];
   int32_t launch_count;
   int launch_committing;
-  /* 1 while a start fires after its frame was mixed: a grid-armed fire on the
-   * transport step and the count-in downbeat. Such a take captures from the
-   * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
+  /* 1 while a start or a take's end fires after its frame was mixed: a
+   * grid-armed fire on the transport step, the count-in downbeat, and an end
+   * the record head reaches. A start captures from the NEXT frame, so
+   * handle_record stamps its RECORD_START one frame later; an ended take is
+   * heard from the next frame (finalize_master's lock position). */
   int fire_after_mix;
   uint32_t launch_stopped_mask; /* canceled Play stays stopped during unpark */
   /* One following command drain may cancel only these newly launched actions.
@@ -3606,6 +3623,7 @@ struct le_engine {
   int32_t clock_follow_transport;
   int32_t clock_loss_policy;
   uint64_t clock_tempo_pulses;
+  int32_t clock_tempo_due; /* Synced, and no tempo written since */
   /* Phase lock (#1228 Part 3a, D4): the shared clock follows the master's
    * pulses through crystal drift by slips at the loop top, never by
    * resampling. The anchor pairs a song frame of the shared clock (laps
@@ -3640,6 +3658,32 @@ struct le_engine {
   int32_t clock_tempo_held;
   uint32_t clock_slips;      /* slips applied since the source was selected */
   int64_t clock_slip_total;  /* their frames, signed */
+  /* Follow Play/Stop (#1228 Part 4, D9; engine_clock_transport.inc). A Start
+   * or Continue waits for its downbeat, the first pulse after it, then for
+   * the captures it ended to close; the loops land where they would be had
+   * they started on the downbeat. Audio-thread owned. */
+  int32_t clock_action;      /* the byte (0xFA, 0xFB) before its downbeat, 0 */
+  int32_t clock_launch;      /* the byte after it, until the loops start, 0 */
+  uint64_t clock_bar_ns;     /* the downbeat pulse's time... */
+  int64_t clock_bar_k;       /* ...and its index in clock_follow.pulses, kept
+                              * right by clock_follow.mark */
+  int32_t clock_wait;        /* 1 from the byte until the loops start (or no
+                              * pulse has come): takes begun now begin then */
+  uint64_t clock_wait_ns;    /* when the byte was drained */
+  uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
+                              * any is set the stopped rig keeps its place */
+  uint32_t arm_seq;          /* arms made so far, to tell the newest */
+  int32_t clock_ending;      /* the clock is ending a take: keep all of it */
+  /* What a Continue adds to the place kept: from the Stop to the pulse the
+   * master goes on with, or the output's latency after a Song Position.
+   * clock_hold_k is that pulse's index until the first is known, else -1. */
+  double clock_hold_lead;
+  int64_t clock_hold_k;
+  uint32_t clock_cut;        /* frames the takes it ended could not keep */
+  uint32_t clock_takes;      /* defining takes a Start began, still recording */
+  /* From a frame leaving the callback to the output: the negotiated playback
+   * buffer, at the engine's rate. Set as the device opens; 0 without one. */
+  int32_t output_latency_frames;
   /* The time base the follower measures pulses against: le_now_ns, or a
    * test clock (le_engine_set_now_fn_for_test). Read only while an external
    * source is selected. */
@@ -3658,6 +3702,9 @@ struct le_engine {
   _Atomic uint32_t a_clock_losses;
   _Atomic int32_t a_clock_tempo_held;
   _Atomic uint32_t a_clock_detaches;
+  _Atomic uint32_t a_clock_resume_mask;
+  _Atomic uint32_t a_clock_spp_refused;
+  _Atomic uint32_t a_clock_cut_frames;
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */
@@ -4639,6 +4686,39 @@ static inline int le_mode_take_fits(int32_t mode, int32_t base,
   return (int64_t)base * lap % base_lap == 0;
 }
 
+/* Whether the audio track [t] plays has used the tempo (a_slot_timed). */
+static inline int le_track_timed(le_track* t) {
+  const int32_t s = load_i32(&t->lanes[0].a_live);
+  return s >= 0 && s < LE_POOL_SLOTS && load_i32(&t->a_slot_timed[s]);
+}
+
+/* Whether what is recorded holds the tempo (D6, SEG-278): some track has
+ * content, and there is a beat grid, or a tempo that a recorded take or pass
+ * used, or that a capture or an armed Record is about to. Loops recorded
+ * before any tempo was set hold nothing, nor does a take that waits for the
+ * external clock (#1228 Part 5): that clock sets the tempo until the take
+ * begins. The callback's le_tempo_locked adds the count-in; control reads it
+ * for the snapshot and for Clear tempo. */
+static inline int le_tempo_held(le_engine* e) {
+  const int tempo = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
+  int content = 0, used = load_i32(&e->a_loop_beats) > 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (tempo && load_i32(&t->a_pending) &&
+        load_i32(&t->a_pending_trigger) != LE_ARM_CLOCK) {
+      used = 1;
+    }
+    const int32_t st = load_i32(&t->a_state);
+    if (st == LE_TRACK_EMPTY) continue;
+    content = 1;
+    if (tempo && (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
+                  le_track_timed(t))) {
+      used = 1;
+    }
+  }
+  return content && used;
+}
+
 /* Comparisons reject non-finite values without accepting a partial pair. */
 static inline int le_restored_tempo_valid(float bpm, int32_t source) {
   if (source == LE_TEMPO_SOURCE_NONE) return bpm == 0.0f;
@@ -4696,6 +4776,8 @@ static inline void le_clock_lock_reset(le_engine* e) {
   le_clock_time_reset(&e->clock_time);
   le_clock_lock_drop(e);
   atomic_store_explicit(&e->a_clock_detaches, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_clock_spp_refused, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_clock_cut_frames, 0u, memory_order_relaxed);
   e->clock_slips = 0;
   e->clock_slip_total = 0;
 }

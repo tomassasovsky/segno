@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/notices/notices.dart';
@@ -122,8 +123,29 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
   void _focusNext() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _next.context == null || !_next.canRequestFocus) return;
+      // Not from under a sheet: the encoder would press the page behind it.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
       _next.requestFocus();
     });
+  }
+
+  /// Switches the channel. Experimental asks first, since its builds may be
+  /// unstable; going back to Stable does not.
+  Future<void> _setChannel({required bool experimental}) async {
+    final cubit = context.read<UpdateCubit>();
+    if (experimental) {
+      if (cubit.state.channel == 'experimental') return;
+      final l10n = context.l10n;
+      final confirmed = await showConfirmSheet(
+        context,
+        sheetKey: const Key('updates_experimental_ask'),
+        title: l10n.setupExperimentalAskTitle,
+        body: l10n.setupExperimentalAskBody,
+        confirmLabel: l10n.setupExperimentalAskConfirm,
+      );
+      if (!confirmed) return;
+    }
+    await cubit.setExperimentalChannel(value: experimental);
   }
 
   @override
@@ -226,8 +248,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
                                   onChanged: state.installInFlight
                                       ? null
                                       : (experimental) => unawaited(
-                                          cubit.setExperimentalChannel(
-                                            value: experimental,
+                                          _setChannel(
+                                            experimental: experimental,
                                           ),
                                         ),
                                 ),
@@ -306,6 +328,8 @@ class _ThisVersion extends StatelessWidget {
         state.phase == UpdatePhase.checking ||
         state.phase == UpdatePhase.downloading ||
         installing;
+    // Past the download RAUC is writing the slot, which cannot be stopped.
+    final preparing = state.progress >= kUpdateInstallStartsAt;
     // The check is the state's action whenever the state has none of its own.
     final checkIsNext = switch (state.phase) {
       UpdatePhase.idle || UpdatePhase.upToDate || UpdatePhase.checking => true,
@@ -330,7 +354,7 @@ class _ThisVersion extends StatelessWidget {
         : state.raucInstalling
         ? (
             _Mark.download,
-            l10n.updatesPanelInstalling,
+            l10n.updatesPanelPreparing,
             _meta(l10n, state.interrupted?.toString(), null),
             l10n.updatesPageRaucInstalling,
             <Widget>[],
@@ -374,12 +398,13 @@ class _ThisVersion extends StatelessWidget {
             ),
             UpdatePhase.downloading => (
               _Mark.download,
-              l10n.updatesPanelDownloading,
+              preparing
+                  ? l10n.updatesPanelPreparing
+                  : l10n.updatesPanelDownloading,
               _meta(l10n, offeredVersion, megabytes),
-              null,
+              preparing ? l10n.updatesPagePreparing : null,
               [
-                // Only while downloading: RAUC's slot write cannot be stopped.
-                if (state.progress < kUpdateInstallStartsAt)
+                if (!preparing)
                   SetupButton(
                     key: const Key('updates_cancel'),
                     focusNode: next,
@@ -577,7 +602,7 @@ class _ThisVersion extends StatelessWidget {
                   if (state.supported &&
                       state.phase == UpdatePhase.downloading) ...[
                     const SizedBox(height: 24),
-                    _ProgressBar(progress: state.progress),
+                    _ProgressBar(label: title ?? '', progress: state.progress),
                   ],
                   _Collapse(
                     axis: Axis.vertical,
@@ -774,17 +799,19 @@ class _Track extends StatelessWidget {
   );
 }
 
-/// The download's real progress: a track, its fill, and the percentage.
+/// The update's real progress: a track, its fill, and the percentage.
+/// [label] says which stage it measures.
 class _ProgressBar extends StatelessWidget {
-  const new({required this.progress});
+  const new({required this.label, required this.progress});
 
+  final String label;
   final double progress;
 
   @override
   Widget build(BuildContext context) {
     final percent = context.l10n.updatesPagePercent((progress * 100).round());
     return Semantics(
-      label: context.l10n.updatesPanelDownloading,
+      label: label,
       value: percent,
       excludeSemantics: true,
       child: Row(

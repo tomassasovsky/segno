@@ -1503,10 +1503,10 @@ static void le_bounce_groups_settle(le_engine* e); /* #1202 */
 
 /* Forgets the arms the callback has fired or dropped: with every command
  * applied, `armed` without a published pending is one of those. A newer wait
- * drops one with no press on its track (le_take_wait_move, SEG-258), and until
- * then Speed, Reverse and the clock's source would wait for it. From the
- * snapshot poll, never inside a press, which marks its arm before it posts
- * it. */
+ * (le_take_wait_move, SEG-258), an external Stop or a loss (#1228 Part 5) drops
+ * one with no press on its track, and until then Speed, Reverse and the clock's
+ * source would wait for it. From the snapshot poll, never inside a press, which
+ * marks its arm before it posts it. */
 void le_arms_collect(le_engine* e) {
   if (!le_engine_commands_settled(e)) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
@@ -1689,6 +1689,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
+      store_i32(&t->a_slot_timed[t->dub_slot], t->pass_timed); /* SEG-278 */
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -2380,8 +2381,11 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) (void)le_heard_match_shadow(e, channel, fresh_shadow, 0u);
     /* A Band section's Sound start becomes a handoff from its loop top if a
      * section sounds by the time the signal arrives: fault in that start
-     * too, before the window at the playhead the signal may start it at. */
-    if (action == LE_CMD_ARM && trigger == 1.0f && le_band_section(e, channel)) {
+     * too, before the window at the playhead the signal may start it at. The
+     * external clock may start a take at either. */
+    if (action == LE_CMD_ARM &&
+        (trigger == LE_ARM_CLOCK ||
+         (trigger == 1.0f && le_band_section(e, channel)))) {
       le_track_prefault_take(e, channel, 1);
     }
     /* A grid arm and a Song or Band handoff (#1323) both start the take at
@@ -2440,12 +2444,38 @@ typedef enum le_record_admission {
   LE_RECORD_ACQUIRE, LE_RECORD_FINISH, LE_RECORD_CANCEL, LE_RECORD_REFUSE
 } le_record_admission;
 
+static int32_t le_clock_source_effective(le_engine* engine);
+
+/* Whether a Record on an empty track waits for the external clock (#1228 Part
+ * 5): one is selected and not Synced. The callback decides again as the arm
+ * lands. */
+static int le_clock_record_waits(le_engine* e, int32_t channel) {
+  const int32_t state = load_i32(&e->a_clock_state);
+  if (e->armed[channel] && load_i32(&e->tracks[channel].a_pending)) {
+    return 0; /* it waits already: a press on that arm is the arm's */
+  }
+  return le_clock_source_effective(e) >= 0 &&
+         (state == LE_CLOCK_STATE_WAITING || state == LE_CLOCK_STATE_LOST);
+}
+
+/* A take armed on this channel for the external clock. The callback may have
+ * handed it to the loop's top or a section's end since: it is still this
+ * press's arm, and the next press takes it back. */
+static int le_clock_armed(le_engine* e, int32_t channel) {
+  return e->armed[channel] && e->armed_trigger[channel] == LE_ARM_CLOCK &&
+         load_i32(&e->tracks[channel].a_pending);
+}
+
 /* Pure classification before either entrypoint may prepare capture resources. */
 static le_record_admission le_classify_record(le_engine* e, int channel) {
   le_track* t = &e->tracks[channel];
   const int state = le_effective_state(t);
   if (le_launch_cancellable(t)) return LE_RECORD_CANCEL;
   if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING) return LE_RECORD_FINISH;
+  if (le_clock_armed(e, channel)) return LE_RECORD_CANCEL;
+  if (state == LE_TRACK_EMPTY && le_clock_record_waits(e, channel)) {
+    return LE_RECORD_ACQUIRE;
+  }
   /* A second Record on a section waiting for the handoff cancels it. */
   if (e->armed[channel] && load_i32(&t->a_pending) &&
       le_handoff_arm(e, channel)) {
@@ -2570,6 +2600,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       le_classify_record(engine, channel) == LE_RECORD_CANCEL) {
     return le_cancel_arm(engine, channel);
   }
+  if (le_clock_armed(engine, channel)) return le_cancel_arm(engine, channel);
   /* Sole producer: the callback can only free space. Refuse before capture
    * preparation if the action cannot fit. Internal grid-clear may need a
    * second slot; its exact need is checked below before any history edits. */
@@ -2628,11 +2659,15 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   /* Song and Band (#1323): an empty or stopped section waits for the
    * sounding section's end, ahead of Sound start and quantize — the
    * handoff is its boundary. A second press cancels its own arm. */
-  const int handoff_arm = le_handoff_record(engine, channel);
+  /* No clock yet (#1228 Part 5): the take waits for it, ahead of all these.
+   * It is prepared and cancelled as a Sound start is. */
+  const int clock_arm = st == LE_TRACK_EMPTY && le_clock_record_waits(engine, channel);
+  const int handoff_arm = clock_arm ? 0 : le_handoff_record(engine, channel);
   if (handoff_arm < 0) return LE_ERR_INVALID;
-  const int sound_arm = !handoff_arm &&
+  const int sound_arm = clock_arm || (!handoff_arm &&
       (load_i32(&engine->a_record_start) < 0) && st == LE_TRACK_EMPTY &&
-      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master);
+      !(load_i32(&engine->a_record_start) > 0 && !capture_has_master));
+  const int signal_trigger = clock_arm ? LE_ARM_CLOCK : 1;
   const int sync_force_arm =
       st == LE_TRACK_EMPTY && le_sync_quantize_active(engine, channel);
   const int quantized_arm = !handoff_arm &&
@@ -2653,7 +2688,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     const int cancelling_arm = engine->armed[channel] &&
         load_i32(&t->a_pending) &&
-        ((sound_arm && engine->armed_trigger[channel] == 1) ||
+        ((sound_arm && engine->armed_trigger[channel] == signal_trigger) ||
          (quantized_arm && engine->armed_trigger[channel] == 0) ||
          (handoff_arm && le_handoff_arm(engine, channel)));
     if (cancelling_arm) return le_cancel_arm(engine, channel);
@@ -2873,15 +2908,16 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
        * not silently cancelled — treating "someone else's live arm" as
        * "my own second press" would swallow their pending action with no
        * error to either caller. */
-      if (engine->armed_trigger[channel] != 1) return LE_ERR_INVALID;
+      if (engine->armed_trigger[channel] != signal_trigger) return LE_ERR_INVALID;
       engine->armed[channel] = 0;
       return le_push(engine, LE_CMD_DISARM, channel, 0.0f);
     }
     engine->armed[channel] = 1;
-    engine->armed_trigger[channel] = 1; /* input-level trigger */
+    engine->armed_trigger[channel] = signal_trigger; /* input level, or clock */
     le_begin_empty_capture(engine, channel, image != NULL, 1);
     le_prepare_new_capture(engine, t, zeroed_live);
-    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM, 1.0f,
+    const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM,
+                                           (float)signal_trigger,
                                            0, image, fresh_shadow, clear_first);
     if (rc == LE_OK) le_ticket_emptying(engine, channel); /* see the RECORD post */
     return rc;
@@ -4747,8 +4783,6 @@ static int le_clear_tempo_blocked(le_engine* engine) {
       engine->clock_commands_posted !=
           atomic_load_explicit(&engine->a_clock_commands_applied,
                                memory_order_acquire)) return 1;
-  const int grid = load_i32(&engine->a_loop_beats) > 0 ||
-                   load_i32(&engine->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (load_i32(&t->a_pending) ||
@@ -4758,9 +4792,8 @@ static int le_clear_tempo_blocked(le_engine* engine) {
             atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
       return 1;
     }
-    if (grid && le_effective_state(t) != LE_TRACK_EMPTY) return 1;
   }
-  return 0;
+  return le_tempo_held(engine);
 }
 
 int32_t le_engine_clear_tempo(le_engine* engine) {

@@ -6067,7 +6067,8 @@ enum le_command_code {
 
   /// arg_i = track: arm a quantized record (fire at loop
   /// top). arg_f selects the trigger: 0 = grid/loop-top
-  /// (quantize), 1 = input level (auto-record), 3 = a
+  /// (quantize), 1 = input level (auto-record), 2 =
+  /// the external clock (LE_ARM_CLOCK), 3 = a
   /// Song or Band Record waiting for the sounding
   /// section's end (#1323; le_engine_record).
   LE_CMD_ARM(16),
@@ -9940,6 +9941,24 @@ final class le_snapshot extends ffi.Struct {
   /// song's tempo, since the source was selected.
   @ffi.Uint32()
   external int clock_detaches;
+
+  /// Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+  /// which its Continue plays from where they stopped (bit t: track t). 0 with
+  /// none; a local Play or Record forgets them.
+  @ffi.Uint32()
+  external int clock_resume_mask;
+
+  /// Trailing (#1228 Part 4): how many Song Positions were ignored because
+  /// the rig was playing, recording, armed, counting in or about to start,
+  /// since the source was selected.
+  @ffi.Uint32()
+  external int clock_spp_refused;
+
+  /// Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
+  /// that no length could hold, so they were cut; 0 when it kept them all. Read
+  /// with clock_losses.
+  @ffi.Uint32()
+  external int clock_cut_frames;
 }
 
 /// Instrument families, in catalogue order.
@@ -10540,7 +10559,10 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (accepted design, slice 1): what the arm reported by `pending`
   /// waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-  /// signal at the recording input (Sound start), 3 = a Song or Band Record
+  /// signal at the recording input (Sound start), 2 = the external clock
+  /// (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+  /// the take begins on the downbeat of its next Start or Continue, or with
+  /// Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
   /// waiting for the sounding section's end (#1323); -1 while nothing is
   /// pending. The stage names
   /// the boundary from this rather than guessing from the settings.

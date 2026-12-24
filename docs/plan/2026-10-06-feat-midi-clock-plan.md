@@ -9,8 +9,9 @@ Status: revision 2, after the plan review of PR #1236
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
 (`69e18c403`). Parts 1, 2 and 3a are on master (#1246, #1295, #2120); Part 3b
-is on `feat/midi-clock-tempo-retime` (SEG-66). Pitch/time Part 4a, which 3b
-needs, is on master too.
+is on `feat/midi-clock-tempo-retime` (#2242, SEG-66) and Part 4 on
+`feat/midi-clock-follow-transport`, stacked on it. Pitch/time Part 4a, which
+3b needs, is on master too.
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -517,9 +518,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
     across a gap.
 - **Receive latency (review M10).** Segno's audio leaves the converter
   `L_out` after the block that renders it (`L_out` = negotiated playback
-  period × periods / rate, the same value D7 uses). A Start whose downbeat
+  period × periods / rate, or on ALSA the start threshold, as Part 4 found; the
+  same value D7 uses). A Start whose downbeat
   pulse is `d` frames in the past at block start sets the shared clock to
-  position `d + L_out` (Continue: the resume position plus that), so
+  position `d + L_out` (Continue: see Part 4, as built), so
   Segno's output, not its block, lands on the master's downbeat. What
   remains is the MIDI transport and the codec delay the driver does not
   report; Part 3's hardware run reports it as a constant offset.
@@ -784,8 +786,8 @@ source is external:
   (UX doc), recorded as decision 9.
 - **Stop**: every capture ends as a Stop would; every playing track stops;
   the set that was playing becomes the resume set; the shared clock and
-  Free/Song private clocks keep their positions (the idle park at
-  `engine_process.c:4834-4841` is skipped while a resume position is held).
+  Free/Song private clocks keep their positions (the idle park,
+  `le_transport_park`, is put off while a resume position is held).
   Pending starts are cancelled (UX doc `:22-23`). A repeated Stop leaves the
   set as it is.
 - **Continue**: captures end first, as for Start; the resume set plays from
@@ -1252,7 +1254,58 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 D9 complete, with the units of D3 and the latency of D4.
 
-Tests (`test_clock_follow.h`): Multi, 8 bars at 120 BPM, sr 48000
+As built (SEG-66, stacked on #2242):
+
+- The transport is in `core/engine_clock_transport.inc`, which
+  `engine_process.c` includes; its tests are in `test_engine_clock.h`, beside
+  the other tests that run the engine under a clock.
+- Stop acts at the block that drains it. Start and Continue end the captures
+  in the block that drains them, and move the loops on their downbeat, the
+  first pulse after them. A capture that takes longer to close (a punch-out's
+  fade; a first take, which runs to its bar line as it does on a Stop press)
+  delays the loops, not their phase: they land at `d + L_out` whenever they
+  start.
+- A take the clock ends in Sync or Band already rounds up here (D5 step 3
+  planned it for Part 5), because a received Stop ends takes too. Part 5
+  reuses it, and `le_cancel_pending_gesture`, which Cut now shares.
+- The resume set holds the tracks that were playing or overdubbing. A track
+  that was recording its first take is kept, stopped and not in the set, as in
+  the loss oracle of Part 5. The rig holds its place while the set is not
+  empty, so there is no separate held flag: Song Position with nothing to
+  resume is ignored without being counted.
+- A count-in take begins at the Start's downbeat in place of its own count.
+  It is not dropped. What is pressed, armed or counted to its end between the
+  byte and the downbeat begins on the downbeat too, so that no take is ended
+  as it starts; without a pulse for 250 ms it begins without one.
+- Song plays one section on Start, and Band its primary and one: a section
+  waiting to record, else one waiting to play, sounding, in the resume set or
+  heard last, else the first with content.
+- A Start whose downbeat comes while the follower still acquires (a master
+  that sends no clock while stopped) places the loops by arrival times. The
+  follower keeps the downbeat's place in its count (`le_clock_follow.mark`)
+  when it corrects the count, so the phase lock holds to it once Synced.
+- A crowned primary recorded again and ended by the clock after more than one
+  loop becomes 2 or 4 loops long, so that nothing is cut. Sync's own lengths
+  and Band's handoff are then off until it is one loop again, as with any
+  crown on a longer track.
+- A Continue while the loops run moves nothing; it only closes captures.
+- A Continue adds `L_out` only after a Song Position. The place a Stop keeps
+  already has it, so there it adds the time from the Stop to the pulse the
+  master goes on with, plus `d`. Repeated Stops and Continues do not add up.
+- A first take a Start begins is written the record offset earlier, as later
+  takes are; with an offset longer than `d + L_out` it begins that much after
+  the downbeat's block. When it closes, its loop moves to where it would be
+  had it run since the Start, in one turn. It stays where it is when it goes
+  on into an overdub, or another track is recorded by then.
+- `L_out` is what the playback buffer holds ahead of the output: the period
+  times the periods, or on ALSA the start threshold the duplex loop keeps it
+  at (two periods, or half the ring). A retime (Part 3b) keeps it
+  as a time: it is another part of a lap at another tempo.
+- `events.log` version 25 (23 is #2196's and 24 is #2244's). The tracks a Start, Stop or Continue moves log
+  their own Play, Stop or 329; the renderer reads 348 for the shared clock's
+  place.
+
+Tests (`test_engine_clock.h`): Multi, 8 bars at 120 BPM, sr 48000
 (`clock.length = 768000`). Tracks 1 and 3 playing, 2 stopped by hand. Stop at
 position 300000: 1 and 3 STOPPED, resume mask `0b101`, held 300000 for any
 number of blocks; a second Stop keeps `0b101`. Continue: 1 and 3 play from
@@ -1281,6 +1334,58 @@ D5 and D10: the detection sequence, the Sync/Band round-up finalize,
 `le_cancel_pending_gestures` shared with Cut, Keep and Stop policies,
 `LE_PLOG_CLOCK_LOST` (350), reconnect that starts nothing, the `CLOCK` arm
 that Sound cannot fire, `clock_losses`.
+
+As built (SEG-66, stacked on #2246):
+
+- A loss does what a received Stop does (`le_clock_halt` is shared), but with
+  Keep playing it leaves the tracks that play alone. The tests are in
+  `test_engine_clock.h`.
+- An overdubbed track stops with Keep playing too: its pass ends as a Stop
+  would end it.
+- A first take runs on to its bar line at the last tempo, as on a Stop press,
+  and stops there. Nothing is cut at the detection.
+- With Keep playing, a take or overdub the player had ended before the loss,
+  and that was still running to its bar line or the loop's top, plays from
+  there as that press asked. In rec/dub mode that press asked for an overdub,
+  so the take stops instead.
+- A loss acts at its place in the stream, before the bytes behind it. A Start
+  or Continue after a pause of more than three pulses puts the follower back to
+  Waiting without a loss: the master began its clock again.
+- Silence after a Stop is not a loss, as Part 2 has it, also with Follow
+  Play/Stop off: what plays or records then goes on.
+- With Stop loops the resume set is kept only with Follow Play/Stop on, for the
+  master's Continue. With it off this is an ordinary Stop.
+- A take waiting for a Start's downbeat is cancelled when the clock is lost
+  before it, as arms are.
+- In Sync and Band a take closes by itself at four loops, so it cannot be 4.6
+  times the timing track. Frames are cut only where the loop buffer has no room
+  for the next length. They are counted in fact 350 and in
+  `clock_cut_frames` of the snapshot; the notice is Part 9c's.
+- A `CLOCK` arm (trigger 2) goes ahead of the Song/Band handoff, Quantize, a
+  Sound start and the count-in. It is prepared as a Sound start is. A second
+  press takes it back; a press on another empty track takes its place, since
+  one track records at a time.
+- With Follow Play/Stop on it also begins on a Continue's downbeat: a master
+  that continues sends no Start, and the take would never begin. A press while
+  a Start's pulses are already being counted begins at once.
+- A first take can begin before the master's tempo is known: at the Synced
+  edge, or at a Start before it. The first tempo written after the acquisition
+  reaches it while it records, so that it ends on the master's bars and not on
+  those of the tempo the session had.
+- With loops playing (Keep playing, then Record), the Synced edge hands the arm
+  to the loop's top in Sync or with Quantize on, and to the section's end in
+  Song and Band. Else it begins at once.
+- A `CLOCK` arm does not hold back the loops' tempo or their phase lock, as
+  other arms do: with Follow Play/Stop on it may wait for minutes. It does lock
+  the clock source, as every arm does; a second press frees it.
+- Several tracks armed for one Start: the last armed records and the others are
+  cancelled. Before, each ended the take of the one before it, which on an
+  empty rig left a loop of one frame.
+- Arms that the callback drops or fires are forgotten on the control side once
+  its commands are applied (`le_arms_collect`). A Stop or loss that cancelled
+  one used to leave Speed, Reverse and the clock source refused until the next
+  press on that track.
+- `events.log` version 26.
 
 Tests (`test_clock_follow.h`): Multi, master 4 bars at 120 BPM (384000).
 Track 2 records from position 0; pulses stop at frame 48000; loss is

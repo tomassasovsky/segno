@@ -406,6 +406,9 @@ class SessionSettings {
   final SessionInstruments instruments;
 }
 
+/// A restore that is copying: the backup's name, and the session it adds.
+typedef RunningRestore = ({String name, Future<SessionId> session});
+
 /// Saves Segno sessions, reads them back, keeps their catalog, and exports a
 /// saved bundle's mixdown and stems.
 ///
@@ -1131,7 +1134,9 @@ class SessionRepository {
 
   /// Copies the bundle [source] to the reserved directory [target] under what
   /// [name] answers once the audio is copied, holding a `sessionWrite` guard
-  /// on each of [guarding] meanwhile.
+  /// on each of [guarding] meanwhile, or only from the manifest on when
+  /// [guardAudio] is false. Throws [FileSystemException] when [source] is
+  /// replaced while it copies: the copy would mix two versions.
   ///
   /// Staged as a save is, the manifest last. A power cut leaves a stage the
   /// next catalog read removes: [source] holds everything in it. A failure
@@ -1142,11 +1147,11 @@ class SessionRepository {
     required List<String> guarding,
     required String purpose,
     required Future<String> Function() name,
+    bool guardAudio = true,
   }) async {
     final stage = Directory('${target.path}$_copySuffix');
     final guards = <OperationGuard>[];
-    _staging.add(stage.path);
-    try {
+    void guard() {
       for (final path in guarding) {
         guards.add(
           _guards.enter(
@@ -1156,13 +1161,24 @@ class SessionRepository {
           ),
         );
       }
+    }
+
+    _staging.add(stage.path);
+    try {
+      if (guardAudio) guard();
+      final manifest = File('$source/${Session.manifestName}');
+      final before = manifest.readAsStringSync();
       await _copyDir(
         Directory(source),
         stage,
         skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
       );
+      if (manifest.readAsStringSync() != before) {
+        throw FileSystemException('session changed while it copied', source);
+      }
+      if (!guardAudio) guard();
       _writeManifestNamed(
-        from: '$source/${Session.manifestName}',
+        from: manifest.path,
         to: '${stage.path}/${Session.manifestName}',
         name: await name(),
       );
@@ -1192,16 +1208,21 @@ class SessionRepository {
     _requireId(id);
     final path = _locate(await _rootPath(), id);
     if (path == null) throw StateError('no session with id "$id"');
-    final files =
-        [
+    return [..._bundleFilesAt(path), Session.manifestName];
+  }
+
+  /// Every file under the bundle at [path], relative to it and sorted, but
+  /// for its manifest and one still being written.
+  static List<String> _bundleFilesAt(String path) =>
+      [
           for (final entity in Directory(path).listSync(recursive: true))
             if (entity is File) entity.path.substring(path.length + 1),
-        ]..removeWhere(
+        ]
+        ..removeWhere(
           (f) =>
               f == Session.manifestName || f == '${Session.manifestName}.tmp',
-        );
-    return [...files..sort(), Session.manifestName];
-  }
+        )
+        ..sort();
 
   /// The backups under [root] (a drive's `Segno/Sessions/`), newest save
   /// first, each read as leniently as the catalog reads its own: a backup
@@ -1233,24 +1254,49 @@ class SessionRepository {
   /// Nothing reaches the engine; the live rig and every other bundle are
   /// untouched.
   ///
-  /// The copy follows Duplicate's rules ([_copyBundle]): a power cut or a
-  /// failure leaves no session, never half of one, and the backup is whole on
-  /// the drive. It is refused during a shutdown.
+  /// The files copy one at a time off the UI isolate, so the screen keeps
+  /// drawing and other catalog calls run meanwhile. The copy follows
+  /// Duplicate's rules ([_copyBundle]): a power cut or a failure leaves no
+  /// session, never half of one, and the backup is whole on the drive. It
+  /// holds a `sessionWrite` guard on the new bundle while it writes the
+  /// manifest and the name, so it is refused during a shutdown; the caller
+  /// holds the drive for the copy.
   ///
-  /// Throws [ArgumentError] when [source] is not a bundle and [GuardRefused]
-  /// when the guard table forbids the write.
+  /// Throws [ArgumentError] when [source] is not a bundle, [GuardRefused]
+  /// when the guard table forbids the write and [FileSystemException] when
+  /// the backup is replaced while it copies.
   Future<SessionId> restoreFrom(String source) async {
     if (!_isBundle(source)) {
       throw ArgumentError.value(source, 'source', 'not a session bundle');
     }
-    final root = await _rootPath();
     final name = _summaryOf(Directory(source), folder: null).name;
+    final restore = _runningRestore = (
+      name: name,
+      session: _copyRestored(source, name),
+    );
+    try {
+      return await restore.session;
+    } finally {
+      if (_runningRestore == restore) _runningRestore = null;
+    }
+  }
+
+  /// The restore copying now, or null. It outlives the page that started it,
+  /// so a Library opened meanwhile can show it and wait for it.
+  RunningRestore? get runningRestore => _runningRestore;
+  RunningRestore? _runningRestore;
+
+  Future<SessionId> _copyRestored(String source, String name) async {
+    final root = await _rootPath();
     final id = _reserveId(root);
     final target = Directory('$root/$id');
     await _copyBundle(
       source,
       target,
       guarding: [target.path],
+      // The copy is no one else's to see, and another session may open while
+      // it runs.
+      guardAudio: false,
       purpose: name,
       // After the copy: a save may have taken the name meanwhile.
       name: () => _freeRestoredName(name),
@@ -1381,7 +1427,7 @@ class SessionRepository {
     }
     final root = await _rootPath();
     if (Directory('$root/$slug').existsSync()) {
-      throw SessionNameCollision(slug: slug);
+      throw SessionNameCollision(slug: slug, folder: true);
     }
     Directory('$root/$slug').createSync(recursive: true);
   }
@@ -1405,7 +1451,7 @@ class SessionRepository {
     if (slug == from) return;
     if (FileSystemEntity.typeSync('$root/$slug', followLinks: false) !=
         FileSystemEntityType.notFound) {
-      throw SessionNameCollision(slug: slug);
+      throw SessionNameCollision(slug: slug, folder: true);
     }
     dir.renameSync('$root/$slug');
   }
@@ -2477,6 +2523,30 @@ class SessionRepository {
   Future<SessionBundle> read(String directory) async =>
       (await open(directory)).bundle;
 
+  /// Decodes the layer [file] of the bundle [directory]; one that is missing
+  /// or damaged throws [SessionCorruptLayers].
+  Future<WavData> _readLayer(
+    String directory,
+    String file, {
+    required int channel,
+    required int lane,
+  }) async {
+    Never corrupt(String reason) => throw SessionCorruptLayers(
+      channel: channel,
+      lane: lane,
+      reason: '$file: $reason',
+    );
+    try {
+      return WavCodec.decodeFloat32(
+        await File('$directory/$file').readAsBytes(),
+      );
+    } on FileSystemException catch (error) {
+      corrupt(error.message);
+    } on FormatException catch (error) {
+      corrupt(error.message);
+    }
+  }
+
   /// Reads and validates the `.segno` bundle [directory] for loading, as
   /// [read] does, and converts a manifest written by an older schema in
   /// memory (see [decodeSessionManifest]). [liveSettings] supplies the
@@ -2534,8 +2604,12 @@ class SessionRepository {
         final layers = <Float32List>[];
         final heardLayers = <Float32List>[];
         for (final layer in lane.layers) {
-          final bytes = await File('$directory/${layer.file}').readAsBytes();
-          final clean = WavCodec.decodeFloat32(bytes).samples;
+          final clean = (await _readLayer(
+            directory,
+            layer.file,
+            channel: track.channel,
+            lane: lane.lane,
+          )).samples;
           layers.add(clean);
           final heard = layer.heard;
           if (heard == null) {
@@ -2544,8 +2618,11 @@ class SessionRepository {
           }
           // The heard image stands frame for frame beside the clean take
           // (#1713); the engine refuses any other import.
-          final wav = WavCodec.decodeFloat32(
-            await File('$directory/$heard').readAsBytes(),
+          final wav = await _readLayer(
+            directory,
+            heard,
+            channel: track.channel,
+            lane: lane.lane,
           );
           if (wav.channels != 2 || wav.frames != clean.length) {
             throw SessionCorruptLayers(

@@ -146,6 +146,7 @@ void main() {
         c.cancel();
         async.flushMicrotasks();
         expect(c.state.phase, TouchCalibrationPhase.reverted);
+        expect(c.state.timedOut, isFalse);
         expect(client.calls.last, 'restore readout');
         expect(calibrating(), isEmpty);
       });
@@ -481,6 +482,7 @@ void main() {
       expect(c.state.secondsLeft, 20);
       async.elapse(const Duration(seconds: 20));
       expect(c.state.phase, TouchCalibrationPhase.reverted);
+      expect(c.state.timedOut, isTrue);
       expect(client.calls.last, 'restore readout');
       expect(client.inForce, isNull);
     });
