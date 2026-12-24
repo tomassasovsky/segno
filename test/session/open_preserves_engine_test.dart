@@ -876,6 +876,54 @@ void main() {
         expect(await layersOf(id, 1), kept);
       });
 
+      test(
+        'a session opened without its lost recordings: the one it takes '
+        'over from keeps its audio, and so does the new one (SEG-58)',
+        () async {
+          final id = await twoTakesSaved();
+          await session.saveAs('Broken');
+          final broken = session.state.currentSessionId!;
+          await session.open(id);
+          final path = await sessions.bundlePathOf(broken);
+          final lane = (await sessions.read(path))
+              .session
+              .tracks[1]
+              .lanes
+              .single;
+          File('$path/${lane.layers.single.file}').deleteSync();
+          final (kept, original) = (await filesOf(id), await filesOf(broken));
+          await clearAll();
+          await session.open(broken);
+          expect(session.state.error, SessionError.audioDamaged);
+          expect(session.state.savedApart, isNull);
+
+          final copy = await sessions.copyWithoutAudio(
+            broken,
+            recordings: session.state.audioToRepair,
+          );
+          await session.openCopy(copy);
+
+          expect(session.state.status, SessionStatus.success);
+          expect(session.state.currentSessionId, copy.id);
+          expect(session.state.savedApart?.session, 'Kept');
+          expect(await filesOf(id), kept);
+
+          final made = await filesOf(copy.id);
+          final played = track(0);
+          expect(played, isNotEmpty);
+          expect(looper.clear(), EngineResult.ok);
+          await until(() => !looper.state.tracks[0].hasContent);
+          await settled();
+          take(0, .75);
+          await until(() => looper.state.tracks[0].hasContent);
+          await session.saveKeepingAudio();
+
+          expect(session.state.savedApart?.session, 'Broken (2)');
+          expect(await filesOf(copy.id), made);
+          expect(await filesOf(broken), original);
+        },
+      );
+
       test('a session moved to a folder is still known', () async {
         final id = await twoTakesSaved();
         await session.createFolder('Set');
