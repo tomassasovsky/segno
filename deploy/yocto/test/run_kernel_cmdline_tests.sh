@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wiring tests for the kernel cmdline: the HDMI force-on (#821, #1318, #1591),
 # the NVMe power-saving switches (#1795) and the Wi-Fi regulatory domain
-# (#1843).
+# (#1843). Also that nothing but the app uses the DIN MIDI port (#1228).
 #
 # The `D` in `video=HDMI-A-*:...D` keeps both connectors enabled whatever the
 # hotplug line says. A panel that drops HPD for a moment (a sleeping TV, a
@@ -144,6 +144,26 @@ echo "the cmdline sets the Wi-Fi regulatory domain as Raspberry Pi OS does"
 # takes the last it parses.
 check "cfg80211.ieee80211_regdom is AR, set once" AR \
     "$(arg_values 'cfg80211\.ieee80211_regdom' | paste -sd, -)"
+
+echo
+echo "UART0 (/dev/ttyAMA0) is the DIN MIDI port and nothing else's (#1228)"
+# Any of these would put text out of MIDI OUT, or a second reader on MIDI IN.
+# Comments do not count.
+BUNDLE="$here/../meta-segno/recipes-segno/segno-bundle/segno-bundle.bb"
+config() {
+    cat "$KAS" "$KAS_RPI5" "$BUNDLE" | grep -vE '^[[:space:]]*#'
+}
+check "the overlay is on, once" 1 \
+    "$(config | grep -oE 'dtoverlay=uart0-pi5' | wc -l | tr -d ' ')"
+check "the pedal link keeps its own port" 1 \
+    "$(config | grep -oE 'dtoverlay=uart3-pi5' | wc -l | tr -d ' ')"
+check "its getty is masked" 1 \
+    "$(config | grep -cE 'ln -sf /dev/null .*/serial-getty@ttyAMA0\.service$')"
+check "no console= on a serial port, and no earlycon" "" \
+    "$(cmdline | grep -oE '(earlycon|console=(tty(AMA|S)|serial))[^ "]*' | paste -sd, -)"
+check "no enable_uart, uart0_console or serial getty turned on" 0 \
+    "$(grep -rhE 'ENABLE_UART|enable_uart|uart0_console|SERIAL_CONSOLES' \
+        "$KAS" "$KAS_RPI5" "$here/../meta-segno" | grep -vcE '^[[:space:]]*#')"
 
 echo
 echo "kernel-cmdline: $pass passed, $fail failed"

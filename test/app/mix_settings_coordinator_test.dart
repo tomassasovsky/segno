@@ -235,6 +235,25 @@ void main() {
   );
 
   test(
+    'two monitor levels are one write, and none when one is refused',
+    () async {
+      expect(
+        (await coordinator.setMonitorVolumes({0: .3, 1: .3})).isOk,
+        isTrue,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(persistence.candidates.single.monitorLevels[0], .3);
+      expect(persistence.candidates.single.monitorLevels[1], .3);
+      expect(
+        (await coordinator.setMonitorVolumes({0: .5, 1: 2})).isOk,
+        isFalse,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(repository.monitorVolume(0), .3);
+    },
+  );
+
+  test(
     'monitor Held is live while save retains linear Released gain',
     () async {
       const target = MonitorVolumeTarget(0);
@@ -353,6 +372,27 @@ void main() {
       expect(repository.mixSettingsSnapshot.trackLevels[0] ?? 1, 1);
     },
   );
+
+  test('a pair whose effects do not fit on both inputs is not linked, and '
+      'nothing is saved (SEG-256)', () async {
+    // Fits on one input, not on two.
+    final chain = [
+      for (var i = 0; i < 24; i++) BuiltInEffect(type: TrackEffectType.ampCab),
+    ];
+    final budget = fxBudgetNs(48000, period: 128);
+    while (fxChainCostNs(chain) > budget) {
+      chain.removeLast();
+    }
+    expect(2 * fxChainCostNs(chain), greaterThan(budget));
+    repository.setMonitorEffects(input: 0, effects: chain);
+    final result = await coordinator.setInputPair(input: 0, paired: true);
+    expect(result.status, MixSettingsStatus.rejected);
+    expect(result.engineResult, EngineResult.capacity);
+    expect(repository.inputSetup.pairs, isEmpty);
+    expect(persistence.candidates, isEmpty);
+    expect(repository.state.fxHeld, isEmpty);
+    expect(repository.monitorEffects(0), hasLength(chain.length));
+  });
 
   test('unrelated pair topology preserves queued track owner', () async {
     persistence.writeGate = Completer<void>();
@@ -613,6 +653,165 @@ void main() {
       expect(repository.inputSetup.panOf(0), closeTo(-.9, 1e-9));
     },
   );
+
+  group('a Bounce', () {
+    Future<BounceOutcome> bounce() => repository
+        .bounce(
+          const SelectedRender(sources: {0}, tails: RenderTailRule.cut),
+          destination: 2,
+          keepSources: true,
+        )
+        .run!
+        .outcome;
+
+    setUp(() async {
+      await coordinator.setTrackVolume(.5, channel: 2);
+      persistence.candidates.clear();
+    });
+
+    test('has its mix saved', () async {
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      final saved = persistence.candidates.single;
+      expect(saved.trackLevels[2] ?? 1, 1);
+      expect(saved.laneCounts[2], 2);
+    });
+
+    test('that lands while another track is written keeps its mix', () async {
+      final gate = persistence.writeGate = Completer<void>();
+      final edit = coordinator.setTrackVolume(.25, channel: 4);
+      await _turn();
+      expect(persistence.candidates, hasLength(1));
+      expect((await bounce()).landed, isTrue);
+      persistence.writeGate = null;
+      gate.complete();
+      expect((await edit).isOk, isTrue);
+      await coordinator.flush();
+      final live = repository.mixSettingsSnapshot;
+      expect(live.trackLevels[2] ?? 1, 1);
+      expect(live.laneCounts[2], 2);
+      expect(live.trackLevels[4], .25);
+      expect(persistence.candidates.last, live);
+    });
+
+    test('lets go of a control held on the track it replaced', () async {
+      final invalidated = <MixValueTarget>{};
+      coordinator.onInvalidatedValues = invalidated.addAll;
+      await applyTrackLevel(coordinator, .9, channel: 2, releasedValue: .3);
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      expect(invalidated, contains(const TrackVolumeTarget(2)));
+      expect(persistence.candidates.last.trackLevels[2] ?? 1, 1);
+    });
+
+    double level(int channel) =>
+        repository.mixSettingsSnapshot.trackLevels[channel] ?? 1;
+
+    Future<({Future<BounceOutcome> outcome})> parked() async {
+      audio.withholdReceipts = true;
+      final outcome = bounce();
+      while (audio.bounces.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      return (
+        outcome: outcome.whenComplete(() => audio.withholdReceipts = false),
+      );
+    }
+
+    test('on its way holds back only its own tracks', () async {
+      final (:outcome) = await parked();
+      expect((await coordinator.setTrackVolume(.3, channel: 2)).isOk, isTrue);
+      expect(
+        (await coordinator.setOutputLevel(bus: 0, level: .4)).isOk,
+        isTrue,
+      );
+      expect((await coordinator.setTrackVolume(.2, channel: 4)).isOk, isTrue);
+      expect((await applyTrackLevel(coordinator, .6, channel: 5)).isOk, isTrue);
+      var live = repository.mixSettingsSnapshot;
+      expect(live.outputSetup.of(0).level, .4);
+      expect(live.trackLevels[4], .2);
+      expect(live.trackLevels[5], closeTo(.6, 1e-9));
+      expect(live.trackLevels[2], .5);
+      expect(persistence.candidates.last.trackLevels[2], .5);
+
+      audio.answerWithheld();
+      expect((await outcome).landed, isTrue);
+      await coordinator.flush();
+      live = repository.mixSettingsSnapshot;
+      expect(live.laneCounts[2], 2);
+      expect(live.trackLevels[2], .3);
+      expect(live.trackLevels[4], .2);
+      expect(persistence.candidates.last, live);
+    });
+
+    test('dropped leaves the edits that waited, steps counted', () async {
+      final (:outcome) = await parked();
+      await coordinator.stepTrackPan(.1, channel: 2);
+      await coordinator.setOutputLevel(bus: 0, level: .4);
+      await coordinator.stepTrackPan(.1, channel: 2);
+      repository.setLaneMute(muted: true, channel: 2, lane: 0);
+      audio.answerWithheld();
+      expect((await outcome).result, EngineResult.tracksChanged);
+      await coordinator.flush();
+      expect(repository.trackPan(2), closeTo(.2, 1e-9));
+      expect(level(2), .5);
+    });
+
+    test('keeps an edit behind the Reset it would undo', () async {
+      final (:outcome) = await parked();
+      await coordinator.resetMixer();
+      await coordinator.setTrackVolume(.2, channel: 4);
+      await coordinator.setOutputLevel(bus: 0, level: .4);
+      expect(level(4), 1);
+      expect(repository.outputSetup.of(0).level, .4);
+      audio.answerWithheld();
+      await outcome;
+      await coordinator.flush();
+      expect(level(4), .2);
+    });
+
+    test('takes a controller moved meanwhile, not one let go', () async {
+      await applyTrackLevel(coordinator, .9, channel: 2, releasedValue: .3);
+      final (:outcome) = await parked();
+      // Letting go gives back the level of what the Bounce replaces.
+      await applyTrackLevel(coordinator, .3, channel: 2);
+      audio.answerWithheld();
+      expect((await outcome).landed, isTrue);
+      await coordinator.flush();
+      expect(level(2), 1);
+
+      audio.bounces.clear();
+      final (outcome: second) = await parked();
+      await applyTrackLevel(coordinator, .7, channel: 2);
+      const target = TrackVolumeTarget(2);
+      expect(
+        coordinator.waitingValue(target),
+        closeTo(target.fromDomain(.7), 1e-9),
+      );
+      audio.answerWithheld();
+      expect((await second).landed, isTrue);
+      await coordinator.flush();
+      expect(level(2), closeTo(.7, 1e-9));
+      expect(coordinator.waitingValue(target), isNull);
+    });
+
+    test('that cannot be saved says so, and is saved later', () async {
+      final failures = <MixSettingsOutcome>[];
+      final sub = coordinator.failures.listen(failures.add);
+      addTearDown(sub.cancel);
+      persistence.refuseWrite = true;
+      expect((await bounce()).landed, isTrue);
+      await coordinator.flush();
+      await _turn();
+      expect(failures.first.status, MixSettingsStatus.storageFailed);
+      persistence.refuseWrite = false;
+      await coordinator.flush();
+      final tries = persistence.candidates.length;
+      expect(persistence.candidates.last.laneCounts[2], 2);
+      await coordinator.flush();
+      expect(persistence.candidates, hasLength(tries));
+    });
+  });
 
   test('compound output edits publish one confirmed mix value', () async {
     final level = coordinator.setOutputLevel(bus: 0, level: .4);

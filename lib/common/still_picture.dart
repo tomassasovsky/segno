@@ -17,7 +17,8 @@ import 'package:material_ui/material_ui.dart';
 /// pixels fall on the panel's own, and at twice the size, because a picture
 /// taken on the console has no antialiasing of its own. A [soft] one, with no
 /// edges in it to smooth, is taken at the panel's size. While [child] is moved
-/// or scaled the picture moves with it; once it rests it is taken again.
+/// or scaled the picture moves with it; once it rests it is taken again, a
+/// strip a frame when it is large, with the old one on show until the last.
 ///
 /// With a [look], the picture outlives this: it is kept when this leaves the
 /// screen, and the next [StillPicture] of the same look and size starts from
@@ -71,6 +72,86 @@ class StillPicturesInTurn extends InheritedWidget {
 /// the panel's pixels.
 typedef _Place = ({double scale, double x, double y});
 
+/// A finished picture, whole or in strips from the top, and where it was
+/// taken.
+class _Picture {
+  new(this.at, this.strips);
+
+  final _Place at;
+
+  /// Each with what it shows, in the child's own space.
+  final List<({ui.Image image, Rect bounds})> strips;
+
+  int get pixels => strips.fold(
+    0,
+    (sum, strip) => sum + strip.image.width * strip.image.height,
+  );
+
+  /// The same pixels, let go of on their own.
+  _Picture clone() => _Picture(at, [
+    for (final (:image, :bounds) in strips)
+      (image: image.clone(), bounds: bounds),
+  ]);
+
+  void draw(Canvas canvas, Offset offset) {
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    for (final (:image, :bounds) in strips) {
+      canvas.drawImageRect(
+        image,
+        Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+        bounds.shift(offset),
+        paint,
+      );
+    }
+  }
+
+  void dispose() {
+    for (final strip in strips) {
+      strip.image.dispose();
+    }
+  }
+}
+
+/// A picture being taken a strip a frame.
+class _Taking {
+  new({
+    required this.bounds,
+    required this.rows,
+    required this.count,
+    required this.drawing,
+    required this.picture,
+  });
+
+  /// What the whole picture shows.
+  final Rect bounds;
+
+  /// How high it is, in panel pixels.
+  final int rows;
+
+  /// How many strips it takes.
+  final int count;
+
+  /// What is drawn into it.
+  final OffsetLayer drawing;
+
+  /// The strips so far.
+  final _Picture picture;
+
+  bool get done => picture.strips.length == count;
+
+  /// What the next strip shows.
+  Rect get next {
+    final scale = picture.at.scale;
+    final i = picture.strips.length;
+    return Rect.fromLTRB(
+      bounds.left,
+      bounds.top + (rows * i ~/ count) / scale,
+      bounds.right,
+      bounds.top + (rows * (i + 1) ~/ count) / scale,
+    );
+  }
+}
+
 /// [StillPicture]'s render object.
 class RenderStillPicture extends RenderProxyBox {
   /// Creates a [RenderStillPicture].
@@ -106,11 +187,13 @@ class RenderStillPicture extends RenderProxyBox {
   /// takes as a texture.
   static const double _widest = 4096;
 
-  ui.Image? _image;
-  Rect _bounds = Rect.zero;
+  /// The most of a picture taken in one frame once it rests, in pixels: about
+  /// what the console draws in half a frame.
+  @visibleForTesting
+  static const int stripPixels = 200000;
 
-  /// Where the picture was taken, or null while [child] is drawn directly.
-  _Place? _taken;
+  /// The picture on show, or null while [child] is drawn directly.
+  _Picture? _picture;
 
   /// Where it was on the frame before.
   _Place? _last;
@@ -120,6 +203,12 @@ class RenderStillPicture extends RenderProxyBox {
 
   /// Whether the picture is about to be taken again for a new place.
   bool _moved = false;
+
+  /// Whether that place is one it rests at, and not one it is passing.
+  bool _rests = false;
+
+  /// The picture for the place this rests at, while it is being taken.
+  _Taking? _taking;
 
   /// Whether the child has changed since it was last painted.
   bool _stale = true;
@@ -161,9 +250,9 @@ class RenderStillPicture extends RenderProxyBox {
   /// Leaves the picture for the next one of the same look, if it shows the
   /// child as it is now.
   void _keep() {
-    final (key, image, place) = (_key, _image, _taken);
-    if (key == null || image == null || place == null || _stale) return;
-    _Kept.instance.put(key, (image: image.clone(), bounds: _bounds, at: place));
+    final (key, picture) = (_key, _picture);
+    if (key == null || picture == null || _stale) return;
+    _Kept.instance.put(key, picture.clone());
   }
 
   _KeptKey? get _key => switch (_look) {
@@ -172,10 +261,16 @@ class RenderStillPicture extends RenderProxyBox {
   };
 
   void _drop() {
-    _image?.dispose();
-    _image = null;
-    _taken = null;
+    _picture?.dispose();
+    _picture = null;
     _last = null;
+    _stopTaking();
+  }
+
+  void _stopTaking() {
+    _taking?.drawing.dispose();
+    _taking?.picture.dispose();
+    _taking = null;
   }
 
   /// Where this is on the panel, or null when it is turned, skewed or
@@ -197,17 +292,27 @@ class RenderStillPicture extends RenderProxyBox {
   /// Takes the picture again if this has come to rest somewhere it was not
   /// taken for. Returns whether it is still moving.
   bool _settle({required bool mayTake}) {
-    final taken = _taken;
+    final taken = _picture?.at;
     if (_moved || !_direct && taken == null) return false;
     final now = _place;
     final before = _last;
     _last = now;
+    if (_taking case final taking?) {
+      if (now == taking.picture.at) {
+        if (!mayTake) return true;
+        _moved = _rests = true;
+        super.markNeedsPaint();
+        return true;
+      }
+      _stopTaking();
+    }
     if (now == null || now == taken) return false;
     final rests = now == before;
     if (rests || taken != null && now.scale > taken.scale * 2) {
       if (!mayTake) return true;
       _moved = true;
-      markNeedsPaint();
+      _rests = rests;
+      super.markNeedsPaint();
     }
     return true;
   }
@@ -217,6 +322,8 @@ class RenderStillPicture extends RenderProxyBox {
     if (size.isEmpty) return;
     final place = _place;
     final resting = _moved;
+    final changed = _stale;
+    if (changed) _stopTaking();
     _moved = false;
     _stale = false;
     _direct = place == null;
@@ -241,63 +348,113 @@ class RenderStillPicture extends RenderProxyBox {
       wide / place.scale,
       high / place.scale,
     );
-    if (!_reuse(place, resting: resting)) {
+    if (!_reuse(place, exact: resting && _rests)) {
       if (_waits && !resting) {
         // Watched as if it were drawn directly, and taken once at rest.
         _drop();
         _direct = true;
         return;
       }
-      _take(place, bounds);
+      // The old picture will not do for a child that has changed, or has grown
+      // far past it on the way.
+      if (changed || !resting || !_rests || !_takeStrip(place, bounds)) {
+        _take(place, bounds);
+      }
     }
-    context.canvas.drawImageRect(
-      _image!,
-      Offset.zero & Size(_image!.width.toDouble(), _image!.height.toDouble()),
-      _bounds.shift(offset),
-      Paint()..filterQuality = FilterQuality.low,
-    );
+    _picture!.draw(context.canvas, offset);
   }
 
   /// Shows a kept picture of the same look. One taken for another place will
-  /// do until this is at rest ([resting]). Returns whether there was one.
-  bool _reuse(_Place place, {required bool resting}) {
+  /// do unless [exact], when this is at rest. Returns whether there was one.
+  bool _reuse(_Place place, {required bool exact}) {
     final key = _key;
     if (key == null) return false;
-    final kept = _Kept.instance.find(key, place, exact: resting);
+    final kept = _Kept.instance.find(key, place, exact: exact);
     if (kept == null) return false;
-    _image?.dispose();
-    _image = kept.image.clone();
-    _bounds = kept.bounds;
-    _taken = kept.at;
+    _picture?.dispose();
+    _picture = kept.clone();
+    _stopTaking();
     // Not at rest until a later frame finds it here again: on this one it may
     // be at the start of its page's way in.
     _last = null;
     return true;
   }
 
-  void _take(_Place place, Rect bounds) {
+  OffsetLayer _record(Rect bounds) {
     final layer = OffsetLayer();
     final recording = PaintingContext(layer, bounds);
     super.paint(recording, Offset.zero);
     // The framework's own SnapshotWidget ends its recording the same way.
     // ignore: invalid_use_of_protected_member
     recording.stopRecordingIfNeeded();
-    // A hair under, so rounding never adds a row of pixels.
-    final image = layer.toImageSync(
-      Rect.fromLTWH(
-        bounds.left,
-        bounds.top,
-        bounds.width - 1e-3 / place.scale,
-        bounds.height - 1e-3 / place.scale,
-      ),
-      pixelRatio: place.scale * _oversampling,
+    return layer;
+  }
+
+  /// [bounds] of [drawing] as a picture for [place].
+  ui.Image _imageOf(OffsetLayer drawing, _Place place, Rect bounds) =>
+      // A hair under, so rounding never adds a row of pixels.
+      drawing.toImageSync(
+        Rect.fromLTWH(
+          bounds.left,
+          bounds.top,
+          bounds.width - 1e-3 / place.scale,
+          bounds.height - 1e-3 / place.scale,
+        ),
+        pixelRatio: place.scale * _oversampling,
+      );
+
+  /// Takes the next strip of the picture for [place]. The old picture stays on
+  /// show until the last. Returns false when there is no old one, or the new
+  /// one is small enough to take whole.
+  bool _takeStrip(_Place place, Rect bounds) {
+    if (_picture == null) return false;
+    var taking = _taking;
+    if (taking != null && taking.picture.at != place) {
+      // Moved since its last strip: the old picture will do until it rests.
+      _stopTaking();
+      return true;
+    }
+    if (taking == null) {
+      final wide = (bounds.width * place.scale).round();
+      final rows = (bounds.height * place.scale).round();
+      final pixels = wide * rows * _oversampling * _oversampling;
+      final count = (pixels / stripPixels).ceil();
+      if (count < 2) return false;
+      taking = _taking = _Taking(
+        bounds: bounds,
+        rows: rows,
+        count: count,
+        drawing: _record(bounds),
+        picture: _Picture(place, []),
+      );
+    }
+    final strip = taking.next;
+    taking.picture.strips.add((
+      image: _imageOf(taking.drawing, place, strip),
+      bounds: strip,
+    ));
+    if (taking.done) {
+      _taking = null;
+      taking.drawing.dispose();
+      _show(taking.picture);
+    }
+    return true;
+  }
+
+  void _take(_Place place, Rect bounds) {
+    final drawing = _record(bounds);
+    _show(
+      _Picture(place, [
+        (image: _imageOf(drawing, place, bounds), bounds: bounds),
+      ]),
     );
-    layer.dispose();
-    _image?.dispose();
-    _image = image;
-    _bounds = bounds;
-    _taken = place;
-    _last = place;
+    drawing.dispose();
+  }
+
+  void _show(_Picture picture) {
+    _picture?.dispose();
+    _picture = picture;
+    _last = picture.at;
     taken++;
   }
 }
@@ -306,7 +463,11 @@ class RenderStillPicture extends RenderProxyBox {
 /// ones that have moved and come to rest.
 final class _StillPictures {
   new _() {
-    SchedulerBinding.instance.addPersistentFrameCallback((_) => _look());
+    // Made during a frame, by its first picture. That frame does not call back
+    // what is added in it, so another is asked for.
+    SchedulerBinding.instance
+      ..addPersistentFrameCallback((_) => _look())
+      ..scheduleFrame();
   }
 
   static final _StillPictures instance = _StillPictures._();
@@ -334,9 +495,6 @@ final class _StillPictures {
 /// What a kept picture is of.
 typedef _KeptKey = ({Object look, Size size, bool soft});
 
-/// A kept picture, and where it was taken.
-typedef _KeptPicture = ({ui.Image image, Rect bounds, _Place at});
-
 /// The pictures of artwork that has left the screen, the latest last.
 final class _Kept {
   new _();
@@ -349,12 +507,10 @@ final class _Kept {
   /// The most kept of one look and size, each taken somewhere else.
   static const int _places = 8;
 
-  final Map<_KeptKey, List<_KeptPicture>> _pictures = {};
+  final Map<_KeptKey, List<_Picture>> _pictures = {};
   int _pixels = 0;
 
-  static int _sizeOf(_KeptPicture kept) => kept.image.width * kept.image.height;
-
-  void put(_KeptKey key, _KeptPicture kept) {
+  void put(_KeptKey key, _Picture kept) {
     // Out and in again, so the key is the latest.
     final places = _pictures.remove(key) ?? [];
     _pictures[key] = places;
@@ -364,7 +520,7 @@ final class _Kept {
         .forEach((each) => _remove(places, each));
     if (places.length == _places) _remove(places, places.first);
     places.add(kept);
-    _pixels += _sizeOf(kept);
+    _pixels += kept.pixels;
     while (_pixels > _most) {
       final oldest = _pictures.keys.first;
       final from = _pictures[oldest]!;
@@ -375,7 +531,7 @@ final class _Kept {
 
   /// The picture of [key] taken at [place], or without [exact] the latest
   /// taken anywhere, unless it is so small there that its pixels would show.
-  _KeptPicture? find(_KeptKey key, _Place place, {required bool exact}) {
+  _Picture? find(_KeptKey key, _Place place, {required bool exact}) {
     final places = _pictures[key] ?? const [];
     for (final kept in places) {
       if (kept.at == place) return kept;
@@ -388,15 +544,15 @@ final class _Kept {
 
   void clear() {
     for (final kept in _pictures.values.expand((places) => places)) {
-      kept.image.dispose();
+      kept.dispose();
     }
     _pictures.clear();
     _pixels = 0;
   }
 
-  void _remove(List<_KeptPicture> places, _KeptPicture kept) {
+  void _remove(List<_Picture> places, _Picture kept) {
     places.remove(kept);
-    _pixels -= _sizeOf(kept);
-    kept.image.dispose();
+    _pixels -= kept.pixels;
+    kept.dispose();
   }
 }

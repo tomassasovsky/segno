@@ -328,7 +328,9 @@ void main() {
       expect(bundle.session.outputSetup.level[0], .2);
       expect(bundle.session.outputSetup.balance[0], -.25);
       final capture = performanceChainsFromLooper(looper);
-      expect(capture.monitors.single.volume, closeTo(.8, .0001));
+      // Both inputs of the linked pair, as heard.
+      expect(capture.monitors.map((monitor) => monitor.input), [0, 1]);
+      expect(capture.monitors.first.volume, closeTo(.8, .0001));
       final boot = await settings.loadMixSettings('session test rig');
       expect(boot.laneLevels[(0, 0)], closeTo(.2, .0001));
       expect(boot.monitorLevels[0], closeTo(.2, .0001));

@@ -855,8 +855,10 @@ typedef struct le_pr_segment {
   int owns_src;
   /* A segment the callback switches to without a fade (#1400): a
    * finalize's take (RECORD_END) starts at full gain, and a Cut stops at
-   * once. Here, in owns_src's padding, so the per-track build
-   * (LE_PR_MAX_SEGMENTS of these) does not grow. */
+   * once. LE_PR_SNAP_NEXT is a first take that ended after its frame was
+   * mixed: it is heard from the next frame (SEG-259). Here, in owns_src's
+   * padding, so the per-track build (LE_PR_MAX_SEGMENTS of these) does not
+   * grow. */
   int snap_in;
   const float* turn_src;
   int turn_power;
@@ -871,6 +873,8 @@ typedef struct le_pr_segment {
    * again), and the Speed's numer << 8 | denom << 16, the grain rate. */
   int32_t bridge_bits;
 } le_pr_segment;
+
+#define LE_PR_SNAP_NEXT 2
 
 #define LE_PR_BRIDGE_ON 1
 #define LE_PR_BRIDGE_TURN 2
@@ -1386,8 +1390,8 @@ static void le_pr_apply_span(le_pr_track_build* b, uint64_t frame,
  * a same-frame tie with the finalize that pushed the lock resolves correctly
  * regardless of how qsort ordered it). The lock is pushed at the exact frame
  * the master loop length is (re)established AND the loop clock's position
- * resets to 0 (finalize_master -> le_loop_clock_set_length,
- * engine_process.c); its arg_i carries the locked base length. */
+ * restarts (finalize_master -> le_loop_clock_set_length, engine_process.c);
+ * it carries the locked base length and the position of its own frame. */
 static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
                            uint64_t frame, uint64_t* out_frame,
                            int32_t* out_base, int32_t* out_pos) {
@@ -1411,6 +1415,14 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
       *out_frame = log[i].frame;
       *out_base = log[i].cmd.clock_slip_log.length;
       *out_pos = log[i].cmd.clock_slip_log.position;
+      found = 2;
+    } else if (log[i].cmd.code == LE_PLOG_CLOCK_TRANSPORT &&
+               log[i].cmd.clock_transport_log.status != 0xFC &&
+               log[i].cmd.clock_transport_log.length > 0) {
+      /* An external Start or Continue (#1228 Part 4) puts it somewhere. */
+      *out_frame = log[i].frame;
+      *out_base = log[i].cmd.clock_transport_log.length;
+      *out_pos = log[i].cmd.clock_transport_log.position;
       found = 2;
     }
   }
@@ -1437,7 +1449,11 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
 
 /* The loop phase a RECORD_END segment (channel's fresh take finalized at
  * `end_frame`, image length `image_len` frames) starts playing from — the
- * TRACK's epoch, anchored at its own RECORD_START (#255 re-review):
+ * TRACK's epoch. A take over a master says where it began (events.log version
+ * 29, SEG-276), so the phase is that position plus the run to the finalize,
+ * also when the capture was armed inside the take. Otherwise, a take that
+ * defined the loop or an older file, the epoch is anchored at its own
+ * RECORD_START (#255 re-review):
  *
  *   phase0 = (master_pos_at(start_frame) + (end_frame - start_frame))
  *            % image_len
@@ -1456,9 +1472,9 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
  * The exception is a take the master lock landed INSIDE of (lock_frame >=
  * start_frame): that take (re)defined the master, and the lock IS the clock
  * reset — finalize_master logs it at the same frame as the RECORD_END
- * (phase 0), and a crossfade-deferred finalize (finalize_master_xfade)
- * resets the clock at the lock frame too, F captured seam frames after the
- * press — so the anchor there is the lock, never the record start. A
+ * (at the lock's position), and a crossfade-deferred finalize
+ * (finalize_master_xfade) resets the clock at the lock frame too, F captured
+ * seam frames after the press — so the anchor there is the lock, never the record start. A
  * hand-off lock landing exactly ON this take's RECORD_START yields the same
  * answer either way (the position was 0 right there).
  *
@@ -1470,8 +1486,14 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
 static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
                                        const le_pr_log_entry* log,
                                        int log_count, int32_t channel,
-                                       uint64_t end_frame, int32_t image_len) {
+                                       uint64_t end_frame,
+                                       const le_log_command* end,
+                                       int32_t image_len) {
   if (image_len <= 0) return 0;
+  if (end->take.lead > 0) { /* the take says where it began (SEG-276) */
+    return ((uint64_t)end->take.start + (uint64_t)end->take.lead) %
+           (uint64_t)image_len;
+  }
   const uint64_t start_frame =
       le_pr_find_record_start(log, log_count, channel, end_frame);
   uint64_t lock_frame = 0;
@@ -1492,6 +1514,35 @@ static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
                 (uint64_t)m->perf_arm_master_len;
   }
   return (start_pos + (end_frame - start_frame)) % (uint64_t)image_len;
+}
+
+/* Whether the RECORD_END at log index `at` ended a first take (one with its
+ * own lock on that frame) after the frame was mixed, so that the take is
+ * heard from the next one (SEG-259). A first take ends before the mix on a
+ * Record press (its own, or the one that moved the capture to another
+ * track), a Stop or a Clear, all logged on the frame, or when another track's
+ * take begins there on a sound. Every other end comes after it: the seam
+ * crossfade's, a length preset's, the longest loop's. A take over a running
+ * loop has ends the log does not tell apart (an unlogged finalize, a
+ * quantized end already on its boundary), so it keeps its logged frame. */
+static int le_pr_first_take_after_mix(const le_pr_log_entry* log,
+                                      int log_count, int at,
+                                      int32_t channel) {
+  const uint64_t frame = log[at].frame;
+  int i = at;
+  while (i > 0 && log[i - 1].frame == frame) --i;
+  int locked = 0;
+  for (; i < log_count && log[i].frame == frame; ++i) {
+    const int32_t code = log[i].cmd.code;
+    if (code == LE_PLOG_LOOP_LENGTH_LOCKED) locked = 1;
+    if (code == LE_CMD_RECORD) return 0;
+    if ((code == LE_CMD_STOP || code == LE_CMD_CLEAR) &&
+        log[i].cmd.arg_i == channel) {
+      return 0;
+    }
+    if (code == LE_PLOG_RECORD_START && log[i].cmd.arg_i != channel) return 0;
+  }
+  return locked;
 }
 
 /* Where a channel's audibility fades engage (#1400): the callback fades a
@@ -1648,7 +1699,9 @@ static float* le_pr_load_layer(const char* dir, const le_pr_manifest* m,
  * starts where its session's previous pass ended, or on what began the
  * session, the press that punched in (LE_CMD_RECORD, logged as it applies,
  * so the one a later press punched out) or the finalize the take went on
- * from (RECORD_END, the record/dub toggle). A quantized punch-in fires
+ * from (RECORD_END, the record/dub toggle). A Sync or Band take played past
+ * its length lays the rest over its own start (SEG-276): that pass began where
+ * the length ran out, L frames after the take's RECORD_START. A quantized punch-in fires
  * unlogged; its pass is taken to be complete. A track the arm found
  * overdubbing (a deferred arm lane) plays its first retired image from
  * frame 0.
@@ -1698,6 +1751,10 @@ typedef struct le_pr_dub_walk {
    * after the take's finalize (take_frame, cont), or idle. */
   enum { LE_PR_DUB_IDLE, LE_PR_DUB_TAKE, LE_PR_DUB_SESSION } state;
   int64_t start, take_frame, cont;
+  /* The take's first frame, before the capture (negative) for one the arm
+   * found recording; its own frame for a take that defined the loop, or one
+   * whose log does not say (before version 29). */
+  int64_t take_start;
   /* The Record and Stop presses on the channel since the last retire, the
    * latest LE_PR_DUB_PRESSES of them. Every press is logged as it applies,
    * one that starts nothing included. */
@@ -1877,6 +1934,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         }
       }
       w.cont = w.take_frame + !pressed;
+      w.take_start = w.take_frame - e->cmd.take.lead;
     } else if ((code == LE_CMD_RECORD || code == LE_CMD_STOP) &&
                e->cmd.arg_i == channel) {
       le_pr_dub_press(&w, e->frame, code == LE_CMD_RECORD);
@@ -1936,6 +1994,11 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         w.state = LE_PR_DUB_IDLE;
         w.presses = 0;
         continue;
+      }
+      /* The first pass began inside the take when that ran past its length. */
+      if (w.state == LE_PR_DUB_TAKE && w.take_start < w.take_frame &&
+          w.take_start + len < w.cont) {
+        w.cont = w.take_start + len;
       }
       const int64_t a = le_pr_dub_pass_start(&w, e->frame, len);
       int64_t heard = a + len - m->latency_offset % len;
@@ -2314,14 +2377,17 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
           le_pr_append_segment(
               build, e->frame,
               le_pr_record_end_phase(m, log, log_count, channel, e->frame,
-                                     frames),
+                                     &e->cmd, frames),
               image, frames);
           le_pr_mark_heard(build, heard);
           /* A fresh take reads forward (#1162): its direction reset is
            * logged with the finalize, whichever lands first in the file. */
           if (!build->load_failed) {
             build->segments[build->segment_count - 1].reversed = 0;
-            build->segments[build->segment_count - 1].snap_in = 1;
+            build->segments[build->segment_count - 1].snap_in =
+                le_pr_first_take_after_mix(log, log_count, i, channel)
+                    ? LE_PR_SNAP_NEXT
+                    : 1;
           }
         } else {
           build->load_failed = 1; /* present but unreadable, see above */
@@ -2465,7 +2531,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
     float x = 0.0f;
     if (audible) {
-      x = le_pr_segment_sample(seg, f, bridge) * play_gain;
+      if (seg->snap_in != LE_PR_SNAP_NEXT || f != seg->start_frame) {
+        x = le_pr_segment_sample(seg, f, bridge) * play_gain;
+      }
       play_index = le_pr_segment_index(seg, f);
     }
     if (tail_gain > 0.0f) {
@@ -3001,6 +3069,17 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   return w;
 }
 
+/* Ends every tail of [chain], as the callback does (le_fx_state_clear_tails):
+ * an empty slot is left alone. */
+static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
+                            int32_t sample_rate) {
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    if (chain->type[s] == LE_FX_NONE) continue;
+    le_fx_entry_reset(fx, s, chain->type[s]);
+    le_fx_entry_clear_rings(fx, s, sample_rate, chain->type[s]);
+  }
+}
+
 /* Renders capture frames [f0, f0 + n) of lane w->lane of channel
  * `channel`: its wet stem into
  * wet_out[0..n) and its routed stereo contribution to the capture bus into
@@ -3145,12 +3224,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_CMD_CUT_SOUND:
           w->cut_silenced = 1;
           w->cut_gain = 0.0f; /* at once, as the callback cuts (#1400) */
-          for (int s = 0; s < LE_FX_MAX; ++s) {
-            /* An empty slot is left alone, as the callback's Cut leaves it
-             * (le_fx_state_clear_tails). */
-            if (chain->type[s] == LE_FX_NONE) continue;
-            le_fx_entry_reset(fx, s, chain->type[s]);
-            le_fx_entry_clear_rings(fx, s, m->sample_rate, chain->type[s]);
+          le_pr_cut_tails(fx, chain, m->sample_rate);
+          break;
+        case LE_PLOG_TRACK_TAILS_CUT:
+          if (cmd->arg_i == channel) {
+            le_pr_cut_tails(fx, chain, m->sample_rate);
           }
           break;
         case LE_CMD_SET_LANE_VOLUME:

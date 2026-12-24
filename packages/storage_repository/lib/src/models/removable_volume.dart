@@ -120,6 +120,10 @@ class RemovableVolume extends Equatable {
           status == RemovableVolumeStatus.readOnly) &&
       mountPoint != null;
 
+  /// Whether files can be written to it right now: mounted read-write.
+  bool get writable =>
+      status == RemovableVolumeStatus.mounted && mountPoint != null;
+
   @override
   List<Object?> get props => [
     generation,

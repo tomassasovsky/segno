@@ -7,7 +7,7 @@
  * test_engine_core.c after test_engine_overdub_replay.h. */
 
 #define SST_LEN 4096
-#define SST_MAX 60000
+#define SST_MAX 400000
 
 static float sst_live[SST_MAX], sst_stem[SST_MAX];
 static int sst_at;
@@ -657,7 +657,100 @@ static void test_stem_of_a_jump_into_an_unfinished_pass(void) {
   }
 }
 
+/* A Sync take played past the length it keeps becomes an overdub over its
+ * start (SEG-276), laid down over some blocks after the take's end. Until that
+ * layer has retired, a jump or another overdub fails the stem; from then on
+ * the stem follows a jump, an Undo and an overdub on what the Undo brought
+ * back. */
+static void test_stem_of_a_take_past_its_length(void) {
+  printf("test_stem_of_a_take_past_its_length\n");
+  enum { L = 10 * SST_LEN }; /* longer than the fold's first chunk */
+  static const struct {
+    const char* what;
+    int early, rec_dub; /* early: while the overdub is laid down */
+    sst_result want;
+  } cases[] = {
+      {"past its length", 0, 0, SST_EXACT},
+      {"past its length, play early", 1, 0, SST_FAILED},
+      {"past its length, reverse early", 1, 0, SST_FAILED},
+      {"past its length, overdub early", 1, 0, SST_FAILED},
+      {"past its length, play", 0, 0, SST_EXACT},
+      {"past its length, reverse", 0, 0, SST_EXACT},
+      {"past its length, undo", 0, 0, SST_EXACT},
+      {"past its length, undo and overdub", 0, 0, SST_EXACT},
+      {"past its length, dub on, play", 0, 1, SST_EXACT},
+  };
+  for (int k = 0; k < 9; ++k) {
+    char name[32];
+    snprintf(name, sizeof(name), "sst-past-%d", k);
+    const char* dir = render_test_dir(name);
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, 200000) == LE_OK);
+    CHECK(le_perf_set_follow_output(e, 0) == LE_OK);
+    CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+    drain(e);
+    sst_arm(e, dir);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    sst_run(e, 0, 0.0f, L, 1);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    sst_run(e, 0, 0.0f, 480, 1);
+    CHECK(le_engine_set_rec_dub(e, cases[k].rec_dub) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    sst_run(e, 0, 0.0f, L - e->clock.position, 1);
+    sst_run(e, 3, 0.3f, L * 8 / 5, 1);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    if (cases[k].rec_dub) {
+      sst_run(e, 5, 0.2f, 3000, 1);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    if (cases[k].early) {
+      sst_block = 1; /* a block lays down 512 samples */
+      sst_run(e, 0, 0.0f, 2, 1);
+      CHECK(e->tracks[0].fold.left > 0);
+    } else {
+      sst_run(e, 0, 0.0f, 2000, 1);
+      CHECK(!load_i32(&e->tracks[0].a_layer_in_flight));
+    }
+    CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == L);
+    uint64_t id = 0;
+    switch (k) {
+      case 1:
+      case 4:
+      case 8:
+        CHECK(le_engine_stop_track(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 2, 1);
+        CHECK(le_engine_play(e, 0) == LE_OK);
+        break;
+      case 2:
+      case 5:
+        CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
+        break;
+      case 3:
+        sst_dub(e, 9, 4);
+        break;
+      case 6:
+      case 7:
+        CHECK(le_engine_undo(e, 0) == LE_OK);
+        sst_run(e, 0, 0.0f, 700, 1);
+        if (k == 7) sst_dub(e, 9, L / 2);
+        break;
+      default:
+        break;
+    }
+    sst_run(e, 0, 0.0f, 2, 1);
+    sst_block = ODR_BLOCK;
+    sst_run(e, 0, 0.0f, 2 * L + 300, 1);
+    sst_expect(cases[k].what, sst_finish(e, dir, 0), cases[k].want);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_stem_staging_tests(void) {
+  test_stem_of_a_take_past_its_length();
   test_stem_of_a_jump_into_an_unfinished_pass();
   test_stem_of_a_jump_into_a_pass();
   test_stem_of_an_overdub_on_an_image();

@@ -20,6 +20,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart'
     show SessionConversionChange;
 
@@ -92,18 +93,31 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 
@@ -129,6 +143,7 @@ class TracksCommands {
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -282,11 +297,12 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.bounce ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
@@ -369,7 +385,12 @@ class TracksCommands {
             final button =
                 PedalButton.values[PedalButton.track1.index + channel % 4];
             final bank = channel ~/ ControlState.tracksPerBank;
-            if (overlay.state.bindings.lookup(button, bank: bank) != null) {
+            // A chain held off for room is refused with a notice there.
+            final held = bloc.state.fxHeld.contains(
+              FxAddress(stage: FxStage.track, index: channel),
+            );
+            if (held ||
+                overlay.state.bindings.lookup(button, bank: bank) != null) {
               overlay.activateFootFxPedal(button);
               break;
             }
@@ -382,6 +403,7 @@ class TracksCommands {
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.bounce:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -448,8 +470,18 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   final session = state.droppedAudio == DroppedAudio.undoable
       ? context.read<SessionCubit>()
       : null;
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
+  if (state.status == SessionStatus.failure &&
+      state.error == SessionError.saveFailed) {
+    unawaited(_showSaveFailed(notices, context.read<StorageCubit>(), state));
+    return;
+  }
   final notice = sessionOutcomeNotice(
     state,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {
@@ -460,14 +492,49 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   if (notice != null) notices.show(notice);
 }
 
+/// Says that a save failed at once, and that Internal is nearly full with it
+/// (SEG-174). Its space is read on occasions only, so it is read now, and the
+/// message still on screen is said again when the reading changes it.
+Future<void> _showSaveFailed(
+  NoticesCubit notices,
+  StorageCubit storage,
+  SessionState state,
+) async {
+  final low = storage.state.lowInternalSpace;
+  final notice = sessionOutcomeNotice(state, lowInternalSpace: low)!;
+  notices.show(notice);
+  await storage.refresh();
+  if (notices.isClosed || storage.state.lowInternalSpace == low) return;
+  if (!identical(notices.state.message?.notice, notice)) return;
+  notices.show(sessionOutcomeNotice(state, lowInternalSpace: !low)!);
+}
+
+/// The message for an action that left the outgoing session as it was, since
+/// the rig held less audio, and saved the rig as a session of its own
+/// (SEG-138), or null when it did not. A message of its own beside the
+/// outcome's, so neither takes the other's room.
+Notice? sessionKeptApartNotice(SessionState state) {
+  final apart = state.savedApart;
+  if (apart == null) return null;
+  return Notice(
+    id: AppNoticeId.sessionKeptApart,
+    title: (l10n) => l10n.sessionKeptApart(apart.session, apart.changes),
+    detailed: true,
+  );
+}
+
 /// The message for a settled session action, or null when the outcome is
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. With
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it. A
+/// failed save says with [lowInternalSpace] that Internal is nearly full.
 Notice? sessionOutcomeNotice(
   SessionState state, {
+  bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
+  bool lowInternalSpace = false,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
@@ -484,6 +551,8 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String notKept(AppLocalizations l10n) => l10n.sessionSavedBounceNotKept;
+  final bounceNotKept = holdsBounce ? notKept : null;
   final name = state.currentSessionName ?? '';
   switch (state.status) {
     case SessionStatus.success:
@@ -506,11 +575,14 @@ Notice? sessionOutcomeNotice(
                 : null,
           );
         case SessionOutcome.saved:
-          return confirm((l10n) => l10n.sessionSaved);
+          return confirm((l10n) => l10n.sessionSaved, body: bounceNotKept);
         // A quick Save with no open session names the session itself (plan
         // D4); the message says which name it took.
         case SessionOutcome.savedAs:
-          return confirm((l10n) => l10n.sessionSavedAs(name));
+          return confirm(
+            (l10n) => l10n.sessionSavedAs(name),
+            body: bounceNotKept,
+          );
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
@@ -528,7 +600,9 @@ Notice? sessionOutcomeNotice(
           return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
-        case SessionOutcome.newLoop when state.keptSessionName != null:
+        // [sessionKeptApartNotice] says it when the rig was saved apart.
+        case SessionOutcome.newLoop
+            when state.keptSessionName != null && state.savedApart == null:
           final kept = state.keptSessionName!;
           return Notice(
             id: AppNoticeId.session,
@@ -582,9 +656,16 @@ Notice? sessionOutcomeNotice(
           loadFailed,
           body: (l10n) => l10n.sessionLoadModeMismatch,
         ),
+        SessionError.audioDamaged => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadAudioDamaged,
+        ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),
+        SessionError.saveFailed when lowInternalSpace => refuse(
+          (l10n) => l10n.sessionSaveFailedLowSpace,
+        ),
         SessionError.saveFailed => refuse((l10n) => l10n.librarySaveFailed),
         SessionError.currentSessionProtected => refuse(
           (l10n) => l10n.libraryDeleteCurrentRefused,
@@ -601,6 +682,9 @@ Notice? sessionOutcomeNotice(
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
         ),
+        SessionError.templateInputsChanged => refuse(
+          (l10n) => l10n.sessionTemplateInputsChanged,
+        ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(
@@ -610,11 +694,14 @@ Notice? sessionOutcomeNotice(
             null => null,
           },
         ),
-        // nameCollision is answered inside the Library's name sheet; here it
-        // falls back to the generic error. corruptLayers is a rare
-        // corrupt/foreign-bundle refusal: the generic message, carrying the
-        // exception's own description, is enough.
+        SessionError.corruptLayers when target != null => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLayersUnreadable(target),
+        ),
+        // A taken name is answered inside the Library's name sheet; here it
+        // falls back to the generic error.
         SessionError.nameCollision ||
+        SessionError.folderNameCollision ||
         SessionError.corruptLayers ||
         SessionError.unknown ||
         null => refuse((l10n) => l10n.sessionErrorGeneric(details)),

@@ -126,9 +126,10 @@ class UpdateCubit({
   }
 
   /// After this run's own install ended without staging (its helper died
-  /// past the download, or a USB run failed), RAUC may still be writing:
-  /// asks once, and follows it while it is.
-  Future<void> _recheckRaucInstall() async {
+  /// past the download, or a USB run failed), RAUC may still be writing, and
+  /// the power flow can find it writing one this state does not know of:
+  /// asks once, and follows it while it is. Completes when it has ended.
+  Future<void> recheckRaucInstall() async {
     if (state.raucInstalling) return;
     final installing = await _updates.installInProgress();
     // Another path may have started following meanwhile.
@@ -281,6 +282,7 @@ class UpdateCubit({
         phase: UpdatePhase.downloading,
         progress: 0,
         clearError: true,
+        clearStagedDrive: true,
       ),
     );
     final done = _downloadDone = Completer<void>();
@@ -304,7 +306,7 @@ class UpdateCubit({
                       : UpdateFailure.download,
                 ),
               );
-              unawaited(_recheckRaucInstall());
+              unawaited(recheckRaucInstall());
             }
           },
           onDone: () {
@@ -345,7 +347,7 @@ class UpdateCubit({
   void _setUsbInstalling({required bool working}) {
     if (isClosed || state.usbInstalling == working) return;
     emit(state.copyWith(usbInstalling: working));
-    if (!working) unawaited(_recheckRaucInstall());
+    if (!working) unawaited(recheckRaucInstall());
   }
 
   /// A package installed from a USB drive (#1270 Part 8) lands in Ready to
@@ -354,7 +356,9 @@ class UpdateCubit({
     final current = await _updates.currentVersion();
     final staged = await _updates.stagedVersion();
     if (isClosed || !(staged > current)) return;
-    emit(_stagedState(staged, current));
+    emit(
+      _stagedState(staged, current).copyWith(stagedDrive: _updates.stagedDrive),
+    );
   }
 
   /// Retries an install that was cut off: forgets the cut-off attempt, looks

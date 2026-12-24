@@ -106,6 +106,7 @@ void main() {
     when(() => repository.playheads)
         .thenAnswer((_) => const Stream<Playhead>.empty());
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenReturn(1);
     when(() => repository.fxReplayConfirmed).thenAnswer(
@@ -133,6 +134,7 @@ void main() {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)
         .thenAnswer((_) => const Stream<int>.empty());
+    when(() => repository.inputChainRests(any())).thenReturn(false);
     when(() => repository.allMonitors()).thenReturn(const {});
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     final pedal = PedalRepository(NoopPedalLink());

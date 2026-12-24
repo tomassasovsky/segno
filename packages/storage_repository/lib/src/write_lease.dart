@@ -24,6 +24,13 @@ enum WritePurpose {
   /// Reading an update package off the volume (#1270 Part 8). A read hold:
   /// a read-only volume may hold it, and eject waits for it all the same.
   update,
+
+  /// Copying a backup off the volume into the Library. A read hold, as
+  /// [update].
+  restore;
+
+  /// Whether it only reads the volume, so a read-only one serves it.
+  bool get reads => this == update || this == restore;
 }
 
 /// A write in progress on a destination: where it goes and what it is for.
@@ -33,7 +40,7 @@ enum WritePurpose {
 /// `StorageRepository.acquire` returns.
 class WriteLease extends Equatable {
   /// Creates a [WriteLease].
-  const new({required this.target, required this.purpose});
+  const new({required this.target, required this.purpose, this.item});
 
   /// Where the write goes.
   final StorageDestination target;
@@ -41,8 +48,11 @@ class WriteLease extends Equatable {
   /// What for; the Storage page names it next to a disabled Eject.
   final WritePurpose purpose;
 
+  /// The one path on [target] the write touches, or null for all of it.
+  final String? item;
+
   @override
-  List<Object?> get props => [target, purpose];
+  List<Object?> get props => [target, purpose, item];
 }
 
 /// A writer's hold on a destination, from `StorageRepository.acquire`.

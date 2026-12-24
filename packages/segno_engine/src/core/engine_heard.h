@@ -240,6 +240,12 @@ static inline float le_heard_blend(float whole, float pre, float mix) {
  * whose lanes holds an image. */
 void le_heard_op(le_engine* e, le_track* t, le_heard_rec op);
 
+/* A run of the fold a Clear or an Undo stopped (le_track.held_fold), made on
+ * channel [ch]'s images at once (control thread; the track is EMPTY, so
+ * nothing else touches them). */
+void le_heard_fold_held(le_engine* e, int32_t ch, const le_fold* fold,
+                        int32_t q, int32_t run);
+
 /* The seam fold (#728) of track [t]'s live slot over [len] by [F] frames,
  * made on its images (le_heard_op), and with [shadow] first the same fold of
  * its in-flight overdub shadow, as le_seam_fold_dub_shadow makes it. Kept

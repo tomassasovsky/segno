@@ -54,9 +54,15 @@ class LooperState extends Equatable {
     this.fxHeld = const {},
     this.fxHoldNotice = const [],
     this.undoableClear = UndoableClear.none,
+    this.undoableClearTracks = const {},
+    this.redoableClearAll = const {},
+    this.undoableBounceTracks = const {},
+    this.redoableBounceTracks = const {},
     this.editedSinceClear = const {},
-    this.outputFxWaiting = const [],
+    this.missingInputs = const [],
+    this.missingOutputs = const [],
     this.liveSources = const [],
+    this.armedTrack,
   });
 
   /// Master loop transport.
@@ -99,11 +105,16 @@ class LooperState extends Equatable {
   /// held, or the player dismissed it).
   final List<FxAddress> fxHoldNotice;
 
-  /// The output destinations, in order, that hold an effects chain the open
-  /// device has no output for: the chain is kept and applies when a device
-  /// with that output opens (#1421). Empty while no device is open, and for
-  /// those the player dismissed the notice about since the device opened.
-  final List<int> outputFxWaiting;
+  /// The inputs, in order, that the rig uses and the open device lacks: a
+  /// track records one, it is always heard live, or it has effects. All of it
+  /// is kept and works again on a device that has the input. Empty while no
+  /// device is open, and for those the player dismissed the notice about
+  /// since the device or the session opened.
+  final List<int> missingInputs;
+
+  /// The output destinations the rig uses and the open device lacks (#1421),
+  /// as [missingInputs]: something plays through one, or it has effects.
+  final List<int> missingOutputs;
 
   /// Every source a lane or a live monitor can name (#1197): the open
   /// device's channels, then the instrument slots that hold an instrument,
@@ -111,6 +122,11 @@ class LooperState extends Equatable {
   /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
   /// not listed.
   final List<LiveSource> liveSources;
+
+  /// The track that counts as armed for [MonitorThrough.armed] (SEG-125): the
+  /// one selected in Record mode, and in Custom and FX reached from it. Null
+  /// for none.
+  final int? armedTrack;
 
   /// What the chromatic tuner hears on its armed input. Disarmed by default,
   /// and disarmed costs nothing — the engine gates detection on the arm.
@@ -170,6 +186,20 @@ class LooperState extends Equatable {
   /// restore point. A later clear replaces it.
   final UndoableClear undoableClear;
 
+  /// The tracks [undoableClear] cleared, which its Undo restores together.
+  final Set<int> undoableClearTracks;
+
+  /// The tracks an undone Clear all brought back, while a Redo on any of them
+  /// clears them all again; empty otherwise.
+  final Set<int> redoableClearAll;
+
+  /// The tracks whose next Undo step is a Bounce that cleared its sources:
+  /// the Undo changes the destination and every source.
+  final Set<int> undoableBounceTracks;
+
+  /// As [undoableBounceTracks], for the next Redo step.
+  final Set<int> redoableBounceTracks;
+
   /// Whether the last undoable clear is a Clear all, which the cleared
   /// notice offers to undo.
   bool get clearAllUndoable => undoableClear == UndoableClear.all;
@@ -198,6 +228,21 @@ class LooperState extends Equatable {
     return track.state == TrackState.empty ||
         (!track.isCapturing && !editedSinceClear.contains(channel));
   }
+
+  /// Whether an Undo on [channel] changes that track alone: not when it
+  /// restores a Clear all, or another track's clear ([undoRestoresClear]),
+  /// or takes back a Bounce with its sources ([undoableBounceTracks]).
+  bool undoIsTrackOnly(int channel) =>
+      !undoableBounceTracks.contains(channel) &&
+      (undoableClearTracks.contains(channel)
+          ? undoableClearTracks.length == 1
+          : !undoRestoresClear(channel));
+
+  /// Whether a Redo on [channel] changes that track alone: not when it
+  /// repeats a Clear all or a Bounce that cleared its sources.
+  bool redoIsTrackOnly(int channel) =>
+      !redoableClearAll.contains(channel) &&
+      !redoableBounceTracks.contains(channel);
 
   /// Whether an Undo on [channel] does anything: its own history
   /// ([Track.canUndo]) or the last undoable clear ([undoRestoresClear]).
@@ -262,27 +307,30 @@ class LooperState extends Equatable {
   }
 
   /// Whether [channel] is a section that plays one at a time (#1077, #1323):
-  /// any Song track, or a Band track other than an established primary (the
-  /// designated one, holding a single-loop take: the engine's
-  /// `le_band_section`).
-  bool isSection(int channel) {
-    switch (transport.looperMode) {
-      case LooperMode.song:
-        return true;
-      case LooperMode.band:
-        final primary = transport.primaryDesignation;
-        if (primary < 0 || primary >= tracks.length || channel == primary) {
-          return false;
-        }
-        final crown = tracks[primary];
-        return crown.lengthFrames > 0 &&
-            crown.multiple == 1 &&
-            crown.syncDivisor == 0;
-      case LooperMode.multi:
-      case LooperMode.sync:
-      case LooperMode.free:
-        return false;
-    }
+  /// any Song track, or a Band track that is not a rhythm track (the
+  /// engine's `le_section`).
+  bool isSection(int channel) => switch (transport.looperMode) {
+    LooperMode.song => true,
+    LooperMode.band => !transport.rhythmTracks.contains(channel),
+    LooperMode.multi || LooperMode.sync || LooperMode.free => false,
+  };
+
+  /// Whether a first take on [channel] over a running loop starts on the
+  /// loop's top whatever Record timing says: any Band section, and a Sync or
+  /// Band track fitted to the timing track (the engine's
+  /// `le_take_starts_at_top`).
+  bool takeStartsAtLoopTop(int channel) {
+    final mode = transport.looperMode;
+    if (mode != LooperMode.sync && mode != LooperMode.band) return false;
+    if (mode == LooperMode.band && isSection(channel)) return true;
+    final primary = transport.primaryTrack;
+    return primary != channel &&
+        tracks.any(
+          (track) =>
+              track.channel == primary &&
+              track.lengthFrames > 0 &&
+              track.lengthFrames == transport.masterLengthFrames,
+        );
   }
 
   /// The one section a "start everything" gesture keeps in Song or Band
@@ -353,8 +401,14 @@ class LooperState extends Equatable {
     fxHeld,
     fxHoldNotice,
     undoableClear,
+    undoableClearTracks,
+    redoableClearAll,
+    undoableBounceTracks,
+    redoableBounceTracks,
     editedSinceClear,
-    outputFxWaiting,
+    missingInputs,
+    missingOutputs,
     liveSources,
+    armedTrack,
   ];
 }

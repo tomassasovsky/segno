@@ -12,8 +12,7 @@ import 'package:segno/theme/theme.dart';
 /// it was cancelled or nothing was typed.
 ///
 /// The same sheet as `showConsoleRenameSheet`, with the keypad layout of
-/// the console's one keyboard built in: the app-wide keyboard host is driven
-/// by field focus, and this sheet holds no field.
+/// the console's keyboard built in.
 Future<double?> showTempoEntrySheet(
   BuildContext context, {
   required double current,

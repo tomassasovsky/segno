@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
+import 'dart:math' as math;
 
 import 'package:bloc/bloc.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -43,6 +44,7 @@ import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
@@ -71,6 +73,7 @@ part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
 part 'control_foot_reverse.dart';
 part 'control_foot_sessions.dart';
+part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
@@ -333,34 +336,20 @@ class ControlCubit({
   final InstrumentRepository? _instruments,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
-  final PerformanceChains Function() _currentChains = _noChains,
-  final PerformanceNames Function() _currentNames = _noNames,
   final bool Function() _takeLocked = _neverLocked,
 
   /// Holds continuous writes (expression, External values, MIDI values)
   /// during Session transitions and disposal. The power-off route does not
   /// hold them: it blocks only takes, through [_takeLocked].
   final bool Function() _inputLocked = _neverLocked,
-  Future<int?> Function(String path)? freeSpaceBytes,
 }) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
   ///
-  /// [performance] backs the MODE-footswitch long-press gesture
-  /// (arm/disarm performance recording, D-PEDAL) and the clear-while-armed
-  /// persist-before-clear ordering — composed here rather than routed
-  /// through `PerformanceRecorderCubit`, since cubits never call cubits;
-  /// that cubit observes this repository's own status stream, so it reflects
-  /// a pedal-triggered arm/disarm too.
+  /// [performance] tells this cubit whether a take runs, and backs the
+  /// clear-while-armed persist-before-clear ordering. Arming goes through
+  /// the recorder instead ([ControlState.performanceToggleRequest]): cubits
+  /// never call cubits, so the app hands each request over.
   ///
-  /// [_currentChains] resolves the live lane/monitor chains + master-limiter
-  /// state to stamp into the arm snapshot, read fresh at each arm — the same
-  /// narrow function dependency `PerformanceRecorderCubit` takes for the
-  /// toolbar path, so both arm gestures record the same rig. It is injected
-  /// rather than mapped here: the mapping lives in the session feature, and a
-  /// feature never imports another feature. Defaults to the empty snapshot
-  /// (what this call site passed before it was wired). [_currentNames]
-  /// resolves what the player calls each track and input, injected the same
-  /// way (#1799).
   /// [controller] is the external-MIDI seam (part 7): its resolved binding
   /// events land at the same dispatch point the pedal's do, so a discrete CC
   /// stomps exactly like a footswitch. [midiDevices] supplies every captured
@@ -429,6 +418,7 @@ class ControlCubit({
     _midiMessageSub = midiDevices?.messages.listen(_onMidiInput);
     _tunerSub = _tunerSettings.changes.listen(_onTunerPreferences);
     _looper.setFxReach(fxReachOf(state));
+    _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
@@ -436,6 +426,8 @@ class ControlCubit({
     _unfollowSessions = _sessions.follow(
       loaded: _onSessionLoaded,
       release: releaseAllMomentary,
+      // A new session is empty, so it starts in Record from any mode.
+      newSession: () => setMode(InteractionMode.record),
     );
   }
 
@@ -444,11 +436,8 @@ class ControlCubit({
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
 
-  // The free room on the exports volume, for an assigned Record
-  // performance's low-disk refusal.
-  final Future<int?> Function(String path) _freeSpaceBytes =
-      freeSpaceBytes ??
-      ((path) async => performance.volumeSpace(path)?.freeBytes);
+  // Performance requests the recorder has not answered yet, by number.
+  final _performanceToggles = <int, Completer<PerformanceToggleOutcome>>{};
 
   // Refusals announced with their own words (by this cubit, or by the
   // recorder for a refused performance arm), so the generic assigned-action
@@ -462,6 +451,7 @@ class ControlCubit({
   late final _midiEngine = MidiMappingEngine(
     read: _readMidiValue,
     step: _midiStep,
+    asksOn: _midiAsksOn,
   );
   StreamSubscription<MidiInputMessage>? _midiMessageSub;
 
@@ -919,8 +909,28 @@ class ControlCubit({
     if (feedbackEvent == null) event.finish();
   }
 
-  bool _externalIsOn(PedalCtrlInput input) =>
-      _externalOn[input] ?? state.pedalSetup.external.logicalOn[input] ?? false;
+  /// Whether [input]'s switch is on, which its next press flips. One whose
+  /// only control is a chain held off for room reads on or off as that chain
+  /// reads off, whatever it was left at, so a press asks for on.
+  bool _externalIsOn(PedalCtrlInput input) {
+    final controls = state.pedalSetup.external.switchFor(input)?.controls;
+    if (controls
+        case ExternalControls(
+          activations: [
+            ExternalActivation(
+              target: FxChainTarget(:final address),
+              :final condition,
+            ),
+          ],
+          parameters: [],
+        )
+        when !condition.readsContact && _looper.fxChainHeld(address)) {
+      return condition == ExternalCondition.off;
+    }
+    return _externalOn[input] ??
+        state.pedalSetup.external.logicalOn[input] ??
+        false;
+  }
 
   /// Queues [holder]'s writes behind every earlier Controls write. For a
   /// jack switch it also keeps the switch's stored on/off
@@ -1087,10 +1097,21 @@ class ControlCubit({
           parameters.removeWhere(
             (target, _) =>
                 !_controlValueResolves(target, cleanup: held == false) ||
-                !_originCurrent(target, origins),
+                !_originCurrent(target, origins) ||
+                (target is FxParamTarget &&
+                    _looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_parameterHolders[target]?.containsKey(holder) ??
+                            false))),
           );
+          // A chain at rest takes only the end of what was held on it.
           activations.removeWhere(
-            (target, _) => !_live.bindingResolves(target),
+            (target, _) =>
+                !_live.bindingResolves(target) ||
+                (_looper.chainRests(target.address) &&
+                    !(held == false &&
+                        (_activationHolders[target]?.containsKey(holder) ??
+                            false))),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -1195,6 +1216,7 @@ class ControlCubit({
             recordAdmission(retry);
             accepted = {...accepted, ...retry};
           }
+          if (toggleLogical) _reportNoRoom(activations, accepted);
           if (accepted.isNotEmpty) {
             final settled = await _looper.settleFxRecipes(
               waitForCallback: true,
@@ -1423,13 +1445,6 @@ class ControlCubit({
     return latest?.value;
   }
 
-  /// The default `currentChains`: an empty rig, which is what
-  /// [PerformanceRepository.arm] already assumes when given nothing.
-  static PerformanceChains _noChains() => const PerformanceChains();
-
-  /// The default `currentNames`: nothing named.
-  static PerformanceNames _noNames() => const PerformanceNames();
-
   static bool _neverLocked() => false;
 
   final LooperRepository _looper = looper;
@@ -1463,9 +1478,9 @@ class ControlCubit({
   double _masterGain = 1;
 
   // One threshold for Undo, Mode, Record/Play, track holds, Stop restore and
-  // assigned FX holds. Read at press time; the fresh default is 800 ms. A
-  // Clear track hold waits [clearTrackPause] longer (#1652).
-  Duration _longPress = const Duration(milliseconds: 800);
+  // assigned FX holds. Read at press time. A Clear track hold waits
+  // [clearTrackPause] longer (#1652).
+  Duration get _longPress => state.holdThreshold;
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
   final FootFadeActions _footFadeActions = FootFadeActions(
@@ -1478,6 +1493,12 @@ class ControlCubit({
   final FootSpeedActions _footSpeedActions = FootSpeedActions(
     repository: looper,
   );
+
+  /// The Bounce being made from its face.
+  BounceRun? _bounceRun;
+  bool _bounceRecovering = false;
+  int? _bounceSession;
+
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   late final FootTunerActions _footTunerActions = FootTunerActions(
@@ -1503,17 +1524,6 @@ class ControlCubit({
   final _physicalContact = Object();
   final _pressedButtons = <PedalButton, Object>{};
 
-  /// The pedals whose press is still in its short dark blink: a pedal lit in
-  /// the pressed colour blinks off for [pressBlinkTime] when pressed
-  /// (projectFrame).
-  final _pressBlinks = <PedalButton, Timer>{};
-
-  /// How long a press of a pedal lit in the pressed colour blinks dark.
-  static const Duration pressBlinkTime = Duration(milliseconds: 120);
-
-  /// The frame last sent to the pedal.
-  PedalStateFrame? _shownFrame;
-
   /// Who the floor's presses go to while Custom setup is open.
   ({Object owner, void Function(PedalButton button) onPick})? _floorPick;
 
@@ -1535,7 +1545,6 @@ class ControlCubit({
     if (isClosed) return;
     _floorPick = (owner: owner, onPick: onPick);
     _pressedButtons.clear();
-    _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _invalidateGestures();
   }
@@ -1563,19 +1572,6 @@ class ControlCubit({
     _floorPickBlink?.cancel();
     _floorPickBlink = null;
     if (!_closing && !isClosed) _pushProjected();
-  }
-
-  /// Ends [button]'s press, and its blink with it.
-  void _releasePressed(PedalButton button) {
-    _pressedButtons.remove(button);
-    _pressBlinks.remove(button)?.cancel();
-  }
-
-  void _cancelPressBlinks() {
-    for (final blink in _pressBlinks.values) {
-      blink.cancel();
-    }
-    _pressBlinks.clear();
   }
 
   final _bindingGestures = <PedalButton, _HoldGesture>{};
@@ -1611,9 +1607,22 @@ class ControlCubit({
   final _recordHoldGesture = _HoldGesture();
   final _trackHoldGestures = <PedalButton, _HoldGesture>{};
 
+  // Record or Mute, whichever the player was in last: where the other modes
+  // leave to (SEG-148).
+  InteractionMode _tracksMode = InteractionMode.record;
+
+  // The resume set of a stopped Mute the player left, for the way back.
+  // Empty once the rig runs again, or after Record.
+  Set<int> _mutedResume = const {};
+
   // The current FX door returns to the mode that entered it. Every entry
   // through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
+
+  // Whether Custom or FX was entered from Record, directly or through the
+  // other (SEG-125). Sessions keeps it for the mode it returns to.
+  // [_fxReturn] cannot say: a new pedal setup resets it.
+  bool _reachedFromRecord = false;
 
   // The Sessions face returns to the mode that entered it (#1910).
   InteractionMode _sessionsReturn = InteractionMode.record;
@@ -1732,7 +1741,7 @@ class ControlCubit({
 
   Future<void> _restore() async {
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
-    _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
+    final holdTime = await _settings.loadPedalHoldTime();
     final encodedBindings = await _settings.loadPedalBindings();
     final storedBindings = PedalBindingSet.decode(encodedBindings ?? '');
     // Mute was the only mode a stored default ever booted into besides
@@ -1786,7 +1795,7 @@ class ControlCubit({
     emit(
       state.copyWith(
         retiredBootMode: retiredBootMode,
-        holdThreshold: _longPress,
+        holdTime: holdTime,
         pedalSetup: setup,
         pedalSetupUnavailable: setupUnavailable,
         pedalSetupPersistenceUncertain: setupUncertain,
@@ -1802,7 +1811,11 @@ class ControlCubit({
   // The looper reducer: the stored-intent invalidation table.
   // ---------------------------------------------------------------------------
 
-  void _reduce(LooperState looper, {bool wasParked = false}) {
+  void _reduce(
+    LooperState looper, {
+    bool wasParked = false,
+    Set<int>? rhythmBefore,
+  }) {
     var next = state;
 
     // Cursor: always a valid channel.
@@ -1838,12 +1851,31 @@ class ControlCubit({
           t.hasContent &&
           (t.state == TrackState.playing || t.state == TrackState.overdubbing),
     );
+    if (wasParked && running) _mutedResume = const {};
     if (wasParked && running && state.parkedResume.isNotEmpty) {
       next = next.copyWith(parkedResume: const <int>{});
     } else if (state.parkedResume.any((c) => !playable(c))) {
       next = next.copyWith(
         parkedResume: state.parkedResume.where(playable).toSet(),
       );
+    }
+    // Marks changed since Stop latched the set (SEG-203): a new rhythm track
+    // resumes with the others, and one section stays.
+    final rhythm = looper.transport.rhythmTracks;
+    if (rhythmBefore != null &&
+        (rhythm.length != rhythmBefore.length ||
+            !rhythm.containsAll(rhythmBefore)) &&
+        looper.transport.looperMode == LooperMode.band) {
+      final excluded = next.excluded;
+      Set<int> remarked(Set<int> latched) => latched.isEmpty
+          ? latched
+          : _oneSection({
+              ...latched,
+              for (final channel in rhythm.difference(rhythmBefore))
+                if (playable(channel) && !excluded.contains(channel)) channel,
+            });
+      next = next.copyWith(parkedResume: remarked(next.parkedResume));
+      _mutedResume = remarked(_mutedResume);
     }
 
     if (state.mode == InteractionMode.mixer) {
@@ -1898,16 +1930,27 @@ class ControlCubit({
     InteractionMode.record => InteractionMode.mute,
     InteractionMode.mute => InteractionMode.fx,
     InteractionMode.fx => InteractionMode.custom,
-    InteractionMode.custom ||
+    InteractionMode.custom => InteractionMode.record,
     InteractionMode.mixer ||
     InteractionMode.fade ||
     InteractionMode.reverse ||
     InteractionMode.speed ||
+    InteractionMode.bounce ||
     InteractionMode.peel ||
-    InteractionMode.tuner => InteractionMode.record,
+    InteractionMode.tuner ||
     InteractionMode.multiply ||
     InteractionMode.divide ||
-    InteractionMode.sessions => InteractionMode.record,
+    InteractionMode.sessions => _tracksMode,
+  });
+
+  /// Leaves the current mode, as its MODE pedal does: for the player's Record
+  /// or Mute, whichever they were in last (SEG-148). Mute itself leaves to
+  /// Record, and FX and Sessions to the mode they were entered from.
+  void exitMode() => setMode(switch (state.mode) {
+    InteractionMode.record || InteractionMode.mute => InteractionMode.record,
+    InteractionMode.fx => _fxReturn,
+    InteractionMode.sessions => _sessionsReturn,
+    _ => _tracksMode,
   });
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
@@ -1937,6 +1980,17 @@ class ControlCubit({
       ),
     );
   });
+
+  /// Saves how long a pedal is held for its Hold, then uses it: the next Hold
+  /// on any pedal, and its fill, take [time]. A storage refusal keeps the
+  /// time in use.
+  Future<void> setHoldTime(PedalHoldTime time) async {
+    await load();
+    if (_closing || isClosed) return;
+    await _settings.savePedalHoldTime(time);
+    if (_closing || isClosed) return;
+    emit(state.copyWith(holdTime: time));
+  }
 
   /// Changes the pedal colours alone (Setup › Pedal colours, Appearance).
   /// [change] runs on the colours read from storage, after the boot read,
@@ -2030,7 +2084,7 @@ class ControlCubit({
       _retireAllExternal();
       _invalidateGestures();
       _customLastActions.clear();
-      _fxReturn = InteractionMode.record;
+      _fxReturn = _tracksMode;
     }
     emit(
       state.copyWith(
@@ -2078,15 +2132,27 @@ class ControlCubit({
   void setMode(InteractionMode next) {
     if (next == state.mode) return;
     _surfaceVisit = Object();
+    if (state.mode == InteractionMode.mute) {
+      _mutedResume = isParked(_l) ? state.parkedResume : const {};
+    }
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    final leavesBounce = state.mode == InteractionMode.bounce;
     // Leaving the mode the bindings live in strands any held momentary — the
     // release will arrive with the foot in a mode that no longer dispatches
     // it, or not at all. Restore first (B1), before the emit re-projects.
     _invalidateGestures();
     switch (next) {
       case InteractionMode.record:
+        _tracksMode = next;
+        _mutedResume = const {};
         emit(state.entering(next));
       case InteractionMode.mute:
+        _tracksMode = next;
+        final song = _l.transport.looperMode == LooperMode.song;
+        final latched = song && isParked(_l) && state.parkedResume.isNotEmpty;
+        // On the way back from another mode, a stopped rig keeps the tracks
+        // the player left on.
+        final kept = _mutedResume.where((c) => _playable(_trackAt(c))).toSet();
         emit(
           state
               .entering(next)
@@ -2094,11 +2160,13 @@ class ControlCubit({
                 // Song plays one section: Rec/Play resumes the one that plays
                 // now (or the one a Stop latched), not every section with a
                 // take.
-                parkedResume: _l.transport.looperMode == LooperMode.song
-                    ? (isParked(_l) && state.parkedResume.isNotEmpty
-                          ? state.parkedResume
-                          : _running())
-                    // Band resumes its primary plus one section (#1323).
+                parkedResume: latched
+                    ? state.parkedResume
+                    : kept.isNotEmpty
+                    ? _oneSection(kept)
+                    : song
+                    ? _running()
+                    // Band resumes its rhythm tracks and one section (#1323).
                     : _oneSection({
                         for (final track in _tracks)
                           if (_playable(track)) track.channel,
@@ -2111,6 +2179,8 @@ class ControlCubit({
       case InteractionMode.multiply:
       case InteractionMode.divide:
         emit(state.entering(next));
+      case InteractionMode.bounce:
+        _enterBounce();
       case InteractionMode.tuner:
         emit(state.entering(next));
         _enterTuner();
@@ -2172,6 +2242,8 @@ class ControlCubit({
               .copyWith(fxStopChangeNotice: notice ? true : null),
         );
     }
+    // Last: a refused FX entry stays in the mode, with its Bounce.
+    if (leavesBounce) _dropBounceRun();
   }
 
   // ---------------------------------------------------------------------------
@@ -2212,6 +2284,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       // Multiply and Divide keep Record / Play on the pedal too (pen 16),
@@ -2232,17 +2305,21 @@ class ControlCubit({
     }
   }
 
-  EngineResult _setTrackMute({required bool muted, required int channel}) =>
-      applyTrackMute(
-        looper: _looper,
-        settings: _settings,
-        persistence: _fxPersistence,
-        channel: channel,
-        muted: muted,
-        onError: (error, stack) {
-          if (!isClosed) addError(error, stack);
-        },
-      );
+  EngineResult _setTrackMute({
+    required bool muted,
+    required int channel,
+    bool byStop = false,
+  }) => applyTrackMute(
+    looper: _looper,
+    settings: _settings,
+    persistence: _fxPersistence,
+    channel: channel,
+    muted: muted,
+    byStop: byStop,
+    onError: (error, stack) {
+      if (!isClosed) addError(error, stack);
+    },
+  );
 
   /// Rec mode: advance the cursor track through record / overdub / play. A
   /// muted loop is only brought back (SEG-141): unmuted while it runs, with
@@ -2283,11 +2360,35 @@ class ControlCubit({
     return _recordAccepted(channel);
   }
 
+  /// The repository's `bounceRevision` when the press now acted on began,
+  /// for one that waited: a hold-or-tap switch, or a queued MIDI message.
+  int? _pressRevision;
+
+  /// Runs [action] for a press begun at [revision].
+  T _pressedAt<T>(int revision, T Function() action) {
+    final outer = _pressRevision;
+    _pressRevision = revision;
+    try {
+      return action();
+    } finally {
+      _pressRevision = outer;
+    }
+  }
+
+  /// Whether a Bounce cleared [channel] while this Record press waited.
+  bool _bounceTook(int channel) {
+    final pressed = _pressRevision;
+    return pressed != null &&
+        pressed != _looper.bounceRevision &&
+        _looper.refuseRecordAfterBounce(channel, pressedAt: pressed);
+  }
+
   /// A Record press counts as accepted when the engine took it, or when the
   /// repository still owes it the one retry a fresh capture refused inside the
   /// callback's one-block window gets (#1146): the press is not lost, so its
   /// contact stays lit while it resolves.
   bool _recordAccepted(int channel) {
+    if (_bounceTook(channel)) return false;
     final result = _looper.record(channel: channel);
     return result.isOk ||
         (result == EngineResult.notReady &&
@@ -2442,6 +2543,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       case InteractionMode.multiply:
@@ -2465,7 +2567,10 @@ class ControlCubit({
   /// the grid end when Record timing quantizes it. Until then the pass runs
   /// on and the mute waits for the park. A track already stopped (after a
   /// Once end or a second Stop) only gets the spare
-  /// ([LooperRepository.spareTail]) ahead of its mute.
+  /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode, and in
+  /// Custom reached from it, the mute is marked as Stop's, which leaves live
+  /// playing heard through the track's effects (SEG-125); an assigned Stop's
+  /// elsewhere is ordinary.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2492,7 +2597,13 @@ class ControlCubit({
         return false;
       }
     }
-    return _setTrackMute(muted: true, channel: channel).isOk;
+    return _setTrackMute(
+      muted: true,
+      channel: channel,
+      byStop:
+          state.mode == InteractionMode.record ||
+          (state.mode == InteractionMode.custom && _reachedFromRecord),
+    ).isOk;
   }
 
   /// Parks the play transport: freezes EVERY running content track (muted
@@ -2584,6 +2695,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.peel:
@@ -2608,7 +2720,8 @@ class ControlCubit({
       selectTrack(channel);
       _switchSection(channel);
     } else if (capturing == channel) {
-      _looper.record(channel: channel); // finish the loop
+      // finish the loop
+      if (!_bounceTook(channel)) _looper.record(channel: channel);
     } else if (_l.songWaitingSection == channel) {
       // A press on the section waiting to follow the capture cancels its
       // request, as it does with nothing capturing, and leaves the capture
@@ -2617,15 +2730,16 @@ class ControlCubit({
       _looper.cancelArm(channel: channel);
       selectTrack(channel);
     } else {
-      _looper
-        ..record(channel: capturing) // finalize the running capture
-        ..record(channel: channel); // start the pressed one
+      _looper.record(channel: capturing); // finalize the running capture
+      if (!_bounceTook(channel)) {
+        _looper.record(channel: channel); // start the pressed one
+      }
       selectTrack(channel);
     }
   }
 
   /// [channels] as one start may play them together (#1323): every track
-  /// that is not a section (Band's primary), plus one section
+  /// that is not a section (Band's rhythm tracks), plus one section
   /// ([LooperState.sectionToStart]). Outside Song and Band, all of them.
   Set<int> _oneSection(Set<int> channels) {
     final looper = _l;
@@ -2644,7 +2758,7 @@ class ControlCubit({
   /// request; a press on a stopped section with a take asks for it (at once
   /// when no other section sounds, else at the sounding section's end). A
   /// press on an empty, sounding or capturing section, or on a track that is
-  /// no section (Band's primary), only selects it.
+  /// no section (Band's rhythm tracks), only selects it.
   void _switchSection(int channel) {
     if (!_l.isSection(channel)) return;
     if (_l.songWaitingSection == channel) {
@@ -2699,7 +2813,7 @@ class ControlCubit({
       }
       final next = {...state.parkedResume};
       if (!next.remove(channel)) {
-        // Band resumes its primary plus one section (#1323): a section that
+        // Band resumes its rhythm tracks and one section (#1323): one that
         // joins replaces the one already there, so the parked LEDs show
         // what Rec/Play will start.
         if (_l.isSection(channel)) next.removeWhere(_l.isSection);
@@ -2749,7 +2863,13 @@ class ControlCubit({
   /// bindings are a later part.
   void toggleTrackChain(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
-    _setTrackChain(channel, enabled: !_looper.trackChainEnabled(channel));
+    final address = FxAddress(stage: FxStage.track, index: channel);
+    final held = _looper.fxChainHeld(address);
+    // One held off for room reads off, so a press asks for on.
+    final enabled = held || !_looper.trackChainEnabled(channel);
+    if (!_setTrackChain(channel, enabled: enabled) && held) {
+      _reportFxRefusal(_switchRefusal(FxChainTarget(address)));
+    }
   }
 
   /// Flips Track-stage chains across every channel, ASYMMETRICALLY on empties:
@@ -2791,7 +2911,8 @@ class ControlCubit({
     final target = FxChainTarget(
       FxAddress(stage: FxStage.track, index: channel),
     );
-    if (_looper.trackChainEnabled(channel) == enabled) {
+    final held = enabled && _looper.fxChainHeld(target.address);
+    if (!held && _looper.trackChainEnabled(channel) == enabled) {
       final hasHeldIntent =
           (_activationHolders[target]?.keys ?? const <Object>[]).any(
             (key) => key is! (Symbol, Object),
@@ -2853,6 +2974,8 @@ class ControlCubit({
     // Clear-all lands home without [setMode], so it leaves the Tuner itself:
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    _dropBounceRun();
+    _tracksMode = InteractionMode.record;
     emit(
       // The selected track and the tracks' bank stay as they were (#1960); a
       // foot mode's page is dropped, as on any exit.
@@ -2897,7 +3020,7 @@ class ControlCubit({
 
   /// Redoes the last undone layer on [channel] (including resurrecting an
   /// undone-to-empty track).
-  void redo(int channel) => _looper.redo(channel: channel);
+  void redo(int channel) => _redo(channel);
 
   /// Admits a screen contact into the same ledger as physical pedals.
   /// Its originating token also qualifies release and cancellation.
@@ -2926,7 +3049,7 @@ class ControlCubit({
       return;
     }
     _systemGesture(button)?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _pushProjected();
   }
 
@@ -2973,7 +3096,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _bindingGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _releaseBinding(button);
     _pushProjected();
   }
@@ -2983,7 +3106,7 @@ class ControlCubit({
   void activateFootFxPedal(PedalButton button, {bool hold = false}) {
     if (state.mode != InteractionMode.fx || isClosed || _takeLocked()) return;
     if (button == PedalButton.mode) {
-      setMode(_fxReturn);
+      exitMode();
       return;
     }
     if (button == PedalButton.bank) {
@@ -3005,7 +3128,7 @@ class ControlCubit({
         return;
       case PedalButton.undo:
         if (hold) {
-          _looper.redo(channel: state.cursor);
+          _redo(state.cursor);
         } else {
           undo(state.cursor);
         }
@@ -3103,6 +3226,40 @@ class ControlCubit({
     _dispatchSpeedAction(role);
   }
 
+  /// Admits a screen contact on the Bounce surface into the shared ledger.
+  void footBouncePressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.bounce || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Bounce gesture.
+  void footBounceReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Bounce contact.
+  void footBounceCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation: [button]'s press, or its Hold.
+  void activateFootBouncePedal(PedalButton button, {bool hold = false}) =>
+      _dispatchBounce(button, hold: hold);
+
+  /// Sets the Bounce's length to [bars] whole bars, or to the sources'
+  /// common cycle with null.
+  void setFootBounceLength(int? bars) {
+    if (!_bounceEditable) return;
+    final bounce = state.footBounce;
+    if (bounce.step != FootBounceStep.sources) return;
+    _showBounce(
+      bounce.copyWith(
+        render: bounce.render.copyWith(
+          lengthBars: bars,
+          clearLength: bars == null,
+        ),
+      ),
+    );
+  }
+
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;
@@ -3121,7 +3278,7 @@ class ControlCubit({
       return;
     }
     _bindingGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _customActiveKeys.remove(button);
     _letGoButton(button);
     _pushProjected();
@@ -3135,7 +3292,7 @@ class ControlCubit({
     }
     switch (button) {
       case PedalButton.mode:
-        setMode(InteractionMode.record);
+        exitMode();
       case PedalButton.bank:
         if (!hold) toggleBank();
       case PedalButton.recPlay ||
@@ -3198,7 +3355,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _trackHoldGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _pushProjected();
   }
 
@@ -3208,7 +3365,7 @@ class ControlCubit({
     if (state.mode != InteractionMode.tuner || isClosed) return;
     final pedal = _tunerProjection()[button];
     if (pedal.role == FootTunerRole.exit) {
-      setMode(InteractionMode.record);
+      exitMode();
       return;
     }
     if (!_tunerEditable || !pedal.available) return;
@@ -3251,12 +3408,19 @@ class ControlCubit({
     _dispatchPeelAction(role.press, role.slot);
   }
 
+  /// Brings back the last layer peeled on this visit, as the Undo pedal does,
+  /// and answers through [onUndone] when one came back.
+  void undoPeel({required void Function() onUndone}) {
+    if (_peelEditable && _undoPeel()) onUndone();
+  }
+
   /// Removes the newest overdub layer of the track in visible [slot] of the
   /// current bank. An empty track has nothing to peel and stays silent, as
   /// on Fade and Reverse; a recorded track that removes nothing says why.
   void peelFootPeelTrack(int slot) {
     if (!_peelEditable || slot < 0 || slot >= 4) return;
-    final refusal = _footPeelActions.peel(state.activeBank * 4 + slot);
+    final channel = state.activeBank * 4 + slot;
+    final refusal = _peel(channel);
     if (refusal != null && refusal != FootPeelRefusal.empty) {
       _reportPeelRefusal(refusal);
     }
@@ -3451,7 +3615,7 @@ class ControlCubit({
         _pushProjected();
       case ButtonReleased(:final button):
         if (!identical(_pressedButtons[button], owner)) break;
-        _releasePressed(button);
+        _pressedButtons.remove(button);
         if (button == PedalButton.clear) _onClearRelease();
         if (_takeLocked()) {
           _systemGesture(button)?.cancel();
@@ -3495,21 +3659,6 @@ class ControlCubit({
     if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
-    // Only a pedal already lit in the pressed colour blinks; every other
-    // press flashes in it.
-    final shown = _shownFrame;
-    if (shown != null &&
-        shown.isLit(button) &&
-        hidesPressFlash(
-          shown.colorFor(button),
-          state.pedalSetup.leds.of(PedalLight.pressed),
-        )) {
-      _pressBlinks[button]?.cancel();
-      _pressBlinks[button] = Timer(pressBlinkTime, () {
-        _pressBlinks.remove(button);
-        if (!_closing && !isClosed) _pushProjected();
-      });
-    }
     _customDispatchTokens.remove(button);
     _trace(
       'press ${button.name}  [mode=${state.mode.name} '
@@ -3529,6 +3678,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.speed) {
       _onSpeedPress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.bounce) {
+      _onBouncePress(button);
       return;
     }
     if (state.mode == InteractionMode.peel) {
@@ -3551,7 +3704,7 @@ class ControlCubit({
       // These two physical exits cannot be assigned. They act on contact,
       // without a second action waiting on the release.
       if (button == PedalButton.mode) {
-        setMode(InteractionMode.record);
+        exitMode();
       } else if (button == PedalButton.bank) {
         toggleBank();
       } else {
@@ -3568,7 +3721,7 @@ class ControlCubit({
       // MODE is the FX face's Exit (pen 10/03), back to the mode FX was
       // entered from, on contact and with no hold (#1229).
       if (button == PedalButton.mode) {
-        setMode(_fxReturn);
+        exitMode();
         return;
       }
       final binding = state.bindings.lookup(button, bank: state.activeBank);
@@ -3830,52 +3983,25 @@ class ControlCubit({
 
   /// Notifies one refused assigned [action], unless the Session it was fired
   /// in has since been replaced (the refusal then belongs to a rig that is
-  /// gone). [lowDisk] names the cause when an assigned Record performance
-  /// could not start for want of room.
-  void _reportAssignedAction(
-    ControlAction action,
-    int session, {
-    bool lowDisk = false,
-  }) {
+  /// gone).
+  void _reportAssignedAction(ControlAction action, int session) {
     if (isClosed || _closing || _looper.sessionRevision != session) return;
     emit(
       state.copyWith(
         assignedActionFailure: state.assignedActionFailure + 1,
         assignedActionRefusal: action,
-        assignedActionLowDisk: lowDisk,
       ),
     );
   }
 
-  /// An assigned Record performance: a capture that has not enough room is
-  /// refused with the recorder's own low-disk words, as its toolbar button
-  /// does; a refusal the recorder announces (a take finishing, the guard
-  /// table) adds none; an engine refusal falls to the generic notice.
+  /// An assigned Record performance: a refusal the recorder announces (too
+  /// little room, a drive that is gone, a take finishing, the guard table)
+  /// adds none here; an engine refusal falls to the generic notice.
   Future<bool> _assignedPerformanceToggle() async {
-    if (!_performanceArmed && await _volumeTooFullToArm()) {
-      _ownNotices++;
-      _reportAssignedAction(
-        const CommandAction(ControlCommand.recordPerformance),
-        _looper.sessionRevision,
-        lowDisk: true,
-      );
-      return false;
-    }
     final toggled = await _performanceToggle();
-    // The recorder says why (#1633, #1639): one cause, one notice. Counted
-    // here, for the assigned press only.
+    // One cause, one notice. Counted here, for the assigned press only.
     if (toggled.announced) _ownNotices++;
-    return toggled.result.isOk;
-  }
-
-  Future<bool> _volumeTooFullToArm() async {
-    try {
-      final root = await _performance.exportsRoot();
-      final free = await _freeSpaceBytes(root);
-      return free != null && free < PerformanceRepository.lowDiskThresholdBytes;
-    } on Object {
-      return false; // Not this gate's call to block.
-    }
+    return toggled.accepted;
   }
 
   FutureOr<bool> _runAssigned(ControlAction action, List<int> channels) {
@@ -4031,9 +4157,10 @@ class ControlCubit({
       case ControlCommand.stop:
         return _recStop(selectedChannel);
       case ControlCommand.undo:
+        if (state.mode == InteractionMode.peel) return _undoPeel();
         return _looper.undo(channel: selectedChannel).isOk;
       case ControlCommand.redo:
-        return _looper.redo(channel: selectedChannel).isOk;
+        return _redo(selectedChannel).isOk;
       case ControlCommand.clearAll:
         return _clearAllAccepted();
       case ControlCommand.cutSound:
@@ -4087,7 +4214,7 @@ class ControlCubit({
       case TrackOperation.undo:
         return _looper.undo(channel: channel).isOk;
       case TrackOperation.redo:
-        return _looper.redo(channel: channel).isOk;
+        return _redo(channel).isOk;
       case TrackOperation.fade:
         if (track == null) return false;
         return _footFadeActions.toggle(channel).then((result) => result.isOk);
@@ -4098,7 +4225,7 @@ class ControlCubit({
             .then((result) => result.isOk);
       case TrackOperation.peel:
         // An assigned Peel says why it removed nothing, from any mode.
-        final refusal = _footPeelActions.peel(channel);
+        final refusal = _peel(channel);
         if (refusal != null) _reportPeelRefusal(refusal);
         return refusal == null;
       case TrackOperation.multiply:
@@ -4147,6 +4274,7 @@ class ControlCubit({
     Duration clearPause = Duration.zero,
   }) {
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final armed = gesture._active;
     final fillTime = _longPress;
     bool stillValid() =>
@@ -4157,9 +4285,9 @@ class ControlCubit({
       onHold: () {
         // After the settle above cleared the cue: the face sees the pending
         // hold end, then that it fired, only when the hold's action ran.
-        if (onHold() && cue != null) _noteHoldFired(cue);
+        if (_pressedAt(bounces, onHold) && cue != null) _noteHoldFired(cue);
       },
-      onTap: onTap,
+      onTap: onTap == null ? null : () => _pressedAt(bounces, onTap),
       onSettled: cue == null
           ? onSettled
           : () {
@@ -4268,6 +4396,7 @@ class ControlCubit({
     InteractionMode.fade,
     InteractionMode.reverse,
     InteractionMode.speed,
+    InteractionMode.bounce,
     InteractionMode.peel,
     InteractionMode.multiply,
     InteractionMode.divide,
@@ -4324,7 +4453,7 @@ class ControlCubit({
       cue: PedalButton.undo,
       onHold: () {
         _trace('redo ch=$channel  (long-press)');
-        return _looper.redo(channel: channel).isOk;
+        return _redo(channel).isOk;
       },
       onTap: () {
         _trace('undo ch=$channel  (tap)');
@@ -4337,38 +4466,43 @@ class ControlCubit({
   // Performance recording (D-PEDAL)
   // ---------------------------------------------------------------------------
 
-  /// Arms or disarms performance recording, mirroring the toolbar's own
-  /// dispatch (`PerformanceRecorderCubit.toggleArm` calls the same
-  /// repository methods, including the guarded `disarm()` — not the
-  /// unguarded `disarmForSessionChange()`, which is `SessionCubit`'s
-  /// auto-disarm before a load) — the repository's own double-press
-  /// guard covers a rapid re-press identically here, so it is not
-  /// duplicated in this cubit.
+  /// Asks the recorder to start or stop a take (a Bank hold), as its button
+  /// on screen does. A refusal the recorder does not announce says so here.
   void togglePerformanceRecord() {
-    unawaited(_performanceToggle());
+    if (_takeLocked()) return;
+    final session = _looper.sessionRevision;
+    unawaited(
+      _performanceToggle().then((toggled) {
+        if (toggled.accepted || toggled.announced) return;
+        _reportAssignedAction(
+          const CommandAction(ControlCommand.recordPerformance),
+          session,
+        );
+      }, onError: addError),
+    );
   }
 
-  /// Disarms a running take or arms one; a locked take is refused as
-  /// invalid. `announced` is set when the recorder already says why it did
-  /// not work: a refused arm (published with its reason, #1633), or a take
-  /// whose finalize failed (the recorder settles it, #1639).
-  Future<({EngineResult result, bool announced})> _performanceToggle() async {
-    if (_takeLocked()) return (result: EngineResult.invalid, announced: false);
-    if (_performanceArmed) {
-      try {
-        return (result: await _performance.disarm(), announced: false);
-      } on Object catch (error, stackTrace) {
-        // The recorder settles and announces it (#1639); logged here.
-        addError(error, stackTrace);
-        return (result: EngineResult.device, announced: true);
-      }
+  /// Publishes one request to start or stop a take and waits for its answer
+  /// ([answerPerformanceToggle]). The recorder owns the policy: where the
+  /// take goes, the room it needs, and why it is refused. A locked take asks
+  /// for nothing.
+  Future<PerformanceToggleOutcome> _performanceToggle() {
+    if (_takeLocked() || isClosed) {
+      return Future.syncValue((accepted: false, announced: false));
     }
-    final result = await _performance.arm(
-      chains: _currentChains(),
-      names: _currentNames(),
-    );
-    return (result: result, announced: result == EngineResult.notReady);
+    final request = state.performanceToggleRequest + 1;
+    final answer = Completer<PerformanceToggleOutcome>();
+    _performanceToggles[request] = answer;
+    emit(state.copyWith(performanceToggleRequest: request));
+    return answer.future;
   }
+
+  /// Settles [request] with what the recorder made of it: the app calls this
+  /// with the recorder's own toggle.
+  void answerPerformanceToggle(
+    int request,
+    Future<PerformanceToggleOutcome> outcome,
+  ) => _performanceToggles.remove(request)?.complete(outcome);
 
   void _onPerformanceStatus(PerformanceCaptureStatus status) {
     final armed = status == PerformanceCaptureStatus.armed;
@@ -4398,15 +4532,12 @@ class ControlCubit({
     );
   }
 
-  void _enterPedalMode(InteractionMode mode) => setMode(
-    state.mode == mode
-        ? switch (mode) {
-            InteractionMode.fx => _fxReturn,
-            InteractionMode.sessions => _sessionsReturn,
-            _ => InteractionMode.record,
-          }
-        : mode,
-  );
+  /// Enters [mode], or leaves it when it is the current one. The assigned
+  /// Tracks action is named Exit, so in any other mode it leaves as MODE does.
+  void _enterPedalMode(InteractionMode mode) =>
+      mode == InteractionMode.record || mode == state.mode
+      ? exitMode()
+      : setMode(mode);
 
   /// Keeps physical performance arm/disarm reachable while the accepted
   /// Custom Bank action is not yet available. A Hold retires the page tap.
@@ -4495,6 +4626,7 @@ class ControlCubit({
                 track.hasContent &&
                 !track.pending &&
                 !track.isCapturing &&
+                !_bounceTook(track.channel) &&
                 _looper.record(channel: track.channel).isOk;
           case TrackHold.clearTrack:
             if (songCapture(fresh: true)) return false;
@@ -4807,26 +4939,27 @@ class ControlCubit({
       hold ? binding.holdScope : binding.scope,
     );
     final prior = target == null ? null : _looper.bindingEnabled(target);
-    if (target == null || prior == null) {
+    if (target == null || prior == null || _looper.chainRests(target.address)) {
       _trace('binding on ${binding.key.button.name} is stale — no-op');
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;
     }
+    final on = _looper.bindingOn(target)!;
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
-        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
-        if (!_looper.setBindingEnabled(target, enabled: !prior)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        _trace('binding toggle ${binding.key.button.name} -> ${!on}');
+        if (!_looper.setBindingEnabled(target, enabled: !on)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
-        _fxPersistence.ordinaryTarget(target, enabled: !prior);
+        _fxPersistence.ordinaryTarget(target, enabled: !on);
         // A toggle is the player's new setting, so the chain it changed is
         // saved and a reload keeps it — a rack's switch (#1711) as much as a
         // chain's or an effect's. A momentary returns to what is saved. An
         // empty chain switched off is not saved, as the Effects page's own
         // switch does not save it: every boot would restore a bypass on the
         // effects added there later.
-        if (!prior ||
+        if (!on ||
             (_looper.chainEntriesAt(target.address)?.isNotEmpty ?? false)) {
           _fxPersistence.scheduleSave(
             target.address,
@@ -4842,8 +4975,8 @@ class ControlCubit({
         // a down — would otherwise re-capture the state THIS binding just
         // enabled, and the eventual release would restore `true` and strand
         // the target on: the stuck momentary (B1) with no foot on the switch.
-        if (!prior && !_looper.setBindingEnabled(target, enabled: true)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        if (!on && !_looper.setBindingEnabled(target, enabled: true)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
         final holder = Object();
@@ -4869,10 +5002,34 @@ class ControlCubit({
     return true;
   }
 
-  /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
-  /// binding the rig can no longer resolve, or a write the rig refused.
+  /// Why the rig refused to switch [target].
+  FootFxRefusal _switchRefusal(FxBindingTarget target) =>
+      target is FxChainTarget &&
+          _looper.fxChainHeld(target.address) &&
+          !_looper.fxHeldChainFits(target.address)
+      ? FootFxRefusal.noRoom
+      : FootFxRefusal.failed;
+
+  /// Notifies once when a toggle asked for a chain of [powers] on and it is
+  /// held off with no room for it: its owner is not in [accepted].
+  void _reportNoRoom(
+    Map<FxBindingTarget, bool> powers,
+    Set<FxAddress> accepted,
+  ) {
+    final refused = powers.entries.any(
+      (power) =>
+          power.value &&
+          !accepted.contains(power.key.address) &&
+          _switchRefusal(power.key) == FootFxRefusal.noRoom,
+    );
+    if (refused) _reportFxRefusal(FootFxRefusal.noRoom);
+  }
+
+  /// Notifies a refused FX-mode stomp, or a control's toggle in any mode, once
+  /// (§3 of the foot surfaces plan): a binding the rig can no longer resolve,
+  /// or a write the rig refused.
   void _reportFxRefusal(FootFxRefusal refusal) {
-    if (isClosed || state.mode != InteractionMode.fx) return;
+    if (isClosed) return;
     emit(
       state.copyWith(
         footFxFailure: state.footFxFailure + 1,
@@ -4965,13 +5122,14 @@ class ControlCubit({
   /// What [target]'s own switch reads and whether it is heard, or null when
   /// it does not resolve.
   FxTargetReading? _targetReading(FxBindingTarget? target) {
-    final on = target == null ? null : _looper.bindingEnabled(target);
+    final on = target == null ? null : _looper.bindingOn(target);
     if (on == null) return null;
     return (
       on: on,
       sounds:
           _looper.bindingLit(target!)! &&
-          _looper.chainEnabledAt(target.address)!,
+          _looper.chainEnabledAt(target.address)! &&
+          !_looper.fxChainHeld(target.address),
     );
   }
 
@@ -5029,11 +5187,16 @@ class ControlCubit({
     }
     // `_l` falls back to the repository's state before the first event.
     final wasParked = isParked(_l);
+    final rhythmBefore = _l.transport.rhythmTracks;
     _looperState = looperState;
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();
-    _reduce(looperState, wasParked: wasParked);
+    _reduce(looperState, wasParked: wasParked, rhythmBefore: rhythmBefore);
+    if (state.footPeeled.any((p) => footPeelBroughtBack(looperState, p))) {
+      _forgetReturnedPeels();
+    }
     _syncTuner();
+    _syncBounce();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:
     // the rig is read again only when what it is read from changed.
@@ -5091,7 +5254,6 @@ class ControlCubit({
     _retireAllExternal();
     _externalContacts.clear();
     _pressedButtons.clear();
-    _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _clearHeld = false;
     _invalidateGestures();
@@ -5140,7 +5302,6 @@ class ControlCubit({
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
       pressed: _pressedButtons.keys.toSet(),
-      pressBlink: _pressBlinks.keys.toSet(),
       clearFilling: _clearFills.keys.toSet(),
       overdubRed: _overdubRed,
     );
@@ -5152,7 +5313,6 @@ class ControlCubit({
             : frame.activeButtonMask & ~bit,
       );
     }
-    _shownFrame = frame;
     _pedal.pushState(frame);
   }
 
@@ -5244,27 +5404,39 @@ class ControlCubit({
         )) {
       return true;
     }
+    final assigned = pair.press ?? pair.hold;
+    if (assigned == null || assigned is UnavailableAction) return false;
+    final own = _customActionIsOn(
+      assigned,
+      _channelsForAction(assigned),
+      looper,
+    );
+    // Nothing to be on or off: the pedal lights because it has a function.
+    if (own == null) return true;
     final last = _customLastActions[key];
-    final completed =
-        last != null && (last.action == pair.press || last.action == pair.hold);
-    final action = completed ? last.action : pair.press ?? pair.hold;
-    if (action == null || action is UnavailableAction) return false;
-    final contact =
-        _customActiveKeys[button] == key && _pressedButtons.containsKey(button);
+    if (last == null ||
+        (last.action != pair.press && last.action != pair.hold)) {
+      return own;
+    }
     // A completed contact retains its fired target. After release,
     // selected-scope feedback follows the cursor the next stomp will use.
-    final channels = completed && contact
-        ? last.channels
-        : _channelsForAction(action);
-    return _customActionIsActive(action, channels, looper, contact: contact);
+    final contact =
+        _customActiveKeys[button] == key && _pressedButtons.containsKey(button);
+    return _customActionIsOn(
+          last.action,
+          contact ? last.channels : _channelsForAction(last.action),
+          looper,
+        ) ??
+        own;
   }
 
-  bool _customActionIsActive(
+  /// Whether what [action] switches is on, or null for an action with no on
+  /// and off, such as Stop or opening a mode.
+  bool? _customActionIsOn(
     ControlAction action,
     List<int> channels,
-    LooperState looper, {
-    required bool contact,
-  }) {
+    LooperState looper,
+  ) {
     bool everyTrack(bool Function(Track) enabled) =>
         channels.isNotEmpty &&
         channels.every(
@@ -5273,48 +5445,39 @@ class ControlCubit({
               channel < looper.tracks.length &&
               enabled(looper.tracks[channel]),
         );
+    // Empty tracks cannot fade or turn around, so only recorded scope members
+    // count; at least one must hold material.
+    bool everyRecorded(bool Function(Track) enabled) {
+      final recorded = [
+        for (final channel in channels)
+          if (channel >= 0 &&
+              channel < looper.tracks.length &&
+              looper.tracks[channel].hasContent)
+            looper.tracks[channel],
+      ];
+      return recorded.isNotEmpty && recorded.every(enabled);
+    }
 
     return switch (action) {
-      ModeAction(:final mode) => state.mode == mode,
       SelectTrackAction() =>
         channels.isNotEmpty && state.cursor == channels.first,
-      TrackPedalAction() => contact,
       TrackOperationAction(operation: TrackOperation.mute) => everyTrack(
         (track) => track.muted,
       ),
       TrackOperationAction(operation: TrackOperation.solo) => everyTrack(
         (track) => track.solo,
       ),
-      // Empty tracks cannot fade, so only recorded scope members count; at
-      // least one must hold material.
-      TrackOperationAction(operation: TrackOperation.fade) => () {
-        final recorded = [
-          for (final channel in channels)
-            if (channel >= 0 &&
-                channel < looper.tracks.length &&
-                looper.tracks[channel].hasContent)
-              looper.tracks[channel],
-        ];
-        return recorded.isNotEmpty &&
-            recorded.every((track) => track.fade.attenuated);
-      }(),
-      // Lit while every recorded scope member plays reversed.
-      TrackOperationAction(operation: TrackOperation.reverse) => () {
-        final recorded = [
-          for (final channel in channels)
-            if (channel >= 0 &&
-                channel < looper.tracks.length &&
-                looper.tracks[channel].hasContent)
-              looper.tracks[channel],
-        ];
-        return recorded.isNotEmpty && recorded.every((track) => track.reversed);
-      }(),
+      TrackOperationAction(operation: TrackOperation.fade) => everyRecorded(
+        (track) => track.fade.attenuated,
+      ),
+      TrackOperationAction(operation: TrackOperation.reverse) => everyRecorded(
+        (track) => track.reversed,
+      ),
       CommandAction(command: ControlCommand.recordPerformance) =>
         _performanceArmed,
-      CommandAction(command: ControlCommand.recordPlay) => contact,
-      // Lit while it sounds, which [_customFunctionFor] has read already.
+      // On while it sounds, which [_customFunctionFor] has read already.
       InstrumentAction() => false,
-      _ => contact,
+      _ => null,
     };
   }
 
@@ -5359,6 +5522,16 @@ class ControlCubit({
     }
   }
 
+  /// Tells the engine which track counts as armed (SEG-125): the selected one
+  /// in Record mode, and in Custom and FX reached from it, also while the
+  /// Sessions face is open over those two. The repository
+  /// passes on only a change, and repeats it after a restart.
+  void _sendArmedTrack() => _looper.setArmedTrack(
+    state.mode == InteractionMode.record || _reachedFromRecord
+        ? state.cursor
+        : null,
+  );
+
   @override
   void emit(ControlState state) {
     final external = state.pedalSetup.external;
@@ -5368,7 +5541,17 @@ class ControlCubit({
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
+    final from = this.state.mode;
     super.emit(state);
+    if (state.mode != from) {
+      _reachedFromRecord = switch (state.mode) {
+        InteractionMode.custom || InteractionMode.fx =>
+          from == InteractionMode.record || _reachedFromRecord,
+        InteractionMode.sessions => _reachedFromRecord,
+        _ => false,
+      };
+    }
+    _sendArmedTrack();
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
     // What the controls can turn on is what the effects budget reserves room
@@ -5403,10 +5586,11 @@ class ControlCubit({
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    // A Bounce still being made changes nothing.
+    _dropBounceRun();
     retireInput();
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();
-    _cancelPressBlinks();
     _floorPickBlink?.cancel();
     _closing = true;
     _undoGesture.cancel();

@@ -22,6 +22,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -249,6 +250,14 @@ void main() {
     final armed = performance.captureStatus.firstWhere(
       (s) => s == PerformanceCaptureStatus.armed,
     );
+    final recorder = PerformanceRecorderCubit(
+      performance: performance,
+      currentChains: runtime.currentChains,
+      currentNames: runtime.currentNames,
+    );
+    addTearDown(recorder.close);
+    final toggles = answerPerformanceToggles(runtime.control, recorder);
+    addTearDown(toggles.cancel);
     runtime.control.togglePerformanceRecord();
     await armed;
 
@@ -395,6 +404,79 @@ void main() {
     ).called(1);
   });
 
+  test("a Save writes the tracks' names, an Open brings the session's, and "
+      "one from an older schema is offered the console's old ones, not the "
+      "open session's (SEG-252)", () async {
+    await runtime.start();
+    await store.setString('track_name.2', 'Old console name');
+    when(() => sessions.nextAutomaticName(any()))
+        .thenAnswer((_) async => 'New session 1');
+    when(
+      () => sessions.save(
+        any(),
+        chains: any(named: 'chains'),
+        settings: any(named: 'settings'),
+        name: any(named: 'name'),
+        captureStillValid: any(named: 'captureStillValid'),
+      ),
+    ).thenAnswer(
+      (_) async => const Session(
+        sampleRate: 48000,
+        channels: 1,
+        baseLengthFrames: 0,
+        tracks: [],
+      ),
+    );
+    await runtime.tracks.rename(0, 'Rhythm');
+
+    await runtime.session.save();
+
+    final saved =
+        verify(
+              () => sessions.save(
+                any(),
+                chains: any(named: 'chains'),
+                settings: captureAny(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).captured.single
+            as SessionSettings;
+    expect(saved.trackNames, {0: 'Rhythm'});
+
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+
+    await runtime.session.open('Incoming');
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+    expect(await settings.loadTrackNames(), {1: 'Bass'});
+    final live =
+        verify(
+              () => sessions.open(
+                any(),
+                liveSettings: captureAny(named: 'liveSettings'),
+              ),
+            ).captured.single
+            as Future<SessionSettings> Function();
+    expect((await live()).trackNames, {2: 'Old console name'});
+  });
+
   Future<(Future<void>, Completer<SessionBundle>)> holdSessionRead() async {
     final entered = Completer<void>();
     final read = Completer<SessionBundle>();
@@ -420,6 +502,22 @@ void main() {
     heardStems: const <(int, int), List<Float32List>>{},
     laneStems: <(int, int), List<Float32List>>{},
   ));
+
+  test('a track renamed while another session opens is not renamed in that '
+      'session (SEG-252)', () async {
+    await runtime.start();
+    final (loading, read) = await holdSessionRead();
+    final renaming = runtime.tracks.rename(0, 'Late');
+    await pumpEventQueue();
+    expect(runtime.tracks.state.given, isEmpty);
+
+    finishRead(read);
+    await loading;
+    await renaming;
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, isEmpty);
+  });
 
   group('the control and the session share the session controls', () {
     const allTracks = FxChainTarget(FxAddress(stage: FxStage.allTracks));
@@ -796,6 +894,43 @@ void main() {
     repository.setMasterGain(0.5);
     await pumpEventQueue();
     expect(backing.refreshes, settled);
+  });
+
+  test('a session whose boot settings failed shows its track names, and Retry '
+      'keeps a rename made in between (SEG-252)', () async {
+    await runtime.start();
+    await runtime.tracks.rename(0, 'Outgoing');
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+    final write = store.bootWrite = Completer<void>();
+    final loading = runtime.session.open('Incoming');
+    await store.bootWriteEntered.future;
+    write.completeError(StateError('boot write refused'));
+    await loading;
+    expect(runtime.session.state.bootRecoveryRequired, isTrue);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+
+    await runtime.tracks.rename(2, 'Keys');
+    store.bootWrite = null;
+    await runtime.session.retryLoadedSession();
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass', 2: 'Keys'});
+    expect(await settings.loadTrackNames(), {1: 'Bass', 2: 'Keys'});
   });
 
   test('stopped Session stays reserved through the real boot write', () async {
