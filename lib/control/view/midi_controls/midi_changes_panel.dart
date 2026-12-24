@@ -18,6 +18,7 @@ class MidiChangesPanel extends StatelessWidget {
     required this.draft,
     required this.position,
     required this.onOpen,
+    required this.onChooseAnother,
     required this.onAdd,
     required this.onBehavior,
     super.key,
@@ -34,6 +35,10 @@ class MidiChangesPanel extends StatelessWidget {
 
   /// Opens one of [destinations].
   final ValueChanged<String> onOpen;
+
+  /// Chooses something else for one of [destinations] whose effect was
+  /// removed.
+  final ValueChanged<String> onChooseAnother;
 
   /// Starts choosing something to drive.
   final VoidCallback onAdd;
@@ -92,6 +97,8 @@ class MidiChangesPanel extends StatelessWidget {
                       _DestinationRow(
                         destination: destination,
                         onTap: () => onOpen(destination.control.key),
+                        onChooseAnother: () =>
+                            onChooseAnother(destination.control.key),
                       ),
                       if (destination.control case final MidiParameterControl c)
                         Padding(
@@ -172,10 +179,15 @@ Color _colorOf(SetupPalette setupPalette, MidiDestination destination) =>
     : setupPalette.mixValue;
 
 class _DestinationRow extends StatelessWidget {
-  const new({required this.destination, required this.onTap});
+  const new({
+    required this.destination,
+    required this.onTap,
+    required this.onChooseAnother,
+  });
 
   final MidiDestination destination;
   final VoidCallback onTap;
+  final VoidCallback onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -190,75 +202,121 @@ class _DestinationRow extends StatelessWidget {
     };
     final warning =
         destination.conflict ??
-        (available || label == l10n.midiMissingControl
+        (destination.effectRemoved
+            ? l10n.bindingEffectRemoved
+            : available || label == l10n.midiMissingControl
             ? null
             : l10n.midiMissingControl);
     final sub = warning ?? destination.disabledReason;
-    return Semantics(
-      button: true,
-      label: [label, ?edge, ?sub].join(', '),
-      excludeSemantics: true,
-      child: SetupFocusable(
-        key: Key('midi_control_${control.key}'),
-        onActivate: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 76),
-          child: Row(
-            children: [
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: available
-                      ? _colorOf(context.setupPalette, destination)
-                      : context.setupPalette.knobOff,
-                  shape: BoxShape.circle,
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: [label, ?edge, ?sub].join(', '),
+            excludeSemantics: true,
+            child: SetupFocusable(
+              key: Key('midi_control_${control.key}'),
+              onActivate: onTap,
+              child: ConstrainedBox(
+                // Taller around the button, so it stays clear of the rule.
+                constraints: BoxConstraints(
+                  minHeight: destination.effectRemoved ? 92 : 76,
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: available
-                          ? SetupText.rowLabel(context)
-                          : SetupText.rowLabel(context)
-                                .copyWith(color: context.setupPalette.muted),
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: available
+                            ? _colorOf(context.setupPalette, destination)
+                            : context.setupPalette.knobOff,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                    if (sub != null) ...[
-                      const SizedBox(height: 3),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: available
+                                ? SetupText.rowLabel(context)
+                                : SetupText.rowLabel(
+                                    context,
+                                  ).copyWith(color: context.setupPalette.muted),
+                          ),
+                          if (sub != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              sub,
+                              style: SetupText.rowSub(context).copyWith(
+                                color: warning == null
+                                    ? null
+                                    : context.setupPalette.amber,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (edge != null) ...[
+                      const SizedBox(width: 14),
                       Text(
-                        sub,
-                        style: SetupText.rowSub(context).copyWith(
-                          color: warning == null
-                              ? null
-                              : context.setupPalette.amber,
-                        ),
+                        edge,
+                        maxLines: 1,
+                        style: SetupText.rowValue(context),
+                      ),
+                    ],
+                    if (!destination.effectRemoved) ...[
+                      const SizedBox(width: 14),
+                      SetupGlyphIcon(
+                        SetupGlyph.chevron,
+                        size: 26,
+                        stroke: 2.6,
+                        color: context.setupPalette.dim,
                       ),
                     ],
                   ],
                 ),
               ),
-              if (edge != null) ...[
-                const SizedBox(width: 14),
-                Text(edge, maxLines: 1, style: SetupText.rowValue(context)),
-              ],
-              const SizedBox(width: 14),
-              SetupGlyphIcon(
-                SetupGlyph.chevron,
-                size: 26,
-                stroke: 2.6,
-                color: context.setupPalette.dim,
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        if (destination.effectRemoved) ...[
+          const SizedBox(width: 18),
+          SetupButton(
+            key: Key('midi_control_choose_${control.key}'),
+            label: l10n.bindingChooseAnother,
+            onTap: onChooseAnother,
+          ),
+          // The row's own way in, past the button.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: SizedBox(
+              height: 92,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: Center(
+                  child: SetupGlyphIcon(
+                    SetupGlyph.chevron,
+                    size: 26,
+                    stroke: 2.6,
+                    color: context.setupPalette.dim,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
