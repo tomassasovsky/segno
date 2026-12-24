@@ -7,17 +7,17 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/monitor_through_status.dart';
 import 'package:segno/looper/model/sound_rig.dart';
-import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
+import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Where the pad of Monitor through track stands, which its menu opens
-/// beside.
-const Rect boardThroughPad = Rect.fromLTWH(1556, 648, 332, 212);
+/// Where the line of Monitor through track stands, under the outputs. Its menu
+/// opens beside it.
+const Rect boardThroughPlace = Rect.fromLTWH(1542, 632, 360, 64);
 
 /// What a [MonitorThrough] is called.
 String monitorThroughLabel(AppLocalizations l10n, MonitorThrough mode) =>
@@ -61,8 +61,17 @@ String _watchNames(BuildContext context, List<int> inputs) {
   ]);
 }
 
+/// What the setting does now, in one sentence. While it is heard, an input
+/// left out or a delay the player can feel is worth more than saying so.
 String _watchWords(BuildContext context, MonitorThroughStatus status) {
   final l10n = context.l10n;
+  if (status.isActive && status.never.isNotEmpty) {
+    return l10n.monitorThroughSomeNever(_watchNames(context, status.never));
+  }
+  if (status.isActive &&
+      status.delayMs >= MonitorThroughStatus.noticedDelayMs) {
+    return l10n.monitorThroughDelay(status.delayMs);
+  }
   final number = (status.track ?? 0) + 1;
   return switch (status.state) {
     MonitorThroughState.off => l10n.monitorThroughIsOff,
@@ -90,10 +99,11 @@ String _watchWords(BuildContext context, MonitorThroughStatus status) {
   };
 }
 
-/// Monitor through track on a track's board: its choice, and what it does
-/// now. It opens the menu that changes it.
-class BoardThroughPad extends StatelessWidget {
-  /// Creates a [BoardThroughPad] for track [channel].
+/// Monitor through track on a track's board: a quiet line with its choice,
+/// marked while the choice does nothing or was refused. It opens the menu that
+/// says why and changes it.
+class BoardThroughLine extends StatelessWidget {
+  /// Creates a [BoardThroughLine] for track [channel].
   const new({
     required this.channel,
     required this.refused,
@@ -119,128 +129,64 @@ class BoardThroughPad extends StatelessWidget {
     final words = refused
         ? l10n.monitorThroughRefused
         : _watchWords(context, status);
-    final on = mode != MonitorThrough.off;
     final choice = monitorThroughLabel(l10n, mode);
+    final marked = refused || status.doesNothing;
     return Positioned.fromRect(
-      rect: boardThroughPad,
-      child: BoardTap(
-        key: const Key('board_through'),
-        semanticLabel: '${l10n.monitorThrough}, $choice. $words',
-        borderRadius: 26,
-        color: palette.pad,
-        pressedColor: palette.cardPressed,
-        back: Duration.zero,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: palette.outline, width: 2),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 30,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: AppText(
-                    l10n.monitorThrough,
-                    style: TextStyle(
-                      color: palette.muted,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w500,
+      rect: boardThroughPlace,
+      child: Center(
+        child: BoardTap(
+          key: const Key('board_through'),
+          semanticLabel: '${l10n.monitorThrough}, $choice. $words',
+          borderRadius: 32,
+          pressedColor: palette.pressedSoft,
+          back: Duration.zero,
+          onTap: onTap,
+          child: Container(
+            height: boardThroughPlace.height,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: BoardTint(
+                color: marked
+                    ? palette.warning
+                    : mode == MonitorThrough.off
+                    ? palette.muted
+                    : palette.ink,
+                builder: (context, color) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppText(
+                      l10n.monitorThroughShort,
+                      style: TextStyle(
+                        color: palette.muted,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AnimatedContainer(
-                duration: boardBack,
-                curve: boardEase,
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: on ? palette.ink : palette.padKey,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: BoardTint(
-                  color: on ? palette.onInk : palette.ink,
-                  builder: (context, color) => FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: AppText(
+                    const SizedBox(width: 10),
+                    if (marked) ...[
+                      BoardGlyphView(
+                        key: const Key('board_through_mark'),
+                        glyph: BoardGlyph.attention,
+                        color: color,
+                        size: 24,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    AppText(
                       choice,
                       style: TextStyle(
                         color: color,
-                        fontSize: 26,
+                        fontSize: 22,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Center(
-                  child: _StatusWords(
-                    words,
-                    warning:
-                        refused || status.state == MonitorThroughState.noRoom,
-                    strong: status.isActive,
-                    size: 21,
-                    align: TextAlign.center,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// What the setting does now, in up to three lines.
-class _StatusWords extends StatelessWidget {
-  const new(
-    this.words, {
-    required this.warning,
-    required this.strong,
-    required this.size,
-    this.align = TextAlign.start,
-  });
-
-  final String words;
-  final bool warning;
-  final bool strong;
-  final double size;
-  final TextAlign align;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.soundBoardPalette;
-    return AnimatedSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 300),
-      reverseDuration: Duration.zero,
-      switchInCurve: boardEase,
-      child: AppText(
-        key: ValueKey(words),
-        words,
-        maxLines: 3,
-        textAlign: align,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: warning
-              ? palette.warning
-              : strong
-              ? palette.ink
-              : palette.muted,
-          fontSize: size,
-          height: 1.2,
-          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -262,16 +208,13 @@ class BoardThroughMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final palette = context.soundBoardPalette;
     final mode = watchMonitorThrough(context, channel);
     final status = watchMonitorThroughStatus(context, channel);
     final refused = edits.throughRefused == channel;
-    final notes = [
-      if (status.never.isNotEmpty)
-        l10n.monitorThroughSomeNever(_watchNames(context, status.never)),
-      if (status.delayMs >= MonitorThroughStatus.noticedDelayMs)
-        l10n.monitorThroughDelay(status.delayMs),
-      l10n.monitorThroughClean,
-    ];
+    final words = refused
+        ? l10n.monitorThroughRefused
+        : _watchWords(context, status);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -285,39 +228,32 @@ class BoardThroughMenu extends StatelessWidget {
           chosen: mode,
           onPick: (mode) => edits.setMonitorThrough(channel, mode),
         ),
-        SizedBox(
-          height: 224,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  liveRegion: true,
-                  child: _StatusWords(
-                    refused
-                        ? l10n.monitorThroughRefused
-                        : _watchWords(context, status),
-                    warning:
-                        refused || status.state == MonitorThroughState.noRoom,
-                    strong: true,
-                    size: 24,
-                  ),
+        Container(
+          height: 112,
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+          alignment: Alignment.topLeft,
+          child: Semantics(
+            liveRegion: true,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 300),
+              reverseDuration: Duration.zero,
+              switchInCurve: boardEase,
+              child: AppText(
+                key: ValueKey(words),
+                words,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: refused || status.doesNothing
+                      ? palette.warning
+                      : palette.ink,
+                  fontSize: 24,
+                  height: 1.2,
+                  fontWeight: FontWeight.w500,
                 ),
-                const Spacer(),
-                for (final note in notes)
-                  SizedBox(
-                    height: 30,
-                    child: FitText(
-                      note,
-                      style: TextStyle(
-                        color: context.soundBoardPalette.muted,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
         ),

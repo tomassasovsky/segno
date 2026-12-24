@@ -2960,13 +2960,13 @@
     "boardTileAll": "Todas",
     "stagePanelPlaysOn": "Suena en",
     "monitorThrough": "Monitorear por la pista",
+    "monitorThroughShort": "Monitorear por pista",
     "monitorThroughOff": "No",
     "monitorThroughArmed": "Al armar",
     "monitorThroughRecording": "Al grabar",
-    "monitorThroughClean": "La grabación queda limpia",
     "monitorThroughIsOff": "Tu entrada en vivo mantiene su sonido normal",
     "monitorThroughActive": "Tu entrada en vivo pasa por esta pista ahora",
-    "monitorThroughActiveStopped": "El loop está detenido. Tu entrada en vivo sigue pasando por esta pista",
+    "monitorThroughActiveStopped": "Sigue activo con el loop detenido",
     "monitorThroughUntilRecording": "Empieza cuando esta pista graba",
     "monitorThroughUntilSelected": "Empieza cuando elegís esta pista en modo Grabar",
     "monitorThroughOther": "Tu entrada en vivo pasa por la pista {number} ahora",
@@ -2984,5 +2984,5 @@
     "monitorThroughInputMuted": "No se oye: {inputs} está en silencio",
     "monitorThroughNeedsAlways": "Para oírlo antes de grabar, poné Oírlo en vivo en Siempre",
     "monitorThroughSomeNever": "Nunca en vivo: {inputs}",
-    "monitorThroughDelay": "Los efectos suman hasta {ms} ms"
+    "monitorThroughDelay": "Los efectos suman hasta {ms} ms de retardo"
 }

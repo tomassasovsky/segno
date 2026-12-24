@@ -245,7 +245,7 @@ class BoardAround extends StatelessWidget {
           ),
         if (spot.destination.kind == FxDestinationKind.recordedTrack &&
             !spot.destination.isAllTracks)
-          BoardThroughPad(
+          BoardThroughLine(
             channel: spot.destination.index,
             refused: edits.throughRefused == spot.destination.index,
             onTap: onThrough,

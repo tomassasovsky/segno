@@ -36,6 +36,7 @@ void main() {
     Locale? locale,
     bool largeText = false,
     bool named = true,
+    String trackName = 'GUITAR',
     bool highContrast = false,
     bool refuses = false,
     Map<int, InputMonitor>? monitors,
@@ -60,6 +61,7 @@ void main() {
       locale: locale,
       largeText: largeText,
       named: named,
+      trackName: trackName,
       highContrast: highContrast,
       catalogue: catalogue,
     );
@@ -152,8 +154,18 @@ void main() {
     page('sound_all', on: const FxDestination.allTracks());
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
 
-    // Monitor through track (SEG-125): what it says in every state, and its
-    // menu. No board draws it.
+    // Monitor through track (SEG-125): its line on every kind of board, then
+    // what its menu says in every state. No board draws it.
+    for (final (at, track, rig) in throughBoards) {
+      scene(
+        'sound_through_at_$at$suffix',
+        page: SoundPage(initial: FxDestination.recordedTrack(track)),
+        rig: rig,
+        trackName: at == 'long_name' ? 'ACOUSTIC GUITAR AND VOCALS' : 'GUITAR',
+        locale: locale,
+        largeText: large,
+      );
+    }
     for (final (state, rig, monitors) in throughStates) {
       scene(
         'sound_through_$state$suffix',
@@ -165,6 +177,14 @@ void main() {
         then: (tester) => tapOn(tester, 'board_through'),
       );
     }
+    scene(
+      'sound_through_deck_menu$suffix',
+      page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+      rig: throughDeck,
+      locale: locale,
+      largeText: large,
+      then: (tester) => tapOn(tester, 'board_through'),
+    );
     scene(
       'sound_through_refused$suffix',
       page: const SoundPage(initial: FxDestination.recordedTrack(0)),
@@ -204,17 +224,51 @@ void main() {
     highContrast: true,
     then: (tester) => tapOn(tester, 'board_through'),
   );
-  scene(
-    'sound_through_closed',
-    page: const SoundPage(initial: FxDestination.recordedTrack(0)),
-    rig: () => soundThroughRig(armedTrack: 0),
-  );
-  scene(
-    'sound_through_many',
-    page: const SoundPage(initial: FxDestination.recordedTrack(1)),
-    rig: () => soundThroughRig(track: 1, armedTrack: 1),
-  );
 }
+
+/// Track 1 with three rows of pedals of its own, heard on its input.
+LooperState throughDeck() => soundThroughRig(
+  on: soundCrowdedRig(first: 20),
+  armedTrack: 0,
+  change: (track) => soundTrackWith(
+    track,
+    effects: track.lanes.first.effects,
+    lanes: const [Lane(inputChannel: 0, lengthFrames: 48000)],
+  ),
+);
+
+/// Monitor through track at rest: the kind of board, its track and the rig.
+final List<(String, int, LooperState Function())> throughBoards = [
+  ('off', 0, soundPedalRig),
+  ('armed', 0, () => soundThroughRig(armedTrack: 0)),
+  (
+    'recording',
+    0,
+    () => soundThroughRig(mode: MonitorThrough.recording, armedTrack: 0),
+  ),
+  (
+    'nothing',
+    0,
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, muted: true),
+    ),
+  ),
+  ('no_room', 0, () => soundThroughRig(armedTrack: 0, held: true)),
+  ('long_name', 0, () => soundThroughRig(armedTrack: 0)),
+  ('deck', 0, throughDeck),
+  (
+    'two_inputs',
+    1,
+    () => soundThroughRig(on: soundCrowdedRig(), track: 1, armedTrack: 1),
+  ),
+  (
+    'case',
+    3,
+    () => soundThroughRig(on: soundCrowdedRig(), track: 3, armedTrack: 3),
+  ),
+  ('empty', 4, soundPedalRig),
+];
 
 /// Every state of Monitor through track on track 1: the rig, and its live
 /// inputs when they are not the plain ones.

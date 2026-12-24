@@ -127,13 +127,13 @@ class BoardMenuPlace extends StatelessWidget {
         );
       case BoardMenu.through:
         return Positioned(
-          right: 1920 - boardThroughPad.left + 16,
-          bottom: 1080 - boardThroughPad.bottom,
+          right: 1920 - boardThroughPlace.left + 16,
+          bottom: 1080 - 864,
           child: Listener(
             onPointerDown: (_) => onDown(),
             child: BoardPopover(
               open: open,
-              origin: Alignment.bottomRight,
+              origin: Alignment.centerRight,
               child: BoardThroughMenu(
                 channel: spot.destination.index,
                 edits: edits,

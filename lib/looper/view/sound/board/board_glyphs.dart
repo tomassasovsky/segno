@@ -111,6 +111,9 @@ enum BoardGlyph {
   /// Back to how it comes.
   reset('M4 4v5h5M4.6 9A8 8 0 1 1 4 13.5'),
 
+  /// Something is not as asked.
+  attention('M12 7v6M12 16.8h.01', circles: [(12, 12, 9.5)]),
+
   /// Chosen.
   check('M5 12.5l4.5 4.5L19 7.5');
 

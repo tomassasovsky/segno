@@ -172,8 +172,9 @@ void main() {
       await tap(tester, find.byKey(const ValueKey(MonitorThrough.armed)));
       expect(
         find.text('Not enough processing left to turn this on'),
-        findsNWidgets(2),
+        findsOneWidget,
       );
+      expect(key('board_through_mark'), findsOneWidget);
       expect(tester.getSize(find.byType(BoardThroughMenu)), menu);
       expect(find.byType(Dialog), findsNothing);
       await tap(tester, key('board_through'));
@@ -181,6 +182,24 @@ void main() {
         find.text('Not enough processing left to turn this on'),
         findsNothing,
       );
+      expect(key('board_through_mark'), findsNothing);
+    });
+
+    testSound('Monitor through track at rest shows its choice alone, marked '
+        'while it does nothing', (tester, sound) async {
+      await sound.pump(tester, rig: soundThroughRig(), cursor: 0);
+      Finder inLine(Finder finder) =>
+          find.descendant(of: key('board_through'), matching: finder);
+      expect(inLine(find.text('When armed')), findsOneWidget);
+      expect(find.textContaining('Starts when'), findsNothing);
+      expect(key('board_through_mark'), findsNothing);
+
+      sound.changes.add(soundThroughRig(armedTrack: 0, held: true));
+      await tester.pumpAndSettle();
+      expect(key('board_through_mark'), findsOneWidget);
+      expect(find.textContaining('Ignored for now'), findsNothing);
+      await tap(tester, key('board_through'));
+      expect(find.textContaining('Ignored for now'), findsOneWidget);
     });
 
     testSound('Monitor through track is read out with what it does now', (
@@ -445,7 +464,7 @@ void main() {
       await sound.settle(tester);
       expect(sound.repository.monitorThrough(0), MonitorThrough.recording);
       expect(await sound.settings.loadTrackMonitorThrough(0), 'recording');
-      expect(find.text('Starts when this track records'), findsNWidgets(2));
+      expect(find.text('Starts when this track records'), findsOneWidget);
       expect(sound.engine.recordCalls, records);
       await undo(tester, sound);
       expect(sound.repository.monitorThrough(0), MonitorThrough.off);

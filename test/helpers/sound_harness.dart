@@ -313,9 +313,11 @@ Track soundTrackWith(
       ],
 );
 
-/// [soundPedalRig] with Monitor through track at [mode] on [track], and on
-/// [also] at When armed. [change] is made to [track], [other] to track 2.
+/// [on], or [soundPedalRig], with Monitor through track at [mode] on [track],
+/// and on [also] at When armed. [change] is made to [track], [other] to track
+/// 2.
 LooperState soundThroughRig({
+  LooperState? on,
   int track = 0,
   MonitorThrough mode = MonitorThrough.armed,
   int? also,
@@ -326,7 +328,7 @@ LooperState soundThroughRig({
   Track Function(Track track)? change,
   Track Function(Track track)? other,
 }) {
-  final rig = soundPedalRig();
+  final rig = on ?? soundPedalRig();
   return LooperState(
     tracks: [
       for (final each in rig.tracks)
@@ -472,6 +474,7 @@ class SoundHarness {
     Locale? locale,
     bool largeText = false,
     bool named = true,
+    String trackName = 'GUITAR',
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
     bool highContrast = false,
@@ -492,6 +495,7 @@ class SoundHarness {
       locale: locale,
       largeText: largeText,
       named: named,
+      trackName: trackName,
       catalogue: catalogue,
       moving: moving,
       highContrast: highContrast,
@@ -652,6 +656,7 @@ Future<MonitorCubit> _mountSound(
   Locale? locale,
   bool largeText = false,
   bool named = true,
+  String trackName = 'GUITAR',
   bool highContrast = false,
 }) async {
   if (!moving) {
@@ -705,7 +710,7 @@ Future<MonitorCubit> _mountSound(
     await outputs.rename(0, 'Main');
     await outputs.rename(1, 'Monitor');
     for (final (i, name) in [
-      'GUITAR',
+      trackName,
       'BOOM',
       'RC20',
       'VOX',

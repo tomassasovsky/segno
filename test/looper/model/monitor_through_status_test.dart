@@ -68,6 +68,27 @@ void main() {
     expect(records.track, 1);
   });
 
+  test('does nothing when something keeps the track from it, not while it '
+      'is Off, heard or waits its turn', () {
+    for (final rig in [
+      soundPedalRig(),
+      soundThroughRig(armedTrack: 0),
+      soundThroughRig(),
+      soundThroughRig(mode: MonitorThrough.recording),
+      soundThroughRig(armedTrack: 1, also: 1),
+    ]) {
+      expect(of(rig).doesNothing, isFalse);
+    }
+    expect(of(soundThroughRig(armedTrack: 0, held: true)).doesNothing, isTrue);
+    expect(
+      of(
+        soundThroughRig(armedTrack: 0),
+        monitors: const {0: InputMonitor(input: 0)},
+      ).doesNothing,
+      isTrue,
+    );
+  });
+
   test('says what keeps the track from it', () {
     expect(
       of(soundThroughRig(armedTrack: 0, held: true)).state,
