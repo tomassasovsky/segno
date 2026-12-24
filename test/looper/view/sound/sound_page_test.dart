@@ -5,11 +5,13 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
+import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_through.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
@@ -201,6 +203,124 @@ void main() {
       await tap(tester, key('board_through'));
       expect(find.textContaining('Ignored for now'), findsOneWidget);
     });
+
+    for (final (locale, large) in [
+      (const Locale('en'), false),
+      (const Locale('en'), true),
+      (const Locale('es'), false),
+      (const Locale('es'), true),
+    ]) {
+      testSound('the menu of Monitor through track has one margin and one '
+          'size in $locale${large ? ', large text' : ''}', (
+        tester,
+        sound,
+      ) async {
+        await sound.pump(
+          tester,
+          rig: soundThroughRig(armedTrack: 0),
+          cursor: 0,
+          locale: locale,
+          largeText: large,
+        );
+        await tap(tester, key('board_through'));
+        final l10n = lookupAppLocalizations(locale);
+        final menu = find.ancestor(
+          of: find.byType(BoardThroughMenu),
+          matching: find.byType(BoardPopover),
+        );
+        final box = tester.getRect(menu);
+        Rect words(String text) => tester.getRect(
+          find.descendant(of: menu, matching: find.text(text)),
+        );
+        final title = words(l10n.monitorThrough);
+        expect(title.left - box.left, moreOrLessEquals(34, epsilon: 1));
+        final cells = [
+          for (final mode in MonitorThrough.values)
+            tester.getRect(find.byKey(ValueKey(mode))),
+        ];
+        expect(cells.first.left, moreOrLessEquals(title.left, epsilon: 1));
+        expect(box.right - cells.last.right, moreOrLessEquals(34, epsilon: 1));
+        for (final (i, mode) in MonitorThrough.values.indexed) {
+          final label = words(monitorThroughLabel(l10n, mode));
+          expect(cells[i].width, moreOrLessEquals(cells.first.width));
+          expect(label.height, lessThan(large ? 48 : 40), reason: mode.name);
+          expect(label.left - cells[i].left, greaterThanOrEqualTo(8));
+          expect(cells[i].right - label.right, greaterThanOrEqualTo(8));
+        }
+        for (final (rig, sentence) in [
+          (soundThroughRig(armedTrack: 0), l10n.monitorThroughActive),
+          (soundThroughRig(), l10n.monitorThroughUntilSelected),
+          (soundPedalRig(), l10n.monitorThroughIsOff),
+          (
+            soundThroughRig(
+              armedTrack: 0,
+              change: (track) => soundTrackWith(track, chainOn: false),
+            ),
+            l10n.monitorThroughEffectsOff,
+          ),
+        ]) {
+          sound.changes.add(rig);
+          await tester.pumpAndSettle();
+          final said = words(sentence);
+          expect(tester.getRect(menu), box, reason: sentence);
+          expect(said.left, moreOrLessEquals(title.left, epsilon: 1));
+          expect(said.right, lessThanOrEqualTo(cells.last.right + 1));
+          expect(
+            box.bottom - said.bottom,
+            moreOrLessEquals(title.top - box.top, epsilon: 3),
+            reason: sentence,
+          );
+        }
+        expect(box.left, greaterThan(0));
+        expect(box.right, lessThan(tester.getRect(key('board_through')).left));
+        expect(box.bottom, lessThan(tester.getRect(trackTile(0)).top));
+      });
+
+      testSound('the line of Monitor through track ends inside the tiles in '
+          '$locale${large ? ', large text' : ''}', (tester, sound) async {
+        await sound.pump(
+          tester,
+          rig: soundPedalRig(),
+          cursor: 0,
+          locale: locale,
+          largeText: large,
+        );
+        final l10n = lookupAppLocalizations(locale);
+        final edge = tester.getRect(tile(const FxDestination.output(1))).right;
+        final middle = tester.getCenter(key('board_speaker')).dx;
+        Rect line(MonitorThrough mode) => tester
+            .getRect(
+              find.descendant(
+                of: key('board_through'),
+                matching: find.text(l10n.monitorThroughShort),
+              ),
+            )
+            .expandToInclude(
+              tester.getRect(
+                find.descendant(
+                  of: key('board_through'),
+                  matching: find.text(monitorThroughLabel(l10n, mode)),
+                ),
+              ),
+            );
+        expect(
+          line(MonitorThrough.off).center.dx,
+          moreOrLessEquals(middle, epsilon: 1),
+        );
+        for (final (mode, held) in [
+          (MonitorThrough.armed, false),
+          (MonitorThrough.recording, false),
+          (MonitorThrough.recording, true),
+        ]) {
+          sound.changes.add(
+            soundThroughRig(mode: mode, armedTrack: 0, held: held),
+          );
+          await tester.pumpAndSettle();
+          expect(line(mode).right, lessThanOrEqualTo(edge + 0.5));
+          expect(line(mode).left, greaterThanOrEqualTo(1535.5));
+        }
+      });
+    }
 
     testSound('Monitor through track is read out with what it does now', (
       tester,

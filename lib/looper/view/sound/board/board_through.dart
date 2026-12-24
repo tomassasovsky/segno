@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/monitor_through_status.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
@@ -15,9 +18,13 @@ import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Where the line of Monitor through track stands, under the outputs. Its menu
-/// opens beside it.
-const Rect boardThroughPlace = Rect.fromLTWH(1542, 632, 360, 64);
+/// Where the line of Monitor through track can stand, under the outputs: up to
+/// the right edge of the tiles along the bottom. Its menu opens beside it.
+const Rect boardThroughPlace = Rect.fromLTRB(1536, 632, 1872, 696);
+
+/// The width of the menu of Monitor through track: each choice has room for
+/// its words on one line.
+const double boardThroughMenuWidth = 732;
 
 /// What a [MonitorThrough] is called.
 String monitorThroughLabel(AppLocalizations l10n, MonitorThrough mode) =>
@@ -132,8 +139,9 @@ class BoardThroughLine extends StatelessWidget {
     final choice = monitorThroughLabel(l10n, mode);
     final marked = refused || status.doesNothing;
     return Positioned.fromRect(
-      rect: boardThroughPlace,
-      child: Center(
+      rect: boardThroughPlace.inflate(_LinePlace.beside),
+      child: CustomSingleChildLayout(
+        delegate: const _LinePlace(),
         child: BoardTap(
           key: const Key('board_through'),
           semanticLabel: '${l10n.monitorThrough}, $choice. $words',
@@ -143,46 +151,48 @@ class BoardThroughLine extends StatelessWidget {
           onTap: onTap,
           child: Container(
             height: boardThroughPlace.height,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            alignment: Alignment.center,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: BoardTint(
-                color: marked
-                    ? palette.warning
-                    : mode == MonitorThrough.off
-                    ? palette.muted
-                    : palette.ink,
-                builder: (context, color) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AppText(
-                      l10n.monitorThroughShort,
-                      style: TextStyle(
-                        color: palette.muted,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w500,
+            padding: const EdgeInsets.symmetric(horizontal: _LinePlace.beside),
+            child: Center(
+              widthFactor: 1,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: BoardTint(
+                  color: marked
+                      ? palette.warning
+                      : mode == MonitorThrough.off
+                      ? palette.muted
+                      : palette.ink,
+                  builder: (context, color) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AppText(
+                        l10n.monitorThroughShort,
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    if (marked) ...[
-                      BoardGlyphView(
-                        key: const Key('board_through_mark'),
-                        glyph: BoardGlyph.attention,
-                        color: color,
-                        size: 24,
+                      const SizedBox(width: 10),
+                      if (marked) ...[
+                        BoardGlyphView(
+                          key: const Key('board_through_mark'),
+                          glyph: BoardGlyph.attention,
+                          color: color,
+                          size: 24,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      AppText(
+                        choice,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      const SizedBox(width: 6),
                     ],
-                    AppText(
-                      choice,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -191,6 +201,33 @@ class BoardThroughLine extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Stands the line under the middle of the speaker, or as near it as the words
+/// stay inside [boardThroughPlace].
+class _LinePlace extends SingleChildLayoutDelegate {
+  const new();
+
+  /// The room beside the words that lights with a finger on them.
+  static const double beside = 8;
+
+  static const double _middle = 1722;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    math.min(
+      _middle - boardThroughPlace.left + beside - childSize.width / 2,
+      size.width - childSize.width,
+    ),
+    (size.height - childSize.height) / 2,
+  );
+
+  @override
+  bool shouldRelayout(_LinePlace oldDelegate) => false;
 }
 
 /// The menu of Monitor through track: its choices, and under them what the
@@ -220,18 +257,21 @@ class BoardThroughMenu extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BoardPopoverTitle(l10n.monitorThrough),
-        BoardPicks<MonitorThrough>(
-          choices: [
-            for (final each in MonitorThrough.values)
-              (value: each, label: monitorThroughLabel(l10n, each), flex: 1),
-          ],
-          chosen: mode,
-          onPick: (mode) => edits.setMonitorThrough(channel, mode),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: BoardPicks<MonitorThrough>(
+            choices: [
+              for (final each in MonitorThrough.values)
+                (value: each, label: monitorThroughLabel(l10n, each), flex: 1),
+            ],
+            chosen: mode,
+            onPick: (mode) => edits.setMonitorThrough(channel, mode),
+          ),
         ),
         Container(
-          height: 112,
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
-          alignment: Alignment.topLeft,
+          height: 61,
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+          alignment: Alignment.centerLeft,
           child: Semantics(
             liveRegion: true,
             child: AnimatedSwitcher(
@@ -240,11 +280,13 @@ class BoardThroughMenu extends StatelessWidget {
                   : const Duration(milliseconds: 300),
               reverseDuration: Duration.zero,
               switchInCurve: boardEase,
-              child: AppText(
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.centerLeft,
+                children: [...previous, ?current],
+              ),
+              child: FitText(
                 key: ValueKey(words),
                 words,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: refused || status.doesNothing
                       ? palette.warning
