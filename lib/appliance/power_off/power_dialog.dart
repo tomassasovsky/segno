@@ -18,13 +18,17 @@ const String powerDialogRoute = 'power_dialog';
 /// Navigator name for the Save As sheet opened by a restart or shutdown.
 const String powerSaveAsRoute = 'power_save_as';
 
+/// An update install in progress, as the refusal shows it.
+typedef UpdateInstall = ({String version, int percent});
+
 /// Opens the power sheet on the root navigator. A tap outside it returns
 /// null (Cancel). Committed phases must not call this.
 Future<bool?> showPowerDialog(
   BuildContext context, {
   required PowerSnapshot Function() snapshot,
   required Future<void> Function() save,
-  String? stagedUpdate,
+  String? Function()? stagedUpdate,
+  UpdateInstall? Function()? updateInstall,
   List<Stream<Object?>> changes = const [],
 }) {
   return showSystemSheet<bool>(
@@ -40,6 +44,7 @@ Future<bool?> showPowerDialog(
         snapshot: snapshot,
         save: save,
         stagedUpdate: stagedUpdate,
+        updateInstall: updateInstall,
         changes: changes,
       ),
     ),
@@ -56,6 +61,7 @@ class PowerDialog extends StatelessWidget {
     required this.snapshot,
     required this.save,
     this.stagedUpdate,
+    this.updateInstall,
     this.changes = const [],
     super.key,
   });
@@ -68,11 +74,16 @@ class PowerDialog extends StatelessWidget {
 
   /// The staged update's version, which installs during a restart; null
   /// when nothing is staged.
-  final String? stagedUpdate;
+  final String? Function()? stagedUpdate;
 
-  /// Changes to what [snapshot] reads (the looper, the backing). Each event
-  /// rebuilds the dialog so its lines follow the rig while it is open: the
-  /// empty-session line must not outlive a take that just finished.
+  /// The install the update refusal shows; null when its version and
+  /// progress are not known.
+  final UpdateInstall? Function()? updateInstall;
+
+  /// Changes to what [snapshot], [stagedUpdate] and [updateInstall] read (the
+  /// looper, the backing, the update). Each event rebuilds the dialog so its
+  /// lines follow the rig while it is open: the empty-session line must not
+  /// outlive a take that just finished.
   final List<Stream<Object?>> changes;
 
   @override
@@ -101,6 +112,9 @@ class PowerDialog extends StatelessWidget {
                 PowerRefusal.take ||
                 null => (l10n.powerRefuseTitle, l10n.powerRefuseBody),
               };
+              final install = state.refusal == PowerRefusal.update
+                  ? updateInstall?.call()
+                  : null;
               return SystemSheet(
                 key: const Key('power_dialog'),
                 title: title,
@@ -113,7 +127,13 @@ class PowerDialog extends StatelessWidget {
                     onPressed: cubit.dismiss,
                   ),
                 ],
-                child: _Lines(lines: [line]),
+                child: _Lines(
+                  lines: [
+                    line,
+                    if (install case (:final version, :final percent))
+                      l10n.powerUpdateProgress(version, percent),
+                  ],
+                ),
               );
             case PowerPhase.saveFailed:
               return _StayingOnSheet(
@@ -143,6 +163,7 @@ class PowerDialog extends StatelessWidget {
             case PowerPhase.goodbye:
               final reading = snapshot();
               final name = reading.currentSessionName;
+              final staged = stagedUpdate?.call();
               return SystemSheet(
                 key: const Key('power_dialog'),
                 title: l10n.powerOptionsTitle,
@@ -174,9 +195,7 @@ class PowerDialog extends StatelessWidget {
                       : reading.sessionHasContent
                       ? l10n.powerOptionsBodyUnnamed
                       : l10n.powerOptionsBodyEmpty,
-                  note: stagedUpdate == null
-                      ? null
-                      : l10n.powerStagedUpdate(stagedUpdate!),
+                  note: staged == null ? null : l10n.powerStagedUpdate(staged),
                 ),
               );
           }

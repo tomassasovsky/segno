@@ -27,6 +27,7 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
@@ -169,6 +170,10 @@ class ControlState extends Equatable {
   /// Whether the latest [footSpeedFailure] was an assigned change with no
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
+
+  /// The layers peeled on this visit to Peel, oldest first: what its Undo
+  /// brings back.
+  final List<FootPeeled> footPeeled;
 
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
@@ -383,6 +388,7 @@ class ControlState extends Equatable {
     activeBank: next == InteractionMode.custom ? customBank : trackBank,
     excluded: const <int>{},
     parkedResume: const <int>{},
+    footPeeled: const [],
   );
 
   /// This state with [bank] in view, remembered where [mode] keeps its bank.
@@ -424,6 +430,7 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
@@ -487,6 +494,7 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
@@ -552,6 +560,7 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footPeeled,
     footPeelFailure,
     footPeelRefusal,
     customLit,
