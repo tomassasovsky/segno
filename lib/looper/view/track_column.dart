@@ -14,6 +14,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_hold_card.dart' show FootSwap;
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
@@ -263,7 +264,10 @@ class TrackColumn extends StatelessWidget {
     };
     final fx = track.effects.isEmpty
         ? FxChip.absent
-        : track.chainEnabled
+        : watchFxChainOn(
+            context,
+            FxAddress(stage: FxStage.track, index: track.channel),
+          )
         ? FxChip.active
         : FxChip.bypassed;
     final queued = track.pending || songQueued;

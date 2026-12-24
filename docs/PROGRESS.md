@@ -3894,6 +3894,13 @@ a take's chains, where it used to hold each effect as it stood at arm.
   one rack builder the Effects library also uses). The sheet checks the
   budget and `SessionCubit.newLoop(template:)` checks it again on the chains
   as they are once the take has ended (`SessionError.templateDoesNotFit`).
+- Ed's setup also sets what the four tracks record (SEG-280): Guitar and Boom
+  the guitar, Vox the mic, RC20 both. The sheet has a row for each, with the
+  input names giving the first choice (`guessEdsInputs`). With one input there
+  is nothing to pick, and with none the tracks keep theirs.
+  `SessionCubit.newLoop` checks the inputs again at the start
+  (`SessionError.templateInputsChanged`).
+  Plan: `docs/plan/2026-12-24-feat-eds-setup-inputs-plan.md`.
 - Track names stay global settings: the sheet says so and names the custom
   names it replaces. `TracksCubit` is owned by `AppRuntime` so New loop can
   write them; a failed write is `SessionState.trackNamesNotSaved`.
