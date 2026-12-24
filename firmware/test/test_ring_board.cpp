@@ -235,6 +235,46 @@ static void lifecycle() {
   assert(g_level == ring_link::LEVEL_FULL);
 }
 
+// The start-up comet (SEG-270): white, at its own brightness, through the
+// silence of a console being reflashed, then into what the app shows.
+static void startingComet() {
+  uint32_t now = 200000;
+  ring_link::RingState starting;
+  starting.flags = ring_link::FLAG_STARTING;
+  sendLevel(20, now);  // the app's level is not the start-up lights'
+  send(starting, now += 20);
+  hold(starting, now, ring_link::STARTING_RISE_MS);
+  uint32_t peak = 0;
+  for (unsigned i = 0; i < RING_N; ++i) {
+    const uint32_t p = shown(i);
+    assert((p >> 16) == (p & 255) && ((p >> 8) & 255) == (p & 255));
+    if ((p & 255) > peak) peak = p & 255;
+  }
+  assert(peak >= ring_link::STARTING_PEAK - 2 && peak <= ring_link::STARTING_PEAK);
+  at(now += 10000);
+  assert(channelTotal() > 0);
+  const auto head = [] {
+    unsigned at = 0;
+    for (unsigned i = 1; i < RING_N; ++i) if (shown(i) > shown(at)) at = i;
+    return at;
+  };
+  const unsigned was = head();
+  at(now += 300);
+  assert(head() != was);  // still turning
+  // Live again: the comet mixes into the standby green.
+  send(live(), now += 20);
+  bool white = false;
+  for (unsigned i = 0; i < RING_N; ++i) white |= (shown(i) & 255) > 0;
+  assert(white);
+  hold(live(), now, ring_link::STARTING_FADE_MS + 50);
+  for (unsigned i = 0; i < RING_N; ++i) assert((shown(i) & 0xff00ff) == 0 && shown(i));
+  // Starting with nobody left to say so ends.
+  send(starting, now += 20);
+  at(now += ring_link::STARTING_HOLD_MS + 20);
+  at(now += ring_link::STARTING_FADE_MS + 20);
+  expectDark();
+}
+
 static uint32_t lastSnapshot(int index) {
   ring_link::Parser parser;
   uint32_t value = 0;
@@ -302,6 +342,7 @@ int main() {
   cometProfile();
   cometOutput();
   lifecycle();
+  startingComet();
   inputSnapshots();
-  std::puts("Ring carrier: 35-pixel comet, breathe, gain arc, limit, dimming, LED level, lifecycle and input snapshots: ALL PASSED");
+  std::puts("Ring carrier: 35-pixel comet, breathe, gain arc, limit, start-up comet, dimming, LED level, lifecycle and input snapshots: ALL PASSED");
 }

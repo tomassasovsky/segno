@@ -40,6 +40,23 @@ constexpr uint32_t SNAPSHOT_MS = 20, STATE_MS = 100, TIMEOUT_MS = 500;
 // DIMMED: the console idled and the screens dimmed; the ring dims with them
 // (#1349). A ring firmware that predates it ignores the bit.
 constexpr uint8_t FLAG_LIVE = 1, FLAG_ACTIVE = 2, FLAG_LOADED = 4, FLAG_DIMMED = 8;
+// STARTING (SEG-270), without LIVE: the console is starting and the app has not
+// spoken yet; the ring runs a dim white comet. The Pi may be reflashing the
+// console meanwhile, which stops its states for several seconds, so the ring
+// keeps the comet for STARTING_HOLD_MS without one. A ring firmware that
+// predates the flag (1.2 and older) sees no LIVE and stays dark.
+constexpr uint8_t FLAG_STARTING = 16;
+constexpr uint32_t STARTING_HOLD_MS = 20000;
+// The console's start-up lights, the pills' wave and the ring's comet: one
+// pace, eased in, and mixed into the app's colours when it takes over.
+constexpr uint32_t STARTING_PERIOD_MS = 2400, STARTING_RISE_MS = 800, STARTING_FADE_MS = 400;
+constexpr uint8_t STARTING_PEAK = 96;  // LED duty, half of what the app's white reaches
+// `to` over `from`, `elapsed` ms into the mix.
+inline uint8_t startingMix(uint8_t from, uint8_t to, uint32_t elapsed) {
+  if (elapsed >= STARTING_FADE_MS) return to;
+  return (uint8_t)((from * (STARTING_FADE_MS - elapsed) + to * elapsed + STARTING_FADE_MS / 2) /
+                   STARTING_FADE_MS);
+}
 // The share of normal output the console's LEDs keep while dimmed: ~20 %.
 constexpr uint8_t DIM_LEVEL = 51;
 // The output level for the console's LED `level` (LEVEL, 1..255, LEVEL_FULL

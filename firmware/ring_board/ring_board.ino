@@ -25,8 +25,9 @@ struct Rgb { uint8_t r, g, b; };
 // updates the ring when the version differs from the image it ships.
 static const uint8_t FW_MAJOR = 1;
 // 1.1: dims with the screens (#1349). 1.2: the console's LED brightness, the
-// ring link's LEVEL (#1564).
-static const uint8_t FW_MINOR = 2;
+// ring link's LEVEL (#1564). 1.3: a dim white comet while the console starts
+// (SEG-270).
+static const uint8_t FW_MINOR = 3;
 
 // Seeed variant pin aliases, matching ring_board.py's D-number pads.
 static const uint8_t PIN_RING = D0, PIN_ENC_A = D1, PIN_ENC_B = D2, PIN_ENC_SW = D3;
@@ -60,6 +61,11 @@ static const uint32_t GAIN_SHOW_MS = 900;
 static uint32_t g_gainShownAt = 0;
 static bool g_gainArmed = false;
 
+static bool startingNow() {
+  return g_haveState &&
+         (g_state.flags & (ring_link::FLAG_STARTING | ring_link::FLAG_LIVE)) == ring_link::FLAG_STARTING;
+}
+
 static void pollState() {
   while (ringLink.available() > 0) {
     const uint8_t byte = (uint8_t)ringLink.read();
@@ -87,7 +93,9 @@ static void pollState() {
     g_haveState = true;
     g_lastStateMs = millis();
   }
-  if (g_haveState && (uint32_t)(millis() - g_lastStateMs) >= ring_link::TIMEOUT_MS) {
+  // While the console starts, the Pi may be reflashing it: that is no loss.
+  const uint32_t lease = startingNow() ? ring_link::STARTING_HOLD_MS : ring_link::TIMEOUT_MS;
+  if (g_haveState && (uint32_t)(millis() - g_lastStateMs) >= lease) {
     g_haveState = false;
     g_level = ring_link::LEVEL_FULL;
   }
@@ -184,10 +192,19 @@ static uint32_t ambientRingColor(uint32_t c) {
 // (#1564) scales it first, also at once.
 static uint8_t g_shownOutput = ring_link::LEVEL_FULL;
 static bool dimmedNow() { return g_haveState && (g_state.flags & ring_link::FLAG_DIMMED); }
-static uint8_t outputNow() { return ring_link::outputLevel(g_level, dimmedNow()); }
+// The start-up comet has its own brightness.
+static uint8_t outputNow() {
+  return startingNow() ? ring_link::LEVEL_FULL : ring_link::outputLevel(g_level, dimmedNow());
+}
+// The mix from the start-up comet to what follows it.
+static bool g_startingFades = false;
+static uint32_t g_startingFadeMs = 0;
+static uint32_t g_startingLast[RING_N];
 static void showRing() {
   const uint8_t output = outputNow();
   g_shownOutput = output;
+  const uint32_t fading = millis() - g_startingFadeMs;
+  if (fading >= ring_link::STARTING_FADE_MS) g_startingFades = false;
   uint32_t total = 0;
   for (uint16_t i = 0; i < RING_N; ++i) {
     const uint32_t c = g_pixels[i];
@@ -202,6 +219,12 @@ static void showRing() {
     }
     uint8_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
     ring_link::scalePixel(r, g, b, output);
+    if (g_startingFades) {
+      const uint32_t from = g_startingLast[i];
+      r = ring_link::startingMix((from >> 16) & 255, r, fading);
+      g = ring_link::startingMix((from >> 8) & 255, g, fading);
+      b = ring_link::startingMix(from & 255, b, fading);
+    }
     c = Adafruit_NeoPixel::Color(r, g, b);
     ring.setPixelColor(i, c);
   }
@@ -243,28 +266,31 @@ static float g_ringPhase = 0.0f;  // comet head, 0..RING_N
 static uint32_t g_ringLastMs = 0;
 // What the buffer holds: every branch of renderRing() states which view it
 // painted, and the caller pushes only when that key changed.
-enum RingView : uint8_t { RING_NONE = 0, RING_DARK, RING_ARC, RING_COMET, RING_BREATHE };
+enum RingView : uint8_t { RING_NONE = 0, RING_DARK, RING_ARC, RING_COMET, RING_BREATHE, RING_STARTING };
 static uint8_t g_ringView = RING_NONE;
 static uint8_t g_ringKeyA = 0;  // arc: lit pixels; comet: phase in whole pixels
 static uint32_t g_ringKeyB = 0;  // the colour that view was painted in
 // A Stop freezes the comet but the state no longer carries its colour.
 static Rgb g_cometColour = {0, 255, 0};
+static uint32_t g_startingSinceMs = 0;  // the start-up comet's own clock
 
-static void paintComet(Rgb c) {
+static void paintCometAt(Rgb c, float phase, uint8_t peak) {
   const uint32_t colour = rgb(c.r, c.g, c.b);
-  const uint16_t head = (uint16_t)g_ringPhase;
-  const float fraction = g_ringPhase - head;
+  const uint16_t head = (uint16_t)phase;
+  const float fraction = phase - head;
   for (uint16_t i = 0; i < RING_N; i++) {
     const uint16_t behind = (head + RING_N - i) % RING_N;
     const uint8_t a = g_cometDuty[behind];
     const uint8_t b = g_cometDuty[(behind + 1) % RING_N];
     // Blend neighbouring circular positions, including across the strip's seam.
-    const uint16_t duty = (uint16_t)(a * (1.0f - fraction) + b * fraction + 0.5f);
+    const uint16_t duty = (uint16_t)((a * (1.0f - fraction) + b * fraction) * peak / APPROVED_DUTY[0] + 0.5f);
     g_pixels[i] = Adafruit_NeoPixel::Color((((colour >> 16) & 255) * duty + 127) / 255,
                                            (((colour >> 8) & 255) * duty + 127) / 255,
                                            ((colour & 255) * duty + 127) / 255);
   }
 }
+
+static void paintComet(Rgb c) { paintCometAt(c, g_ringPhase, APPROVED_DUTY[0]); }
 
 static bool settle(uint8_t view, uint8_t keyA, uint32_t keyB) {
   const bool changed = g_ringView != view || g_ringKeyA != keyA || g_ringKeyB != keyB;
@@ -279,6 +305,25 @@ static bool renderRing() {
   const uint32_t now = millis();
   const uint32_t dt = now - g_ringLastMs;
   g_ringLastMs = now;
+
+  if (startingNow()) {
+    if (settle(RING_STARTING, 0, 0)) {
+      g_startingSinceMs = now;
+      g_startingFades = false;
+    }
+    const uint32_t age = now - g_startingSinceMs;
+    const float phase =
+        (float)(age % ring_link::STARTING_PERIOD_MS) * RING_N / (float)ring_link::STARTING_PERIOD_MS;
+    const uint32_t rise = age < ring_link::STARTING_RISE_MS ? age : ring_link::STARTING_RISE_MS;
+    paintCometAt({255, 255, 255}, phase,
+                 (uint8_t)(ring_link::STARTING_PEAK * rise / ring_link::STARTING_RISE_MS));
+    return true;
+  }
+  if (g_ringView == RING_STARTING) {
+    g_startingFades = true;
+    g_startingFadeMs = now;
+    for (uint16_t i = 0; i < RING_N; i++) g_startingLast[i] = ring.getPixelColor(i);
+  }
 
   if (!g_haveState || !(g_state.flags & ring_link::FLAG_LIVE)) {
     if (g_ringView == RING_DARK) return false;
@@ -358,6 +403,6 @@ void loop() {
     const bool changed = renderRing();
     const bool refresh = (uint32_t)(now - g_lastRefreshMs) >= 250;
     if (refresh) g_lastRefreshMs = now;
-    if (changed || refresh || outputNow() != g_shownOutput) showRing();
+    if (changed || refresh || g_startingFades || outputNow() != g_shownOutput) showRing();
   }
 }

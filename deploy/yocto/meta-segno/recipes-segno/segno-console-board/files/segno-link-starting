@@ -1,0 +1,17 @@
+#!/bin/sh
+# segno-link-starting -- tell the console board that the Pi is starting, so its
+# pedals and ring show the start-up lights until the app speaks (SEG-270).
+#
+# A board that has just been powered shows them unasked. One that stayed on
+# through a restart got the app's goodbye and is dark, so it is told: by
+# segno-starting-shutdown as the Pi goes down for a restart, and by
+# segno-console-flash early in the boot.
+#
+# STARTING is `A5 15 02 'S' 'T' 10` (firmware/console_board/pedal_link.h).
+# Firmware 2.10 and older drop it. Exit status is 0 on every path.
+DEV="${SEGNO_LINK_DEV:-/dev/ttyAMA3}"
+
+[ -e "$DEV" ] || exit 0
+stty -F "$DEV" 115200 cs8 -parenb -cstopb raw -echo -crtscts clocal 2>/dev/null || true
+printf '\245\025\002ST\020' 2>/dev/null >>"$DEV" || true
+exit 0

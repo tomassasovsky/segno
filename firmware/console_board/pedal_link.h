@@ -125,6 +125,17 @@ extern "C" {
 #define PEDAL_LINK_LED_LEVEL_LEN 1u
 #define PEDAL_LINK_LED_LEVEL_FULL 255u
 
+/* Pi -> board while the Pi restarts, never from the app (PedalLinkCodec does
+ * not encode it): the app is on its way, show the start-up lights until its
+ * first STATE (SEG-270). segno-link-starting sends it as the Pi goes down for
+ * a restart and again early in the boot; a board that has just been powered
+ * shows them unasked. The payload is a fixed magic, like RING_BRIDGE's.
+ *
+ * Optional: firmware 2.10 and older drop it at the type byte and stay dark. */
+#define PEDAL_LINK_TYPE_STARTING 0x15u /* ['S', 'T'] */
+#define PEDAL_LINK_STARTING_MAGIC0 0x53u
+#define PEDAL_LINK_STARTING_MAGIC1 0x54u
+
 #define PEDAL_LINK_PD_STATUS_LEN 8u
 #define PEDAL_LINK_STATE_LEN 53u
 #define PEDAL_LINK_MAX_PAYLOAD PEDAL_LINK_STATE_LEN
@@ -285,6 +296,7 @@ size_t pedal_link_encode_ctrl(uint8_t jack, uint8_t contact, uint8_t kind, uint8
                               uint8_t *out);
 size_t pedal_link_encode_state(const pedal_state *state, uint8_t *out);
 size_t pedal_link_encode_ring_bridge(uint8_t *out);
+size_t pedal_link_encode_starting(uint8_t *out);
 size_t pedal_link_encode_pd_status(uint8_t profile, uint8_t mismatch, uint16_t millivolts,
                                    uint16_t milliamps, uint16_t max_milliamps, uint8_t *out);
 /* Returns 0, and writes nothing, for a payload decode_clear_hold refuses. */
