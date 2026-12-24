@@ -138,6 +138,9 @@ class _LoopLayersBlockState extends State<LoopLayersBlock> {
               setState(() => _draft = null);
               _set(_percentOf(fraction));
             },
+            onChangeCancel: () {
+              if (mounted) setState(() => _draft = null);
+            },
             onDoubleTap: () {
               setState(() => _draft = null);
               _set(scope == null ? 0 : null);

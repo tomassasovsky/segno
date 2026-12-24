@@ -19,6 +19,7 @@ import 'package:segno/settings/view/storage_settings_page.dart';
 import 'package:segno/settings/view/updates_settings_page.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 
+import '../../helpers/mock_midi_sync.dart';
 import '../../helpers/text_fit.dart';
 import 'destination_harness.dart';
 
@@ -102,6 +103,7 @@ Widget _withRig(Widget page) {
       providers: [
         BlocProvider<PlaybackOptionsCubit>.value(value: playback),
         BlocProvider<MidiSetupCubit>.value(value: midi),
+        BlocProvider.value(value: mockMidiSync()),
       ],
       child: page,
     ),

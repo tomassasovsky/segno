@@ -52,6 +52,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/mock_midi_sync.dart';
 import '../helpers/row_edges.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
@@ -385,6 +386,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider.value(value: mockMidiSync()),
             BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),

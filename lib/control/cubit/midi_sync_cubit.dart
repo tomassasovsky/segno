@@ -61,6 +61,15 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
   final LogSink _log;
   final _subscriptions = <StreamSubscription<Object?>>[];
 
+  /// Whether a track recorded, whether one was about to, and whether a
+  /// count-in ran, when the looper last published.
+  bool _capturing = false;
+  bool _starting = false;
+  bool _countingIn = false;
+
+  /// The changes asked for so far, done one after another.
+  Future<void> _changes = Future.value();
+
   /// Reads the saved settings and applies them. Unreadable ones are left as
   /// they are, and the defaults apply until something is changed.
   Future<void> load() async {
@@ -88,16 +97,16 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
       }
       if (source == null) return;
     }
-    await _change(state.settings.withSource(source));
+    await _change((settings) => settings.withSource(source));
   }
 
   /// Whether the source's Start, Stop and Continue play and stop the loops.
   Future<void> setFollowTransport({required bool on}) =>
-      _change(state.settings.copyWith(followTransport: on));
+      _change((settings) => settings.copyWith(followTransport: on));
 
   /// Whether the loops stop when the clock is lost.
   Future<void> setStopLoopsOnLoss({required bool on}) =>
-      _change(state.settings.copyWith(stopLoopsOnLoss: on));
+      _change((settings) => settings.copyWith(stopLoopsOnLoss: on));
 
   /// Whether the output [id] is sent the clock.
   Future<void> setOutputClock(String id, {required bool on}) =>
@@ -112,7 +121,7 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
 
   /// Whether the DIN output repeats what arrives at the DIN input.
   Future<void> setThru({required bool on}) =>
-      _change(state.settings.copyWith(thru: on));
+      _change((settings) => settings.copyWith(thru: on));
 
   /// Turns the offset of the output [id] by [steps] milliseconds. It is a
   /// draft until [commitOffset].
@@ -128,15 +137,17 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     emit(state.withOffsetDraft((id: id, offsetMs: to)));
   }
 
-  /// Saves the drafted offset.
+  /// Saves the drafted offset. It stays drafted until it is saved, so the
+  /// value shown does not go back meanwhile; dropping or replacing the draft
+  /// then does not change what is saved.
   Future<void> commitOffset() async {
     final draft = state.offsetDraft;
-    if (draft == null || state.saving) return;
-    emit(state.withOffsetDraft(null));
+    if (draft == null) return;
     await _changeOutput(
       draft.id,
       (output) => output.copyWith(offsetMs: draft.offsetMs),
     );
+    if (!isClosed && state.offsetDraft == draft) cancelOffset();
   }
 
   /// Drops the drafted offset: the saved one stands.
@@ -146,28 +157,42 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
 
   /// Sets the offset of the output [id] back to 0.
   Future<void> resetOffset(String id) {
-    if (state.offsetDraft?.id == id) cancelOffset();
-    return _changeOutput(id, (output) => output.copyWith(offsetMs: 0));
+    emit(state.withOffsetDraft((id: id, offsetMs: 0)));
+    return commitOffset();
   }
 
   Future<void> _changeOutput(
     String id,
     MidiSyncOutput Function(MidiSyncOutput output) change,
-  ) async {
+  ) => _change((settings) {
     final output = state.outputOf(id);
-    if (output == null) return;
+    if (output == null) return settings;
     final next = change(output);
-    if (next == output) return;
-    await _change(
-      state.settings.copyWith(outputs: {...state.settings.outputs, id: next}),
-    );
+    if (next == output) return settings;
+    return settings.copyWith(outputs: {...settings.outputs, id: next});
+  });
+
+  /// Makes [change] to the settings once the changes before it are done.
+  Future<void> _change(
+    MidiSyncSettings Function(MidiSyncSettings settings) change,
+  ) {
+    if (!state.loaded) return Future.value();
+    final done = _changes.then((_) => _save(change));
+    // One that throws does not hold up the next.
+    _changes = done.then((_) {}, onError: (_) {});
+    return done;
   }
 
-  /// Saves [next] and applies it. A write that fails changes nothing; a
-  /// source the engine refuses puts the saved settings back.
-  Future<void> _change(MidiSyncSettings next) async {
+  /// Saves the settings with [change] and applies them. A write that fails
+  /// changes nothing; a source the engine refuses puts the saved settings
+  /// back.
+  Future<void> _save(
+    MidiSyncSettings Function(MidiSyncSettings settings) change,
+  ) async {
+    if (isClosed) return;
     final before = state.settings;
-    if (!state.loaded || state.saving || next == before) return;
+    final next = change(before);
+    if (next == before) return;
     emit(state.copyWith(saving: true));
     try {
       await _settings.saveMidiSync(next);
@@ -291,22 +316,46 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     final before = state.clock;
     if (clock != before) {
       emit(state.copyWith(clock: clock));
-      if (clock.songPositionsRefused > before.songPositionsRefused) {
-        _notify(MidiSyncNoticeKind.songPositionIgnored);
+      if (clock.losses > before.losses) {
+        _notify(MidiSyncNoticeKind.clockLost, loss: _lossEffect(clock));
+      }
+      if (clock.detaches > 0 && before.detaches == 0) {
+        _notify(MidiSyncNoticeKind.trackDetached);
       }
     }
+    _capturing = looper.tracks.any((track) => track.isCapturing);
+    _countingIn = looper.transport.countingIn;
+    _starting = looper.tracks.any(
+      (track) =>
+          track.pending ||
+          track.pendingLaunch == PendingLaunchAction.record ||
+          track.pendingLaunch == PendingLaunchAction.overdub,
+    );
     _followSource();
   }
 
-  void _notify(MidiSyncNoticeKind kind, {double? bpm}) => emit(
-    state.copyWith(
-      notice: MidiSyncNotice(
-        kind,
-        number: (state.notice?.number ?? 0) + 1,
-        bpm: bpm,
-      ),
-    ),
-  );
+  /// What the loss just reported did, from what ran before it.
+  ClockLossEffect _lossEffect(ClockStatus clock) {
+    if (clock.cutFrames > 0) return ClockLossEffect.takeCut;
+    if (_capturing) return ClockLossEffect.takeEnded;
+    if (_starting) return ClockLossEffect.startCancelled;
+    if (_countingIn) return ClockLossEffect.playCancelled;
+    return state.settings.stopLoopsOnLoss
+        ? ClockLossEffect.loopsStopped
+        : ClockLossEffect.loopsPlay;
+  }
+
+  void _notify(MidiSyncNoticeKind kind, {double? bpm, ClockLossEffect? loss}) =>
+      emit(
+        state.copyWith(
+          notice: MidiSyncNotice(
+            kind,
+            number: (state.notice?.number ?? 0) + 1,
+            bpm: bpm,
+            loss: loss,
+          ),
+        ),
+      );
 
   @override
   Future<void> close() {
