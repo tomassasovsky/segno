@@ -22,15 +22,44 @@
           "recordedInput": 0,
           "layers": [
             {
-              "file": "track0_lane0_L0.wav",
-              "heard": "track0_lane0_L0_heard.wav"
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32",
+              "heard": "audio/cdfa2bc9fae5e047c0bf3a8e4db35dd3ee7dd4ab4cd62ff1b6529a654c88576c_stereo.wav",
+              "heardAudio": {
+                "audioId": "sha256:cdfa2bc9fae5e047c0bf3a8e4db35dd3ee7dd4ab4cd62ff1b6529a654c88576c",
+                "frames": 2400,
+                "sampleRate": 48000,
+                "channels": 2,
+                "encoding": "f32"
+              }
             },
             {
-              "file": "track0_lane0_L1.wav"
+              "file": "audio/883822547e00114ca62309706e96c727851ee105fff09653ef5afbbd23f9c14f.wav",
+              "audioId": "sha256:883822547e00114ca62309706e96c727851ee105fff09653ef5afbbd23f9c14f",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             },
             {
-              "file": "track0_lane0_L2.wav",
-              "heard": "track0_lane0_L2_heard.wav"
+              "file": "audio/a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a.wav",
+              "audioId": "sha256:a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32",
+              "heard": "audio/02a48d648c16532e3c67854b449d913847e510d8475ec7db35a0cefc1fed12f8_stereo.wav",
+              "heardAudio": {
+                "audioId": "sha256:02a48d648c16532e3c67854b449d913847e510d8475ec7db35a0cefc1fed12f8",
+                "frames": 2400,
+                "sampleRate": 48000,
+                "channels": 2,
+                "encoding": "f32"
+              }
             }
           ],
           "history": [
@@ -46,7 +75,8 @@
           "undoCount": 2,
           "redoCount": 0
         }
-      ]
+      ],
+      "transposeSemitones": 2
     },
     {
       "channel": 1,
@@ -66,7 +96,12 @@
           "recordedInput": 0,
           "layers": [
             {
-              "file": "track1_lane0_L0.wav"
+              "file": "audio/db5b6860a308c523002f5986636efe66b993ae91ba493e39cf80646f423ddc17.wav",
+              "audioId": "sha256:db5b6860a308c523002f5986636efe66b993ae91ba493e39cf80646f423ddc17",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             }
           ],
           "history": [],
@@ -82,7 +117,12 @@
           "recordedInput": 3,
           "layers": [
             {
-              "file": "track1_lane1_L0.wav"
+              "file": "audio/193bc4564446c80b812ddff20cba7d5045aede7f1b643e29f56dbf8112cf7195.wav",
+              "audioId": "sha256:193bc4564446c80b812ddff20cba7d5045aede7f1b643e29f56dbf8112cf7195",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             }
           ],
           "pan": 0.5,
@@ -91,7 +131,8 @@
           "undoCount": 0,
           "redoCount": 0
         }
-      ]
+      ],
+      "transposeSemitones": 0
     },
     {
       "channel": 2,
@@ -111,10 +152,20 @@
           "recordedInput": 0,
           "layers": [
             {
-              "file": "track2_lane0_L0.wav"
+              "file": "audio/1f1825268a6ed32d70815b590458c17b1cb08b40f3cc1429929fce266ce0cd67.wav",
+              "audioId": "sha256:1f1825268a6ed32d70815b590458c17b1cb08b40f3cc1429929fce266ce0cd67",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             },
             {
-              "file": "track2_lane0_L1.wav"
+              "file": "audio/453653971cb05c0e84892ecbbbda2f4808fc0ac7d987e2c5cdfa44e6c4cd8b98.wav",
+              "audioId": "sha256:453653971cb05c0e84892ecbbbda2f4808fc0ac7d987e2c5cdfa44e6c4cd8b98",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             }
           ],
           "history": [
@@ -126,7 +177,8 @@
           "undoCount": 0,
           "redoCount": 1
         }
-      ]
+      ],
+      "transposeSemitones": -12
     },
     {
       "channel": 3,
@@ -146,10 +198,20 @@
           "recordedInput": 0,
           "layers": [
             {
-              "file": "track3_lane0_L0.wav"
+              "file": "audio/a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a.wav",
+              "audioId": "sha256:a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             },
             {
-              "file": "track3_lane0_L1.wav"
+              "file": "audio/fdf0246f5621ed4242824329c9ef42d9744bcfc92748bda0e0f06f09e54263d7.wav",
+              "audioId": "sha256:fdf0246f5621ed4242824329c9ef42d9744bcfc92748bda0e0f06f09e54263d7",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             }
           ],
           "history": [
@@ -161,7 +223,8 @@
           "undoCount": 1,
           "redoCount": 0
         }
-      ]
+      ],
+      "transposeSemitones": 0
     },
     {
       "channel": 4,
@@ -181,13 +244,28 @@
           "recordedInput": 0,
           "layers": [
             {
-              "file": "track4_lane0_L0.wav"
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             },
             {
-              "file": "track4_lane0_L1.wav"
+              "file": "audio/36c19e09a6172305d3d858f25edf74c01db92c376d0be637a478bf546f25db98.wav",
+              "audioId": "sha256:36c19e09a6172305d3d858f25edf74c01db92c376d0be637a478bf546f25db98",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             },
             {
-              "file": "track4_lane0_L2.wav"
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
             }
           ],
           "history": [
@@ -205,7 +283,8 @@
           "undoCount": 1,
           "redoCount": 1
         }
-      ]
+      ],
+      "transposeSemitones": 0
     }
   ],
   "laneChains": [
@@ -353,6 +432,10 @@
     "outputMask": 3
   },
   "clickPan": 0.4,
+  "trackNames": {
+    "0": "Guitar",
+    "4": "Coro 2"
+  },
   "recordedTempoBpm": 120.0,
   "recordedLengthFrames": 1200,
   "defaultFollowTempo": false,
@@ -363,6 +446,10 @@
   "defaultPitchMode": "followsSpeed",
   "trackPitchModeOverrides": {
     "2": "unchanged"
+  },
+  "trackMonitorThrough": {
+    "1": "armed",
+    "3": "recording"
   },
   "instruments": {
     "definitions": [
@@ -477,5 +564,7 @@
         "name": "Electric keys"
       }
     ]
-  }
+  },
+  "speed": "half",
+  "transposeBypass": true
 }

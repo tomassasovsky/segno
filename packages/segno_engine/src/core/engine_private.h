@@ -20,6 +20,7 @@
  * relying on it arriving transitively via lockfree_ring.h. <string.h> backs the
  * memcpy-based float<->bits helpers below. */
 #include <math.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -29,7 +30,8 @@
 #include "engine_fx_lx_slicer.h" /* le_lx_slicer (the Looper X's Slicer) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring (retired-layer persistence) */
 #include "le_device_backend.h" /* le_device_backend (the device-backend seam) */
-#include "le_midi_clock.h"     /* le_midi_clock_gen (C1 24-PPQN clock-send emitter) */
+#include "le_clock_send.h"     /* le_clock_anchor, le_clock_out (#1228 Part 6) */
+#include "le_midi_out_port.h"  /* le_midi_out_port */
 #include "le_midi_port.h"      /* le_midi_port (the native MIDI input sink, #1228) */
 
 /* What le_midi_ports_drain hands its consumers, in ring order (#1228). */
@@ -60,19 +62,6 @@ extern "C" {
 #endif
 
 #define LE_RING_CAPACITY 256u
-
-/* MIDI clock output ring (C1, D15): audio-thread producer, drained by
- * whichever consumer forwards the bytes to le_midi_out_send (a native test's
- * direct le_ring_pop today; a future Dart poll loop, mirroring the existing
- * loop-top-pulse architecture, once a destination port is wired). Reuses
- * le_ring/le_command wholesale rather than inventing a byte-sized ring — one
- * command-sized slot per raw status byte (in `.code`) is negligible waste for
- * a control-rate consumer, and it means this ring needs no new push/pop
- * implementation to review. Capacity generously covers even a multi-bar test
- * run between drains: at the fastest supported tempo (300 BPM) one PPQN tick
- * is ~8.3 ms of audio, so 24 * 300 / 60 ≈ 120 ticks/s — comfortably inside a
- * few seconds of undrained backlog. */
-#define LE_MIDI_CLOCK_RING_CAPACITY 1024u
 
 /* Performance event log (part 3): the largest burst one callback logs is a
  * take start or a Bounce that publishes every lane's chain (SEG-199): each
@@ -657,6 +646,9 @@ typedef struct le_live {
   float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
   float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
                                                     * ordinary path */
+  /* What the capture's log last said (LE_PLOG_LIVE_TRACK): -1 for none. */
+  int32_t logged_track;
+  uint64_t logged_inputs;
 } le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_
@@ -2860,6 +2852,66 @@ typedef struct le_track_bridge {
   le_bridge lane[LE_MAX_LANES];
 } le_track_bridge;
 
+/* One MIDI output of the scheduler (#1228 Part 6), under le_clock_send.lock. */
+typedef struct le_clock_send_slot {
+  le_midi_out_port* out; /* NULL when nothing is attached */
+  le_clock_out_config config; /* kept while nothing is attached */
+  int32_t thru;               /* repeats its own device's input; kept too */
+  int32_t thru_port;          /* the input port it last repeated, and... */
+  uint16_t thru_notes;        /* ...the channels of the notes and controls */
+  le_clock_out place;
+  int32_t relay_started; /* 1 + the source port whose Start or Continue was
+                          * passed on, 0 after its Stop */
+} le_clock_send_slot;
+
+/* Clock send (#1228 Part 6, engine_clock_send.c): what the audio thread
+ * publishes, and the scheduler thread that is the only writer of every
+ * attached output. */
+typedef struct le_clock_send {
+  /* 1 while an attached output has Clock on. The audio thread and the MIDI
+   * input threads do nothing for this feature while it is 0. */
+  _Atomic int32_t a_on;
+
+  /* Audio thread: the clock as of the last block. */
+  int32_t armed;     /* a_on, as this block found it */
+  int32_t active;
+  uint64_t frame;    /* the block's first frame (frame_clock)... */
+  double block_ns;   /* ...and its filtered time */
+  le_clock_time time;
+  uint32_t epoch;
+  int64_t first_tick;
+  double ticks;      /* at the end of the last block */
+  double tick_frames;
+  double lap;        /* ticks in the loop, 0 with no grid */
+  double origin;     /* the count is the loop's phase + origin + whole laps */
+  int64_t pos;       /* the loop's position, frames */
+
+  /* The published anchor: a seqlock over relaxed atomics (doubles as bits).
+   * Written by the audio thread, or by configure while none runs. */
+  _Atomic uint32_t a_seq;
+  _Atomic uint32_t a_active;
+  _Atomic uint32_t a_epoch;
+  _Atomic int32_t a_ticks_per_bar;
+  _Atomic int64_t a_first_tick;
+  _Atomic uint64_t a_ticks_bits;
+  _Atomic uint64_t a_t_ns_bits;
+  _Atomic uint64_t a_ns_per_tick_bits;
+
+  /* The scheduler sleeps on this word; whoever has news for it bumps it. */
+  _Atomic uint32_t a_wake;
+  _Atomic int32_t a_quit;
+  _Atomic uint32_t a_late_ticks;
+  int32_t running; /* the thread exists; control thread */
+  int32_t rt;      /* it runs at SCHED_FIFO; set before it starts */
+  pthread_t thread;
+
+  /* Between the scheduler and the control thread; never the audio thread. */
+  pthread_mutex_t lock;
+  le_clock_send_slot slots[LE_MAX_MIDI_OUTS];
+  char input_device[LE_MAX_MIDI_PORTS][LE_MIDI_DEVICE_CHARS];
+  uint32_t thru_begun; /* the last number given to a port's a_thru */
+} le_clock_send;
+
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
    * remembered so le_engine_stop / le_engine_destroy release the device through
@@ -3374,14 +3426,6 @@ struct le_engine {
    * take and starts or stops nothing. */
   _Atomic uint32_t a_rhythm_mask;
 
-  /* MIDI clock send (Phase C, D15, published as le_snapshot.clock_send). A
-   * SETTING, seeded once in le_engine_create and persisting across configure
-   * exactly like a_looper_mode/a_primary_track above. Default 0 so an
-   * untouched engine emits no clock bytes. Gates le_midi_clock_advance
-   * (called at the end of le_engine_process) alongside the looper mode and
-   * the Internal source — see le_clock_send_gate_open, engine_process.c. */
-  _Atomic int32_t a_clock_send;
-
   _Atomic int32_t a_record_offset; /* latency compensation in frames */
 
   /* Global master output gain (float bits, 0..1), applied post-mix to the final
@@ -3526,19 +3570,6 @@ struct le_engine {
   le_ring evt_ring;
   le_command evt_storage[LE_RING_CAPACITY];
 
-  /* MIDI clock output ring (C1, D15; see LE_MIDI_CLOCK_RING_CAPACITY above).
-   * Audio-thread producer: le_engine_process appends one entry per emitted
-   * byte (le_midi_clock_advance's output), `.code` holding the raw status
-   * byte (LE_MIDI_CLOCK_TICK/_START/_STOP). No consumer is wired in this part
-   * — see le_midi_clock.h's header doc — so this simply accumulates until
-   * something pops it (a native test today). */
-  le_ring midi_clock_ring;
-  le_command midi_clock_ring_storage[LE_MIDI_CLOCK_RING_CAPACITY];
-  /* Bumped when the ring above is full and a clock byte is dropped — same
-   * "not surfaced via le_snapshot yet" rationale as a_perf_log_overruns; add a
-   * snapshot field once a real consumer needs to observe this. */
-  _Atomic uint32_t a_midi_clock_overruns;
-
   /* Configuration. */
   int sample_rate;
   int in_channels;  /* hardware capture channels */
@@ -3630,17 +3661,8 @@ struct le_engine {
    * An ordinary stopped/playback track has no grace; its older audio survives. */
   int32_t launch_grace[LE_MAX_TRACKS];
 
-  /* MIDI clock send (C1, D15): audio-thread-local generator state driving
-   * le_midi_clock_advance once per block (engine_process.c, the very end of
-   * le_engine_process — after the per-frame loop, since the emitter runs at
-   * BLOCK granularity like the tap-tempo frame clock above, not per-sample).
-   * Reset per session (le_engine_configure) via le_midi_clock_reset, exactly
-   * like the click/count-in running state above — its SETTING twin
-   * (a_clock_send) is seeded once in le_engine_create and persists. */
-  le_midi_clock_gen midi_clock;
-
-  /* MIDI clock sync (#1228 Part 2). The source is a SETTING like the send
-   * switch: applied by LE_CMD_SET_CLOCK_SYNC, persisting across configure.
+  /* MIDI clock sync (#1228 Part 2). The source is a SETTING:
+   * applied by LE_CMD_SET_CLOCK_SYNC, persisting across configure.
    * Audio-thread owned: the follower, the applied vector, and the pulse
    * count at the last tempo write. The end of the source port's binding
    * reaches the follower as the drain's REBOUND, a loss while Synced. */
@@ -3754,6 +3776,9 @@ struct le_engine {
   _Atomic uint32_t a_midi_in_stale;
   _Atomic uint32_t a_midi_in_overflows;
   _Atomic uint32_t a_midi_in_lost;
+
+  /* Clock send (#1228 Part 6). */
+  le_clock_send clock_send;
 
   /* Quantized recording (control-thread-owned). When `quantize` is set, a record
    * press over an existing master arms `armed[ch]` (and does the one-time prep

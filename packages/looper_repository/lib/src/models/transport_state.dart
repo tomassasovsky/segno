@@ -1,5 +1,6 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/src/models/clock_sync.dart';
 
 /// The master loop transport plus the tempo grid, click, and count-in state
 /// (plan A1/A2; `2026-07-22-feat-tempo-aware-looper-modes-plan.md`).
@@ -43,6 +44,7 @@ class TransportState extends Equatable {
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
     this.recordTiming = RecordTiming.immediately,
+    this.clock = const ClockStatus(),
   });
 
   /// Whether the audio device is open and processing.
@@ -185,6 +187,9 @@ class TransportState extends Equatable {
   /// engine is stopped and has nothing to report.
   final RecordTiming recordTiming;
 
+  /// What the MIDI clock follower holds.
+  final ClockStatus clock;
+
   /// One beat (a denominator note) in frames: the master grid's own when it
   /// exists, else the nominal tempo's at [sampleRate]; null without either.
   /// A take that is still recording counts its bars on this grid (#1936).
@@ -249,5 +254,6 @@ class TransportState extends Equatable {
     defaultOneShot,
     defaultLengthPresetBars,
     recordTiming,
+    clock,
   ];
 }

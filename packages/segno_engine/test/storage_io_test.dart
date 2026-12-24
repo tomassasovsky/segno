@@ -169,6 +169,20 @@ void main() {
       expect(() => io.syncVolume(''), throwsA(isA<FileSystemException>()));
     });
 
+    test('linkFile gives a file a second free name, and keeps it whole when '
+        'the first goes', () {
+      const io = NativeStorageIo();
+      final from = File('${dir.path}/from')..writeAsStringSync('take');
+      final to = File('${dir.path}/to');
+
+      expect(io.linkFile('${dir.path}/missing', to.path), isFalse);
+      expect(to.existsSync(), isFalse);
+      expect(io.linkFile(from.path, to.path), isTrue);
+      expect(io.linkFile(from.path, to.path), isFalse, reason: 'taken');
+      from.deleteSync();
+      expect(to.readAsStringSync(), 'take');
+    });
+
     test('renameWithoutReplacing moves to a free name and refuses a taken '
         'one, leaving both files', () {
       const io = NativeStorageIo();

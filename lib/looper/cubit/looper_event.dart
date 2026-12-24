@@ -1077,9 +1077,9 @@ final class LooperFxHoldNoticeDismissed extends LooperEvent {
   const new();
 }
 
-/// The player dismissed the notice that effects are kept for outputs the
-/// open device lacks (#1421); the chains stay kept.
-final class LooperOutputFxWaitingDismissed extends LooperEvent {
-  /// Creates a [LooperOutputFxWaitingDismissed].
+/// The player dismissed the notice that the rig uses inputs or outputs the
+/// open device lacks (#1421); what uses them stays as it is.
+final class LooperMissingPortsDismissed extends LooperEvent {
+  /// Creates a [LooperMissingPortsDismissed].
   const new();
 }

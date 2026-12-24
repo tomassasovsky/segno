@@ -56,8 +56,11 @@ class LooperState extends Equatable {
     this.undoableClear = UndoableClear.none,
     this.undoableClearTracks = const {},
     this.redoableClearAll = const {},
+    this.undoableBounceTracks = const {},
+    this.redoableBounceTracks = const {},
     this.editedSinceClear = const {},
-    this.outputFxWaiting = const [],
+    this.missingInputs = const [],
+    this.missingOutputs = const [],
     this.liveSources = const [],
   });
 
@@ -101,11 +104,16 @@ class LooperState extends Equatable {
   /// held, or the player dismissed it).
   final List<FxAddress> fxHoldNotice;
 
-  /// The output destinations, in order, that hold an effects chain the open
-  /// device has no output for: the chain is kept and applies when a device
-  /// with that output opens (#1421). Empty while no device is open, and for
-  /// those the player dismissed the notice about since the device opened.
-  final List<int> outputFxWaiting;
+  /// The inputs, in order, that the rig uses and the open device lacks: a
+  /// track records one, it is always heard live, or it has effects. All of it
+  /// is kept and works again on a device that has the input. Empty while no
+  /// device is open, and for those the player dismissed the notice about
+  /// since the device or the session opened.
+  final List<int> missingInputs;
+
+  /// The output destinations the rig uses and the open device lacks (#1421),
+  /// as [missingInputs]: something plays through one, or it has effects.
+  final List<int> missingOutputs;
 
   /// Every source a lane or a live monitor can name (#1197): the open
   /// device's channels, then the instrument slots that hold an instrument,
@@ -179,6 +187,13 @@ class LooperState extends Equatable {
   /// clears them all again; empty otherwise.
   final Set<int> redoableClearAll;
 
+  /// The tracks whose next Undo step is a Bounce that cleared its sources:
+  /// the Undo changes the destination and every source.
+  final Set<int> undoableBounceTracks;
+
+  /// As [undoableBounceTracks], for the next Redo step.
+  final Set<int> redoableBounceTracks;
+
   /// Whether the last undoable clear is a Clear all, which the cleared
   /// notice offers to undo.
   bool get clearAllUndoable => undoableClear == UndoableClear.all;
@@ -209,10 +224,19 @@ class LooperState extends Equatable {
   }
 
   /// Whether an Undo on [channel] changes that track alone: not when it
-  /// restores a Clear all, or another track's clear ([undoRestoresClear]).
-  bool undoIsTrackOnly(int channel) => undoableClearTracks.contains(channel)
-      ? undoableClearTracks.length == 1
-      : !undoRestoresClear(channel);
+  /// restores a Clear all, or another track's clear ([undoRestoresClear]),
+  /// or takes back a Bounce with its sources ([undoableBounceTracks]).
+  bool undoIsTrackOnly(int channel) =>
+      !undoableBounceTracks.contains(channel) &&
+      (undoableClearTracks.contains(channel)
+          ? undoableClearTracks.length == 1
+          : !undoRestoresClear(channel));
+
+  /// Whether a Redo on [channel] changes that track alone: not when it
+  /// repeats a Clear all or a Bounce that cleared its sources.
+  bool redoIsTrackOnly(int channel) =>
+      !redoableClearAll.contains(channel) &&
+      !redoableBounceTracks.contains(channel);
 
   /// Whether an Undo on [channel] does anything: its own history
   /// ([Track.canUndo]) or the last undoable clear ([undoRestoresClear]).
@@ -355,8 +379,11 @@ class LooperState extends Equatable {
     undoableClear,
     undoableClearTracks,
     redoableClearAll,
+    undoableBounceTracks,
+    redoableBounceTracks,
     editedSinceClear,
-    outputFxWaiting,
+    missingInputs,
+    missingOutputs,
     liveSources,
   ];
 }

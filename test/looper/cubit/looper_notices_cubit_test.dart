@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -12,6 +13,7 @@ void main() {
   late _MockLooper looper;
   late StreamController<RecoveryRefusal> recoveries;
   late Map<TrackNoticeKind, StreamController<int>> tracks;
+  late StreamController<List<int>> faults;
 
   setUp(() {
     looper = _MockLooper();
@@ -20,6 +22,8 @@ void main() {
       for (final kind in TrackNoticeKind.values)
         kind: StreamController<int>.broadcast(),
     };
+    faults = StreamController<List<int>>.broadcast();
+    when(() => looper.outputFaults).thenAnswer((_) => faults.stream);
     when(() => looper.recoveryRefusals).thenAnswer((_) => recoveries.stream);
     when(() => looper.recordingInputRequired)
         .thenAnswer((_) => tracks[TrackNoticeKind.inputRequired]!.stream);
@@ -38,6 +42,7 @@ void main() {
 
   tearDown(() async {
     await recoveries.close();
+    await faults.close();
     for (final controller in tracks.values) {
       await controller.close();
     }
@@ -101,10 +106,88 @@ void main() {
       );
     }
 
+    group('a damaged signal on an output', () {
+      late LooperNoticesCubit cubit;
+
+      void run(void Function(FakeAsync async, List<LooperNotice?> said) body) =>
+          fakeAsync((async) {
+            cubit = build();
+            final said = <LooperNotice?>[];
+            cubit.stream.listen(said.add);
+            body(async, said);
+            unawaited(cubit.close());
+            async.flushMicrotasks();
+            expect(async.pendingTimers, isEmpty);
+          });
+
+      void fault(FakeAsync async, List<int> outputs, Duration then) {
+        faults.add(outputs);
+        async.elapse(then);
+      }
+
+      test('is said once while the source stays bad', () {
+        run((async, said) {
+          for (var i = 0; i < 600; i++) {
+            fault(async, [0], const Duration(milliseconds: 100));
+          }
+          expect(said, const [
+            OutputFaultNotice(serial: 1, outputs: [0]),
+          ]);
+        });
+      });
+
+      test('is said once while it comes and goes, and again after thirty '
+          'clean seconds', () {
+        run((async, said) {
+          fault(async, [0], const Duration(seconds: 29));
+          fault(async, [0], const Duration(seconds: 29));
+          expect(said, hasLength(1));
+          async.elapse(const Duration(seconds: 1));
+          fault(async, [0], Duration.zero);
+          expect(said, hasLength(2));
+        });
+      });
+
+      test('names several outputs in one notice', () {
+        run((async, said) {
+          fault(async, [0, 2], Duration.zero);
+          expect(said, const [
+            OutputFaultNotice(serial: 1, outputs: [0, 2]),
+          ]);
+        });
+      });
+
+      test('ends its run with the device: the next fault names only its own '
+          'output', () {
+        run((async, said) {
+          fault(async, [1], const Duration(seconds: 1));
+          cubit.endOutputFaultRuns();
+          fault(async, [0], Duration.zero);
+          expect(said, const [
+            OutputFaultNotice(serial: 1, outputs: [1]),
+            OutputFaultNotice(serial: 2, outputs: [0]),
+          ]);
+        });
+      });
+
+      test('is said again, naming both, when another output joins', () {
+        run((async, said) {
+          fault(async, [2], const Duration(seconds: 1));
+          fault(async, [0], const Duration(seconds: 1));
+          fault(async, [0, 2], Duration.zero);
+          expect(said, const [
+            OutputFaultNotice(serial: 1, outputs: [2]),
+            OutputFaultNotice(serial: 2, outputs: [0, 2]),
+          ]);
+        });
+      });
+    });
+
     test('close stops following the looper', () async {
       final cubit = build();
       await cubit.close();
       expect(recoveries.hasListener, isFalse);
+      expect(faults.hasListener, isFalse);
       expect(
         tracks.values.any((controller) => controller.hasListener),
         isFalse,

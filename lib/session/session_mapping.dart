@@ -120,6 +120,7 @@ SessionSettings settingsFromLooper(
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
+  Map<int, String> trackNames = const {},
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -141,6 +142,7 @@ SessionSettings settingsFromLooper(
     trackFollowTempoOverrides: followTempo.trackOverrides,
     defaultPitchMode: pitchMode.defaultValue,
     trackPitchModeOverrides: pitchMode.trackOverrides,
+    trackMonitorThrough: looper.allMonitorThrough(),
     defaultFadeDurationMs: fade.defaultMs,
     trackFadeDurationOverrides: fade.overrides,
     defaultLengthPresetBars: recordLength.defaultBars,
@@ -183,6 +185,7 @@ SessionSettings settingsFromLooper(
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }
 
@@ -443,6 +446,9 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   trackFollowTempoOverrides: bundle.session.trackFollowTempoOverrides,
   defaultPitchMode: bundle.session.defaultPitchMode,
   trackPitchModeOverrides: bundle.session.trackPitchModeOverrides,
+  trackMonitorThrough: bundle.session.trackMonitorThrough,
+  speed: bundle.session.speed,
+  transposeBypass: bundle.session.transposeBypass,
   defaultLengthPresetBars: bundle.session.defaultLengthPresetBars,
   trackRecordTimingOverrides: bundle.session.trackRecordTimingOverrides,
   trackOverdubDecayOverrides: bundle.session.trackOverdubDecayOverrides,
@@ -479,9 +485,9 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
 /// [rigFromBundle] an Open uses, so the two cannot disagree about a setting.
 ///
 /// The transforms reset with the clear inside the apply: lane mutes go with
-/// the tracks, and Fade and Reverse reset with the material
-/// (`LE_CMD_RESET_TRANSFORMS`). Speed and Transpose resets belong in that same
-/// apply path when they land, not here.
+/// the tracks, Fade, Reverse and Transpose reset with the material
+/// (`LE_CMD_RESET_TRANSFORMS`) and Speed with the last take. The Transpose
+/// bypass outlives the takes, so the apply turns it off.
 ///
 /// A [template] (#1513 D2) replaces the track chains of its channels with
 /// its own and drops their lane chains; every other chain stays. The tracks
@@ -602,6 +608,7 @@ List<SessionRigTrack> _rigTracks(SessionBundle bundle) {
           reversed: track.reversed,
           spanFrames: track.spanFrames,
           anchorLap: track.anchorLap,
+          transposeSemitones: track.transposeSemitones,
           lanes: lanes,
         ),
       );
