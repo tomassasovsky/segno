@@ -517,6 +517,8 @@ extern int64_t le_test_decode_budget;
  * destroy). */
 void le_audition_release(le_engine* engine);
 
+void le_arms_collect(le_engine* engine);
+
 /* One bounded timing read. refresh_cache is only true for full snapshots. */
 le_record_timing_readback le_record_timing_read(le_engine* engine,
                                                int refresh_cache);

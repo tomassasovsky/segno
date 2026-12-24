@@ -18689,7 +18689,7 @@ static void test_sound_trigger_ignores_hum(void) {
 }
 
 /* One remaining slot must suffice for the whole edit, including cancelling
- * multiple waiting tracks. A full queue already has a refusal test above. */
+ * the waiting track (one at a time, the last pressed: SEG-258). A full queue already has a refusal test above. */
 static void test_record_start_edit_cancels_arms_with_one_queue_slot(void) {
   printf("test_record_start_edit_cancels_arms_with_one_queue_slot\n");
   for (int enable_count_in = 0; enable_count_in < 2; ++enable_count_in) {
@@ -18700,7 +18700,7 @@ static void test_record_start_edit_cancels_arms_with_one_queue_slot(void) {
     tg_advance(e, 1);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[0].pending == 1 && s.tracks[1].pending == 1);
+    CHECK(s.tracks[0].pending == 0 && s.tracks[1].pending == 1);
     for (int n = 0; n < LE_RING_CAPACITY - 2; ++n) {
       CHECK(le_push(e, 0, 0, 0) == LE_OK);
     }
@@ -41776,6 +41776,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_sound_wait.h"
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 
@@ -42687,6 +42688,12 @@ int main(void) {
   SHARD(test_song_record_handoff_keeps_its_image);
   SHARD(test_song_record_request_survives_refused_transforms);
   SHARD(test_song_sound_start_waits_for_the_sounding_section);
+  SHARD(test_sound_wait_moves_on_an_empty_session);
+  SHARD(test_sound_wait_moves_over_a_loop);
+  SHARD(test_sound_wait_moves_between_inputs);
+  SHARD(test_sound_wait_leaves_no_stale_arm);
+  SHARD(test_sound_wait_replaces_a_grid_start);
+  SHARD(test_sound_wait_gives_way_to_a_section_wait);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);
