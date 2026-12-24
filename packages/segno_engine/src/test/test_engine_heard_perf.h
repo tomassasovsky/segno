@@ -98,7 +98,8 @@ static FILE* heard_perf_fixture(const char* dir, uint64_t capture_frames,
  * after its clean lanes. */
 static void test_heard_perf_wet_stem_plays_the_images(void) {
   printf("test_heard_perf_wet_stem_plays_the_images\n");
-  enum { CAP = 64, RETIRE = 24 };
+  /* The capture ends as the second pass's result would first be heard. */
+  enum { RETIRE = 24, CAP = RETIRE + HP_LOOP + 1 };
   const char* dir = heard_perf_dir("heard-layers");
   /* Two complete passes: the first retires the arm image (0.5 | 0.3, 0.1),
    * the second the first pass's result (1.0 | 0.6, 0.2). */

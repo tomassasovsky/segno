@@ -2,34 +2,43 @@ import 'dart:math' as math;
 
 import 'package:settings_repository/settings_repository.dart';
 
-/// Maps the light sensor's reading to a brightness, on a perceptual scale,
-/// between two calibrated readings (#1564).
+/// Maps the light sensor's light to a brightness, on a perceptual scale
+/// (#1564).
 ///
-/// The reading is already logarithmic (`PedalAmbientLight.level`, 16 steps
-/// per doubling of the light), and the eye judges both the room and the
-/// LEDs in ratios, so the brightness runs in a straight line from [floor] at
-/// the dark calibration point to [ceiling] at the bright one, flat beyond
-/// them. A player's offset shifts the whole line by up to [offsetSpan].
+/// The light comes on a log scale (`PedalAmbientLight.level`, 16 steps per
+/// doubling), and the eye judges both the room and the LEDs in ratios, so the
+/// brightness runs in a straight line from [floor] at [dark] to [ceiling] at
+/// [bright], flat beyond them. A player's offset shifts the whole line by up
+/// to [offsetSpan].
 ///
 /// The console LEDs use [consoleLedCurve]. This is the seam for the screens
-/// too: they would take their own curve (their own floor and ceiling) over
-/// the same reading and calibration, with no change here.
+/// too: they would take their own curve over the same light, with no
+/// change here.
 class AmbientBrightnessCurve {
   /// Creates an [AmbientBrightnessCurve].
   const new({
+    required this.dark,
+    required this.bright,
     required this.floor,
     required this.minimum,
     this.ceiling = 1,
     this.offsetSpan = 0.3,
-  }) : assert(
+  }) : assert(dark < bright, 'dark < bright'),
+       assert(
          minimum <= floor && floor < ceiling,
          'minimum <= floor < ceiling',
        );
 
-  /// The brightness at and below the dark calibration point.
+  /// The light level at and below which the brightness is [floor].
+  final int dark;
+
+  /// The light level at and above which the brightness is [ceiling].
+  final int bright;
+
+  /// The brightness in the dark.
   final double floor;
 
-  /// The brightness at and above the bright calibration point.
+  /// The brightness in bright light.
   final double ceiling;
 
   /// The least a darker offset can take the brightness to.
@@ -38,16 +47,10 @@ class AmbientBrightnessCurve {
   /// How far a full offset (`-1` or `1`) shifts the brightness.
   final double offsetSpan;
 
-  /// The brightness, `[minimum, ceiling]`, for [reading] with the calibration
-  /// points [dark] and [bright] (`dark < bright`) and the player's [offset]
-  /// (`-1..1`).
-  double brightnessAt(
-    int reading, {
-    required int dark,
-    required int bright,
-    double offset = 0,
-  }) {
-    final t = ((reading - dark) / (bright - dark)).clamp(0.0, 1.0);
+  /// The brightness, `[minimum, ceiling]`, for the light [level] with the
+  /// player's [offset] (`-1..1`).
+  double brightnessAt(int level, {double offset = 0}) {
+    final t = ((level - dark) / (bright - dark)).clamp(0.0, 1.0);
     return (floor + (ceiling - floor) * t + offset * offsetSpan).clamp(
       minimum,
       ceiling,
@@ -56,8 +59,12 @@ class AmbientBrightnessCurve {
 }
 
 /// The console LEDs' curve: about a third of full on a dark stage, full in a
-/// bright room, never brighter than the console has always been.
+/// bright room, never brighter than the console has always been. The two
+/// levels are what the sensor sees behind the plate's diffuser: half a lux on
+/// a dark stage and 64 lux in a bright room.
 const consoleLedCurve = AmbientBrightnessCurve(
+  dark: 48,
+  bright: 160,
   floor: 0.35,
   minimum: ConsoleLedSettings.minBrightness,
 );

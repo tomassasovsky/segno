@@ -93,6 +93,48 @@ class AbletonPresetEntry extends Equatable {
          'a preset either plays or says why not',
        );
 
+  /// Decodes [json], a preset found in [place]; throws [FormatException]
+  /// when it is malformed.
+  factory fromJson(Map<String, dynamic> json, PresetPlace place) {
+    final why = json['unplayable'];
+    final unplayable = PresetUnplayable.values.asNameMap()[why];
+    if (json
+        case {
+          'name': final String name,
+          'device': final String device,
+          'folders': final List<dynamic> folders,
+          'path': final String path,
+        }
+        when folders.every((folder) => folder is String)) {
+      final sound = json['sound'];
+      if ((sound is Map<String, dynamic>) != (unplayable == null)) {
+        throw FormatException('Malformed preset', json);
+      }
+      return AbletonPresetEntry(
+        name: name,
+        device: device,
+        folderPath: List.unmodifiable(folders.cast<String>()),
+        place: place,
+        path: path,
+        sound: sound is Map<String, dynamic>
+            ? AbletonSound.fromJson(sound)
+            : null,
+        unplayable: unplayable,
+      );
+    }
+    throw FormatException('Malformed preset', json);
+  }
+
+  /// The JSON form, without [place].
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'device': device,
+    'folders': folderPath,
+    'path': path,
+    'sound': ?sound?.toJson(),
+    'unplayable': ?unplayable?.name,
+  };
+
   /// The preset's name as Live's browser shows it.
   final String name;
 

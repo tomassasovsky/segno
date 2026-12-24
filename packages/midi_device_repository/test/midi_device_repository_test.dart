@@ -246,6 +246,46 @@ void main() {
       },
     );
 
+    test('a device unplugged and plugged in between two polls is opened '
+        'again', () async {
+      enumerated = const [dev1, dev2];
+      final repository = await hydrated();
+      addTearDown(repository.dispose);
+      final seen = <MidiConnection>[];
+      repository.connections.listen(seen.add);
+      await pumpEventQueue();
+      seen.clear();
+      captureOf('id-1').disconnect();
+
+      repository.refresh();
+      await pumpEventQueue();
+
+      expect(repository.sessions, {
+        'id-1': const MidiInputSession('id-1', 2),
+        'id-2': const MidiInputSession('id-2', 1),
+      });
+      expect(seen.map((c) => (c.connectivity, c.connectivityDeviceId)), [
+        (MidiConnectivity.restored, 'id-1'),
+      ]);
+      repository.refresh();
+      expect(captureOf('id-1').opened, hasLength(2));
+    });
+
+    test('a replugged device whose port will not open is lost, then restored '
+        'once it opens', () async {
+      enumerated = const [dev1];
+      final repository = await hydrated();
+      addTearDown(repository.dispose);
+      captureOf('id-1').disconnect();
+      openResult = (_) => 3;
+      repository.refresh();
+      expect(repository.connection.connectivity, MidiConnectivity.lost);
+      expect(repository.connection.openErrors, {'id-1': '3'});
+      openResult = (_) => 0;
+      repository.refresh();
+      expect(repository.connection.connectivity, MidiConnectivity.restored);
+    });
+
     test('no transition on the first observation', () async {
       enumerated = const [dev1];
       final repository = await hydrated();

@@ -176,6 +176,7 @@ class WaveformDisplayController {
   void start({required bool enabled}) {
     if (_closed || _started) return;
     _started = true;
+    _window.setHighContrast(on: _context.highContrast);
     setEnabled(enabled: enabled);
     _ready = true;
     _requestTransition();
@@ -258,6 +259,10 @@ class WaveformDisplayController {
     if (_closed || context == _context) return;
     final selectionChanged =
         context.cursor != _context.cursor || context.name != _context.name;
+    // Sent while the readout is off too: calibration is drawn there.
+    if (_started && context.highContrast != _context.highContrast) {
+      _window.setHighContrast(on: context.highContrast);
+    }
     _context = context;
     if (_running && selectionChanged) _requestFrame();
   }
@@ -450,7 +455,6 @@ class WaveformDisplayController {
       brightness: _context.brightness,
       dimmed: _context.dimmed,
       visibleArea: _context.visibleArea,
-      highContrast: _context.highContrast,
       tracks: [
         for (final track in looper.tracks)
           ReadoutTrack(

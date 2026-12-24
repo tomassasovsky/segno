@@ -32,6 +32,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
@@ -46,7 +47,6 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
@@ -223,6 +223,7 @@ void main() {
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(repository.allMonitors).thenReturn(const {});
     when(() => repository.laneCount(any())).thenReturn(1);
@@ -826,6 +827,56 @@ void main() {
       expect(key('stage_menu'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
       expect(key('stage_backing_empty'), findsOneWidget);
+    });
+
+    for (final outputs in [1, 2, 8]) {
+      testWidgets('the backing panel has the outputs it plays on, of '
+          '$outputs (SEG-264)', (tester) async {
+        seed(
+          LooperState(
+            tracks: const [Track()],
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              outputChannels: outputs * 2,
+            ),
+            outputBusCount: outputs,
+          ),
+        );
+        await pump(tester);
+        await openMenu(tester);
+        await tester.tap(key('stage_menu_backing'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final last = key('stage_panel_output_${outputs - 1}');
+        final mask = backingMix.state.mix.outputMask;
+        await tester.tap(last);
+        verify(() => backingMix.setOutput(mask ^ (3 << (outputs * 2 - 2))))
+            .called(1);
+      });
+    }
+
+    testWidgets('the backing panel takes no output before its mix is read '
+        '(SEG-264)', (tester) async {
+      backingMix = stageBackingMix(const BackingMixState());
+      seed(
+        const LooperState(
+          tracks: [Track()],
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            outputChannels: 4,
+          ),
+          outputBusCount: 2,
+        ),
+      );
+      await pump(tester);
+      await openMenu(tester);
+      await tester.tap(key('stage_menu_backing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(key('stage_panel_output_1'));
+      verifyNever(() => backingMix.setOutput(any()));
     });
 
     testWidgets('Backing track names the loaded file and where it is '
@@ -3714,12 +3765,12 @@ void main() {
     });
   });
 
-  testWidgets('long-pressing a tile stops that channel', (tester) async {
+  testWidgets('a long press on a track does not stop it', (tester) async {
     seed(const LooperState(tracks: [Track()]));
     await pump(tester);
 
     await tester.longPress(find.byKey(const Key('tracks_tile_0')));
-    verify(() => bloc.add(const LooperStopPressed(0))).called(1);
+    verifyNever(() => bloc.add(const LooperStopPressed(0)));
   });
 
   testWidgets('shows one bank of four and switches A/B', (tester) async {
@@ -5661,7 +5712,7 @@ void main() {
 
         // Every surface's clear-all lands in ControlCubit.clearAll, which
         // fires the cue the view listens for; the message fades in.
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(
@@ -5709,7 +5760,7 @@ void main() {
         });
         pedalLink.hello();
         await pump(tester, standing: true);
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(notices.state.message?.notice.id, AppNoticeId.undoClearAll);
@@ -5780,7 +5831,7 @@ void main() {
 
       // Nothing to restore, so clearAll never fires the cue — no toast, no
       // lingering timer.
-      await control.clearAll();
+      control.clearAll();
       await tester.pumpAndSettle();
 
       expect(said.shown, isEmpty);
