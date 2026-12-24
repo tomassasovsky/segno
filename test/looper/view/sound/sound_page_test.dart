@@ -17,6 +17,7 @@ import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_through.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
@@ -873,6 +874,178 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(key('board_swap').hitTestable(), findsNothing);
       expect(pedal('t0-0 Overdrive'), findsOneWidget);
+    });
+
+    testLive('Hear it live sets both inputs of a stereo pair, and one undo '
+        'puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setMode(1, MonitorMode.auto);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      // Linking alone changes nothing that is heard.
+      expect(repository.monitorMode(0), MonitorMode.off);
+      expect(repository.monitorMode(1), MonitorMode.auto);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(find.byKey(const ValueKey(MonitorMode.on)));
+      await sound.settle(tester);
+      for (final input in [0, 1]) {
+        expect(repository.monitorMode(input), MonitorMode.on);
+        expect(await sound.settings.loadMonitorInputMode(input), 'on');
+      }
+      expect(repository.monitorMode(2), MonitorMode.off);
+      await undo(tester, sound);
+      expect(repository.monitorMode(0), MonitorMode.off);
+      expect(repository.monitorMode(1), MonitorMode.auto);
+      expect(await sound.settings.loadMonitorInputMode(0), 'off');
+      expect(await sound.settings.loadMonitorInputMode(1), 'auto');
+    });
+
+    testLive('a pedal switched off on a stereo pair is off for both inputs, '
+        'and one undo puts both back (SEG-256)', (tester, sound) async {
+      final repository = sound.repository
+        ..setMonitorEffects(
+          input: 0,
+          effects: [soundPedal('i0 Overdrive', 'Overdrive')],
+        )
+        ..setMonitorEffects(
+          input: 1,
+          effects: [soundPedal('i1 Delay', 'Delay')],
+        );
+      final own = repository.monitorEffects(1);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      List<(le.TrackEffectType, bool)> plays(int input) => [
+        for (final (index, slot)
+            in sound
+                .engine
+                .fxRecipes[(le.FxOwner.monitor, input, 0)]!
+                .slots
+                .indexed)
+          (
+            slot.type,
+            sound.engine.monitorFxEnabled[(input, index)] ?? slot.enabled,
+          ),
+      ];
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      final art = tester.getRect(soundPedalArt('i0 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, false)]);
+      }
+      sound.engine.monitorFxEnabled.clear();
+      await undo(tester, sound);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, true)]);
+      }
+      expect(repository.monitorEffects(1), own);
+    });
+
+    testLive('an output chosen for a stereo pair is both inputs’, and one '
+        'undo puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setOutputMask(1, 0x1);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      // It was never heard, so it plays through the one chosen alone.
+      for (final input in [0, 1]) {
+        expect(repository.monitorOutput(input), 0xC);
+        expect(repository.monitorMode(input), MonitorMode.on);
+      }
+      expect(repository.monitorOutput(2), 0x3);
+      await undo(tester, sound);
+      expect(repository.monitorOutput(0), 0x3);
+      expect(repository.monitorOutput(1), 0x1);
+      for (final input in [0, 1]) {
+        expect(repository.monitorMode(input), MonitorMode.off);
+      }
+    });
+
+    testLive('an output taken from a stereo pair wakes neither', (
+      tester,
+      sound,
+    ) async {
+      final repository = sound.repository;
+      await sound.monitors.setMode(0, MonitorMode.on);
+      await sound.monitors.setOutputMask(0, 0xF);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorOutput(0), 0x3);
+      expect(repository.monitorOutput(1), 0x3);
+      expect(repository.monitorMode(1), MonitorMode.off);
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorMode(1), MonitorMode.on);
+    });
+
+    testLive('a level turned on a stereo pair is both inputs’, and one undo '
+        'puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tester.drag(key('board_speaker'), const Offset(-100, 0));
+      await sound.settle(tester);
+      expect(repository.monitorVolume(0), inExclusiveRange(0.2, 1));
+      expect(repository.monitorVolume(1), repository.monitorVolume(0));
+      expect(repository.monitorVolume(2), 1);
+      await undo(tester, sound);
+      expect(repository.monitorVolume(0), 1);
+      expect(repository.monitorVolume(1), 0.2);
+    });
+
+    for (final levels in [false, true]) {
+      testLive('a double tap on ${levels ? 'the fader' : 'the speaker'} of a '
+          'stereo pair resets both inputs, and one undo puts back what each '
+          'had', (tester, sound) async {
+        final repository = sound.repository;
+        await sound.monitors.setVolume(1, 0.2);
+        repository.setInputPair(input: 0, paired: true);
+        await sound.settle(tester);
+        final input = tile(const FxDestination.liveInput(0));
+        if (levels) {
+          await tap(tester, key('board_levels'));
+        } else {
+          await tap(tester, input);
+        }
+        final on = levels ? input : key('board_speaker');
+        await tester.tap(on);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(on);
+        await sound.settle(tester);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 1);
+        await undo(tester, sound);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 0.2);
+      });
+    }
+
+    testLive('undo of a level turned before linking leaves the other input', (
+      tester,
+      sound,
+    ) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tester.drag(key('board_speaker'), const Offset(-100, 0));
+      await sound.settle(tester);
+      repository.setInputPair(input: 0, paired: true);
+      await sound.settle(tester);
+      await undo(tester, sound);
+      expect(repository.monitorVolume(0), 1);
+      expect(repository.monitorVolume(1), 0.2);
     });
 
     testLive('Monitor through track is set and saved, ends no take, and undo '
