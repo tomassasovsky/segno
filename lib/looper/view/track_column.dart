@@ -149,7 +149,7 @@ enum FxChip {
 /// action's cue and the clearing bar over it.
 ///
 /// Tapping the column below the name selects the track, or in Mute does what
-/// its pedal does; a long press stops it. Tapping the name renames.
+/// its pedal does. Tapping the name renames.
 class TrackColumn extends StatelessWidget {
   /// Creates a [TrackColumn].
   const new({
@@ -409,19 +409,13 @@ class TrackColumn extends StatelessWidget {
                               control.selectTrack(track.channel);
                             }
                           },
-                          child: GestureDetector(
-                            key: Key('tracks_tileStop_${track.channel}'),
-                            behavior: HitTestBehavior.opaque,
-                            onLongPress: () =>
-                                bloc.add(LooperStopPressed(track.channel)),
-                            // A message this track caused takes the loop's
-                            // place for as long as it is up (#1562), and steps
-                            // aside for a queued action's cue.
-                            child: TrackNotice(
-                              channel: track.channel,
-                              yields: queued,
-                              child: body,
-                            ),
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
+                          child: TrackNotice(
+                            channel: track.channel,
+                            yields: queued,
+                            child: body,
                           ),
                         ),
                       ),
@@ -587,13 +581,14 @@ class _DashedEdgePainter extends CustomPainter {
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final dash = width * 3;
+    // One path of every dash: a draw for each made hundreds a frame.
+    final dashes = Path();
     for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + dash), paint);
-        distance += dash * 2;
+      for (var at = 0.0; at < metric.length; at += dash * 2) {
+        dashes.addPath(metric.extractPath(at, at + dash), Offset.zero);
       }
     }
+    canvas.drawPath(dashes, paint);
   }
 
   @override

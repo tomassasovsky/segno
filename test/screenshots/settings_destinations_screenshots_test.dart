@@ -115,7 +115,7 @@ void main() {
         currentVersion: Version.parse('2.4.0'),
       ),
     );
-    link.hello(firmwareMajor: 2, firmwareMinor: 7);
+    link.hello(firmwareMajor: 2, firmwareMinor: 10);
     await tester.pump();
     for (var i = 0; i < 12; i++) {
       await harness.presets.save(name: 'Sound $i', entries: const []);
@@ -306,10 +306,10 @@ void main() {
     final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -338,16 +338,16 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  // Console LEDs with a sensor reading 1024 of 4095, in Automatic.
+  // Console LEDs with a sensor seeing 23 lux, in Automatic.
   testWidgets('console_leds_sensor', (tester) async {
     final link = FakePedalLink();
     final harness = DestinationHarness();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();

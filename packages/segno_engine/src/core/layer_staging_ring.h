@@ -51,13 +51,16 @@ extern "C" {
  * see docs/formats/performance-event-log-format.md. */
 typedef struct le_staged_layer {
   int32_t channel;
-  int32_t kind; /* 0: retired overdub layer; 1: immutable Clear restore image */
+  int32_t kind; /* 0: retired overdub layer; 1: the image a callback-applied
+                 * source fact names; 2: what the track played until an
+                 * operation replaced it (SEG-50) */
   uint32_t restore_id; /* nonzero only for kind 1, unique within this capture */
   int32_t lane_count;
   float* lane_pcm[LE_MAX_LANES];
   int32_t frame_count;
   int32_t slot;
-  uint32_t generation;
+  uint32_t generation; /* kind 2: the takes and passes the track had
+                        * finished in the capture (perf.a_results) */
   /* The lanes whose heard image follows their clean take in lane_pcm
    * (#1713). In what was padding, so the staging storage inside le_engine
    * keeps its size. */
@@ -82,7 +85,7 @@ int le_layer_staging_ring_init(le_layer_staging_ring* ring,
                                le_staged_layer* buffer, size_t capacity);
 
 /* Producer side (control thread). Returns 1 if the entry was enqueued, 0 if
- * the ring is full — the caller (le_stage_retired_layer, engine_commands.c)
+ * the ring is full — the caller (le_stage_layer, engine_commands.c)
  * frees every lane_pcm buffer itself in that case, since nothing will ever
  * pop and free them otherwise; this is logged as a dropped layer (a
  * dedicated overrun atomic — see engine_private.h), not a silent leak. */
