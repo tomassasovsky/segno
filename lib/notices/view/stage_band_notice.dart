@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
+import 'package:segno/looper/view/stage_top_bar.dart' show StageTopBar;
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_body.dart';
@@ -149,7 +150,11 @@ class StageNoticeMessage extends StatelessWidget {
     return _MessageMotion(
       child: KeyedSubtree(
         key: message.key,
-        child: Center(child: message),
+        // As high as the band, so the line is drawn on the band's edge and
+        // not under the words (SEG-274).
+        child: Center(
+          child: SizedBox(height: double.infinity, child: message),
+        ),
       ),
     );
   }
@@ -318,6 +323,9 @@ class _BandMessage extends StatelessWidget {
   /// The brief line's width (`Stage notices / Brief`).
   static const double briefLine = 160;
 
+  /// Where the line sits: on the band's bottom edge, over the band's rule.
+  static const double _edge = -StageTopBar.rule;
+
   @override
   Widget build(BuildContext context) {
     final notice = shown.notice;
@@ -340,7 +348,7 @@ class _BandMessage extends StatelessWidget {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: _edge,
             height: 3,
             child: OverflowBox(
               minWidth: 0,
@@ -355,20 +363,22 @@ class _BandMessage extends StatelessWidget {
     if (notice.brief) {
       return Stack(
         alignment: Alignment.center,
+        clipBehavior: Clip.none,
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: briefLine),
             child: Center(widthFactor: 1, child: row),
           ),
-          Positioned(bottom: 0, width: briefLine, height: 3, child: line),
+          Positioned(bottom: _edge, width: briefLine, height: 3, child: line),
         ],
       );
     }
     return Stack(
       alignment: Alignment.center,
+      clipBehavior: Clip.none,
       children: [
         row,
-        Positioned(left: 0, right: 0, bottom: 0, height: 3, child: line),
+        Positioned(left: 0, right: 0, bottom: _edge, height: 3, child: line),
       ],
     );
   }

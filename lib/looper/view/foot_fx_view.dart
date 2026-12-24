@@ -17,12 +17,12 @@ import 'package:segno/looper/view/edit_panel/fx_chain_editor.dart'
     show fxBlockSub;
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/fx/fx_art_view.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The FX foot mode on the stage (`FootFxStates`): each column says whether
-/// its track's chain is on, lists the chain, and its card names what a press
-/// does next. A pedal with no binding turns its track's chain on and off; one
-/// bound elsewhere shows what it drives, and how that reads, over its card.
+/// The FX foot mode on the stage (`FootFxStates`): each column lists the one
+/// chain its pedal reaches, its own track's or the one the pedal is bound to,
+/// and its card names what a press turns on and off and says which it is.
 /// Clear shows only when bound; Rec/Play, Stop and Undo keep their looper
 /// jobs, so their strip slots stay empty as in Tracks.
 class FootFxView extends StatelessWidget {
@@ -82,7 +82,7 @@ class FootFxView extends StatelessWidget {
             PedalButton.clear: FootPedal(
               button: PedalButton.clear,
               press: clearPress,
-              state: words.state(clear.press!),
+              switched: words.switched(clear),
             ),
           PedalButton.bank: FootPedal(
             button: PedalButton.bank,
@@ -131,7 +131,12 @@ class _FxColumn extends StatelessWidget {
               kind: FootPedalKind.inert,
               enabled: false,
             )
-          : FootPedal(button: pedal.button, press: press ?? '', hold: hold),
+          : FootPedal(
+              button: pedal.button,
+              press: press ?? '',
+              hold: hold,
+              switched: press == null ? null : words.switched(pedal),
+            ),
       body: FootPanel(
         // The board's 18, inside the panel's 2 px edge.
         padding: const EdgeInsets.all(16),
@@ -147,9 +152,8 @@ class _FxColumn extends StatelessWidget {
   }
 }
 
-/// A column's chain in [height]: whether it is on, then its effects, as many
-/// as fit whole and how many more there are. What the pedal drives follows
-/// at the foot when none of that shows it.
+/// The chain a column's pedal reaches, in [height]: its name, then its
+/// effects, as many as fit whole and how many more there are.
 class _FxChain extends StatelessWidget {
   const new({required this.pedal, required this.words, required this.height});
 
@@ -158,7 +162,7 @@ class _FxChain extends StatelessWidget {
   final double height;
 
   static const double _gap = 16;
-  static const double _moreHeight = 34;
+  static const double _lineHeight = 34;
 
   /// How many of [count] effects fit in [room], the gap before each counted:
   /// all of them, or as many as leave room for the line that counts the rest.
@@ -166,109 +170,58 @@ class _FxChain extends StatelessWidget {
     int rows(double room) =>
         math.max(0, room ~/ (_EffectRow.height + _gap)).clamp(0, count);
     final all = rows(room);
-    return all == count ? count : rows(room - _moreHeight - _gap);
+    return all == count ? count : rows(room - _lineHeight - _gap);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final effects = pedal.effects;
-    final room = height - FootStateStrip.height;
-    var shown = _fitting(effects.length, room);
     final press = pedal.press;
-    final slot = press?.slot;
-    // The chain's strip and the rows already show the column's own chain and
-    // the effects listed in it.
-    final elsewhere =
-        press != null &&
-        !pedal.isOwnChain(press) &&
-        !(slot != null &&
-            pedal.isOnOwnTrack(press) &&
-            effects.take(shown).any((effect) => effect.slotId == slot.slotId));
-    final state = elsewhere ? words.state(press) : null;
-    if (state != null) {
-      shown = _fitting(effects.length, room - _DrivenTarget.height - _gap);
+    final address = press?.target?.address;
+    if (press != null && (press.reading == null || address == null)) {
+      return FootSoft(l10n.footFxUnavailable, size: 24);
     }
+    if (press == null || address == null || pedal.emptyChain) {
+      return const _Line(null);
+    }
+    // Read live, not from the binding's rig: a setting shows as it moves.
+    final effects = watchFxChain(context, address);
+    final chainOn = watchFxChainOn(context, address);
+    final shown = _fitting(effects.length, height - _lineHeight);
     final more = effects.length - shown;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: _gap,
       children: [
-        if (effects.isEmpty)
-          FootSoft(
-            l10n.footFxNoEffects,
-            size: 26,
-            colour: context.stagePalette.muted,
-          )
-        else
-          FootStateStrip((
-            words: pedal.chainOn ? l10n.footFxChainOn : l10n.footFxChainOff,
-            on: pedal.chainOn,
-          ), key: const Key('foot_fx_chain')),
+        _Line(words.chainName(pedal, press), key: const Key('foot_fx_chain')),
+        if (effects.isEmpty) const _Line(null),
         for (final (index, effect) in effects.take(shown).indexed)
           _EffectRow(
             key: ValueKey(effect.slotId ?? index),
             effect: effect,
-            chainOn: pedal.chainOn,
+            chainOn: chainOn,
           ),
         if (more > 0)
-          SizedBox(
-            height: _moreHeight,
-            child: FootSoft(
-              l10n.footFxMore(more),
-              key: const Key('foot_fx_more'),
-              size: 24,
-              colour: context.stagePalette.muted,
-              maxLines: 1,
-            ),
-          ),
-        if (state != null) ...[
-          const Spacer(),
-          _DrivenTarget(
-            place: pedal.isOnOwnTrack(press!) ? null : words.place(press),
-            state: state,
-          ),
-        ],
+          _Line(l10n.footFxMore(more), key: const Key('foot_fx_more')),
       ],
     );
   }
 }
 
-/// What a column's pedal drives when the column's chain does not show it:
-/// where it is, and whether it is on.
-class _DrivenTarget extends StatelessWidget {
-  const new({required this.place, required this.state});
+/// One quiet line in a column's panel; null says there are no effects.
+class _Line extends StatelessWidget {
+  const new(this.text, {super.key});
 
-  /// `Input 2`, or null on the column's own track.
-  final String? place;
-  final FootState state;
-
-  static const double _placeHeight = 34;
-  static const double _gap = 8;
-
-  static const double height = _placeHeight + _gap + FootStateStrip.height;
+  final String? text;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    key: const Key('foot_fx_driven'),
-    height: height,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisAlignment: MainAxisAlignment.end,
-      spacing: _gap,
-      children: [
-        if (place case final place?)
-          SizedBox(
-            height: _placeHeight,
-            child: FootSoft(
-              place,
-              size: 24,
-              colour: context.stagePalette.muted,
-              maxLines: 1,
-            ),
-          ),
-        FootStateStrip(state),
-      ],
+    height: _FxChain._lineHeight,
+    child: FootSoft(
+      text ?? context.l10n.footFxNoEffects,
+      size: 24,
+      colour: context.stagePalette.muted,
+      maxLines: 1,
     ),
   );
 }

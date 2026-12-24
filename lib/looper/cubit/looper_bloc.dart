@@ -725,7 +725,9 @@ class LooperBloc({
     );
     // Persist repository-owned lane changes: inherited chains and accepted
     // mute resets on clear/new take/redo use the same lane save boundary.
-    _repository.onLaneChainChanged = _persistRepositoryLaneChain;
+    _repository
+      ..onLaneChainChanged = _persistRepositoryLaneChain
+      ..onTrackChainChanged = _persistTrackChain;
   }
 
   /// Checks whether [expected] still owns the current engine life. The
@@ -932,6 +934,9 @@ class LooperBloc({
     // later record doesn't call into a closed bloc.
     if (_repository.onLaneChainChanged == _persistRepositoryLaneChain) {
       _repository.onLaneChainChanged = null;
+    }
+    if (_repository.onTrackChainChanged == _persistTrackChain) {
+      _repository.onTrackChainChanged = null;
     }
     unawaited(_subscription.cancel());
     return super.close();
