@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
@@ -36,15 +37,33 @@ void main() {
     Locale? locale,
     bool largeText = false,
     bool named = true,
+    String trackName = 'GUITAR',
+    bool highContrast = false,
+    bool refuses = false,
+    Map<int, InputMonitor>? monitors,
     Future<void> Function(WidgetTester tester)? then,
   }) => testWidgets(name, (tester) async {
-    await SoundHarness().pump(
+    final harness = SoundHarness();
+    if (monitors != null) {
+      when(harness.repository.allMonitors).thenReturn(monitors);
+    }
+    if (refuses) {
+      when(
+        () => harness.repository.setMonitorThrough(
+          channel: any(named: 'channel'),
+          mode: any(named: 'mode'),
+        ),
+      ).thenReturn(EngineResult.capacity);
+    }
+    await harness.pump(
       tester,
       rig: (rig ?? soundBoardRig)(),
       page: page,
       locale: locale,
       largeText: largeText,
       named: named,
+      trackName: trackName,
+      highContrast: highContrast,
       catalogue: catalogue,
     );
     if (then != null) {
@@ -136,6 +155,50 @@ void main() {
     page('sound_output', on: const FxDestination.output(0));
     page('sound_all', on: const FxDestination.allTracks());
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
+
+    // Monitor through track (SEG-125): its line on every kind of board, then
+    // what its menu says in every state. No board draws it.
+    for (final (at, track, rig) in throughBoards) {
+      scene(
+        'sound_through_at_$at$suffix',
+        page: SoundPage(initial: FxDestination.recordedTrack(track)),
+        rig: rig,
+        trackName: at == 'long_name' ? 'ACOUSTIC GUITAR AND VOCALS' : 'GUITAR',
+        locale: locale,
+        largeText: large,
+      );
+    }
+    for (final (state, rig, monitors) in throughStates) {
+      scene(
+        'sound_through_$state$suffix',
+        page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+        rig: rig,
+        monitors: monitors,
+        locale: locale,
+        largeText: large,
+        then: (tester) => tapOn(tester, 'board_through'),
+      );
+    }
+    scene(
+      'sound_through_deck_menu$suffix',
+      page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+      rig: throughDeck,
+      locale: locale,
+      largeText: large,
+      then: (tester) => tapOn(tester, 'board_through'),
+    );
+    scene(
+      'sound_through_refused$suffix',
+      page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+      rig: soundPedalRig,
+      refuses: true,
+      locale: locale,
+      largeText: large,
+      then: (tester) async {
+        await tapOn(tester, 'board_through');
+        await tester.tap(find.byKey(const ValueKey(MonitorThrough.armed)));
+      },
+    );
     page(
       'sound_closeup',
       then: (tester) => tester.tapAt(
@@ -172,4 +235,186 @@ void main() {
       then: (tester) => tapOn(tester, 'board_outputs'),
     );
   }
+
+  scene(
+    'sound_through_high_contrast',
+    page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+    rig: () => soundThroughRig(armedTrack: 0),
+    highContrast: true,
+    then: (tester) => tapOn(tester, 'board_through'),
+  );
 }
+
+/// Track 1 with three rows of pedals of its own, heard on its input.
+LooperState throughDeck() => soundThroughRig(
+  on: soundCrowdedRig(first: 20),
+  armedTrack: 0,
+  change: (track) => soundTrackWith(
+    track,
+    effects: track.lanes.first.effects,
+    lanes: const [Lane(inputChannel: 0, lengthFrames: 48000)],
+  ),
+);
+
+/// Monitor through track at rest: the kind of board, its track and the rig.
+final List<(String, int, LooperState Function())> throughBoards = [
+  ('off', 0, soundPedalRig),
+  ('armed', 0, () => soundThroughRig(armedTrack: 0)),
+  (
+    'recording',
+    0,
+    () => soundThroughRig(mode: MonitorThrough.recording, armedTrack: 0),
+  ),
+  (
+    'nothing',
+    0,
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, muted: true),
+    ),
+  ),
+  ('no_room', 0, () => soundThroughRig(armedTrack: 0, held: true)),
+  ('long_name', 0, () => soundThroughRig(armedTrack: 0)),
+  ('deck', 0, throughDeck),
+  (
+    'two_inputs',
+    1,
+    () => soundThroughRig(on: soundCrowdedRig(), track: 1, armedTrack: 1),
+  ),
+  (
+    'case',
+    3,
+    () => soundThroughRig(on: soundCrowdedRig(), track: 3, armedTrack: 3),
+  ),
+  ('empty', 4, soundPedalRig),
+];
+
+/// Every state of Monitor through track on track 1: the rig, and its live
+/// inputs when they are not the plain ones.
+final List<(String, LooperState Function(), Map<int, InputMonitor>?)>
+throughStates = [
+  ('off', soundPedalRig, null),
+  ('armed', () => soundThroughRig(armedTrack: 0), null),
+  ('armed_unselected', soundThroughRig, null),
+  (
+    'recording',
+    () => soundThroughRig(mode: MonitorThrough.recording, armedTrack: 0),
+    null,
+  ),
+  (
+    'recording_now',
+    () => soundThroughRig(
+      mode: MonitorThrough.recording,
+      change: (track) => soundTrackWith(track, state: TrackState.overdubbing),
+    ),
+    null,
+  ),
+  (
+    'stopped',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(
+        track,
+        state: TrackState.stopped,
+        muted: true,
+        byStop: true,
+      ),
+    ),
+    null,
+  ),
+  ('other_track', () => soundThroughRig(armedTrack: 1, also: 1), null),
+  (
+    'other_records',
+    () => soundThroughRig(
+      armedTrack: 0,
+      other: (track) => soundTrackWith(track, state: TrackState.overdubbing),
+    ),
+    null,
+  ),
+  ('held', () => soundThroughRig(armedTrack: 0, held: true), null),
+  (
+    'no_effects',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, effects: const []),
+    ),
+    null,
+  ),
+  (
+    'effects_off',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, chainOn: false),
+    ),
+    null,
+  ),
+  (
+    'muted',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, muted: true),
+    ),
+    null,
+  ),
+  (
+    'soloed',
+    () => soundThroughRig(
+      armedTrack: 0,
+      other: (track) => soundTrackWith(track, solo: true),
+    ),
+    null,
+  ),
+  (
+    'faded',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) =>
+          soundTrackWith(track, fade: const FadeImage(amount: 0, target: 0)),
+    ),
+    null,
+  ),
+  (
+    'no_output',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) => soundTrackWith(track, outputMask: 0),
+    ),
+    null,
+  ),
+  (
+    'never',
+    () => soundThroughRig(armedTrack: 0),
+    const {0: InputMonitor(input: 0)},
+  ),
+  (
+    'never_many',
+    () => soundThroughRig(
+      armedTrack: 0,
+      change: (track) =>
+          soundTrackWith(track, inputs: const [0, 1, 2, 3, 4, 5]),
+    ),
+    {for (var i = 0; i < 6; i++) i: InputMonitor(input: i)},
+  ),
+  (
+    'needs_always',
+    () => soundThroughRig(armedTrack: 0),
+    const {0: InputMonitor(input: 0, mode: MonitorMode.auto)},
+  ),
+  (
+    'input_muted',
+    () => soundThroughRig(armedTrack: 0),
+    const {0: InputMonitor(input: 0, mode: MonitorMode.on, muted: true)},
+  ),
+  (
+    'some_never_and_delay',
+    () => soundThroughRig(
+      armedTrack: 0,
+      delayFrames: 1216,
+      change: (track) => soundTrackWith(track, inputs: const [0, 1]),
+    ),
+    const {
+      0: InputMonitor(input: 0, mode: MonitorMode.on),
+      1: InputMonitor(input: 1),
+    },
+  ),
+];
