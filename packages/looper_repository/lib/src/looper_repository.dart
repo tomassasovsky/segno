@@ -3235,6 +3235,7 @@ class LooperRepository {
     if (_startRefused) return EngineResult.notReady;
     // The stopped engine still reports the rate the loops were recorded at.
     final previousRate = _engine.snapshot().sampleRate;
+    _rememberTempo();
     // A verdict an earlier attempt left pending (its open failed after
     // clearing, or its replay rolled back): what this reopen reports must
     // not hide it behind a "retained" over material that is already gone.
@@ -3898,6 +3899,15 @@ class LooperRepository {
     if (laneKeys.isNotEmpty) _reproject();
   }
 
+  /// Keeps the tempo the stopped engine had, a tapped or derived one
+  /// included, for the replay after the next open.
+  void _rememberTempo() {
+    final snapshot = _engine.snapshot();
+    if (snapshot.tempoBpm <= 0) return;
+    _tempoBpm = snapshot.tempoBpm;
+    _tempoSource = snapshot.tempoSource.toRepo;
+  }
+
   /// Closes the audio device. A deliberate stop also cancels any in-flight
   /// reconnect supervision so the engine is not reopened behind the user.
   EngineResult stopEngine() {
@@ -3905,13 +3915,7 @@ class LooperRepository {
     final result = _engine.stop();
     _retireEngineLifetime();
     final folded = _foldHistoryFxAtQuiescence();
-    if (_intendRunning) {
-      final snapshot = _engine.snapshot();
-      if (snapshot.tempoBpm > 0) {
-        _tempoBpm = snapshot.tempoBpm;
-        _tempoSource = snapshot.tempoSource.toRepo;
-      }
-    }
+    if (_intendRunning) _rememberTempo();
     _intendRunning = false;
     // A stopped warm-up leaves the player's config as the one to open.
     _lastEngineConfig = _warmUpTarget ?? _lastEngineConfig;

@@ -192,6 +192,33 @@ void main() {
       },
     );
 
+    test('a replug keeps a tapped tempo, still editable over a loop recorded '
+        'without one', () async {
+      final subscription = repository.looperState.listen((_) {});
+      addTearDown(subscription.cancel);
+      expect(repository.setSyncTempo(on: false), EngineResult.ok);
+      engine.pump(frames: 0);
+      recordLoop(0, .5);
+      expect(repository.setTempo(90), EngineResult.ok);
+      expect(repository.tapTempo(), EngineResult.ok);
+      engine.pump(frames: 24000);
+      expect(repository.tapTempo(), EngineResult.ok);
+      engine.pump(frames: 64);
+      await tick();
+      expect(repository.state.transport.tempoBpm, closeTo(120, .01));
+
+      await loseDevice();
+      await replugDevice();
+      expect(repository.state.tracks[0].lengthFrames, 64);
+      expect(repository.state.transport.tempoBpm, closeTo(120, .01));
+      expect(repository.state.transport.tempoSource, TempoSource.tapped);
+      expect(repository.state.tempoFollow, TempoFollowState.free);
+      expect(repository.setTempo(100), EngineResult.ok);
+      engine.pump(frames: 64);
+      await tick();
+      expect(repository.state.transport.tempoBpm, 100);
+    });
+
     test('an undo pressed while the device was away drops only its track, '
         'and the verdict names it', () async {
       final subscription = repository.looperState.listen((_) {});

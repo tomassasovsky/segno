@@ -438,6 +438,92 @@ static void test_first_tempo_moves_the_click(void) {
   le_engine_destroy(e);
 }
 
+/* A change of a hair, as a followed clock's estimate makes every beat, keeps
+ * the count: just after a click a slower tempo does not sound it again, and
+ * just before one a faster tempo does not lose it. */
+static void test_first_tempo_small_change_keeps_the_beat(void) {
+  printf("test_first_tempo_small_change_keeps_the_beat\n");
+  static float out[3][CK_CLICK_FRAMES];
+  for (int k = 0; k < 3; ++k) {
+    le_engine* e = ck_make_engine(1);
+    CHECK(le_engine_set_sync_tempo(e, 0) == LE_OK);
+    CHECK(le_engine_set_click_output(e, 0x1) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ck_run(e, 5 * CK_FPB, 1, NULL, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ck_run(e, CK_SR / 100 + 64, 1, NULL, NULL);
+    CHECK(le_engine_set_click_mode(e, LE_CLICK_PLAY_REC) == LE_OK);
+    CHECK(le_engine_set_tempo(e, 240.0f) == LE_OK);
+    /* 240 BPM: 12000 frames a beat. 5 past beat 3, or 5 before it. */
+    const int32_t to = 3 * 12000 + (k == 2 ? -5 : 5);
+    ck_run(e, to - tf_snap(e).master_position_frames, 1, NULL, NULL);
+    if (k > 0) {
+      CHECK(le_engine_set_tempo(e, k == 1 ? 239.9f : 240.1f) == LE_OK);
+    }
+    float in[64] = {0};
+    for (int at = 0; at < CK_CLICK_FRAMES; at += 32) {
+      le_engine_process(e, out[k] + at, in, 32);
+    }
+    le_engine_destroy(e);
+  }
+  CHECK(memcmp(out[0], out[1], sizeof(out[0])) == 0);
+  /* The due beat sounds at the change, and once: the same burst. */
+  CHECK(memcmp(out[0], out[2] + 5, sizeof(float) * (CK_CLICK_FRAMES - 5)) ==
+        0);
+  CHECK(out[0][20] != 0.0f);
+}
+
+/* A derived tempo that went with the last loop holds nothing when the loop
+ * comes back without it. */
+static void test_first_tempo_after_a_forgotten_derived_one(void) {
+  printf("test_first_tempo_after_a_forgotten_derived_one\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, FT_SR, 1, 1, 8 * FT_LEN) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  tf_process(e, NULL, FT_LEN, 0.3f);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ft_run(e, 1000);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_DERIVED);
+  CHECK(tf_snap(e).tempo_follow == LE_TEMPO_FOLLOW_NO_FOLLOWER);
+  tf_clear(e, 0);
+  tf_undo(e, 0); /* back with its tempo, which it holds */
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_DERIVED);
+  CHECK(tf_snap(e).tempo_follow == LE_TEMPO_FOLLOW_NO_FOLLOWER);
+  tf_clear(e, 0);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  ft_run(e, 64);
+  tf_undo(e, 0);
+  CHECK(tf_snap(e).tracks[0].length_frames == FT_LEN);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_NONE);
+  ft_editable(e, 100.0f);
+  ft_editable(e, 90.0f);
+  le_engine_destroy(e);
+}
+
+/* Passes that run with no shadow on hand merge into the next backup: if one
+ * of them used the tempo, the layer an Undo brings back holds it. */
+static void test_first_tempo_in_an_unbacked_pass(void) {
+  printf("test_first_tempo_in_an_unbacked_pass\n");
+  le_engine* e = ft_fixture();
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  /* No control call is made, so no spare comes past the first ones. */
+  for (int k = 0; k < 8 && e->tracks[0].dub_slot >= 0; ++k) ft_run(e, FT_LEN);
+  CHECK(e->tracks[0].dub_slot < 0 && e->tracks[0].dub_spare < 0);
+  /* The tempo lands inside such a pass; the next one is backed up again. */
+  ft_run(e, 500);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  (void)tf_snap(e);
+  ft_run(e, 500);
+  CHECK(e->tracks[0].dub_slot < 0 && e->tracks[0].dub_spare >= 0);
+  ft_run(e, FT_LEN);
+  CHECK(e->tracks[0].dub_slot >= 0);
+  ft_overdub_end(e);
+  tf_undo(e, 0); /* back to the merged passes, which used the tempo */
+  ft_locked(e, LE_TEMPO_FOLLOW_NO_GRID);
+  le_engine_destroy(e);
+}
+
 /* The external clock sets the tempo over old loops for as long as nothing
  * used it, without moving them to its beats; a take then holds it. */
 static void test_first_tempo_follows_the_clock(void) {
@@ -574,6 +660,9 @@ static void run_first_tempo_tests(void) {
   test_first_tempo_after_a_session_load();
   test_first_tempo_after_a_reopen();
   test_first_tempo_moves_the_click();
+  test_first_tempo_small_change_keeps_the_beat();
+  test_first_tempo_after_a_forgotten_derived_one();
+  test_first_tempo_in_an_unbacked_pass();
   test_first_tempo_follows_the_clock();
   test_first_tempo_stems_match_live();
 }
