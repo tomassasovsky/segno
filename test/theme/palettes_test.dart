@@ -104,5 +104,52 @@ void main() {
       expect(_contrast(high.tileEdge, high.tile), greaterThanOrEqualTo(3));
       expect(SoundBoardPalette.standard.tileEdge.a, 0);
     });
+
+    test('text clears 4.5:1 at high contrast on every ground it is on', () {
+      const stage = StagePalette.highContrast;
+      const setup = SetupPalette.highContrast;
+      const system = SystemPalette.highContrast;
+      for (final (name, ink, ground) in [
+        ('a delete button', system.onDestructive, system.destructive),
+        ('a delete row', system.destructiveInk, system.sheet),
+        ('a delete row on the stage sheet', system.destructiveInk, stage.sheet),
+        ('an editor caption', stage.faintText, stage.editor),
+        ('a sound caption', stage.faintText, stage.detail),
+        ('a white key', stage.keyLabel, stage.keyWhite),
+        ('a held key', stage.keyLabel, stage.accent),
+        ('a count on a chosen source', stage.sliderFill, stage.ink),
+        ('a keyboard key that is on', setup.ink, setup.trackFill),
+      ]) {
+        expect(_contrast(ink, ground), greaterThanOrEqualTo(4.5), reason: name);
+      }
+    });
+
+    test('control fills and knobs clear 3:1 at high contrast', () {
+      const stage = StagePalette.highContrast;
+      const setup = SetupPalette.highContrast;
+      const system = SystemPalette.highContrast;
+      const board = SoundBoardPalette.highContrast;
+      for (final (name, fill, ground) in [
+        ('a delete button', system.destructive, system.sheet),
+        ('a Setup slider', setup.trackFill, setup.track),
+        ('its handle', setup.ink, setup.trackFill),
+        ('a board slider', stage.sliderFill, stage.tile),
+        ('its handle', stage.ink, stage.sliderFill),
+        ('an off switch', stage.knobOff, stage.toggleOff),
+        ('a drop target', board.sky, board.target),
+        ('an editor tile or row edge', stage.tileEdge, stage.sheet),
+        ('a wave choice edge', stage.tileEdge, stage.detail),
+      ]) {
+        expect(_contrast(fill, ground), greaterThanOrEqualTo(3), reason: name);
+      }
+    });
+
+    test('the roles split for high contrast share one standard colour', () {
+      const stage = StagePalette.standard;
+      const system = SystemPalette.standard;
+      expect(system.destructiveInk, system.destructive);
+      expect({stage.keyLabel, stage.faintText, stage.knobOff}, hasLength(1));
+      expect(stage.tileEdge, stage.toggleOff);
+    });
   });
 }

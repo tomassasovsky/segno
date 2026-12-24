@@ -32,6 +32,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
@@ -46,7 +47,6 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
@@ -66,7 +66,6 @@ import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
-import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -147,7 +146,6 @@ void main() {
   late PerformanceRepository performance;
   late FakeAudioEngine performanceEngine;
   // The free room an assigned Record performance sees; null is unknown.
-  int? freeBytes;
   late PerformanceRecorderCubit performanceRecorder;
   late BackingCubit backing;
   late BackingMixCubit backingMix;
@@ -223,6 +221,7 @@ void main() {
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(repository.allMonitors).thenReturn(const {});
     when(() => repository.laneCount(any())).thenReturn(1);
@@ -275,7 +274,6 @@ void main() {
     );
     addTearDown(pedalRepo.dispose);
     performanceEngine = FakeAudioEngine();
-    freeBytes = null;
     performance = PerformanceRepository(
       bootId: () => '',
       storageIo: NativeStorageIo.new,
@@ -297,7 +295,6 @@ void main() {
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
-      freeSpaceBytes: (_) async => freeBytes,
       ownedValues: OwnedValuePort(
         looper: repository,
         clickVolume: FakeClickVolumeControl(),
@@ -324,7 +321,8 @@ void main() {
     backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
-    when(performanceRecorder.toggleArm).thenAnswer((_) async {});
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: true, announced: false));
   });
 
   /// Sets the live levels the meters read: the starting levels for a pump,
@@ -826,6 +824,56 @@ void main() {
       expect(key('stage_menu'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
       expect(key('stage_backing_empty'), findsOneWidget);
+    });
+
+    for (final outputs in [1, 2, 8]) {
+      testWidgets('the backing panel has the outputs it plays on, of '
+          '$outputs (SEG-264)', (tester) async {
+        seed(
+          LooperState(
+            tracks: const [Track()],
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              outputChannels: outputs * 2,
+            ),
+            outputBusCount: outputs,
+          ),
+        );
+        await pump(tester);
+        await openMenu(tester);
+        await tester.tap(key('stage_menu_backing'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final last = key('stage_panel_output_${outputs - 1}');
+        final mask = backingMix.state.mix.outputMask;
+        await tester.tap(last);
+        verify(() => backingMix.setOutput(mask ^ (3 << (outputs * 2 - 2))))
+            .called(1);
+      });
+    }
+
+    testWidgets('the backing panel takes no output before its mix is read '
+        '(SEG-264)', (tester) async {
+      backingMix = stageBackingMix(const BackingMixState());
+      seed(
+        const LooperState(
+          tracks: [Track()],
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            outputChannels: 4,
+          ),
+          outputBusCount: 2,
+        ),
+      );
+      await pump(tester);
+      await openMenu(tester);
+      await tester.tap(key('stage_menu_backing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(key('stage_panel_output_1'));
+      verifyNever(() => backingMix.setOutput(any()));
     });
 
     testWidgets('Backing track names the loaded file and where it is '
@@ -2297,57 +2345,50 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  for (final lowDisk in [false, true]) {
-    testWidgets('an assigned Record performance the rig refuses says why '
-        '(lowDisk: $lowDisk)', (tester) async {
-      tester.view
-        ..physicalSize = const Size(1920, 1080)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      seed(const LooperState(tracks: [Track()]));
-      if (lowDisk) {
-        freeBytes = 1;
-      } else {
-        performanceEngine.perfArmResult = le.EngineResult.invalid;
-      }
-      pedalLink.hello();
-      await tester.runAsync(
-        () => control.setPedalSetup(
-          const PedalSetup().withCustom(
-            PedalButton.stop,
-            bank: 0,
-            pair: const ControlGesturePair(
-              press: CommandAction(ControlCommand.recordPerformance),
-            ),
+  testWidgets('an assigned Record performance refused without a reason of '
+      "the recorder's own names the action", (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    seed(const LooperState(tracks: [Track()]));
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: false, announced: false));
+    final toggles = answerPerformanceToggles(control, performanceRecorder);
+    addTearDown(() => unawaited(toggles.cancel()));
+    pedalLink.hello();
+    await tester.runAsync(
+      () => control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.stop,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPerformance),
           ),
         ),
-      );
-      await pump(tester);
-      control.setMode(InteractionMode.custom);
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        pedalLink.press(PedalButton.stop, down: true);
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        pedalLink.press(PedalButton.stop, down: false);
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await tester.pumpAndSettle();
-      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(
-        said.titles,
-        contains(
-          lowDisk
-              ? l10n.perfLowDiskBlocked
-              : l10n.assignedActionRefused(l10n.actionRecordPerformance),
-        ),
-      );
-      expect(control.state.assignedActionFailure, 1);
-      expect(performanceEngine.perfArmCalls, lowDisk ? 0 : 1);
-      notices.clear(AppNoticeId.assignedActionRefused);
-      await tester.pump(const Duration(seconds: 10));
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.custom);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      pedalLink.press(PedalButton.stop, down: true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      pedalLink.press(PedalButton.stop, down: false);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     });
-  }
+    await tester.pumpAndSettle();
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(
+      said.titles,
+      contains(l10n.assignedActionRefused(l10n.actionRecordPerformance)),
+    );
+    expect(control.state.assignedActionFailure, 1);
+    verify(performanceRecorder.toggleArm).called(1);
+    notices.clear(AppNoticeId.assignedActionRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('a refused assignment is named in its notice', (tester) async {
     tester.view
@@ -3714,12 +3755,12 @@ void main() {
     });
   });
 
-  testWidgets('long-pressing a tile stops that channel', (tester) async {
+  testWidgets('a long press on a track does not stop it', (tester) async {
     seed(const LooperState(tracks: [Track()]));
     await pump(tester);
 
     await tester.longPress(find.byKey(const Key('tracks_tile_0')));
-    verify(() => bloc.add(const LooperStopPressed(0))).called(1);
+    verifyNever(() => bloc.add(const LooperStopPressed(0)));
   });
 
   testWidgets('shows one bank of four and switches A/B', (tester) async {
@@ -5661,7 +5702,7 @@ void main() {
 
         // Every surface's clear-all lands in ControlCubit.clearAll, which
         // fires the cue the view listens for; the message fades in.
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(
@@ -5709,7 +5750,7 @@ void main() {
         });
         pedalLink.hello();
         await pump(tester, standing: true);
-        await control.clearAll();
+        control.clearAll();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(notices.state.message?.notice.id, AppNoticeId.undoClearAll);
@@ -5780,7 +5821,7 @@ void main() {
 
       // Nothing to restore, so clearAll never fires the cue — no toast, no
       // lingering timer.
-      await control.clearAll();
+      control.clearAll();
       await tester.pumpAndSettle();
 
       expect(said.shown, isEmpty);
