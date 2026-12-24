@@ -217,6 +217,7 @@ void main() {
         PowerState(phase: PowerPhase.options),
         PowerState(phase: PowerPhase.saveAs, action: PowerAction.shutDown),
         PowerState(phase: PowerPhase.saveFailed, action: PowerAction.restart),
+        PowerState(phase: PowerPhase.resetFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),
       ]) {
         await tester.pumpApp(PowerGoodbye(state: state));
@@ -327,6 +328,10 @@ void main() {
         ),
         const PowerState(
           phase: PowerPhase.saveFailed,
+          action: PowerAction.shutDown,
+        ),
+        const PowerState(
+          phase: PowerPhase.resetFailed,
           action: PowerAction.shutDown,
         ),
         const PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),
