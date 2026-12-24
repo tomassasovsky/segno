@@ -162,6 +162,7 @@ void main() {
         addTearDown(power.close);
         await openSheet(tester, power, snapshot: snapshot, locale: locale);
         if (session.isEmpty) await shoot(tester, 'power_options_off');
+        await tester.pump(PowerCubit.turnedHold);
         power.shutDown(snapshot, save: () async {});
         await shoot(tester, 'power_discard_shut_down$session');
         power

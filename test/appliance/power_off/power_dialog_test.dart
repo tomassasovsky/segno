@@ -13,6 +13,7 @@ import 'package:segno/storage/cubit/storage_cubit.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+import 'open_power.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
@@ -66,7 +67,7 @@ Future<void> _pump(
   UpdateInstall? updateInstall,
   StorageCubit? storage,
 }) {
-  cubit.press(snapshot);
+  cubit.open(snapshot);
   _console(tester);
   return tester.pumpApp(
     MultiBlocProvider(
@@ -233,7 +234,7 @@ void main() {
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var snapshot = const PowerSnapshot(updateInFlight: true);
-      cubit.press(snapshot);
+      cubit.open(snapshot);
       await tester.pumpApp(
         BlocProvider.value(
           value: cubit,
@@ -422,7 +423,7 @@ void main() {
       addTearDown(changes.close);
       var reading = const PowerSnapshot(sessionHasContent: false);
       String? staged;
-      cubit.press(reading);
+      cubit.open(reading);
       await tester.pumpApp(
         BlocProvider.value(
           value: cubit,
@@ -613,7 +614,7 @@ void main() {
         final cubit = _cubit();
         addTearDown(cubit.close);
         _console(tester);
-        cubit.press(_named);
+        cubit.open(_named);
         await tester.pumpApp(
           MultiBlocProvider(
             providers: [
@@ -703,7 +704,7 @@ void main() {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
-      cubit.press(_named);
+      cubit.open(_named);
       await tester.pumpApp(
         MultiBlocProvider(
           providers: [

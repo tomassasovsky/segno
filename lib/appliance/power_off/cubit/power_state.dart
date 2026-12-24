@@ -112,7 +112,8 @@ class PowerState extends Equatable {
   final PowerFailure failure;
 
   /// Whether Shut down and Restart save the session first: Power options'
-  /// switch. On every time they open; off only until they close.
+  /// switch. On every time they open; off only until they close. Kept through
+  /// [PowerPhase.confirmRecording], which is asked first.
   final bool saveFirst;
 
   /// Any power UI is up — extra `KEY_POWER` is ignored.

@@ -83,8 +83,8 @@ class PowerCubit({
 
   OperationGuard? _guard;
 
-  /// When the panel last turned into another with a button that switches off
-  /// in the place of one that did not.
+  /// When Power options last opened, or the panel last turned into another
+  /// with a button that switches off in the place of one that did not.
   DateTime? _turnedAt;
 
   /// Marks the save in progress as slow once [slowSave] has passed.
@@ -103,9 +103,9 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
-  /// How long the panel ignores its commits after it turned from the update
-  /// refusal into Power options, or from those into the question. A tap
-  /// already on its way, or the second of two, must not switch Segno off.
+  /// How long the panel ignores its commits after Power options opened, or
+  /// it turned into the question. Shut down has the first focus: a tap already
+  /// on its way, or the second of two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
@@ -119,6 +119,7 @@ class PowerCubit({
       _askRecording(PowerAction.shutDown);
       return;
     }
+    _turnedAt = clock.now();
     _set(PowerPhase.options);
   }
 
@@ -164,13 +165,22 @@ class PowerCubit({
     // An update that ends opens this by itself, and its answer stands where
     // other buttons did.
     _turnedAt = clock.now();
-    emit(PowerState(phase: PowerPhase.confirmRecording, action: action));
+    emit(
+      PowerState(
+        phase: PowerPhase.confirmRecording,
+        action: action,
+        saveFirst: state.saveFirst,
+      ),
+    );
   }
 
   /// Save and shut down, or Save and restart, while a performance is
   /// recorded: finishes [recording], then goes on as [shutDown] and [restart]
   /// do. A recording that ended by itself since the question is waited for,
   /// and has to be whole on its drive all the same.
+  ///
+  /// The answer is about the recording alone: with Power options' switch off,
+  /// going without saving the session is asked next.
   void saveRecording(
     PowerSnapshot snapshot, {
     required Future<void> Function() save,
@@ -181,6 +191,10 @@ class PowerCubit({
     final action = state.action!;
     if (_refused(snapshot, asks: true, finishes: true)) return;
     _recording = recording;
+    if (!state.saveFirst && snapshot.unsaved) {
+      _askToDiscard(action);
+      return;
+    }
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
@@ -191,21 +205,30 @@ class PowerCubit({
     emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
   }
 
-  /// Go back: from the question to Power options, with saving still off.
+  void _askToDiscard(PowerAction action) {
+    _turnedAt = clock.now();
+    emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+  }
+
+  /// Go back: from the question to Power options, with saving still off. A
+  /// performance being recorded goes on.
   void keepSession() {
     if (state.phase != PowerPhase.confirmDiscard) return;
     _turnedAt = null;
+    _forget();
     emit(const PowerState(phase: PowerPhase.options, saveFirst: false));
   }
 
   /// The answer to the question: restarts or halts without writing the
   /// session. The settings are still flushed and the storage still settles;
-  /// nothing saved before is touched.
+  /// nothing saved before is touched. A recording [saveRecording] was asked to
+  /// save is saved; one that started since refuses.
   void leaveWithoutSaving(PowerSnapshot snapshot) {
     if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
     _turnedAt = null;
     final action = state.action!;
-    if (_refused(snapshot)) return;
+    final finishes = _recording != null;
+    if (_refused(snapshot, asks: finishes, finishes: finishes)) return;
     _log.info('power: ${action.name} without saving the session');
     _session = null;
     _save = _discard;
@@ -263,8 +286,7 @@ class PowerCubit({
     // Read from the snapshot too: with nothing unsaved the switch is not
     // there, and there is nothing to ask about.
     if (!state.saveFirst && snapshot.unsaved) {
-      _turnedAt = clock.now();
-      emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+      _askToDiscard(action);
       return;
     }
     _decide(snapshot, save);

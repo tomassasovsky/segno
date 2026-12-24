@@ -176,7 +176,9 @@ void main() {
 
     Future<void> settle(WidgetTester tester) async {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // Past the open or the close, and past the moment that Power options
+      // ignore their commits.
+      await tester.pump(PowerCubit.turnedHold);
     }
 
     /// Pumps the panel's close frame by frame. Every frame shows [shown] and

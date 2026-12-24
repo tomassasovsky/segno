@@ -157,11 +157,12 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   session save. With an update staged, the Restart tile says that it installs
   it, and Updates' Install and restart goes through the same path. A take or
   transfer in flight (record, overdub, count-in, punch-tail, a performance
-  still being saved, USB copy or eject): Keep playing only — stop the take, then press again. The refusal
-  during an update shows how far an online install is, and turns into Power
+  still being saved, USB copy or eject): Keep playing only — stop the take,
+  then press again. The refusal during an update shows how far an online install is, and turns into Power
   options when the install ends. While a performance is recording, one question
   comes first: Keep recording, or Save and shut down (Save and restart from
-  Install and restart). Saving finishes the recording and checks it is whole
+  Install and restart). With the save switch off, the yes asks about
+  the session next. Saving finishes the recording and checks it is whole
   on its drive, then runs the path above, and waits for the stems before the
   goodbye. If the recording cannot be saved, Segno stays on. A second press while that UI is up is
   ignored.
