@@ -10,8 +10,10 @@ export 'package:audio_values/audio_values.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory,
         TrackState;
@@ -29,7 +31,9 @@ export 'src/models/audio_config.dart'
         LoopbackInfo,
         LoopbackKind,
         kWarmUpBufferFrames;
+export 'src/models/bounce.dart';
 export 'src/models/callback_window.dart';
+export 'src/models/clock_sync.dart';
 export 'src/models/engine_reopened.dart';
 export 'src/models/engine_status.dart';
 // The stage-addressed FX model (FX v3 part 3a): the four-stage address + its

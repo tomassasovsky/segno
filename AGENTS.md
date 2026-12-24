@@ -62,35 +62,24 @@ repositories:
 
 ## Design source
 
-The UI design is the Penpot file **segno-ui** in project **Segno** on the
-self-hosted Penpot at http://192.168.50.122:9001 (VM 100, home network only,
-inside the VM's nightly backup; down for a few minutes from 22:00 ART while
-the backup runs). Each page is one design area, and the `c/`
-notes on a screen card record the reasoning behind that screen.
-`segno-ui.pen` in segno-design is the frozen last pen.dev version, kept for
-history: do not edit it, and do not use Pencil or the pencil MCP tools. Code
-comments, plans and reviews that cite pen frames (`segno-ui.pen`, "the
-pen's", `AREA / name`) mean the same frames in the Penpot file.
+The app is the reference for what is built, and the PNGs its screenshot suites
+render show it. New designs are drawn in artifacts. Penpot is retired
+(2026-12-24, SEG-282).
 
-- **A UI change updates the design.** Edit the Penpot file, then open a PR in
-  segno-design that refreshes the snapshot (`tool/penpot-snapshot`, then
-  commit `penpot/`), and link the two PRs to each other. A shipped departure
-  from the design is a design change: write it into the Penpot file
-  (geometry and a `c/` note) in the same pair of PRs, never only in the app.
-- **Agents edit through Penpot's MCP server**, configured in Claude Code as
-  `penpot` (user scope). It works only while a browser tab logged in to the
-  server has the file open with the MCP plugin connected (the toolbar's MCP
-  button). Writes apply only to the active page, so call
-  `penpot.openPage(page)` before editing a page. With no such tab, ask the
-  owner to open one; do not fall back to another tool.
-- **Keep each MCP call small.** The plugin runs inside the editor tab, so a
-  call that walks the whole file (`findShapes` or recursive searches across
-  every page) blocks the tab until it finishes, and the call times out. A
-  call that times out may have half-applied. Look shapes up by id or within
-  one page, change one board per call, and export or read back the result
-  before the next edit. After a timeout, inspect what landed before retrying.
-- **API access** (snapshots, imports) uses the owner's access token in
-  `~/development/penpot-server/.penpot-token`. Never print or commit it.
+- **A new or changed screen is drawn in an artifact first**, and the owner
+  approves it there before it is built. The built screen matches the approved
+  drawing. Where something is not drawn, ask.
+- **A UI PR carries screenshots of the app**, and links the artifact when there
+  is one. It needs no design PR.
+- **The reasons behind a design** go in `docs/brainstorm/` or `docs/plan/`,
+  because an artifact is not part of the repo.
+- **The older designs are history.** The Penpot file **segno-ui**, its
+  snapshots and `segno-ui.pen` in segno-design cover the design up to
+  2026-11-30. Do not edit them, and do not use the Penpot or Pencil MCP tools.
+  Code comments, plans and reviews that cite pen frames (`segno-ui.pen`, "the
+  pen's", `AREA / name`) or Penpot pages mean those. Where they and the app
+  disagree, the app is right. A Penpot update that an older PR or issue lists
+  as owed is dropped.
 
 ## Parallel work
 
@@ -144,8 +133,8 @@ Run these before calling a change done:
 - UI changes: delete `test/screenshots/goldens/` (ignored, so no stale PNG
   survives), render the screenshot suites with
   `flutter test --tags screenshots --update-goldens test/screenshots` (same
-  absolute `flutter` path), and compare the new PNGs against the Penpot
-  file. CI renders them too and uploads the `screenshots` artifact.
+  absolute `flutter` path), and look at the new PNGs, against the
+  approved artifact when there is one. CI renders them too and uploads the `screenshots` artifact.
 - `bloc lint lib test packages` must be clean. CI runs it as the analyze
   job's `Bloc lint` step, and it enforces rules `dart analyze` does not (a
   cubit method returning anything but void fails here and passes there).

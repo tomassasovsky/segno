@@ -60,6 +60,7 @@ class LibraryAudioCubit({
   /// How many peaks [LibraryAudioState.peaks] holds: the board's bars.
   static const int peakCount = 93;
 
+  int _renames = 0;
   int _selectRequest = 0;
   int _previewRequest = 0;
   Timer? _previewTimer;
@@ -71,39 +72,80 @@ class LibraryAudioCubit({
   _pending;
   bool _cancelRequested = false;
 
-  /// Reads both lists. The selection stays when its item is still there.
+  /// The drive the copy in hand goes to ([RemovableVolume.generation]): the
+  /// only one, or the one the player chose. Kept through its questions, so
+  /// no other drive takes its place unasked.
+  int? _drive;
+
+  /// The same drive by its [RemovableVolume.fingerprint], kept for a retry:
+  /// with only another drive in, it asks. Null before a drive is known.
+  String? _intendedDrive;
+
+  /// Reads both lists. The selection stays when its item is still there. A
+  /// list that does not read is emptied and marked
+  /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
+  /// stays as it was, so the running item keeps its progress and `Cancel`.
   Future<void> load() async {
-    final List<CaptureSummary> captures;
-    final List<SessionSummary> sessions;
-    try {
-      captures = await _performance.listCaptures();
-      sessions = await _sessions.listSessions();
-    } on Object {
-      if (!isClosed) emit(state.copyWith(loaded: true));
-      return;
-    }
-    final mixdowns = <LibraryMixdown>[];
-    for (final session in sessions) {
-      if (session.unreadable) continue;
-      final mixdown = await _sessions.mixdownOf(session.id);
-      if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
-    }
+    final renames = _renames;
+    final recordings = await _readRecordings();
+    final mixdowns = await _readMixdowns();
     if (isClosed) return;
-    final recordings = [for (final c in captures) LibraryRecording(c)];
+    // A rename since has made the list old.
+    if (renames != _renames) return await load();
+    final running = state.export is LibraryExportRunning;
+    final shownRecordings =
+        recordings ?? (running ? state.recordings : const []);
+    final shownMixdowns = mixdowns ?? (running ? state.mixdowns : const []);
     final keys = {
-      for (final i in recordings) i.key,
-      for (final i in mixdowns) i.key,
+      for (final i in shownRecordings) i.key,
+      for (final i in shownMixdowns) i.key,
     };
     final keep = keys.contains(state.selectedKey);
     if (!keep) stopPreview();
     emit(
       state.copyWith(
         loaded: true,
-        recordings: recordings,
-        mixdowns: mixdowns,
+        failedFolders: {
+          for (final (folder, list) in [
+            (LibraryAudioFolder.performances, recordings),
+            (LibraryAudioFolder.sessions, mixdowns),
+          ])
+            if (list == null &&
+                (!running || state.failedFolders.contains(folder)))
+              folder,
+        },
+        recordings: shownRecordings,
+        mixdowns: shownMixdowns,
         clearSelection: !keep,
       ),
     );
+  }
+
+  /// The finished recordings, or null when they do not read.
+  Future<List<LibraryRecording>?> _readRecordings() async {
+    try {
+      return [
+        for (final capture in await _performance.listCaptures())
+          LibraryRecording(capture),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The sessions that have a mixdown, or null when they do not read.
+  Future<List<LibraryMixdown>?> _readMixdowns() async {
+    try {
+      final mixdowns = <LibraryMixdown>[];
+      for (final session in await _sessions.listSessions()) {
+        if (session.unreadable) continue;
+        final mixdown = await _sessions.mixdownOf(session.id);
+        if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
+      }
+      return mixdowns;
+    } on Object {
+      return null;
+    }
   }
 
   /// Shows [folder]'s list.
@@ -172,7 +214,10 @@ class LibraryAudioCubit({
       GuardKind.sessionWrite,
       GuardScope.internal(item: item.capture.path),
     );
-    return blockers.isEmpty ? null : blockers.first.purpose;
+    return blockers
+        .where((o) => o.kind == GuardKind.transfer)
+        .firstOrNull
+        ?.purpose;
   }
 
   /// Plays the selected item through the audition voice, or stops it when
@@ -282,13 +327,20 @@ class LibraryAudioCubit({
     if (!isClosed) emit(state.copyWith(clearPreview: true));
   }
 
-  /// `Copy to USB` on a recording: asks what to copy when a drive can take
-  /// it, asks for a drive when there is none, and says so when the drive is
-  /// read-only.
+  /// `Copy to USB` on a recording: asks which drive when more than one can
+  /// take it, then what to copy; asks for a drive when there is none, and
+  /// says so when the drive is read-only.
   void askWhatToCopy() {
-    final item = state.selected;
-    if (item == null || state.export is LibraryExportRunning) return;
+    if (state.export is LibraryExportRunning) return;
     _pending = null;
+    _drive = null;
+    _intendedDrive = null;
+    _askWhatToCopy();
+  }
+
+  void _askWhatToCopy() {
+    final item = state.selected;
+    if (item == null) return emit(state.copyWith(clearExport: true));
     final drive = _driveFor(item);
     if (drive == null) return;
     emit(
@@ -300,19 +352,45 @@ class LibraryAudioCubit({
     );
   }
 
-  /// Copies the selected item to the drive as [kind]: asks first when the
-  /// name is taken, asks for a drive when there is none, says when the drive
-  /// is full or read-only, and where the copy is once done. [purpose] names
-  /// the copy beside the take's disabled Delete while it runs; the Storage
-  /// page names the drive's lease as an export.
+  /// Copies the selected item to the drive as [kind]: asks which drive when
+  /// more than one can take it, asks first when the name is taken, asks for a
+  /// drive when there is none, says when the drive is full or read-only, and
+  /// where the copy is once done. [purpose] names the copy beside the take's
+  /// disabled Delete while it runs; the Storage page names the drive's lease
+  /// as an export.
   Future<void> export(
     LibraryAudioExportKind kind, {
     required String purpose,
   }) async {
     final item = state.selected;
     if (item == null || state.export is LibraryExportRunning) return;
+    // What to copy is asked once its drive is known.
+    if (state.export is! LibraryExportChoosing) _drive = _intendedDrive = null;
     _pending = (item: item, kind: kind, purpose: purpose);
     await _run(ConflictPolicy.ask);
+  }
+
+  /// Answers `Which drive?` with the drive [generation], and goes on with the
+  /// copy that asked.
+  Future<void> chooseDrive(int generation) async {
+    if (state.export is! LibraryExportChoosingDrive) return;
+    _drive = generation;
+    _intendedDrive =
+        _storage.current
+            .where((v) => v.generation == generation)
+            .firstOrNull
+            ?.fingerprint ??
+        '';
+    await _resume();
+  }
+
+  /// Goes on with the copy in hand: what to copy, or the copy itself.
+  Future<void> _resume() async {
+    if (_pending == null) {
+      _askWhatToCopy();
+    } else {
+      await _run(ConflictPolicy.ask);
+    }
   }
 
   /// Answers a taken name with [policy] (`Keep both` or `Replace`).
@@ -326,15 +404,12 @@ class LibraryAudioCubit({
     if (state.export is! LibraryExportNeedsDrive) return;
     // The sheet closed on the answer: still no drive asks again.
     emit(state.copyWith(clearExport: true));
-    if (_pending == null) {
-      askWhatToCopy();
-    } else {
-      await _run(ConflictPolicy.ask);
-    }
+    _drive = null;
+    await _resume();
   }
 
   /// `Cancel`: stops a running copy at its next write (removing what it
-  /// placed), or drops the question that was asked.
+  /// placed) or a stem render, or drops the question that was asked.
   void cancelExport() {
     if (state.export case final LibraryExportRunning running) {
       _cancelRequested = true;
@@ -358,28 +433,48 @@ class LibraryAudioCubit({
     from.key,
     name: from.name,
     drive: from.drive,
+    generation: from.generation,
     fraction: fraction ?? from.fraction,
     cancelling: cancelling ?? from.cancelling,
   );
 
+  /// Shows how far the running copy or render is.
+  void _progress(double fraction) {
+    if (isClosed) return;
+    if (state.export case final LibraryExportRunning running) {
+      emit(state.copyWith(export: _running(running, fraction: fraction)));
+    }
+  }
+
   /// The drive a copy of [item] goes to; null, once the state says why, when
-  /// none can take it.
+  /// none can take it, when the chosen one is gone, or when the player has to
+  /// choose one.
   RemovableVolume? _driveFor(LibraryAudioItem item) {
     final volumes = _storage.current;
-    final drive = volumes
-        .where(
+    final writable = [
+      for (final v in volumes)
+        if (v.writable && (_drive == null || v.generation == _drive)) v,
+    ];
+    final asked = _drive == null ? _intendedDrive : null;
+    if (writable case [final drive]
+        when asked == null || drive.fingerprint == asked) {
+      _drive = drive.generation;
+      _intendedDrive = drive.fingerprint;
+      return drive;
+    }
+    final readOnly =
+        writable.isEmpty &&
+        volumes.any(
           (v) =>
-              v.status == RemovableVolumeStatus.mounted && v.mountPoint != null,
-        )
-        .firstOrNull;
-    if (drive != null) return drive;
-    final readOnly = volumes.any(
-      (v) => v.status == RemovableVolumeStatus.readOnly,
-    );
+              v.status == RemovableVolumeStatus.readOnly &&
+              (_drive == null || v.generation == _drive),
+        );
     if (readOnly) _pending = null;
     emit(
       state.copyWith(
-        export: readOnly
+        export: writable.isNotEmpty
+            ? LibraryExportChoosingDrive(item.key)
+            : readOnly
             ? LibraryExportFailed(item.key, LibraryAudioError.readOnly)
             : LibraryExportNeedsDrive(item.key),
         clearError: true,
@@ -415,6 +510,7 @@ class LibraryAudioCubit({
           item.key,
           name: item.name,
           drive: drive.label,
+          generation: drive.generation,
         ),
         clearError: true,
         dawProjectWritten: false,
@@ -438,18 +534,11 @@ class LibraryAudioCubit({
           purpose: pending.purpose,
         );
       }
-      void progress(double fraction) {
-        if (isClosed) return;
-        if (state.export case final LibraryExportRunning running) {
-          emit(state.copyWith(export: _running(running, fraction: fraction)));
-        }
-      }
-
       final plan = await _planFor(
         item,
         pending.kind,
         scratch,
-        onProgress: progress,
+        onProgress: _progress,
       );
       await _storage.exportToDrive(
         plan,
@@ -457,12 +546,13 @@ class LibraryAudioCubit({
         policy: policy,
         purpose: WritePurpose.export,
         cancelled: () => _cancelRequested,
-        onProgress: progress,
+        onProgress: _progress,
       );
       _pending = null;
       end(
         LibraryExportDone(
           item.key,
+          generation: drive.generation,
           drive: drive.label,
           folder: plan.folder.split('/').last,
         ),
@@ -596,8 +686,8 @@ class LibraryAudioCubit({
   /// has none ([PerformanceRepository.renderStems]).
   Future<bool> _ensureStems(
     String dir, {
-    bool Function()? cancelled,
-    void Function(double fraction)? onProgress,
+    required bool Function() cancelled,
+    required void Function(double fraction) onProgress,
   }) async =>
       _performance.stemsRendered(dir) ||
       await _performance.renderStems(
@@ -609,9 +699,13 @@ class LibraryAudioCubit({
   /// `Make DAW project`: writes `project.als` and `fx-chains.txt` into the
   /// selected recording's bundle. How it ended is said only while that
   /// recording is still the selected one.
+  ///
+  /// A take with no rendered stems renders them first, shown and cancelled
+  /// as a copy is, so one waits for the other. A cancel writes no project.
   Future<void> writeProject() async {
     final item = state.selected;
     if (item is! LibraryRecording) return;
+    if (state.export is LibraryExportRunning) return;
     if (_performance.rendering) {
       emit(
         state.copyWith(
@@ -622,30 +716,71 @@ class LibraryAudioCubit({
       );
       return;
     }
+    final path = item.capture.path;
+    // A take rendered before the lanes had stems of their own renders them
+    // first (#1824); a render that fails leaves its project alone.
+    final renders = !_performance.stemsRendered(path);
+    if (renders) stopPreview();
+    _cancelRequested = false;
     emit(
       state.copyWith(
         clearError: true,
-        clearExport: _failureSeen,
+        clearExport: !renders && _failureSeen,
+        export: renders
+            ? LibraryExportRunning(item.key, name: item.name, drive: null)
+            : null,
         dawProjectWritten: false,
       ),
     );
+    OperationGuard? writing;
     try {
-      // A take rendered before the lanes had stems of their own renders
-      // them first (#1824); a render that fails leaves its project alone.
-      if (!await _ensureStems(item.capture.path)) {
-        throw StemsNotRendered(item.capture.path);
+      // Held until the project is written: a rename or a delete of the take
+      // is refused meanwhile.
+      writing = _guards.enter(
+        GuardKind.sessionWrite,
+        GuardScope.internal(item: path),
+        purpose: 'writing a DAW project',
+      );
+      if (!await _ensureStems(
+            path,
+            cancelled: () => _cancelRequested,
+            onProgress: _progress,
+          ) ||
+          _cancelRequested) {
+        throw _cancelRequested
+            ? const DriveExportCancelled()
+            : StemsNotRendered(path);
       }
-      await _dawProject(item.capture.path);
-    } on Object {
-      if (!isClosed && state.selectedKey == item.key) {
-        emit(state.copyWith(error: LibraryAudioError.dawProjectFailed));
+      // The write is short and does not stop, so Cancel is no longer offered.
+      if (state.export case final LibraryExportRunning running
+          when renders && !isClosed) {
+        emit(state.copyWith(export: _running(running, cancelling: true)));
       }
+      await _dawProject(path);
+    } on DriveExportCancelled {
+      if (!isClosed) emit(state.copyWith(clearExport: true));
       return;
+    } on Object {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          clearExport: renders,
+          error: state.selectedKey == item.key
+              ? LibraryAudioError.dawProjectFailed
+              : null,
+        ),
+      );
+      return;
+    } finally {
+      writing?.release();
     }
     if (isClosed) return;
-    if (state.selectedKey == item.key) {
-      emit(state.copyWith(dawProjectWritten: true));
-    }
+    emit(
+      state.copyWith(
+        clearExport: renders,
+        dawProjectWritten: state.selectedKey == item.key,
+      ),
+    );
     await load();
   }
 
@@ -677,6 +812,59 @@ class LibraryAudioCubit({
       return;
     }
     await load();
+  }
+
+  /// Renames [item] to [name]; it stays selected, and a
+  /// search its new name does not match is cleared to keep it listed. A rename
+  /// that does not go through leaves it as it was and says why in
+  /// [LibraryAudioState.renameProblem].
+  Future<void> renameRecording(LibraryRecording item, String name) async {
+    stopPreview();
+    if (performanceCaptureSlug(name) == null) {
+      emit(state.copyWith(renameProblem: LibraryRenameProblem.invalid));
+      return;
+    }
+    emit(state.copyWith(clearRenameProblem: true));
+    final CaptureSummary renamed;
+    try {
+      renamed = await _performance.renameCapture(item.capture, name);
+    } on Object catch (e) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          renameProblem: switch (e) {
+            PerformanceNameCollision() => LibraryRenameProblem.taken,
+            PerformanceCaptureBusy() ||
+            GuardRefused() => LibraryRenameProblem.busy,
+            _ => LibraryRenameProblem.failed,
+          },
+        ),
+      );
+      return;
+    }
+    _renames++;
+    if (isClosed) return;
+    final wasSelected = state.selectedKey == item.key;
+    final next = state.copyWith(
+      recordings: [
+        for (final recording in state.recordings)
+          if (recording.key == item.key)
+            LibraryRecording(renamed)
+          else
+            recording,
+      ],
+      selectedKey: wasSelected ? renamed.path : null,
+      clearExport: state.export?.key == item.key,
+      clearError: true,
+      dawProjectWritten: false,
+    );
+    emit(
+      wasSelected && next.selected == null ? next.copyWith(query: '') : next,
+    );
+    // A waveform still being read was read under the old name.
+    if (wasSelected && next.peaks == null) {
+      unawaited(select(LibraryRecording(renamed)));
+    }
   }
 
   @override

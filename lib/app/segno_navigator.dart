@@ -13,6 +13,7 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
+import 'package:segno/control/view/midi_sync/midi_sync_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
@@ -21,11 +22,12 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
@@ -36,6 +38,47 @@ import 'package:settings_repository/settings_repository.dart';
 /// The root navigator key, so settings can be opened from outside the widget
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
+
+/// What is over the stage on the root navigator: pages, sheets and dialogs,
+/// however they were opened. Notifies when that changes, so a message that
+/// waits for the stage hears it come back.
+class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
+  final List<Route<dynamic>> _stack = [];
+
+  /// Whether the message bar cannot be read or pressed: something without a
+  /// bar of its own is on top. The Library draws one.
+  bool get coversMessageBar =>
+      _stack.length > 1 && _stack.last.settings.name != segnoLibraryRouteName;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // The first route of a navigator: whatever an earlier one held is gone.
+    if (previousRoute == null) _stack.clear();
+    _stack.add(route);
+    notifyListeners();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didRemove(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    notifyListeners();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at < 0 || newRoute == null) return;
+    _stack[at] = newRoute;
+    notifyListeners();
+  }
+}
+
+/// The root navigator's [SegnoRouteStack].
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
 
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
@@ -63,6 +106,9 @@ const String segnoCustomSetupRouteName = 'segno/custom-setup';
 
 /// Route name for MIDI controls and Learn.
 const String segnoMidiControlsRouteName = 'segno/midi-controls';
+
+/// Route name for MIDI › Clock & sync.
+const String segnoMidiSyncRouteName = 'segno/midi-sync';
 
 /// Route name for the Library.
 const String segnoLibraryRouteName = 'segno/library';
@@ -134,14 +180,12 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-248), open on the board of [item] or [player]; of the
-/// selected track when neither is given. Guarded against stacking duplicates
+/// Pushes Sound (SEG-248), open on the board of [item], or of the selected
+/// track. Guarded against stacking duplicates
 /// like the routes below.
-Future<void> openSound({FxDestination? item, SoundPlayer? player}) => _pushOnce(
+Future<void> openSound({FxDestination? item}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead()
-      ? (_) => SoundPage(initial: item, player: player)
-      : null,
+  () async => await _catalogueRead() ? (_) => SoundPage(initial: item) : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
@@ -163,8 +207,25 @@ Future<void> openFx({
 /// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
 Future<void> openBackingPanel() async {
-  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  await _toStageBand();
   StageBackingPanelHost.show();
+}
+
+/// Closes the pages above the stage, and leaves Speed, whose face replaces
+/// the band the panels hang from, for the player's Record or Mute.
+Future<void> _toStageBand() async {
+  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  final control = segnoNavigatorKey.currentContext?.read<ControlCubit>();
+  if (control == null || control.state.mode != InteractionMode.speed) return;
+  control.exitMode();
+  await WidgetsBinding.instance.endOfFrame;
+}
+
+/// Opens the tempo panel over the stage, as a tap on the band's tempo does.
+/// The pages above the stage close first.
+Future<void> openTempoPanel() async {
+  await _toStageBand();
+  StageTempoPanelHost.show();
 }
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
@@ -212,6 +273,7 @@ const Set<String> _setupRoutes = {
   segnoLoopSettingsRouteName,
   segnoPedalSetupRouteName,
   segnoMidiControlsRouteName,
+  segnoMidiSyncRouteName,
   segnoDeviceSettingsRouteName,
   segnoInputSetupRouteName,
   segnoOutputSetupRouteName,
@@ -311,6 +373,13 @@ Future<void> openMidiControls() => _pushOnce(
   segnoMidiControlsRouteName,
   () =>
       (_) => const MidiControlsPage(),
+);
+
+/// Opens Setup > MIDI > Clock & sync.
+Future<void> openMidiSync() => _pushOnce(
+  segnoMidiSyncRouteName,
+  () =>
+      (_) => const MidiSyncPage(),
 );
 
 /// Pushes Setup > Loop onto the root navigator with the encoder on
@@ -437,6 +506,9 @@ void resetSegnoNavigatorForTest() {
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>
     _openRoutes.contains(segnoUpdateSettingsRouteName);
+
+/// Whether Install from USB is on screen (skip its failure's message).
+bool get isSegnoUsbUpdateOpen => _openRoutes.contains(segnoUsbUpdateRouteName);
 
 /// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header

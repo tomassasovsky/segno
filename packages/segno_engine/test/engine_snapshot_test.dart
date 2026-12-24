@@ -1894,6 +1894,7 @@ void main() {
         'countInBeatsLeft',
         'looperMode',
         'primaryTrack',
+        'rhythmMask',
         'speed', // a request outcome, not a callback-rate counter (#1179)
         'transposeBypass', // likewise a request outcome (#1179)
         // Audio & tempo follow (#1179): settings, a latched tempo and a state
@@ -1946,6 +1947,7 @@ void main() {
         // per-message totals (a MIDI clock would tick those 48 times a second).
         'instruments',
         'midiInput',
+        'clockSync',
       };
 
       final actual = _declaredFinalFields(

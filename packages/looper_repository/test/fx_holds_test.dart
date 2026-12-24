@@ -81,8 +81,7 @@ final _playing = le.EngineSnapshot(
 );
 
 /// Two empty tracks on input 0, the first waiting on the engine's
-/// [trigger] code (0 the grid, 1 a sound), -1 for none. The second is in
-/// [second] instead when given.
+/// [trigger] code (0 the grid, 1 a sound), -1 for none.
 le.EngineSnapshot _twoEmpty({
   int trigger = -1,
   le.TrackState second = le.TrackState.empty,

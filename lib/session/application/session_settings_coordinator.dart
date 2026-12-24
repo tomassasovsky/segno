@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:instrument_repository/instrument_repository.dart'
     show InstrumentsWorkingCopy;
 import 'package:looper_repository/looper_repository.dart';
@@ -11,6 +13,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -32,6 +35,7 @@ class SessionSettingsCoordinator {
     required this._fade,
     this._backing,
     this._instruments,
+    this._trackNames,
   });
 
   final LooperRepository _looper;
@@ -45,11 +49,22 @@ class SessionSettingsCoordinator {
   final FadeSettings _fade;
   final SessionBackingPort? _backing;
   final InstrumentSettings? _instruments;
+  final SessionTrackNamesPort? _trackNames;
 
   /// Excludes settings edits through capture and the caller's session I/O.
   /// All session operations acquire these gates in this one order.
   Future<T> runExclusive<T>(Future<T> Function() operation) =>
-      _mix.runExclusive(() => _owners.runExclusive(operation));
+      _mix.runExclusive(
+        () => _owners.runExclusive(() async {
+          final end = Completer<void>();
+          _trackNames?.holdRenames(end.future);
+          try {
+            return await operation();
+          } finally {
+            end.complete();
+          }
+        }),
+      );
 
   /// Completes the exact accepted Session setup within the held scope: the
   /// registry's exclusion, which Fade's owner joins.
@@ -82,6 +97,17 @@ class SessionSettingsCoordinator {
       _instruments?.installSession(instrumentsFromSession(instruments)) ??
       Future.syncValue(const []);
 
+  /// Installs a Session's track [names] within the held scope (SEG-252). A
+  /// failed write keeps them for this run and rethrows.
+  Future<void> installTrackNames(Map<int, String> names) async {
+    await _trackNames?.install(names);
+  }
+
+  /// Writes the track names shown now again (SEG-252), within the held scope.
+  Future<void> saveTrackNames() async {
+    await _trackNames?.save();
+  }
+
   /// Settles accepted edits and captures their Released values together.
   /// Called inside [runExclusive]; [stillOwned] fences the session lifetime.
   Future<({SessionChains chains, SessionSettings settings})> capture({
@@ -90,7 +116,9 @@ class SessionSettingsCoordinator {
     // Every owned family's pending receipt settled inside [runExclusive].
     // Save writes each durable requested value, also one owed after an
     // uncertain receipt: storage holds it and a restart or recall replays it.
+    await _trackNames?.settle();
     if (!stillOwned()) throw StateError('session changed before save');
+    await _looper.settleBounce();
     if (!_looper.mixSettingsSettled) {
       final result = await _looper.settleMixSettings();
       if (!result.isOk || !stillOwned()) {
@@ -106,14 +134,18 @@ class SessionSettingsCoordinator {
     final mix = _mix.durableSnapshot;
     return (
       chains: chainsFromLooper(_looper, projection: _fx, mix: mix),
-      settings: current(),
+      settings: _settings(_trackNames?.current() ?? const {}),
     );
   }
 
-  /// The player's accepted settings as they stand, without settling pending
-  /// edits. Opening a session from an older schema keeps the ones it never
-  /// carried at these values (see `SessionMigrationContext`).
-  SessionSettings current() => settingsFromLooper(
+  /// What a session from an older schema takes for the settings it never
+  /// carried (see `SessionMigrationContext`): the player's accepted ones as
+  /// they stand, without settling pending edits, and the track names the
+  /// console kept, not those of the session that is open.
+  Future<SessionSettings> forConversion() async =>
+      _settings(await _trackNames?.loadConsole() ?? const {});
+
+  SessionSettings _settings(Map<int, String> trackNames) => settingsFromLooper(
     _looper,
     mix: _mix.durableSnapshot,
     clickVolume: _tempo.clickVolumeOwner.durable,
@@ -129,5 +161,6 @@ class SessionSettingsCoordinator {
     backing: _backing?.backing ?? const SessionBacking(),
     clickPan: _backing?.clickPan ?? 0,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }

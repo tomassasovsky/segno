@@ -47,6 +47,9 @@ class StageTopBar extends StatelessWidget {
   /// The band's height: the redesign's 112.
   static const double height = 112;
 
+  /// The rule along the band's bottom edge.
+  static const double rule = 2;
+
   /// The track run's inset from the screen edges: the pen's 60.
   static const double sideInset = 60;
 
@@ -80,7 +83,7 @@ class StageTopBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.stagePalette.band,
         border: Border(
-          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: rule),
         ),
       ),
       // The backing panel hangs from the band: its pill and the menu's
@@ -260,7 +263,12 @@ class _NarrowScale extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: SizedBox(
               width: StageTopBar.rowWidth,
-              height: StageTopBar.height,
+              // As high as the band once scaled, so a message's time line
+              // stays on the band's edge.
+              height:
+                  constraints.maxHeight *
+                  StageTopBar.rowWidth /
+                  constraints.maxWidth,
               child: child,
             ),
           ),
@@ -269,8 +277,9 @@ class _NarrowScale extends StatelessWidget {
 
 /// Under the session name in a foot mode: the mode, outlined in its colour,
 /// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
-/// tap goes back to Tracks, so a console with no pedal board plugged in can
-/// always leave.
+/// tap leaves the mode as the MODE pedal does, for the player's Record or Mute,
+/// and Mute for Record, so a console with no pedal board plugged in can always
+/// leave.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -287,7 +296,7 @@ class _FootModeChip extends StatelessWidget {
       key: const Key('stage_foot_mode'),
       semanticLabel: l10n.stageFootModeChipBack(label),
       borderRadius: 8,
-      onTap: () => context.read<ControlCubit>().setMode(InteractionMode.record),
+      onTap: context.read<ControlCubit>().exitMode,
       child: PressDim(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -322,6 +331,7 @@ String footModeName(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -500,7 +510,9 @@ class _BandButtonState extends State<_BandButton> {
 ///
 /// The backing pill makes way for a message as one change of 160 ms: the
 /// pill shortens over the first half and the message comes up in the second.
-/// The message gone, the pill takes its width back over 160 ms.
+/// The message gone, the pill takes its width back over 160 ms. The MIDI
+/// clock's readout makes way with it: beside it a message has no room for
+/// its detail.
 class _BandRow extends StatefulWidget {
   const new({
     required this.locked,
@@ -535,6 +547,10 @@ class _BandRowState extends State<_BandRow>
   static final double _back =
       StageMorph.duration.inMicroseconds /
       (stageNoticeOut + StageMorph.duration).inMicroseconds;
+
+  /// Whether the REC timer and the take's warnings are at their shortest: from
+  /// a message's coming until it has faded out.
+  bool get _makesWay => widget.message || _message.value > _back;
 
   late final CurvedAnimation _pillShort = CurvedAnimation(
     parent: _message,
@@ -583,17 +599,35 @@ class _BandRowState extends State<_BandRow>
           ),
         ),
       ),
-      // The readouts on the right, in three parts so the backing pill can
-      // be given what is left: the Loop speed, a count-in and the REC timer;
-      // the backing pill; the tempo, the mode and the buttons.
+      // The readouts on the right, in four parts so the take's warnings and
+      // the backing pill can be given what is left: the MIDI clock, the Loop
+      // speed, a count-in and the REC timer; the warnings; the backing pill;
+      // the tempo, the mode and the buttons.
       LayoutId(
         id: _Band.lead,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
-            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
+            children: [
+              _MakesWay(making: _pillShort, child: const _MidiClock()),
+              const _LoopSpeed(),
+              const StageCountInBeats(),
+              ListenableBuilder(
+                listenable: _message,
+                builder: (context, _) => StageRecTimer(short: _makesWay),
+              ),
+            ],
           ),
+        ),
+      ),
+      LayoutId(
+        id: _Band.warnings,
+        // The words wait for a message to fade out before they come back, as
+        // the backing pill's name does.
+        child: ListenableBuilder(
+          listenable: _message,
+          builder: (context, _) => StageRecWarnings(short: _makesWay),
         ),
       ),
       LayoutId(
@@ -615,6 +649,7 @@ class _BandRowState extends State<_BandRow>
         // few pixels: the message lays out at no less than its least, on
         // the centre, and shows what the room holds.
         child: ClipRect(
+          clipper: const _MessageClip(),
           child: LayoutBuilder(
             builder: (context, box) => OverflowBox(
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
@@ -635,8 +670,48 @@ class _BandRowState extends State<_BandRow>
   );
 }
 
+/// The band's first readout as it makes way for a message: it fades where
+/// it is and gives up its width, and nothing beside it moves.
+class _MakesWay extends StatelessWidget {
+  const new({required this.making, required this.child});
+
+  final Animation<double> making;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: making,
+    builder: (context, child) => Align(
+      alignment: Alignment.centerRight,
+      widthFactor: 1 - making.value,
+      heightFactor: 1,
+      // Out of the encoder's way as soon as it starts to go.
+      child: IgnorePointer(
+        ignoring: making.value > 0,
+        child: ExcludeFocus(
+          excluding: making.value > 0,
+          child: Opacity(opacity: 1 - making.value, child: child),
+        ),
+      ),
+    ),
+    child: child,
+  );
+}
+
+/// The message's box, down over the band's rule, where its time line is.
+class _MessageClip extends CustomClipper<Rect> {
+  const new();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, size.width, size.height + StageTopBar.rule);
+
+  @override
+  bool shouldReclip(_MessageClip oldClipper) => false;
+}
+
 /// Which of [_BandLayout]'s children.
-enum _Band { name, message, lead, backing, tail }
+enum _Band { name, message, lead, warnings, backing, tail }
 
 /// The trailing group at the end and the name at the start, each centred
 /// on the line; the message on the row's centre, which is the band's,
@@ -655,6 +730,9 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   /// The narrowest a message lays out: its mark and the start of its words.
   static const double least = 64;
+
+  /// The room the session name keeps before the warnings' words give way.
+  static const double nameRoom = 240;
 
   /// The least room a message keeps.
   static const double room = StageTopBar.messageRoom;
@@ -688,6 +766,25 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final tailLeft = size.width - tail.width;
     positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
     final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
+    // The warnings keep their words only where the name keeps [nameRoom],
+    // and always the room of their mark.
+    final warnings = layoutChild(
+      _Band.warnings,
+      BoxConstraints.loose(
+        Size(
+          math.max(
+            StageRecWarnings.markRoom,
+            tailLeft -
+                lead.width -
+                (backing?.timed ?? 0) -
+                StageTopBar._gap -
+                nameRoom,
+          ),
+          size.height,
+        ),
+      ),
+    );
+    final leadWidth = lead.width + warnings.width;
     final centre = size.width / 2;
     // A long session name gives way, so a message always keeps [room] on
     // the name's side of the centre.
@@ -698,7 +795,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
           math.max(
             0,
             math.min(
-              tailLeft - lead.width - (backing?.timed ?? 0) - StageTopBar._gap,
+              tailLeft - leadWidth - (backing?.timed ?? 0) - StageTopBar._gap,
               centre - _clear - room / 2,
             ),
           ),
@@ -712,7 +809,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
     // on this side of the centre.
     var pillRoom = size.width;
     if (backing case final backing?) {
-      final free = tailLeft - lead.width;
+      final free = tailLeft - leadWidth;
       final alone = _pillRoom(backing, free - name.width - StageTopBar._gap);
       final beside = _pillRoom(
         backing,
@@ -727,8 +824,12 @@ class _BandLayout extends MultiChildLayoutDelegate {
     );
     final backingLeft = tailLeft - pill.width;
     positionChild(_Band.backing, Offset(backingLeft, middle(pill)));
-    final trailingLeft = backingLeft - lead.width;
+    final trailingLeft = backingLeft - leadWidth;
     positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
+    positionChild(
+      _Band.warnings,
+      Offset(trailingLeft + lead.width, middle(warnings)),
+    );
     // Centred on the band exactly, never moved: the room is twice the
     // distance from the centre to the nearer neighbour.
     final half = math.max(
@@ -787,6 +888,17 @@ class _SessionName extends StatelessWidget {
 /// fact changes.
 typedef _TempoFacts = ({double bpm, bool hasTempo, int tsNum, int tsDen});
 
+/// The tempo panel of the band on screen, for what opens it from elsewhere.
+abstract final class StageTempoPanelHost {
+  /// Shows it; nothing without a band.
+  static void show() {
+    final panel = _TempoBlockState._onScreen?._panel;
+    if (panel == null || panel.isShowing) return;
+    StageLayers.dismissOpen();
+    panel.show();
+  }
+}
+
 /// The band's tempo: `84` large and `BPM · 4/4` under it. The figure reads
 /// `—` on the tempo-free path (`TempoSource.none`): drawing `0` over a grid
 /// that does not exist would state a wrong fact. A whole tempo has no
@@ -803,7 +915,22 @@ class _TempoBlock extends StatefulWidget {
 }
 
 class _TempoBlockState extends State<_TempoBlock> {
+  /// The tempo of the band on screen.
+  static _TempoBlockState? _onScreen;
+
   final OverlayPortalController _panel = OverlayPortalController();
+
+  @override
+  void initState() {
+    super.initState();
+    _onScreen = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(_onScreen, this)) _onScreen = null;
+    super.dispose();
+  }
 
   void _openAllSettings() {
     _panel.hide();
@@ -940,6 +1067,85 @@ class _LoopSpeed extends StatelessWidget {
                         color: context.stagePalette.muted,
                         fontSize: 20,
                       ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// `MIDI` over what the other device's clock is doing, while one is to set
+/// the tempo (#1228); nothing while Segno does. A tap opens Clock & sync.
+/// The boards draw none of it, so it takes [_LoopSpeed]'s look (owner to
+/// review). Every state takes the width of the widest, so a change
+/// of state moves nothing.
+class _MidiClock extends StatelessWidget {
+  const new();
+
+  static String _words(AppLocalizations l10n, ClockState state) =>
+      switch (state) {
+        ClockState.internal => '',
+        ClockState.waiting => l10n.stageClockWaiting,
+        ClockState.synced => l10n.stageClockSynced,
+        ClockState.lost => l10n.stageClockLost,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final clock = context.select<LooperBloc, ClockState>(
+      (bloc) => bloc.state.transport.clock.state,
+    );
+    final words = _words(l10n, clock);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // Following is a plain statement; without a clock it is in white.
+    final style = TextStyle(
+      color: clock == ClockState.synced
+          ? context.stagePalette.muted
+          : context.stagePalette.ink,
+      fontSize: 20,
+    );
+    return AnimatedSwitcher(
+      duration: reduce ? Duration.zero : const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      child: clock == ClockState.internal
+          ? const SizedBox.shrink()
+          : Padding(
+              key: const Key('stage_band_clock'),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: _BandReadout(
+                semanticLabel: '${l10n.stageClock}, $words',
+                onTap: () => unawaited(openMidiSync()),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    AppText(
+                      l10n.stageClock,
+                      style: _LoopSpeed._figure(context),
+                    ),
+                    Stack(
+                      children: [
+                        for (final state in ClockState.values)
+                          Opacity(
+                            opacity: 0,
+                            child: AppText(
+                              _words(l10n, state),
+                              maxLines: 1,
+                              style: style,
+                            ),
+                          ),
+                        AppText(
+                          words,
+                          key: const Key('stage_band_clock_state'),
+                          maxLines: 1,
+                          style: style,
+                        ),
+                      ],
                     ),
                   ],
                 ),

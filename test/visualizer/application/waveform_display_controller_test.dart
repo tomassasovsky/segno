@@ -515,7 +515,7 @@ void main() {
       ),
     );
     when(() => repository.playhead)
-        .thenReturn(const Playhead(tracks: [0.6012, 0]));
+        .thenReturn(const Playhead(loop: 0.6012, tracks: [0.6012, 0]));
     fakeAsync((clock) {
       final display = build(
         context: const WaveformDisplayContext(
@@ -554,7 +554,7 @@ void main() {
       // A place that moves less than a hundredth sends nothing new.
       final pushes = window.readouts.length;
       when(() => repository.playhead)
-          .thenReturn(const Playhead(tracks: [0.6031, 0]));
+          .thenReturn(const Playhead(loop: 0.6031, tracks: [0.6031, 0]));
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes));
       unawaited(display.close());

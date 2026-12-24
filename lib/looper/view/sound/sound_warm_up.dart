@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/laid_unseen.dart';
 import 'package:segno/common/still_picture.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -30,8 +31,9 @@ class _SoundWarmUpState extends State<SoundWarmUp> {
   /// Between two looks at whether the app is idle.
   static const _wait = Duration(seconds: 2);
 
-  /// How long the page stays: a frame for each of its pictures, and room.
-  static const _stay = Duration(milliseconds: 1500);
+  /// How long the page stays: a frame for each of its pictures, the close-ups
+  /// it prepares (BoardAhead), and room.
+  static const _stay = Duration(milliseconds: 3500);
 
   late Timer _timer;
   bool _warming = false;
@@ -81,31 +83,13 @@ class _SoundWarmUpState extends State<SoundWarmUp> {
     children: [
       widget.child,
       if (_warming)
-        IgnorePointer(
-          child: ExcludeSemantics(
-            child: ExcludeFocus(
-              child: ClipRect(
-                clipper: const _Nothing(),
-                child: SnapshotWidget(
-                  controller: _page,
-                  mode: SnapshotMode.permissive,
-                  child: const StillPicturesInTurn(child: SoundPage()),
-                ),
-              ),
-            ),
+        LaidUnseen(
+          child: SnapshotWidget(
+            controller: _page,
+            mode: SnapshotMode.permissive,
+            child: const StillPicturesInTurn(child: SoundPage()),
           ),
         ),
     ],
   );
-}
-
-/// Shows nothing of what it clips, which is painted all the same.
-class _Nothing extends CustomClipper<Rect> {
-  const new();
-
-  @override
-  Rect getClip(Size size) => Rect.zero;
-
-  @override
-  bool shouldReclip(_Nothing oldClipper) => false;
 }

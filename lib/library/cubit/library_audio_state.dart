@@ -92,6 +92,15 @@ sealed class LibraryAudioExport extends Equatable {
   final String key;
 }
 
+/// Two or more drives can take it: which one is being asked.
+final class LibraryExportChoosingDrive extends LibraryAudioExport {
+  /// Creates the question for the item [key].
+  const new(super.key);
+
+  @override
+  List<Object?> get props => [key];
+}
+
 /// What to copy is being asked (`LibAudioCopy`).
 final class LibraryExportChoosing extends LibraryAudioExport {
   /// Creates the question for the item [key], going to [drive].
@@ -104,13 +113,15 @@ final class LibraryExportChoosing extends LibraryAudioExport {
   List<Object?> get props => [key, drive];
 }
 
-/// Copying (`LibAudioCopying`).
+/// Copying (`LibAudioCopying`), or rendering the stems of a DAW project.
 final class LibraryExportRunning extends LibraryAudioExport {
-  /// Creates the running copy of [name] to [drive].
+  /// Creates the running copy of [name] to [drive]; with no [drive], the
+  /// render of its stems for `Make DAW project`.
   const new(
     super.key, {
     required this.name,
     required this.drive,
+    this.generation,
     this.fraction = 0,
     this.cancelling = false,
   });
@@ -118,17 +129,30 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// What is being copied.
   final String name;
 
-  /// The drive's label; empty when it has none.
-  final String drive;
+  /// The drive's label, empty when it has none; null while the stems of a
+  /// DAW project render, which go to no drive.
+  final String? drive;
 
-  /// The share of its bytes copied.
+  /// Which drive it goes to ([RemovableVolume.generation]); null with no
+  /// [drive].
+  final int? generation;
+
+  /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
-  /// Whether `Cancel` was pressed and the copy is stopping.
+  /// Whether `Cancel` is no longer offered: it was pressed and the job is
+  /// stopping, or a DAW project's files are being written.
   final bool cancelling;
 
   @override
-  List<Object?> get props => [key, name, drive, fraction, cancelling];
+  List<Object?> get props => [
+    key,
+    name,
+    drive,
+    generation,
+    fraction,
+    cancelling,
+  ];
 }
 
 /// The name is taken on the drive: `Keep both` or `Replace`.
@@ -155,7 +179,15 @@ final class LibraryExportNeedsDrive extends LibraryAudioExport {
 /// Done (`LibAudioCopied`).
 final class LibraryExportDone extends LibraryAudioExport {
   /// Creates the done state of a copy into [folder] on [drive].
-  const new(super.key, {required this.drive, required this.folder});
+  const new(
+    super.key, {
+    required this.generation,
+    required this.drive,
+    required this.folder,
+  });
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   /// The drive's label; empty when it has none.
   final String drive;
@@ -164,7 +196,7 @@ final class LibraryExportDone extends LibraryAudioExport {
   final String folder;
 
   @override
-  List<Object?> get props => [key, drive, folder];
+  List<Object?> get props => [key, generation, drive, folder];
 }
 
 /// It stopped with [error], and the drive is as it was.
@@ -210,6 +242,21 @@ enum LibraryAudioError {
 
   /// The recording could not be deleted.
   deleteFailed,
+}
+
+/// Why a recording kept its name, for the sheet that asked for another.
+enum LibraryRenameProblem {
+  /// The name has nothing a file name can hold.
+  invalid,
+
+  /// Another recording has the name.
+  taken,
+
+  /// A take is being recorded or rendered, or something else holds this one.
+  busy,
+
+  /// The recording could not be renamed; it is as it was.
+  failed,
 }
 
 /// A file playing through Listen.
@@ -268,6 +315,7 @@ class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
   const new({
     this.loaded = false,
+    this.failedFolders = const {},
     this.folder = LibraryAudioFolder.performances,
     this.query = '',
     this.recordings = const [],
@@ -280,10 +328,14 @@ class LibraryAudioState extends Equatable {
     this.error,
     this.dawProjectWritten = false,
     this.deleteBlockedBy,
+    this.renameProblem,
   });
 
   /// Whether the lists have been read once.
   final bool loaded;
+
+  /// The lists whose last read failed; they are empty then.
+  final Set<LibraryAudioFolder> failedFolders;
 
   /// The list that shows.
   final LibraryAudioFolder folder;
@@ -323,6 +375,12 @@ class LibraryAudioState extends Equatable {
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
 
+  /// Why the last rename did not go through; null when it did.
+  final LibraryRenameProblem? renameProblem;
+
+  /// Whether the last read of the list that shows failed.
+  bool get loadFailed => failedFolders.contains(folder);
+
   /// The list's items that match the search.
   List<LibraryAudioItem> get items {
     final needle = query.trim().toLowerCase();
@@ -355,6 +413,7 @@ class LibraryAudioState extends Equatable {
   /// Returns a copy for the next emit.
   LibraryAudioState copyWith({
     bool? loaded,
+    Set<LibraryAudioFolder>? failedFolders,
     LibraryAudioFolder? folder,
     String? query,
     List<LibraryRecording>? recordings,
@@ -367,6 +426,8 @@ class LibraryAudioState extends Equatable {
     LibraryAudioError? error,
     bool? dawProjectWritten,
     String? deleteBlockedBy,
+    LibraryRenameProblem? renameProblem,
+    bool clearRenameProblem = false,
     bool clearDeleteBlockedBy = false,
     bool clearSelection = false,
     bool clearPeaks = false,
@@ -376,6 +437,7 @@ class LibraryAudioState extends Equatable {
     bool clearError = false,
   }) => LibraryAudioState(
     loaded: loaded ?? this.loaded,
+    failedFolders: failedFolders ?? this.failedFolders,
     folder: folder ?? this.folder,
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
@@ -392,11 +454,15 @@ class LibraryAudioState extends Equatable {
     deleteBlockedBy: clearDeleteBlockedBy
         ? null
         : (deleteBlockedBy ?? this.deleteBlockedBy),
+    renameProblem: clearRenameProblem
+        ? null
+        : (renameProblem ?? this.renameProblem),
   );
 
   @override
   List<Object?> get props => [
     loaded,
+    failedFolders,
     folder,
     query,
     recordings,
@@ -409,5 +475,6 @@ class LibraryAudioState extends Equatable {
     error,
     dawProjectWritten,
     deleteBlockedBy,
+    renameProblem,
   ];
 }

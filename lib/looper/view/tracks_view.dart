@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -14,6 +15,7 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
+import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
@@ -173,16 +175,17 @@ class _TracksBody extends StatelessWidget {
         ),
         BlocListener<ControlCubit, ControlState>(
           // A refused FX-mode stomp says why: the bound effect is gone, or
-          // the rig refused the write (#1229).
+          // the rig refused the write (#1229). So does a MIDI or external
+          // toggle, in any mode.
           listenWhen: (before, after) =>
-              before.footFxFailure != after.footFxFailure &&
-              after.mode == InteractionMode.fx,
+              before.footFxFailure != after.footFxFailure,
           listener: (_, state) {
             final refusal = state.footFxRefusal;
             onRefused(
               AppNoticeId.footFxFailure,
               (l10n) => switch (refusal) {
                 FootFxRefusal.unavailable => l10n.footFxUnavailable,
+                FootFxRefusal.noRoom => l10n.fxNoRoomToTurnOn,
                 FootFxRefusal.failed => l10n.footFxFailure,
               },
             );
@@ -216,6 +219,30 @@ class _TracksBody extends StatelessWidget {
           },
         ),
         BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.footBounceNotices != after.footBounceNotices,
+          listener: (context, state) {
+            final notice = state.footBounceNotice;
+            final track = state.footBounceNoticeTrack;
+            final names = context.read<TracksCubit>().state.names;
+            if (notice == FootBounceNotice.landed) {
+              context.read<NoticesCubit>().show(
+                Notice(
+                  id: AppNoticeId.footBounce,
+                  tone: NoticeTone.success,
+                  title: (l10n) =>
+                      l10n.footBounceDone(l10n.trackName(names, track)),
+                ),
+              );
+              return;
+            }
+            onRefused(
+              AppNoticeId.footBounce,
+              (l10n) => footBounceNoticeText(l10n, notice),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
           // Every refused Peel says why, whether the press came from the
           // Peel surface or from an assigned Peel in another mode.
           listenWhen: (before, after) =>
@@ -237,7 +264,6 @@ class _TracksBody extends StatelessWidget {
           listener: (context, state) {
             final names = context.read<TracksCubit>().state.names;
             final action = state.assignedActionRefusal!;
-            final lowDisk = state.assignedActionLowDisk;
             final instruments = state.rig.instrumentNames;
             onRefused(
               AppNoticeId.assignedActionRefused,
@@ -246,7 +272,6 @@ class _TracksBody extends StatelessWidget {
                 names,
                 action,
                 instruments: instruments,
-                lowDisk: lowDisk,
               ),
             );
           },
@@ -556,6 +581,12 @@ class _TrackSlot extends StatelessWidget {
     final parked = context.select<LooperBloc, bool>(
       (bloc) => isParked(bloc.state),
     );
+    final section = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.isSection(channel),
+    );
+    final startsAtLoopTop = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.takeStartsAtLoopTop(channel),
+    );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
     // frame and this should be unreachable. A bare SizedBox rather than an
@@ -573,11 +604,13 @@ class _TrackSlot extends StatelessWidget {
         quantizeDiv: quantizeDiv,
         recDub: recDub,
         songQueued: waiting,
+        startsAtLoopTop: startsAtLoopTop,
         pedalVerb: trackPedalVerb(
           context.l10n,
           track,
           mode: mode,
           looperMode: looperMode,
+          section: section,
           queued: track.pending || waiting,
           parked: parked,
         ),
@@ -594,19 +627,19 @@ class _TrackSlot extends StatelessWidget {
 /// all stopped ([parked]), and Play on a loop that is stopped while others
 /// run.
 ///
-/// In Record, only a Song or Band has one: Record on an empty section and
-/// Play next on a recorded one that waits its turn. Null otherwise.
+/// In Record, only a [section] of Song or Band has one: Record on an empty
+/// section and Play next on a recorded one that waits its turn. Null
+/// otherwise, a Band rhythm track included: its press selects it.
 String? trackPedalVerb(
   AppLocalizations l10n,
   Track track, {
   required InteractionMode mode,
   required LooperMode looperMode,
+  required bool section,
   required bool queued,
   bool parked = false,
 }) {
   if (!mode.isPlateState || queued) return null;
-  final sections =
-      looperMode == LooperMode.song || looperMode == LooperMode.band;
   if (mode == InteractionMode.mute) {
     if (!track.hasContent || track.isCapturing) return null;
     // Song's Mute only mutes (#1323).
@@ -614,11 +647,11 @@ String? trackPedalVerb(
         !parked &&
         !track.muted &&
         !track.isRunning) {
-      return sections ? l10n.stagePedalPlayNext : l10n.stageQueuePlay;
+      return section ? l10n.stagePedalPlayNext : l10n.stageQueuePlay;
     }
     return track.muted ? l10n.stagePedalUnmute : l10n.stagePedalMute;
   }
-  if (!sections) return null;
+  if (!section) return null;
   return switch (track.state) {
     TrackState.empty => l10n.stagePedalRecord,
     TrackState.stopped => l10n.stagePedalPlayNext,

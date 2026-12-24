@@ -12,7 +12,9 @@ cd "$(dirname "$0")/../.."   # src/test -> packages/segno_engine
 
 CC=${CC:-cc}
 CXX=${CXX:-c++}
-OUT="${TMPDIR:-/tmp}"
+# A directory of this run's own, so two runs never share a binary.
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/segno_pitch_oracle.XXXXXX")"
+trap 'rm -rf "$OUT"' EXIT
 # -fmath-errno: Linux's default, and on macOS it keeps Clang from fusing a
 # sinf and a cosf into Apple's sincos in one copy and not the other.
 STD="-std=gnu11 -O2 -fmath-errno -DLE_NATIVE_TESTS -I src/core -I src/midi -I src/miniaudio"

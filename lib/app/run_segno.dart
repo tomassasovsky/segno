@@ -143,9 +143,12 @@ Future<void> runSegno(
   final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
     sync: true,
   );
+  // Each open MIDI output lists itself here, and the engine sends on it.
+  final openMidiOutputs = OpenMidiOutputs();
   final looper = LooperRepository(
     engine: audio,
     engineSnapshots: engineSnapshots,
+    midiOutputs: openMidiOutputs,
   );
   final session = SessionRepository(
     engine: audio,
@@ -183,13 +186,7 @@ Future<void> runSegno(
     samples: internalSamples(keptSamples),
   );
 
-  // One native MIDI capture per plugged-in device; null when no MIDI backend
-  // is available (e.g. the mock flavor), in which case the looper runs
-  // without MIDI. The readout screen already returned above, so it never
-  // opens MIDI.
-  final midiCaptures = nativeMidiCaptures(
-    client: () => openNativeMidiClient(captures: openMidiCaptures),
-    onFailure: (error, stackTrace) {
+  void reportMidiFailure(Object error, StackTrace stackTrace) =>
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -198,7 +195,23 @@ Future<void> runSegno(
           context: ErrorDescription('creating the native MIDI source'),
         ),
       );
-    },
+  // One native MIDI capture per plugged-in device; null when no MIDI backend
+  // is available (e.g. the mock flavor), in which case the looper runs
+  // without MIDI. The readout screen already returned above, so it never
+  // opens MIDI.
+  final midiCaptures = nativeMidiCaptures(
+    client: () => openNativeMidiClient(
+      captures: openMidiCaptures,
+      // UART0, behind the console's DIN sockets.
+      serialPort: appliance ? '/dev/ttyAMA0' : null,
+    ),
+    onFailure: reportMidiFailure,
+  );
+  // The outputs name no serial port: it is the process's, and the captures
+  // above have named it.
+  final midiOutputs = nativeMidiOutputs(
+    client: () => openNativeMidiOutputClient(openMidiOutputs),
+    onFailure: reportMidiFailure,
   );
   // The console board's pedal link: the Pi's uart3 to the board's Pico 2 on
   // the appliance (the link owns the device node, retries until the overlay
@@ -298,6 +311,7 @@ Future<void> runSegno(
   // restart audio.
   final midiDeviceRepository = MidiDeviceRepository(
     captures: midiCaptures,
+    outputs: midiOutputs,
     loadSavedDevice: settings.loadMidiDevice,
     saveSavedDevice: settings.saveMidiDevice,
   );

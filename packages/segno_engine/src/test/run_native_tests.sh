@@ -21,7 +21,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."   # src/test -> packages/segno_engine
 . src/test/engine_build.sh
 
-OUT="${TMPDIR:-/tmp}"
 CC="${CC:-gcc}"
 CXX="${CXX:-c++}"
 # Extra compile/link flags, e.g. EXTRA_CFLAGS="-fsanitize=address -g" for the
@@ -55,11 +54,9 @@ case "$(uname -s)" in
   # (test_engine_rt_memory.h) runs with the binding the appliance has.
   *) ENGINE_LIBS="-lpthread -lstdc++ -lm -ldl -Wl,-z,now"; MIDI_LIBS="-lasound -lpthread -lm" ;;
 esac
-# MIDI_LIBS carries -lm (C1, D15): the midi test binary also links
-# src/core/tempo_grid.c (le_midi_clock.c's PPQN math depends on
-# le_grid_div_frames), which pulls in <math.h>. Linux's `ld` does NOT
-# auto-resolve transitive shared-library symbols, so omitting it there is a
-# hard link failure.
+# MIDI_LIBS carries -lm: the midi test binary links le_clock_follow.c and
+# le_clock_send.c, and Linux's `ld` does NOT auto-resolve transitive
+# shared-library symbols, so omitting it there is a hard link failure.
 
 # What to build and run: NATIVE_TESTS_ONLY, a comma-separated list of
 #   races  the concurrency binaries (all the TSAN job runs);
@@ -89,7 +86,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; esac
 # A fixed count, not one per CPU, so every machine and every CI job splits
 # the suite the same way and a test that leans on an earlier one fails
 # everywhere or nowhere.
-CORE_SHARDS="${SEGNO_CORE_SHARDS:-16}"
+CORE_SHARDS="${SEGNO_CORE_SHARDS:-32}"
 
 # Every entry of the core suite's main must go through SHARD, or the shards
 # would each run it (a bare call is not lost, but runs once per shard). The
@@ -106,13 +103,14 @@ if [ -n "$bare" ]; then
   exit 1
 fi
 
-# Objects and logs go in a directory of this run's own, so two runs sharing
-# a TMPDIR (two worktrees) never mix them; the binaries keep their fixed
-# names in $OUT.
-WORK="$(mktemp -d "$OUT/segno_native.XXXXXX")"
+# Everything a run builds goes in a directory of its own, so two runs sharing
+# a TMPDIR (two worktrees) never run each other's binaries.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/segno_native.XXXXXX")"
 OBJ="$WORK/obj"
+OUT="$WORK/bin"
+mkdir -p "$OUT"
 # Removed when the run passes; kept, with its logs, when it does not.
-keep_work() { [ "${1:-1}" = 0 ] && rm -rf "$WORK" || echo "objects and logs kept in $WORK" >&2; }
+keep_work() { [ "${1:-1}" = 0 ] && rm -rf "$WORK" || echo "binaries, objects and logs kept in $WORK" >&2; }
 trap 'keep_work $?' EXIT
 F0="$STD $EXTRA_CFLAGS"
 F1="$STD $EXTRA_CFLAGS -DLE_NATIVE_TESTS"
@@ -139,6 +137,8 @@ if [ "$WANT_RACES" = 1 ]; then
       test_backing_races test_fx_workers_races; do
     queue_compile "$OBJ/$t.o" $CC $F0 "src/test/$t.c"
   done
+  queue_compile "$OBJ/races_midi.o" $CC $F0 src/midi/midi.c
+  queue_compile "$OBJ/races_serial.o" $CC $F0 src/midi/midi_backend_serial.c
   queue_compile "$OBJ/test_fx_recipe_plugins.o" $CC $F1 src/test/test_fx_recipe_plugins.c
 fi
 if [ "$WANT_CORE" = 1 ]; then
@@ -169,8 +169,8 @@ if [ "$WANT_REST" = 1 ]; then
   fi
   queue_compile "$OBJ/fuzz_backing_decode.o" $CC $F4 src/test/fuzz_backing_decode.c
   for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
-      src/midi/midi_backend_apple.c src/midi/le_midi_clock.c src/midi/le_clock_follow.c \
-      src/core/tempo_grid.c; do
+      src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
+      src/midi/le_clock_send.c src/midi/le_clock_follow.c; do
     queue_compile "$OBJ/midi/$(engine_object_name "$src")" $CC $F0 "$src"
   done
 fi
@@ -207,12 +207,15 @@ if [ "$WANT_RACES" = 1 ]; then
   lnk segno_fx_recipe_tests.exe $F1 "$OBJ/test_fx_recipe_plugins.o" $RECIPE_OBJS \
     "$STRETCH_OBJ" $ENGINE_LIBS
   # A control thread posting note pairs against a hot-looping drain (#1197);
-  # the MIDI input sink against the real engine (#1228 Part 1; it needs no OS
-  # MIDI backend, so the TSAN job's missing libasound does not matter); the
+  # the MIDI input sink against the real engine (#1228 Part 1; of the MIDI
+  # backends it links the serial one alone, so the TSAN job's missing
+  # libasound does not matter); the
   # drain thread rolling parts (#1198); the backing player's buffer handoff
   # (#1200); the effects workers.
   for t in instrument midi_sink perf_drain backing fx_workers; do
-    lnk "segno_${t}_race_tests.exe" $F0 "$OBJ/test_${t}_races.o" $E0 \
+    midi_objs=""
+    [ "$t" = midi_sink ] && midi_objs="$OBJ/races_midi.o $OBJ/races_serial.o"
+    lnk "segno_${t}_race_tests.exe" $F0 "$OBJ/test_${t}_races.o" $midi_objs $E0 \
       "$STRETCH_OBJ" $ENGINE_LIBS
   done
 fi
@@ -228,8 +231,8 @@ if [ "$WANT_REST" = 1 ]; then
   lnk segno_fuzz_decode.exe $F4 "$OBJ/fuzz_backing_decode.o" $E4 "$STRETCH_OBJ" $ENGINE_LIBS
   midi_objs=""
   for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
-      src/midi/midi_backend_apple.c src/midi/le_midi_clock.c src/midi/le_clock_follow.c \
-      src/core/tempo_grid.c; do
+      src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
+      src/midi/le_clock_send.c src/midi/le_clock_follow.c; do
     midi_objs="$midi_objs $OBJ/midi/$(engine_object_name "$src")"
   done
   lnk segno_midi_tests.exe $F0 $midi_objs $MIDI_LIBS

@@ -7,64 +7,11 @@
 
 void ambient_light_init(ambient_light *a) { memset(a, 0, sizeof(*a)); }
 
-float ambient_light_level_of(float counts) {
-  if (counts > (float)AMBIENT_TOP_COUNTS) counts = (float)AMBIENT_TOP_COUNTS;
-  if (counts <= 1.0f) return 0.0f;
-  return (float)PEDAL_AMBIENT_STEPS_PER_DOUBLING * log2f(counts);
-}
-
-static uint8_t round_level(float level) {
-  if (level <= 0.0f) return 0;
-  if (level >= 255.0f) return 255;
-  return (uint8_t)(level + 0.5f);
-}
-
-uint8_t ambient_light_top_level(void) {
-  return round_level(ambient_light_level_of((float)AMBIENT_TOP_COUNTS));
-}
-
-int ambient_light_probe_fitted(uint16_t with_pull_up, uint16_t with_pull_down) {
-  if (with_pull_up <= AMBIENT_PROBE_GROUNDED) return 0;
-  if (with_pull_up >= AMBIENT_PROBE_RAIL && with_pull_down <= AMBIENT_PROBE_FLOOR) return 0;
-  return 1;
-}
-
-uint32_t ambient_light_next_interval(uint32_t *seed) {
-  uint32_t x = *seed ? *seed : 0x9E3779B9u;
-  x ^= x << 13;
-  x ^= x >> 17;
-  x ^= x << 5;
-  *seed = x;
-  return AMBIENT_SAMPLE_MIN_MS + x % AMBIENT_SAMPLE_JITTER_MS;
-}
-
-static void restart(ambient_light *a) {
-  a->sum = 0;
-  a->samples = 0;
-  a->history_len = 0;
-  a->history_pos = 0;
-  a->have_level = 0;
-  a->level = 0;
-  a->above = 0;
-}
-
-void ambient_light_probe(ambient_light *a, uint16_t with_pull_up, uint16_t with_pull_down) {
-  const uint8_t fitted = (uint8_t)ambient_light_probe_fitted(with_pull_up, with_pull_down);
-  if (!a->probed) {
-    a->probed = 1;
-    a->fitted = fitted;
-    a->disagreed = 0;
-    restart(a);
-    return;
-  }
-  if (fitted == a->fitted) {
-    a->disagreed = 0;
-    return;
-  }
-  if (++a->disagreed < 2) return;
-  a->fitted = fitted;
-  a->disagreed = 0;
-  restart(a);
+float ambient_light_level_of(float lux) {
+  const float steps = lux * (float)PEDAL_AMBIENT_UNITS_PER_LUX;
+  if (steps <= 1.0f) return 0.0f;
+  const float level = (float)PEDAL_AMBIENT_STEPS_PER_DOUBLING * log2f(steps);
+  return level < 255.0f ? level : 255.0f;
 }
 
 static float median(const float *values, uint8_t n) {
@@ -84,10 +31,9 @@ static float median(const float *values, uint8_t n) {
 
 /* One second is in: fold its mean into the level. */
 static void close_second(ambient_light *a) {
-  const float second = ambient_light_level_of((float)a->sum / (float)a->samples);
+  a->history[a->history_pos] = ambient_light_level_of(a->sum / (float)a->samples);
   a->sum = 0;
   a->samples = 0;
-  a->history[a->history_pos] = second;
   a->history_pos = (uint8_t)((a->history_pos + 1) % AMBIENT_MEDIAN);
   if (a->history_len < AMBIENT_MEDIAN) ++a->history_len;
   const float middle = median(a->history, a->history_len);
@@ -96,31 +42,35 @@ static void close_second(ambient_light *a) {
   } else {
     a->smoothed += AMBIENT_SMOOTHING * (middle - a->smoothed);
   }
-  a->above = middle >= ambient_light_level_of((float)AMBIENT_TOP_COUNTS);
-  const uint8_t target = round_level(a->smoothed);
+  const uint8_t target = (uint8_t)(a->smoothed + 0.5f);
   const int moved = (int)target - (int)a->level;
-  if (a->above) {
-    a->level = ambient_light_top_level();  /* the top of the range, exactly */
-  } else if (!a->have_level || target == 0 || moved >= AMBIENT_HYSTERESIS ||
-             moved <= -AMBIENT_HYSTERESIS) {
-    a->level = target;  /* darkness, 0, exactly */
+  if (!a->have_level || target == 0 || moved >= AMBIENT_HYSTERESIS ||
+      moved <= -AMBIENT_HYSTERESIS) {
+    a->level = target;
   }
   a->have_level = 1;
 }
 
-void ambient_light_sample(ambient_light *a, uint16_t counts) {
-  if (!a->probed || !a->fitted) return;
-  a->sum += counts;
+void ambient_light_reading(ambient_light *a, float lux) {
+  a->fitted = 1;
+  a->missed = 0;
+  a->sum += lux;
   if (++a->samples >= AMBIENT_WINDOW) close_second(a);
 }
 
+void ambient_light_missed(ambient_light *a) {
+  if (a->missed >= AMBIENT_MISSES || ++a->missed < AMBIENT_MISSES) return;
+  /* Gone: one plugged in later starts afresh. */
+  memset(a, 0, sizeof(*a));
+  a->missed = AMBIENT_MISSES;
+}
+
 int ambient_light_ready(const ambient_light *a) {
-  return a->probed && (!a->fitted || a->have_level);
+  return a->fitted ? a->have_level : a->missed >= AMBIENT_MISSES;
 }
 
 uint8_t ambient_light_sensor(const ambient_light *a) {
-  if (!a->fitted) return PEDAL_AMBIENT_NONE;
-  return a->above ? PEDAL_AMBIENT_ABOVE : PEDAL_AMBIENT_READING;
+  return a->fitted ? PEDAL_AMBIENT_READING : PEDAL_AMBIENT_NONE;
 }
 
-uint8_t ambient_light_level(const ambient_light *a) { return a->fitted ? a->level : 0; }
+uint8_t ambient_light_level(const ambient_light *a) { return a->level; }

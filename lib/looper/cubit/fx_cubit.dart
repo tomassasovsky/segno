@@ -1031,6 +1031,43 @@ class FxCubit({
     return const FxEditResult(FxEditStatus.applied);
   }
 
+  /// Sets when the effects of track [channel] are heard on the inputs it
+  /// records (SEG-125), and saves it for the next start.
+  ///
+  /// Turning it on is [FxEditStatus.overBudget] when there is no room.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> setMonitorThrough(
+    int channel,
+    MonitorThrough mode,
+  ) async {
+    // A session on its way in brings its own, and would lose or save this one.
+    if (isClosed || _persistence.sessionTransitionActive) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    if (_repository.monitorThrough(channel) != mode) {
+      final result = _repository.setMonitorThrough(
+        channel: channel,
+        mode: mode,
+      );
+      if (result == EngineResult.capacity) {
+        return const FxEditResult(FxEditStatus.overBudget);
+      }
+      if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
+    }
+    // Saved even when it is on already: the last save may have failed.
+    try {
+      await _persistence.trackSave(
+        _settings.saveTrackMonitorThrough(
+          channel,
+          mode == MonitorThrough.off ? null : mode.name,
+        ),
+      );
+    } on Object {
+      return const FxEditResult(FxEditStatus.unsaved);
+    }
+    return const FxEditResult(FxEditStatus.applied);
+  }
+
   /// Moves one built-in parameter without replacing the DSP chain.
   // ignore: prefer_void_public_cubit_methods
   FxEditResult setParameter(
@@ -1219,17 +1256,18 @@ class FxCubit({
         fitsRoom: {
           for (final MapEntry(:key, value: added) in additions.entries)
             key:
+                chain.length + added.length <= kTrackEffectMax &&
                 _repository.fxGrowthNs({
-                  address: [...chain, ...added],
-                }) <=
-                room,
+                      address: [...chain, ...added],
+                    }) <=
+                    room,
         },
       ),
     );
   }
 
   /// Weighs what appending [added] to each of [chains] would cost there
-  /// against the processing left, into [FxState.fitsAt].
+  /// against the processing and the places left, into [FxState.fitsAt].
   void weighPlaces(
     Map<FxAddress, List<TrackEffect>> chains,
     List<TrackEffect> added,
@@ -1240,10 +1278,11 @@ class FxCubit({
         fitsAt: {
           for (final MapEntry(key: address, value: chain) in chains.entries)
             address:
+                chain.length + added.length <= kTrackEffectMax &&
                 _repository.fxGrowthNs({
-                  address: [...chain, ...added],
-                }) <=
-                room,
+                      address: [...chain, ...added],
+                    }) <=
+                    room,
         },
       ),
     );

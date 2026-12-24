@@ -1,8 +1,8 @@
 /*
  * le_clock_follow.h - the MIDI clock follower (#1228 Part 2; plan D3).
  *
- * Pure value logic in the shape of le_midi_clock.h: no engine state, no
- * atomics, no allocation, no clock reads. The audio thread feeds it the
+ * Pure value logic: no engine state, no atomics, no allocation, no clock
+ * reads. The audio thread feeds it the
  * timestamped Timing Clock and transport bytes of the selected source port
  * (le_midi_ports_drain) and asks it once per block whether the clock was
  * lost; the unit tests drive the same functions with synthetic timestamps.
@@ -116,6 +116,7 @@ typedef struct le_clock_follow {
   /* Acquisition, and re-fitting after a tempo step. */
   le_clock_fit fit;
   int32_t refit;        /* Synced, but the period is being re-fitted */
+  int32_t refit_pulses; /* pulses since the re-fit began */
   int32_t n_oor;
   double oor_prev;
   /* Tracking. */
@@ -139,6 +140,9 @@ typedef struct le_clock_follow {
                           * tempo step re-seeds right after it */
   int32_t since_multi;
   uint64_t pulses;       /* every pulse received or counted as missed */
+  uint64_t mark;         /* the count at a pulse the engine marked, moved with
+                          * the count when it is corrected before that pulse;
+                          * 0: none */
   uint32_t reacquisitions;
   float display_bpm;     /* engine unit, 0.1 BPM with hysteresis; 0 = none */
   double est_mean;       /* a one-beat running mean of the estimate */
@@ -159,9 +163,13 @@ void le_clock_follow_set_den(le_clock_follow* f, int32_t ts_den);
  * read) is counted; an earlier time is ignored. */
 uint32_t le_clock_follow_pulse(le_clock_follow* f, uint64_t t_ns);
 
-/* Start (0xFA), Continue (0xFB) or Stop (0xFC). The follower only remembers
- * whether the master is stopped: silence after a Stop is Waiting, not loss. */
-void le_clock_follow_transport(le_clock_follow* f, uint8_t status);
+/* Start (0xFA), Continue (0xFB) or Stop (0xFC) received at `t_ns`. The
+ * follower remembers whether the master is stopped: silence after a Stop is
+ * Waiting, not loss. A Start or Continue after a pause in the pulses begins
+ * them anew, so the follower is Waiting from there; the silence before it is
+ * no part of a later loss. Returns LE_CLOCK_EVENT_* bits. */
+uint32_t le_clock_follow_transport(le_clock_follow* f, uint8_t status,
+                                   uint64_t t_ns);
 
 /* Messages were lost before the next pulse (the port's gap mark): no
  * interval may span it, and once Synced the pulses it hid are counted. */

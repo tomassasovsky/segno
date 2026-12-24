@@ -30,6 +30,9 @@ extern "C" {
  * named arms carry the addressed commands that previously field-packed their
  * arguments. For the monitor-lane commands, the `channel` field holds the input
  * index. Exactly one arm is valid per `code`; see apply_command. */
+/* evt.frame of a retire no armed capture logged. */
+#define LE_RETIRE_UNLOGGED UINT64_MAX
+
 typedef struct le_command {
   int32_t code;
   union {
@@ -38,8 +41,9 @@ typedef struct le_command {
       float arg_f;
     };
     struct { /* LE_PLOG_LOOP_LENGTH_LOCKED: the length (aliases arg_i) and
-              * the position the clock goes on from (SEG-226; 0 but after a
-              * snapped late press). */
+              * the loop position of its frame (SEG-226; 0 but after a snapped
+              * late press, or in Free and Song a take that ended after its
+              * frame was mixed, SEG-259). */
       int32_t len, position;
     } lock_log;
     struct { /* SET_CLICK_MODE: one callback-confirmed scalar request. */
@@ -79,14 +83,21 @@ typedef struct le_command {
     struct { /* LE_EVT_LAYER_RETIRED (audio -> control, on the evt_ring) */
       int32_t channel, slot;
       uint32_t generation;
+      int32_t frames; /* the retired image's length: the track's own may be
+                       * gone by the time the event is handled (a Clear) */
+      uint64_t frame; /* the capture frame of the logged retire, or
+                       * LE_RETIRE_UNLOGGED when no capture was armed */
     } evt;
     struct { /* LE_PLOG_RECORD_END (#819): which take on this channel finalized.
               * `channel` aliases the generic arm's arg_i, so the per-channel
               * events.log helpers that key off arg_i keep working unchanged;
               * `take_id` is the monotonic per-track counter (le_track.take_seq)
               * the offline renderer matches against the disarm manifest's
-              * `takeId` to anchor the settled image by identity, not ordinal. */
-      int32_t channel, take_id;
+              * `takeId` to anchor the settled image by identity, not ordinal.
+              * A take over a master also says where it began (SEG-276): its
+              * first frame is `lead` frames before the entry's, at position
+              * `start` of the loop. `lead` 0: a take that defined the loop. */
+      int32_t channel, take_id, lead, start;
     } take;
     struct { /* LE_PLOG_PERF_ARMED (#262): the master loop phase at the exact
               * audio-thread frame LE_CMD_PERF_ARM applied. `master_len` == 0
@@ -166,6 +177,17 @@ typedef struct le_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_CLOCK_TRANSPORT (perf_log_ring.h) */
+      int32_t status;
+      uint32_t tracks;
+      int32_t position, length;
+    } clock_transport_log;
+    struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
+              * tracks whose take or overdub it ended, those it stopped (with
+              * Stop loops), and 0: no take is cut. */
+      int32_t policy;
+      uint32_t takes, stopped, cut_frames;
+    } clock_lost_log;
     struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
               * from this frame. */
       uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */
@@ -180,6 +202,11 @@ typedef struct le_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
@@ -260,9 +287,15 @@ typedef struct le_command {
               * base, exactly as LE_CMD_REDO_FROM_EMPTY does. `anchor` is the
               * lap the take was played on (le_track_anchor, #854).
               * LE_CMD_REDO_FROM_EMPTY and LE_EVT_TAKE_CANCELLED carry the
-              * channel, the take's len and its anchor here too. */
+              * channel, the take's len and its anchor here too.
+              * `transforms`: the take comes back with the direction, the
+              * Transpose and the head origin named here (a source of a Bounce
+              * that has ended, #1202); 0 brings it back forward and at its
+              * recorded pitch, as an ordinary Clear Undo does. */
       int32_t channel, len, state, span, anchor;
       float fade_amount;
+      int32_t transforms, reversed, transpose_st;
+      double head_origin;
     } restore;
   };
 } le_command;

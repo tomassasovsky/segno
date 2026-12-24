@@ -25,23 +25,28 @@ void main() {
       ]);
     });
 
-    test('the panel shows the refusal, Power options and the failed save '
-        'only', () {
+    test('the panel shows the refusal, Power options, the failed save and '
+        'the failed reset only', () {
       const states = [
         PowerState(),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.update),
         PowerState(phase: PowerPhase.options),
-        PowerState(phase: PowerPhase.saveAs),
         PowerState(phase: PowerPhase.saving, step: PowerStep.stopPlayback),
         PowerState(phase: PowerPhase.saveFailed),
         PowerState(phase: PowerPhase.goodbye),
+        PowerState(phase: PowerPhase.resetFailed),
       ];
       expect(
         [
           for (final state in states)
             if (state.shownInPanel) state.phase,
         ],
-        [PowerPhase.refuse, PowerPhase.options, PowerPhase.saveFailed],
+        [
+          PowerPhase.refuse,
+          PowerPhase.options,
+          PowerPhase.saveFailed,
+          PowerPhase.resetFailed,
+        ],
       );
     });
 
