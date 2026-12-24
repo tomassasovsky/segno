@@ -80,6 +80,12 @@ final noticeCopies = <NoticeCopy>[
     secondary: (l) => l.dismiss,
   ),
   _copy(
+    'missing ports',
+    (l) => l.missingOutputs(23, 24),
+    action: (l) => l.missingPortsOpen,
+    secondary: (l) => l.dismiss,
+  ),
+  _copy(
     'session boot',
     (l) => l.sessionBootRecoveryTitle,
     tone: NoticeTone.critical,

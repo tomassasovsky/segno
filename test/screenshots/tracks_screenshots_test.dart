@@ -3918,6 +3918,38 @@ void main() {
       }, skip: !rendersScreenshots);
     }
 
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final (name, title, open) in <(String, NoticeText, NoticeText)>[
+        ('one', (l) => l.missingInput(5), (l) => l.missingPortsOpen),
+        ('outputs', (l) => l.missingOutputs(3, 4), (l) => l.missingPortsOpen),
+        ('more', (l) => l.missingPorts(2), (l) => l.missingPortsOpen),
+        (
+          'backing',
+          (l) => l.missingOutputs(3, 4),
+          (l) => l.missingPortsOpenBacking,
+        ),
+      ]) {
+        testWidgets('ports the interface lacks: $name '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          notices.raise(
+            Notice(
+              id: 'missing_ports',
+              tone: NoticeTone.warning,
+              title: title,
+              action: NoticeAction(label: open, onPressed: () {}),
+              secondary: NoticeAction(
+                label: (l10n) => l10n.dismiss,
+                closes: true,
+                onPressed: () {},
+              ),
+            ),
+          );
+          await shoot(tester, 'missing_${name}_${locale.languageCode}');
+        }, skip: !rendersScreenshots);
+      }
+    }
+
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
         tester,

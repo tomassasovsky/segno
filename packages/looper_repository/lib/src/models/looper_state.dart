@@ -59,7 +59,8 @@ class LooperState extends Equatable {
     this.undoableBounceTracks = const {},
     this.redoableBounceTracks = const {},
     this.editedSinceClear = const {},
-    this.outputFxWaiting = const [],
+    this.missingInputs = const [],
+    this.missingOutputs = const [],
     this.liveSources = const [],
   });
 
@@ -103,11 +104,16 @@ class LooperState extends Equatable {
   /// held, or the player dismissed it).
   final List<FxAddress> fxHoldNotice;
 
-  /// The output destinations, in order, that hold an effects chain the open
-  /// device has no output for: the chain is kept and applies when a device
-  /// with that output opens (#1421). Empty while no device is open, and for
-  /// those the player dismissed the notice about since the device opened.
-  final List<int> outputFxWaiting;
+  /// The inputs, in order, that the rig uses and the open device lacks: a
+  /// track records one, it is always heard live, or it has effects. All of it
+  /// is kept and works again on a device that has the input. Empty while no
+  /// device is open, and for those the player dismissed the notice about
+  /// since the device or the session opened.
+  final List<int> missingInputs;
+
+  /// The output destinations the rig uses and the open device lacks (#1421),
+  /// as [missingInputs]: something plays through one, or it has effects.
+  final List<int> missingOutputs;
 
   /// Every source a lane or a live monitor can name (#1197): the open
   /// device's channels, then the instrument slots that hold an instrument,
@@ -391,7 +397,8 @@ class LooperState extends Equatable {
     undoableBounceTracks,
     redoableBounceTracks,
     editedSinceClear,
-    outputFxWaiting,
+    missingInputs,
+    missingOutputs,
     liveSources,
   ];
 }

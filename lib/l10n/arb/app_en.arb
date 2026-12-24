@@ -3543,21 +3543,68 @@
             }
         }
     },
-    "outputFxWaitingTitle": "Effects kept for a missing output",
-    "@outputFxWaitingTitle": {
-        "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."
-    },
-    "outputFxWaitingBody": "{outputs} {count, plural, =1{isn't} other{aren't}} on this interface. {count, plural, =1{Its effects are} other{Their effects are}} kept and apply when an interface with {count, plural, =1{it} other{them}} is connected.",
-    "@outputFxWaitingBody": {
-        "description": "Notice body for outputFxWaitingTitle. outputs is a list of output names such as 'Output 3 and Output 4'; their effects are kept and apply when an interface with those outputs is connected (#1421).",
+    "missingInput": "Input {number} is missing",
+    "@missingInput": {
+        "description": "Notice when a track, a live input or effects use an input the open audio interface does not have, and it is the only one.",
         "placeholders": {
-            "outputs": {
-                "type": "String"
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "missingInputs": "Inputs {first}–{second} are missing",
+    "@missingInputs": {
+        "description": "As missingInput, for a stereo pair of inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
             },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingOutputs": "Outputs {first}–{second} are missing",
+    "@missingOutputs": {
+        "description": "As missingInput, for a stereo pair of outputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortNamed": "{name} is missing",
+    "@missingPortNamed": {
+        "description": "As missingInput, for an input or output the player gave a name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "missingPorts": "{count} connections are missing",
+    "@missingPorts": {
+        "description": "As missingInput, for more than one. An output pair counts as one connection.",
+        "placeholders": {
             "count": {
                 "type": "int"
             }
         }
+    },
+    "missingPortsOpen": "Open Sound",
+    "@missingPortsOpen": {
+        "description": "Action on missingInput: opens the Sound page at a track that uses one of them."
+    },
+    "missingPortsOpenClick": "Open click",
+    "@missingPortsOpenClick": {
+        "description": "As missingPortsOpen, when only the click uses it: opens the tempo panel, where the click's outputs are."
+    },
+    "missingPortsOpenBacking": "Open backing",
+    "@missingPortsOpenBacking": {
+        "description": "As missingPortsOpen, when only the backing track uses it: opens the backing panel."
     },
     "fxHeldTitle": "Effects off",
     "@fxHeldTitle": {
