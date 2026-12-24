@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
@@ -36,9 +37,23 @@ String _bpmText(double bpm) {
       : bpm.toStringAsFixed(2);
 }
 
+/// What the Tempo block reads of the engine's tempo lock.
+typedef _TempoLock = ({
+  bool tempo,
+  bool signature,
+  bool hasLoops,
+  bool clockOwns,
+  TempoFollowState follow,
+});
+
 /// The Tempo block: the tempo in large figures (a tap types an exact tempo
 /// on the keypad), Tap tempo, and the time signature, which asks in a
 /// sheet.
+///
+/// What the engine would refuse now can't be used, and the help says why the
+/// tempo is locked, or that a new tempo retimes the loops, and how to free the
+/// signature the loops hold. The lock is read again when a sheet answers: a
+/// take can start while it is open.
 class LoopTempoBlock extends StatelessWidget {
   /// Creates a [LoopTempoBlock].
   const new({this.autofocus = false, super.key});
@@ -48,20 +63,22 @@ class LoopTempoBlock extends StatelessWidget {
 
   Future<void> _enterTempo(BuildContext context, double current) async {
     final tempo = context.read<TempoCubit>();
+    final looper = context.read<LooperBloc>();
     final bpm = await showTempoEntrySheet(context, current: current);
-    if (bpm == null) return;
+    if (bpm == null || tempoLocked(looper.state)) return;
     await tempo.setTempo(bpm);
   }
 
   Future<void> _chooseSignature(BuildContext context) async {
     final tempo = context.read<TempoCubit>();
-    final transport = context.read<LooperBloc>().state.transport;
+    final looper = context.read<LooperBloc>();
+    final transport = looper.state.transport;
     final chosen = await showSetupSheet<(int, int)>(
       context,
       builder: (_) =>
           _SignatureSheet(current: (transport.tsNum, transport.tsDen)),
     );
-    if (chosen == null) return;
+    if (chosen == null || signatureLocked(looper.state)) return;
     await tempo.setTimeSignature(chosen.$1, chosen.$2);
   }
 
@@ -73,9 +90,29 @@ class LoopTempoBlock extends StatelessWidget {
       (bloc) => (bloc.state.transport.tsNum, bloc.state.transport.tsDen),
     );
     final signatureText = timeSignatureLabel(signature.$1, signature.$2);
+    final lock = context.select<LooperBloc, _TempoLock>((bloc) {
+      final state = bloc.state;
+      return (
+        tempo: tempoLocked(state),
+        signature: signatureLocked(state),
+        hasLoops: state.hasContent,
+        clockOwns: state.transport.tempoSource == TempoSource.external,
+        follow: tempoHold(state),
+      );
+    });
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
-      help: l10n.setupLoopTempoHelp,
+      help: [
+        tempoLockLine(l10n, clockOwns: lock.clockOwns, follow: lock.follow) ??
+            l10n.setupLoopTempoHelp,
+        // A count-in over empty tracks holds the signature too, with nothing
+        // to clear.
+        if (lock.signature && lock.hasLoops) l10n.setupLoopSignatureLocked,
+      ].join(' '),
+      // Amber for what a change is about to do; a lock is a plain statement.
+      helpColor: !lock.tempo && lock.follow == TempoFollowState.retimes
+          ? context.setupPalette.amber
+          : null,
       children: [
         LoopBlockFoot(
           ownHeight: true,
@@ -86,6 +123,7 @@ class LoopTempoBlock extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Semantics(
                     button: true,
+                    enabled: !lock.tempo,
                     label: l10n.loopTempoEdit,
                     value: bpm > 0
                         ? '${_bpmText(bpm)} ${l10n.loopTempoBpmUnit}'
@@ -93,7 +131,9 @@ class LoopTempoBlock extends StatelessWidget {
                     excludeSemantics: true,
                     child: SetupFocusable(
                       key: const Key('loop_tempo_entry'),
-                      onActivate: () => unawaited(_enterTempo(context, bpm)),
+                      onActivate: lock.tempo
+                          ? null
+                          : () => unawaited(_enterTempo(context, bpm)),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
@@ -108,7 +148,7 @@ class LoopTempoBlock extends StatelessWidget {
                 key: const Key('loop_tempo_tap'),
                 label: l10n.loopTempoTap,
                 autofocus: autofocus,
-                onTap: context.read<TempoCubit>().tapTempo,
+                onTap: lock.tempo ? null : context.read<TempoCubit>().tapTempo,
               ),
               const SizedBox(width: 10),
               Semantics(
@@ -116,7 +156,9 @@ class LoopTempoBlock extends StatelessWidget {
                 child: SetupButton(
                   key: const Key('loop_tempo_signature'),
                   label: l10n.setupLoopSignature(signatureText),
-                  onTap: () => unawaited(_chooseSignature(context)),
+                  onTap: lock.signature
+                      ? null
+                      : () => unawaited(_chooseSignature(context)),
                 ),
               ),
             ],
@@ -285,7 +327,8 @@ class LoopClickBlock extends StatelessWidget {
 }
 
 /// The Count-in block: Off, 1 bar, 2 bars, 4 bars. While recording starts
-/// on sound, the help says a count-in switches it to the pedal press.
+/// on sound, the help says a count-in switches it to the pedal press; while a
+/// count-in is set, that First sound turns it off.
 class LoopCountInBlock extends StatelessWidget {
   /// Creates a [LoopCountInBlock].
   const new({super.key});
@@ -303,9 +346,12 @@ class LoopCountInBlock extends StatelessWidget {
           ? snapshot == null
                 ? l10n.recordStartUnavailable
                 : l10n.recordStartCaptureLocked
-          // Choosing a count-in turns Sound off (the pair is exclusive).
+          // A count-in and First sound are exclusive: choosing either turns
+          // the other off.
           : (confirmed?.soundStart ?? false)
           ? l10n.setupLoopCountInSound
+          : (confirmed?.countInBars ?? 0) > 0
+          ? l10n.setupLoopCountInOff
           : null,
       children: [
         LoopBlockFoot(
@@ -329,7 +375,9 @@ class LoopCountInBlock extends StatelessWidget {
 /// Move the tempo (no place on the board): the tempo slider across the
 /// tempo range, in whole or hundredth steps. A drag shows the tempo it
 /// would set and sets it on release; a double tap goes back to the tempo
-/// the page opened with.
+/// the page opened with. While the tempo is locked it is dimmed, and a drag
+/// the lock lands under sets nothing. It is off too while a first tempo would
+/// be the last ([firstTempoStays]).
 class LoopTempoMoveBlock extends StatefulWidget {
   /// Creates a [LoopTempoMoveBlock].
   const new({super.key});
@@ -352,9 +400,14 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     return _fine ? (bpm * 100).round() / 100 : bpm.roundToDouble();
   }
 
-  void _commit(double fraction) {
+  /// Sets [bpm] and drops the drag's draft. The slider tells of a touch's
+  /// end while dimmed too, with no draft; the lock is read again for one
+  /// that landed since the last frame.
+  void _commit(double? bpm) {
     setState(() => _draft = null);
-    unawaited(context.read<TempoCubit>().setTempo(_bpmOf(fraction)));
+    final looper = context.read<LooperBloc>().state;
+    if (bpm == null || tempoLocked(looper) || firstTempoStays(looper)) return;
+    unawaited(context.read<TempoCubit>().setTempo(bpm));
   }
 
   @override
@@ -362,6 +415,10 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     final l10n = context.l10n;
     final live = _liveBpm(context);
     _opening ??= live > 0 ? live : 120;
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) => tempoLocked(bloc.state) || firstTempoStays(bloc.state),
+    );
+    if (locked) _draft = null;
     final bpm = _draft ?? live;
     final fraction = bpm <= 0
         ? 0.0
@@ -387,21 +444,23 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
       children: [
         LoopBlockFoot(
           ownHeight: true,
-          child: SetupSlider(
-            key: const Key('loop_tempo_slider'),
-            value: fraction,
-            label: words(bpm),
-            semanticLabel: l10n.loopTempoSliderLabel,
-            labelOf: (fraction) => words(_bpmOf(fraction)),
-            step: (_fine ? 0.01 : 1) / (_max - _min),
-            low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-            high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-            onChanged: (fraction) => setState(() => _draft = _bpmOf(fraction)),
-            onChangeEnd: _commit,
-            onDoubleTap: () {
-              setState(() => _draft = null);
-              unawaited(context.read<TempoCubit>().setTempo(_opening!));
-            },
+          child: Opacity(
+            opacity: locked ? 0.4 : 1,
+            child: SetupSlider(
+              key: const Key('loop_tempo_slider'),
+              value: fraction,
+              label: words(bpm),
+              semanticLabel: l10n.loopTempoSliderLabel,
+              labelOf: (fraction) => words(_bpmOf(fraction)),
+              step: (_fine ? 0.01 : 1) / (_max - _min),
+              low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
+              high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
+              onChanged: locked
+                  ? null
+                  : (fraction) => setState(() => _draft = _bpmOf(fraction)),
+              onChangeEnd: (_) => _commit(_draft),
+              onDoubleTap: () => _commit(_opening),
+            ),
           ),
         ),
       ],
@@ -411,7 +470,8 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
 
 /// Bars and tempo (no place on the board): ÷2 and ×2, which read the loop
 /// as half or twice its bars and the tempo with them, live only when the
-/// engine would apply them, and Clear tempo.
+/// engine would apply them, and Clear tempo, dimmed while the tempo is
+/// locked.
 class LoopTempoToolsBlock extends StatelessWidget {
   /// Creates a [LoopTempoToolsBlock].
   const new({super.key});
@@ -439,6 +499,9 @@ class LoopTempoToolsBlock extends StatelessWidget {
       (bloc) => loopBarsScaling(bloc.state),
     );
     final bpm = _liveBpm(context);
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) => tempoLocked(bloc.state),
+    );
     return SetupBlock(
       title: l10n.setupLoopTempoToolsTitle,
       help: l10n.setupLoopTempoToolsHelp,
@@ -468,7 +531,9 @@ class LoopTempoToolsBlock extends StatelessWidget {
               SetupButton(
                 key: const Key('loop_tempo_clear'),
                 label: l10n.loopTempoClear,
-                onTap: bpm > 0 ? () => unawaited(_clear(context)) : null,
+                onTap: bpm > 0 && !locked
+                    ? () => unawaited(_clear(context))
+                    : null,
               ),
             ],
           ),

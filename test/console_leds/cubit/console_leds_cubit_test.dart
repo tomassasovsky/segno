@@ -117,9 +117,7 @@ void main() {
         await settings.saveConsoleLeds(
           const ConsoleLedSettings(automatic: true),
         );
-        await settings.saveConsoleLedReading(
-          ConsoleLedSettings.defaultDarkReading,
-        );
+        await settings.saveConsoleLedReading(consoleLedCurve.dark);
         await cubit.load();
         expect(cubit.state.holding, isTrue);
         // A console starting on a dark stage starts dim.
@@ -160,11 +158,7 @@ void main() {
 
       test('the LEDs follow the reading on the curve', () async {
         expect(cubit.state.followingLight, isTrue);
-        final expected = consoleLedCurve.brightnessAt(
-          100,
-          dark: ConsoleLedSettings.defaultDarkReading,
-          bright: ConsoleLedSettings.defaultBrightReading,
-        );
+        final expected = consoleLedCurve.brightnessAt(100);
         expect(cubit.state.brightness, expected);
         expect(pedal.ledLevel, ledLevelOf(expected));
         link.emit(AmbientLightMessage(_reading(170)));
@@ -229,28 +223,6 @@ void main() {
         expect(cubit.state.settings.automatic, isTrue);
         link.emit(AmbientLightMessage(_reading(170)));
         await pumpEventQueue();
-        expect(pedal.ledLevel, PedalLinkCodec.ledLevelFull);
-      });
-
-      test('calibration takes the current reading as each point', () async {
-        link.emit(AmbientLightMessage(_reading(20)));
-        await pumpEventQueue();
-        expect(cubit.state.canSetDark, isTrue);
-        expect(cubit.state.canSetBright, isFalse);
-        await cubit.setDarkReading();
-        expect(cubit.state.settings.darkReading, 20);
-        await cubit.setBrightReading(); // refused: too close
-        expect(
-          cubit.state.settings.brightReading,
-          ConsoleLedSettings.defaultBrightReading,
-        );
-        link.emit(AmbientLightMessage(_reading(120)));
-        await pumpEventQueue();
-        await cubit.setBrightReading();
-        expect(cubit.state.settings.brightReading, 120);
-        final saved = await settings.loadConsoleLeds();
-        expect((saved.darkReading, saved.brightReading), (20, 120));
-        // The curve now runs between the owner's points.
         expect(pedal.ledLevel, PedalLinkCodec.ledLevelFull);
       });
     });

@@ -14,7 +14,8 @@ import 'package:midi_device_repository/src/models/midi_connection.dart';
 /// messages never trigger a mapping learned from a foot controller.
 ///
 /// The hotplug poll opens a device's capture when it appears, closes it when
-/// it goes, and retries a port that would not open. The selection persists
+/// it goes, opens it again after a replug between two polls, and retries a
+/// port that would not open. The selection persists
 /// only which controller the MIDI page shows. The projected [MidiConnection]
 /// is published on [connections]; the raw input of every capture is
 /// republished on [activity] and [messages].
@@ -206,11 +207,16 @@ class MidiDeviceRepository {
     _names.addAll(names);
     final present = names.keys.toSet();
     final wasOpen = sessions.keys.toSet();
+    // Unplugged and plugged in again since the last poll: listed as before,
+    // but the capture receives nothing until it is opened again.
+    final replugged = <String>{};
     for (final entry in _sources.entries) {
-      if (!present.contains(entry.key) && entry.value.session != null) {
-        // Invalidates already queued callbacks from this lifetime.
-        entry.value.close();
-      }
+      if (entry.value.session == null) continue;
+      final listed = present.contains(entry.key);
+      if (listed && entry.value.isConnected) continue;
+      if (listed) replugged.add(entry.key);
+      // Invalidates already queued callbacks from this lifetime.
+      entry.value.close();
     }
     _openErrors.removeWhere((id, _) => !present.contains(id));
     for (final id in present) {
@@ -244,11 +250,13 @@ class MidiDeviceRepository {
     }
     // A device that was captured and went is lost; one whose capture opened
     // after launch (plugged back in, plugged in late, or a port that opened
-    // on a retry) is restored. Each is published on its own, so every change
+    // on a retry) is restored, also when it went and came back between two
+    // polls. Each is published on its own, so every change
     // reaches the listener.
     final transitions = [
-      for (final id in wasOpen.difference(present)) (MidiConnectivity.lost, id),
-      for (final id in next.open.difference(wasOpen))
+      for (final id in wasOpen.difference(next.open))
+        (MidiConnectivity.lost, id),
+      for (final id in next.open.difference(wasOpen.difference(replugged)))
         (MidiConnectivity.restored, id),
     ];
     if (transitions.isEmpty) {

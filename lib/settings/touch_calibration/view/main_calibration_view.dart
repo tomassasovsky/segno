@@ -6,6 +6,7 @@ import 'package:segno/common/system_glyphs.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:segno/settings/touch_calibration/view/touch_calibration_failure_label.dart';
 import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -135,8 +136,9 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
     final state = context.watch<TouchCalibrationCubit>().state;
     // The test's middle stays through Keep, a revert and the close that
     // follows: going back to the targets there would look like a new
-    // capture.
+    // capture. After a failure the middle keeps saying what failed instead.
     final testing = switch (state.phase) {
+      _ when state.failure != null => false,
       .test || .saving || .reverting || .kept || .reverted => true,
       _ => false,
     };
@@ -228,6 +230,7 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
                             : _CaptureMiddle(
                                 state: state,
                                 onCancel: widget.onCancel,
+                                onStartAgain: _startAgain,
                               ),
                       ),
                     ),
@@ -242,18 +245,26 @@ class _MainTouchCalibrationState extends State<MainTouchCalibration> {
   }
 }
 
-/// The instruction, the step and Cancel, while the targets are tapped.
+/// The instruction, the step and Cancel, while the targets are tapped; or
+/// what failed, with Start over beside Cancel.
 class _CaptureMiddle extends StatelessWidget {
-  const new({required this.state, required this.onCancel});
+  const new({
+    required this.state,
+    required this.onCancel,
+    required this.onStartAgain,
+  });
 
   final TouchCalibrationState state;
   final VoidCallback onCancel;
+  final VoidCallback onStartAgain;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final failure = state.failure;
     final heading = switch (state.phase) {
-      .failed => l10n.touchCalibrationFailed,
+      _ when failure != null => touchCalibrationFailureLabel(l10n, failure),
+      .capture when state.fitFailed => l10n.touchCalibrationFitFailed,
       .refused => l10n.operationBusy(state.busyKind?.name ?? 'other'),
       _ => l10n.touchCalibrationInstruction,
     };
@@ -285,12 +296,20 @@ class _CaptureMiddle extends StatelessWidget {
           padding: const EdgeInsets.only(top: 40),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 16,
             children: [
               SystemButton(
                 key: const Key('touch_calibration_cancel'),
                 label: l10n.cancel,
                 onPressed: onCancel,
               ),
+              if (failure != null)
+                SystemButton(
+                  key: const Key('touch_calibration_restart'),
+                  label: l10n.touchCalibrationRestart,
+                  primary: true,
+                  onPressed: onStartAgain,
+                ),
             ],
           ),
         ),
@@ -299,7 +318,7 @@ class _CaptureMiddle extends StatelessWidget {
   }
 }
 
-/// The instruction to draw, Start again and Keep calibration, and what
+/// The instruction to draw, Start over and Keep calibration, and what
 /// leaving does, while the new calibration is tried.
 class _TestMiddle extends StatelessWidget {
   const new({
