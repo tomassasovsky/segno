@@ -752,17 +752,19 @@ void main() {
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
   // strings.
-  for (final scene in ['default', 'bank', 'empty', 'spanish']) {
+  for (final scene in ['default', 'bank', 'empty', 'spanish', 'peeled']) {
     testWidgets('Foot Peel $scene scene', (tester) async {
       Track track(
         int channel, {
         int layers = 0,
         TrackState state = TrackState.playing,
+        int historySeq = 0,
       }) => Track(
         channel: channel,
         state: state,
         lengthFrames: 48000,
         peelDepth: layers,
+        historySeq: historySeq,
       );
       seed(
         LooperState(
@@ -780,7 +782,7 @@ void main() {
                 ]
               : [
                   track(0, layers: 3),
-                  track(1),
+                  track(1, historySeq: 7),
                   track(2, layers: 1, state: TrackState.overdubbing),
                   const Track(channel: 3),
                   track(4, layers: 2),
@@ -792,6 +794,12 @@ void main() {
       );
       control.setMode(InteractionMode.peel);
       if (scene == 'bank') control.browseBank(1);
+      if (scene == 'peeled') {
+        // Track 2's only overdub was just peeled: Undo brings it back.
+        control.emit(
+          control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,

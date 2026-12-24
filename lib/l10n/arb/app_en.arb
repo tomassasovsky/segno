@@ -8200,7 +8200,7 @@
     "footPeelOriginal": "Original",
     "footPeelNext": "Peels next",
     "footPeelStays": "Stays",
-    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelUndoNote": "Undo brings it back.",
     "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
     "footPeelOriginalNote": "Original only: nothing to peel.",
     "footPeelLayerAction": "Peel layer {number}",
@@ -9689,7 +9689,7 @@
     "@readoutPedalHelpSpeed": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Undo brings it back. Rec/Play and Stop work as usual.",
     "@readoutPedalHelpPeel": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
