@@ -6926,7 +6926,7 @@
     },
     "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes.",
     "@powerUpdateBody": {
-        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
+        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). The sheet turns into Power options by itself when the install ends."
     },
     "powerUpdateProgress": "Installing Segno {version} · {percent}%",
     "@powerUpdateProgress": {
