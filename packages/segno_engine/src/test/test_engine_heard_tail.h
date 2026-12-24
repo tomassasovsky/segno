@@ -176,10 +176,21 @@ static void test_heard_tail_after_a_punch_out(void) {
   static float before_l[N];
   static float before_r[N];
   tail_image(e, 0, N, before_l, before_r);
+  /* A session saved now names the take and its overdub. */
+  uint32_t saved[4] = {0};
+  uint32_t held[4] = {0};
+  le_engine_drain_events(e); /* files the overdub */
+  CHECK(le_engine_export_image_keys(e, 0, saved, 4) == 2);
+  const uint32_t untailed = atomic_load(&e->tracks[0].a_src_key);
   CHECK(tail_settle(e, 0, 4 * N) < 4 * N);
   static float after_l[N];
   static float after_r[N];
   tail_image(e, 0, N, after_l, after_r);
+  /* The tail is content, so renders go stale, but the overdub it ends is the
+   * one that was saved. */
+  CHECK(atomic_load(&e->tracks[0].a_src_key) != untailed);
+  CHECK(le_engine_export_image_keys(e, 0, held, 4) == 2);
+  CHECK(held[0] == saved[0] && held[1] == saved[1]);
   double added = 0.0;
   for (int32_t q = 0; q < N; ++q) added += fabs((double)after_l[q] - before_l[q]);
   CHECK(added > 1e-2);
@@ -193,6 +204,9 @@ static void test_heard_tail_after_a_punch_out(void) {
   double back = 0.0;
   for (int32_t q = 0; q < N; ++q) back += fabs((double)undone_l[q] - after_l[q]);
   CHECK(back > 1e-2);
+  /* So it is on the Redo side too. */
+  CHECK(le_engine_export_image_keys(e, 0, held, 4) == 2);
+  CHECK(held[0] == saved[0] && held[1] == saved[1]);
   le_engine_destroy(e);
 }
 

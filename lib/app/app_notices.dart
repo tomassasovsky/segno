@@ -59,6 +59,7 @@ abstract final class AppNoticeId {
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
+  static const footBounce = 'footBounce';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
@@ -82,6 +83,7 @@ abstract final class AppNoticeId {
   static const instrumentsSettings = 'instrumentsSettings';
   static const instruments = 'instruments';
   static const session = 'session';
+  static const sessionKeptApart = 'sessionKeptApart';
   static const sessionAudioDropped = 'sessionAudioDropped';
   static const sessionAudioDroppedUndo = 'sessionAudioDropped_undo';
   static const sessionOpenSetup = 'session_openSetup';

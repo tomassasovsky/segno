@@ -142,6 +142,7 @@ class TracksCommands {
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -295,6 +296,7 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.bounce ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -395,6 +397,7 @@ class TracksCommands {
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.bounce:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -463,6 +466,7 @@ void showSessionOutcome(BuildContext context, SessionState state) {
       : null;
   final notice = sessionOutcomeNotice(
     state,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {
@@ -470,16 +474,36 @@ void showSessionOutcome(BuildContext context, SessionState state) {
             unawaited(session.undoDroppedAudio());
           },
   );
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
   if (notice != null) notices.show(notice);
+}
+
+/// The message for an action that left the outgoing session as it was, since
+/// the rig held less audio, and saved the rig as a session of its own
+/// (SEG-138), or null when it did not. A message of its own beside the
+/// outcome's, so neither takes the other's room.
+Notice? sessionKeptApartNotice(SessionState state) {
+  final apart = state.savedApart;
+  if (apart == null) return null;
+  return Notice(
+    id: AppNoticeId.sessionKeptApart,
+    title: (l10n) => l10n.sessionKeptApart(apart.session, apart.changes),
+    detailed: true,
+  );
 }
 
 /// The message for a settled session action, or null when the outcome is
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. With
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it.
 Notice? sessionOutcomeNotice(
   SessionState state, {
+  bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
@@ -497,6 +521,8 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String notKept(AppLocalizations l10n) => l10n.sessionSavedBounceNotKept;
+  final bounceNotKept = holdsBounce ? notKept : null;
   final name = state.currentSessionName ?? '';
   switch (state.status) {
     case SessionStatus.success:
@@ -519,11 +545,14 @@ Notice? sessionOutcomeNotice(
                 : null,
           );
         case SessionOutcome.saved:
-          return confirm((l10n) => l10n.sessionSaved);
+          return confirm((l10n) => l10n.sessionSaved, body: bounceNotKept);
         // A quick Save with no open session names the session itself (plan
         // D4); the message says which name it took.
         case SessionOutcome.savedAs:
-          return confirm((l10n) => l10n.sessionSavedAs(name));
+          return confirm(
+            (l10n) => l10n.sessionSavedAs(name),
+            body: bounceNotKept,
+          );
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
@@ -541,7 +570,9 @@ Notice? sessionOutcomeNotice(
           return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
-        case SessionOutcome.newLoop when state.keptSessionName != null:
+        // [sessionKeptApartNotice] says it when the rig was saved apart.
+        case SessionOutcome.newLoop
+            when state.keptSessionName != null && state.savedApart == null:
           final kept = state.keptSessionName!;
           return Notice(
             id: AppNoticeId.session,
@@ -613,6 +644,9 @@ Notice? sessionOutcomeNotice(
         ),
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
+        ),
+        SessionError.templateInputsChanged => refuse(
+          (l10n) => l10n.sessionTemplateInputsChanged,
         ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.

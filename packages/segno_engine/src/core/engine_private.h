@@ -1922,16 +1922,34 @@ typedef struct le_track {
   _Atomic uint32_t a_audio_rev;
   /* The content key Transpose's source renders key on (#1179 Part 3a review,
    * M1). It follows a_audio_rev (le_audio_rev_bump stores the new revision)
-   * except at an Undo, Redo or Peel swap, which re-points a_live at a slot
-   * whose PCM has not changed since it last sounded: the swap restores that
+   * except where the PCM has not changed: a swap to a slot that sounded
+   * before (Undo, Redo, Peel, a length edit's or a Bounce's) restores that
    * slot's own key (a_slot_key), so a render made for it is current again
-   * and Undo is cache-hot. Keys come from the monotonic revision, so a key
-   * names one content: a slot's key is recorded only where its PCM is known
-   * (swapped out of live; a first pass's pre-image at retire) and cleared
-   * whenever the slot is handed out for new PCM (track_select_slot, session
-   * import), so a stale key can never name other audio. */
+   * and Undo is cache-hot; and a settled take that is cleared or undone to
+   * empty keeps its key, so it comes back under it. Keys come from the
+   * monotonic revision, or from made_keys for an image that never sounded
+   * settled, so a key names one content: a slot's key is recorded only where
+   * its PCM is known (swapped out of live; a first pass's pre-image at
+   * retire; an image on a stack, by le_engine_export_image_keys) and cleared
+   * whenever the slot is handed out for new PCM (track_acquire_slot, session
+   * import), so a stale key can never name other audio. A session save tells
+   * by these keys whether the images it saved before are still held
+   * (SEG-138), so a wrong key there loses a recording. */
   _Atomic uint32_t a_src_key;
   _Atomic uint32_t a_slot_key[LE_POOL_SLOTS];
+  /* Control-side: how many keys le_engine_export_image_keys has made. They
+   * count in the top half of the range, clear of every revision. */
+  uint32_t made_keys;
+  /* The keys a take had before its own ending was added to it: its seam fold,
+   * or its effects' tail (le_audio_rev_bump_finished). Written by the audio
+   * thread as a ring, [finished_next] the next entry, and read by
+   * le_engine_export_image_keys, so a session saved before the ending landed
+   * still finds the take. An entry lost from the ring only makes it unknown. */
+  struct {
+    _Atomic uint32_t a_key;
+    _Atomic uint32_t a_was;
+  } finished[LE_POOL_SLOTS];
+  uint32_t finished_next;
   /* Audio-side: the key of the content a fresh overdub session's first pass
    * backs up (its pre-pass image), filed on that pass's shadow at retire;
    * 0 once a later pass of the session runs (its pre-image never sounded
@@ -4267,6 +4285,74 @@ static inline void le_audio_rev_bump(le_track* t) {
       atomic_fetch_add_explicit(&t->a_audio_rev, 1u, memory_order_release) +
       1u;
   atomic_store_explicit(&t->a_src_key, rev, memory_order_release);
+}
+
+/* Bumps the revision for a change that leaves the live slot's PCM as it is
+ * and gives the content its key [key] back; 0 names it afresh (a_src_key). */
+static inline void le_audio_rev_bump_keyed(le_track* t, uint32_t key) {
+  le_audio_rev_bump(t);
+  if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+}
+
+/* Bumps the revision for the live take's own ending: the PCM changes, so its
+ * renders are stale and it gets a new key, but it is still the same take, and
+ * the key it had is kept beside the new one (finished). Audio thread. The
+ * control thread may have swapped another image live meanwhile; then the
+ * exchange fails, or it stores that image's key over this one. */
+static inline void le_audio_rev_bump_finished(le_track* t) {
+  uint32_t was = atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+  const uint32_t rev =
+      atomic_fetch_add_explicit(&t->a_audio_rev, 1u, memory_order_release) +
+      1u;
+  const uint32_t i = t->finished_next++ % LE_POOL_SLOTS;
+  atomic_store_explicit(&t->finished[i].a_key, 0u, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_was, was, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_key, rev, memory_order_release);
+  (void)atomic_compare_exchange_strong_explicit(
+      &t->a_src_key, &was, rev, memory_order_acq_rel, memory_order_relaxed);
+}
+
+/* The key image [key] had before its own endings were added (finished). */
+static inline uint32_t le_track_unfinished_key(le_track* t, uint32_t key) {
+  for (int32_t i = 0; i < LE_POOL_SLOTS; ++i) {
+    if (atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+        key) {
+      continue;
+    }
+    const uint32_t was =
+        atomic_load_explicit(&t->finished[i].a_was, memory_order_acquire);
+    if (was == 0u ||
+        atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+            key) {
+      return key;
+    }
+    key = was;
+    i = -1; /* a tail after a seam fold: keys only go back, so this ends */
+  }
+  return key;
+}
+
+/* The key of a take that has settled, or 0 while anything still writes it. */
+static inline uint32_t le_track_settled_key(le_track* t) {
+  const int32_t st = load_i32(&t->a_state);
+  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+      load_i32(&t->a_layer_in_flight) || t->seam_capture > 0 ||
+      t->xfade_capture > 0) {
+    return 0u;
+  }
+  return atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+}
+
+/* Files the key of the content a finished pass backed up on its shadow [s]
+ * (#1179, a_src_key): the first pass of a session holds the pre-session
+ * content, whose key is known; a later pass holds content that never sounded
+ * settled, so its slot is given none and comes back live under a fresh key. */
+static inline void le_file_pass_key(le_track* t, int32_t s) {
+  if (s < 0 || s >= LE_POOL_SLOTS) return;
+  atomic_store_explicit(&t->a_slot_key[s], t->pass_key, memory_order_relaxed);
+  t->pass_key = 0;
+  /* ...and whether that content used the tempo (SEG-278). */
+  store_i32(&t->a_slot_timed[s], t->pass_timed);
 }
 
 /* Forgets every slot's content key (session import: the slots are refilled

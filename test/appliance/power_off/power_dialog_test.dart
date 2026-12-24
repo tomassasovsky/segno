@@ -259,17 +259,21 @@ void main() {
       );
     });
 
-    testWidgets('an unnamed session says it will be named first', (
+    testWidgets('an unnamed session names the session it is saved as', (
       tester,
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
-      await _pump(tester, cubit, snapshot: const PowerSnapshot());
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(automaticName: 'New session 5'),
+      );
       expect(
         find.text(
-          'Playback stops and this session is saved first. You name it '
-          'before it saves.',
+          'Playback stops and this session is saved as New session 5 '
+          'first.',
         ),
         findsOneWidget,
       );
@@ -294,8 +298,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.textContaining('saved first'), findsNothing);
-      expect(find.textContaining('name it before it saves'), findsNothing);
+      expect(find.textContaining('first.'), findsNothing);
       expect(find.byKey(const Key('power_restart')), findsOneWidget);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
 
@@ -340,8 +343,8 @@ void main() {
       expect(find.text(empty), findsNothing);
       expect(
         find.text(
-          'Playback stops and this session is saved first. You name it '
-          'before it saves.',
+          'Playback stops and this session is saved as New session 1 '
+          'first.',
         ),
         findsOneWidget,
       );

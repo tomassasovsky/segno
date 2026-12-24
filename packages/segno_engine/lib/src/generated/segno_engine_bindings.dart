@@ -803,6 +803,29 @@ external int le_engine_export_history(
   ffi.Pointer<ffi.Int32> undo_count,
 );
 
+/// Writes the content key of each of track `channel`'s images into `keys`, in
+/// ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+/// many there are. A key names one content of the track for the engine's
+/// lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+/// Clear puts it, and audio written later never has a key seen before. So a
+/// key that is no longer listed names audio the track no longer holds
+/// (SEG-138). Meaningful for a settled track only: a take being recorded has
+/// no key of its own until it closes. Copies no audio. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_export_image_keys(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  ffi.Pointer<ffi.Uint32> keys,
+  int max,
+);
+
 /// Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
 /// `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
 /// undo snapshots, `undo_count` is the live buffer, and the redo snapshots

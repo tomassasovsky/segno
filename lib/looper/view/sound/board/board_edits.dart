@@ -208,10 +208,14 @@ class BoardEdits extends ChangeNotifier {
     }
 
     if (!_chainOn(address)) {
-      on(
-        _fx.setChainEnabled(address, enabled: true),
-        () => _fx.setChainEnabled(address, enabled: false),
-      );
+      final saved = _chainSwitch(address);
+      final result = _fx.setChainEnabled(address, enabled: true);
+      _say(result);
+      // A chain with no room stays silent, so the pedal's own switches stay
+      // as the player left them.
+      if (!result.committed) return;
+      // One that was only held off was on already: undo leaves it on.
+      if (!saved) back.add(() => _fx.setChainEnabled(address, enabled: false));
     }
     if (entry.rack case FxRack(:final id, bypassed: true)) {
       on(
@@ -233,19 +237,28 @@ class BoardEdits extends ChangeNotifier {
   static bool _all(List<bool Function()> undos) =>
       undos.fold(true, (all, undo) => undo() && all);
 
-  bool _chainOn(FxAddress address) => address.stage == FxStage.input
-      ? _monitors.state.forInput(address.index).chainEnabled
-      : fxChainOnAt(_looper.state, address);
+  bool _chainOn(FxAddress address) =>
+      !_looper.state.fxHeld.contains(address) && _chainSwitch(address);
+
+  /// The chain's saved switch, whether or not it is held off for room.
+  bool _chainSwitch(FxAddress address) =>
+      fxChainSwitchAt(_looper.state, address) &&
+      (address.stage != FxStage.input ||
+          _monitors.state.forInput(address.index).chainEnabled);
 
   /// Switches every chain of [homes] on or off together.
   void allEffects(Iterable<FxDestination> homes, {required bool on}) {
     final changed = <FxAddress>[];
     for (final home in homes) {
       final address = home.address!;
-      if (_chainOn(address) == on) continue;
+      // Off is for good: a chain held off for room is switched off too, so
+      // it does not come back when there is room.
+      final saved = _chainSwitch(address);
+      if ((on ? _chainOn(address) : saved) == on) continue;
       final result = _fx.setChainEnabled(address, enabled: on);
       _say(result);
-      if (result.committed) changed.add(address);
+      // Undo leaves one that was only held off switched on, as it was.
+      if (result.committed && saved != on) changed.add(address);
     }
     if (changed.isEmpty) return;
     _push(
@@ -363,13 +376,17 @@ class BoardEdits extends ChangeNotifier {
     });
   }
 
-  /// Records [input] into [channel], or no longer.
+  /// Records [input] into [channel], or no longer. One the rig does not have
+  /// cannot be put back until it is there again, and the undo says so.
   void setRecords(int channel, int input, {required bool on}) {
     if (!TrackRoute.of(_looper.state, channel).canSwitch(input)) return;
     void set({required bool to}) =>
         _looper.add(LooperRecordingInputChanged(channel, input, selected: to));
     set(to: on);
     _push(() {
+      if (!on && !SoundRig.of(_looper.state).has(input)) {
+        return _say(const FxEditResult(FxEditStatus.refused));
+      }
       set(to: !on);
       return true;
     });
