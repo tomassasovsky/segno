@@ -210,6 +210,8 @@ void main() {
     StorageRepository? volumes,
     Locale? locale,
     bool empty = false,
+    bool unreadable = false,
+    double? rendering,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -292,6 +294,22 @@ void main() {
         ],
       ],
     );
+    if (unreadable) {
+      when(performance.listCaptures).thenThrow(const FileSystemException());
+    }
+    if (rendering != null) {
+      when(() => performance.stemsRendered(any())).thenReturn(false);
+      when(
+        () => performance.renderStems(
+          any(),
+          cancelled: any(named: 'cancelled'),
+          onProgress: any(named: 'onProgress'),
+        ),
+      ).thenAnswer((call) {
+        (call.namedArguments[#onProgress] as void Function(double))(rendering);
+        return Completer<bool>().future;
+      });
+    }
     when(() => performance.readPeaks(any(), buckets: any(named: 'buckets')))
         .thenAnswer(
           (_) async =>
@@ -412,6 +430,14 @@ void main() {
     await copyTake(tester);
     await press(tester, 'library_copy_start');
     await select(tester, 'Ambient set, take 3');
+  });
+
+  shoot('load_failed', (tester) => pump(tester, unreadable: true));
+
+  shoot('rendering_stems', (tester) async {
+    await pump(tester, rendering: 0.38);
+    await select(tester, take1);
+    await press(tester, 'library_audio_daw_project');
   });
 
   shoot('empty', (tester) => pump(tester, empty: true));

@@ -396,6 +396,62 @@ void main() {
     expect(find.text(l10n.libraryAudioConnectBody), findsNothing);
   });
 
+  testWidgets('a listing that fails says so, and Try again reads it again', (
+    tester,
+  ) async {
+    when(() => performance.listCaptures())
+        .thenThrow(const FileSystemException());
+    await openAudio(tester);
+    expect(find.text(l10n.libraryAudioLoadFailed), findsOneWidget);
+    expect(find.text(l10n.libraryAudioEmpty), findsNothing);
+
+    when(() => performance.listCaptures()).thenAnswer((_) async => [single]);
+    await press(tester, 'library_audio_load_again');
+    expect(find.text(l10n.libraryAudioLoadFailed), findsNothing);
+    expect(row(single.path), findsOneWidget);
+  });
+
+  testWidgets('Make DAW project shows the stems rendering, with Cancel', (
+    tester,
+  ) async {
+    final render = Completer<bool>();
+    when(() => performance.stemsRendered(any())).thenReturn(false);
+    when(
+      () => performance.renderStems(
+        any(),
+        cancelled: any(named: 'cancelled'),
+        onProgress: any(named: 'onProgress'),
+      ),
+    ).thenAnswer((call) {
+      (call.namedArguments[#onProgress] as void Function(double))(0.38);
+      return render.future;
+    });
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_daw_project');
+
+    expect(inCard(find.text(l10n.libraryAudioRenderingStems)), findsOneWidget);
+    expect(inCard(find.text('38%')), findsOneWidget);
+
+    // Another recording waits for it.
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    expect(
+      inCard(find.text(l10n.libraryAudioOtherRendering('Evening loop'))),
+      findsOneWidget,
+    );
+
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    render.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryAudioRenderingStems), findsNothing);
+    expect(find.text(l10n.libraryAudioDawProjectFailed), findsNothing);
+    verifyNever(() => performance.writeDawProject(any()));
+  });
+
   testWidgets('a full drive is reported over the actions', (tester) async {
     drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
     await openAudio(tester);

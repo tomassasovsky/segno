@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/svg_path.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Which key layout the on-screen keyboard offers.
@@ -35,25 +36,11 @@ enum _ShiftState {
   locked,
 }
 
-/// Picks the layout a field's [TextInputType] calls for.
-///
-/// Anything numeric gets the pad; everything else — including passwords, which
-/// are ordinary text behind the masking — gets QWERTY.
-OnScreenKeyboardLayout layoutForInputType(TextInputType? type) {
-  if (type == TextInputType.number ||
-      type == TextInputType.phone ||
-      type == const TextInputType.numberWithOptions(decimal: true)) {
-    return OnScreenKeyboardLayout.numeric;
-  }
-  return OnScreenKeyboardLayout.text;
-}
-
 /// The console's on-screen keyboard, as the Keyboard boards draw it: a pure
 /// key surface that reports presses and holds no text state of its own.
 ///
-/// Deliberately dumb — every edit is applied by the host against the focused
-/// field's controller, so this widget never has to know what is being typed
-/// into, and a field's own formatters and validators still run.
+/// Deliberately dumb: the sheet that holds it applies every edit, so this
+/// widget never has to know what is being typed into.
 ///
 /// Keys are 88 high with 10 between them. The letters share ten units across
 /// the width; shift, delete and 123 take one and a half, space five and a
@@ -66,8 +53,7 @@ class OnScreenKeyboard extends StatefulWidget {
     required this.onKey,
     required this.onBackspace,
     required this.onDone,
-    this.doneLabel,
-    this.showNumberRow = false,
+    required this.doneLabel,
     this.capsLock = false,
     super.key,
   });
@@ -84,15 +70,9 @@ class OnScreenKeyboard extends StatefulWidget {
   /// Called when the user is finished with the field.
   final VoidCallback onDone;
 
-  /// Caption for the action key. Defaults to a generic "done".
-  ///
-  /// A key that says what it *does* — "Connect" over a Wi-Fi password — is
-  /// worth more than a generic one on a surface with no other affordance to
-  /// read.
-  final String? doneLabel;
-
-  /// Whether to draw a digit row above the letters: a password's.
-  final bool showNumberRow;
+  /// Caption for the action key, which says what it does: "Connect" over a
+  /// Wi-Fi password.
+  final String doneLabel;
 
   /// Whether the keys open with caps locked, as a track name does.
   final bool capsLock;
@@ -158,11 +138,13 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
   static const _row1 = 'qwertyuiop';
   static const _row2 = 'asdfghjkl';
   static const _row3 = 'zxcvbnm';
-  static const _symRow1 = '1234567890';
-  static const _symRow2 = r'-/:;()$&@"';
-  static const _symRow3 = ".,?!'";
-  static const _symRow3Wide = ".,?!'+=_";
-  static const _symRow4 = r'#%*[]{}\|';
+  static const _digits = '1234567890';
+
+  // With the digits, the letters and the space, these three rows are every
+  // printable ASCII character: a Wi-Fi password may hold any of them.
+  static const _symRow1 = r'-/:;()$&@"';
+  static const _symRow2 = ".,?!'+=_<>";
+  static const _symRow3 = r'#%*[]{}\|^~`';
 
   void _tap(String key) {
     unawaited(HapticFeedback.selectionClick());
@@ -184,26 +166,17 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
 
   @override
   Widget build(BuildContext context) {
-    final done = widget.doneLabel ?? 'done';
+    final l10n = context.l10n;
     if (widget.layout == OnScreenKeyboardLayout.numeric) {
       return _NumericPad(
-        doneLabel: done,
+        doneLabel: widget.doneLabel,
         onKey: _tap,
         onBackspace: widget.onBackspace,
         onDone: widget.onDone,
       );
     }
-    // With the digit row drawn above the letters, the symbols layer no longer
-    // has to spend its first row on digits, and gains a punctuation row
-    // instead.
-    final upper = _symbols
-        ? (widget.showNumberRow
-              ? [_symRow2, _symRow3Wide]
-              : [_symRow1, _symRow2])
-        : [_row1, _row2];
-    final third = _symbols
-        ? (widget.showNumberRow ? _symRow4 : _symRow3)
-        : _row3;
+    final upper = _symbols ? [_symRow1, _symRow2] : [_row1, _row2];
+    final third = _symbols ? _symRow3 : _row3;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = OnScreenKeyboard.keyGap;
@@ -214,8 +187,9 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
           mainAxisSize: MainAxisSize.min,
           spacing: gap,
           children: [
-            if (widget.showNumberRow)
-              _KeyRow(keys: _symRow1, uppercase: false, indent: 0, onTap: _tap),
+            // Over the letters and the symbols alike, so a sheet keeps its
+            // size.
+            _KeyRow(keys: _digits, uppercase: false, indent: 0, onTap: _tap),
             for (final row in upper)
               _KeyRow(
                 keys: row,
@@ -240,8 +214,8 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
                               ? _KeyKind.modifier
                               : _KeyKind.on,
                           semanticLabel: _shift == _ShiftState.locked
-                              ? 'Caps lock'
-                              : 'Shift',
+                              ? l10n.keyboardCapsLock
+                              : l10n.keyboardShift,
                           onPressed: _onShiftTap,
                           child: _ShiftGlyph(shift: _shift),
                         ),
@@ -259,7 +233,7 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
                   child: _KeyCap(
                     key: const Key('keyboard_backspace'),
                     kind: _KeyKind.modifier,
-                    semanticLabel: 'Delete',
+                    semanticLabel: l10n.keyboardDelete,
                     onPressed: widget.onBackspace,
                     child: const _Glyph(_backspacePath),
                   ),
@@ -275,7 +249,10 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
                     key: const Key('keyboard_layer'),
                     kind: _KeyKind.modifier,
                     onPressed: _switchLayer,
-                    child: _Label(_symbols ? 'ABC' : '123', size: 26),
+                    child: _Label(
+                      _symbols ? l10n.keyboardLetters : l10n.keyboardSymbols,
+                      size: 26,
+                    ),
                   ),
                 ),
                 SizedBox(
@@ -283,7 +260,7 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
                   child: _KeyCap(
                     key: const Key('keyboard_space'),
                     kind: _KeyKind.char,
-                    semanticLabel: 'Space',
+                    semanticLabel: l10n.keyboardSpace,
                     onPressed: () => _tap(' '),
                     child: const SizedBox.shrink(),
                   ),
@@ -297,7 +274,7 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
                     key: const Key('keyboard_action'),
                     kind: _KeyKind.action,
                     onPressed: widget.onDone,
-                    child: _Label(done, size: 28),
+                    child: _Label(widget.doneLabel, size: 28),
                   ),
                 ),
               ],
@@ -357,7 +334,7 @@ class _NumericPad extends StatelessWidget {
             child: _KeyCap(
               key: const Key('keyboard_backspace'),
               kind: _KeyKind.modifier,
-              semanticLabel: 'Delete',
+              semanticLabel: context.l10n.keyboardDelete,
               onPressed: onBackspace,
               child: const _Glyph(_backspacePath),
             ),
