@@ -47,6 +47,9 @@ class StageTopBar extends StatelessWidget {
   /// The band's height: the redesign's 112.
   static const double height = 112;
 
+  /// The rule along the band's bottom edge.
+  static const double rule = 2;
+
   /// The track run's inset from the screen edges: the pen's 60.
   static const double sideInset = 60;
 
@@ -80,7 +83,7 @@ class StageTopBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.stagePalette.band,
         border: Border(
-          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: rule),
         ),
       ),
       // The backing panel hangs from the band: its pill and the menu's
@@ -260,7 +263,12 @@ class _NarrowScale extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: SizedBox(
               width: StageTopBar.rowWidth,
-              height: StageTopBar.height,
+              // As high as the band once scaled, so a message's time line
+              // stays on the band's edge.
+              height:
+                  constraints.maxHeight *
+                  StageTopBar.rowWidth /
+                  constraints.maxWidth,
               child: child,
             ),
           ),
@@ -269,8 +277,9 @@ class _NarrowScale extends StatelessWidget {
 
 /// Under the session name in a foot mode: the mode, outlined in its colour,
 /// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
-/// tap goes back to Tracks, so a console with no pedal board plugged in can
-/// always leave.
+/// tap leaves the mode as the MODE pedal does, for the player's Record or Mute,
+/// and Mute for Record, so a console with no pedal board plugged in can always
+/// leave.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -287,7 +296,7 @@ class _FootModeChip extends StatelessWidget {
       key: const Key('stage_foot_mode'),
       semanticLabel: l10n.stageFootModeChipBack(label),
       borderRadius: 8,
-      onTap: () => context.read<ControlCubit>().setMode(InteractionMode.record),
+      onTap: context.read<ControlCubit>().exitMode,
       child: PressDim(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -322,6 +331,7 @@ String footModeName(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -615,6 +625,7 @@ class _BandRowState extends State<_BandRow>
         // few pixels: the message lays out at no less than its least, on
         // the centre, and shows what the room holds.
         child: ClipRect(
+          clipper: const _MessageClip(),
           child: LayoutBuilder(
             builder: (context, box) => OverflowBox(
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
@@ -633,6 +644,18 @@ class _BandRowState extends State<_BandRow>
       ),
     ],
   );
+}
+
+/// The message's box, down over the band's rule, where its time line is.
+class _MessageClip extends CustomClipper<Rect> {
+  const new();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, size.width, size.height + StageTopBar.rule);
+
+  @override
+  bool shouldReclip(_MessageClip oldClipper) => false;
 }
 
 /// Which of [_BandLayout]'s children.

@@ -11084,6 +11084,7 @@ static void test_quantize_overdub_arm_disarm_no_phantom_layer(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+  CHECK(!s.tracks[0].pending); /* taken back, not armed again */
   CHECK(s.tracks[0].undo_depth == 0); /* no phantom layer */
 
   le_engine_destroy(e);
@@ -40841,6 +40842,7 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_CHORDS,
       LE_PLOG_CLOCK_TRANSPORT,
       LE_PLOG_CLOCK_SLIP,
+      LE_PLOG_CLOCK_LOST,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -41878,6 +41880,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
@@ -42837,6 +42840,7 @@ int main(void) {
   SHARD(test_sound_wait_leaves_no_stale_arm);
   SHARD(test_sound_wait_replaces_a_grid_start);
   SHARD(test_sound_wait_gives_way_to_a_section_wait);
+  SHARD(test_take_wait_moves_from_sound_and_clock);
   SHARD(test_song_play_cancels_a_waiting_record);
   SHARD(test_song_record_handoff_skips_count_in);
   SHARD(test_song_record_handoff_logs_at_the_edge);
@@ -43072,6 +43076,15 @@ int main(void) {
   SHARD(test_cache_job_queue_full_degrades_then_retries);
   SHARD(test_cache_destroy_during_active_render);
   SHARD(test_cache_audio_rev_bump_sites);
+  SHARD(test_image_keys_follow_their_images);
+  SHARD(test_image_keys_never_name_a_written_over_take);
+  SHARD(test_image_keys_survive_length_and_bounce);
+  SHARD(test_image_keys_survive_a_bounce_with_clear_sources);
+  SHARD(test_image_keys_survive_a_reopen);
+  SHARD(test_image_keys_survive_a_refused_record);
+  SHARD(test_image_keys_survive_an_unwritten_punch_in);
+  SHARD(test_image_keys_of_a_frozen_pass);
+  SHARD(test_image_keys_of_an_import_are_new);
   SHARD(test_cache_batch_matches_per_lane);
 
   SHARD(test_recoverable_latches_on_writing_lanes_only);
