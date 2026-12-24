@@ -143,6 +143,11 @@ enum SessionError {
   /// would go over the effects budget. The take in progress has ended and
   /// the outgoing session is saved; no new session started.
   templateDoesNotFit,
+
+  /// A New session with a template was refused because an input it records
+  /// has gone since it was chosen (SEG-280). As for [templateDoesNotFit], the
+  /// outgoing session is saved and no new session started.
+  templateInputsChanged,
 }
 
 /// State of the [SessionCubit].
@@ -216,6 +221,13 @@ class SessionState extends Equatable {
 
   /// The saved-session catalog, for the picker.
   final List<SessionSummary> sessions;
+
+  /// The name a save with no open session takes, over [sessions]: what
+  /// [SessionCubit.save] picks while the catalog is as last listed.
+  String get nextAutomaticName => SessionRepository.automaticNameAfter(
+    SessionCubit.automaticNamePrefix,
+    sessions,
+  );
 
   /// The catalog's one-level folders, sorted, for the Library's chips and
   /// Move to folder.

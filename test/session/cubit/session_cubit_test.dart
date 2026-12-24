@@ -1297,6 +1297,20 @@ void main() {
       ).called(1),
     );
 
+    test('the state names the automatic name over its catalog', () {
+      expect(const SessionState().nextAutomaticName, 'New session 1');
+      expect(
+        const SessionState(
+          sessions: [
+            SessionSummary(id: 'a', name: 'New session 1'),
+            SessionSummary(id: 'b', name: 'new session 2'),
+            SessionSummary(id: 'c', name: 'friday-set'),
+          ],
+        ).nextAutomaticName,
+        'New session 3',
+      );
+    });
+
     blocTest<SessionCubit, SessionState>(
       'save with no open session saves under the next automatic name and '
       'makes it current (D4)',
@@ -2815,6 +2829,59 @@ void main() {
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.templateDoesNotFit);
           expect(cubit.state.currentSessionId, 'A');
+        });
+
+        group('that sets inputs (SEG-280)', () {
+          final recording = template.recording(const {
+            0: [0],
+            1: [0, 1],
+          });
+
+          test('has its tracks record them', () async {
+            stubNewLoop();
+            stubLiveChains();
+            when(() => looper.isSource(any())).thenReturn(true);
+            when(() => looper.inputSetup).thenReturn(InputSetup());
+            final cubit = buildWithNames();
+            addTearDown(cubit.close);
+
+            await cubit.newLoop(template: recording);
+
+            expect(applied.single.laneInputs, {
+              (0, 0): 0,
+              (1, 0): 0,
+              (1, 1): 1,
+            });
+            expect(applied.single.laneCounts, {0: 1, 1: 2});
+          });
+
+          for (final (what, has, pairs) in [
+            ('an input has gone', (int input) => input != 1, <int, double>{}),
+            (
+              'an input is now one side of a pair',
+              (int input) => true,
+              const {0: 0.0},
+            ),
+          ]) {
+            test('applies nothing when $what, and says so', () async {
+              stubNewLoop();
+              stubLiveChains();
+              when(
+                () => looper.isSource(any()),
+              ).thenAnswer((inv) => has(inv.positionalArguments.first as int));
+              when(() => looper.inputSetup)
+                  .thenReturn(InputSetup(pairs: pairs));
+              final cubit = buildWithNames();
+              addTearDown(cubit.close);
+
+              await cubit.newLoop(template: recording);
+
+              verifyNever(() => looper.applySession(any()));
+              verifyNever(repository.newSessionId);
+              expect(renamed, isEmpty);
+              expect(cubit.state.error, SessionError.templateInputsChanged);
+            });
+          }
         });
 
         test('the check is on the chains once the take has ended', () async {

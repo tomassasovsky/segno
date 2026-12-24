@@ -6,6 +6,7 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/library/cubit/new_loop_cubit.dart';
 
 import '../../helpers/helpers.dart';
@@ -46,6 +47,7 @@ void main() {
     late _Source source;
     late _MockLooper looper;
     late int growth;
+    late LooperState rig;
 
     setUpAll(() => registerFallbackValue(<FxAddress, List<TrackEffect>>{}));
 
@@ -56,11 +58,14 @@ void main() {
       when(() => looper.allLaneChains()).thenReturn(const {});
       when(() => looper.fxGrowthNs(any())).thenAnswer((_) => growth);
       when(() => looper.fxRoomNs).thenReturn(100);
+      rig = const LooperState();
+      when(() => looper.state).thenAnswer((_) => rig);
     });
 
     NewLoopCubit build() => NewLoopCubit(
       catalogue: FxCatalogueRepository(source: source),
       looper: looper,
+      inputNames: const {1: 'Vocal mic', 2: 'Guitar'},
     );
 
     test('starts on Empty tracks, which can start with no template', () {
@@ -186,6 +191,101 @@ void main() {
         expect(cubit.state.eds, EdsSetupStatus.overBudget);
       },
     );
+
+    group('the inputs (SEG-280)', () {
+      late int leftOut;
+
+      setUp(() {
+        leftOut = -1;
+        when(() => looper.isSource(any())).thenAnswer((inv) {
+          final input = inv.positionalArguments.first as int;
+          return input < rig.status.inputChannels && input != leftOut;
+        });
+      });
+
+      LooperState interface(int inputs, {InputSetup? setup}) => LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: inputs,
+        ),
+        inputSetup: setup ?? const InputSetup.empty(),
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'starts from the names, and the template records them',
+        build: () {
+          rig = interface(4);
+          return build();
+        },
+        act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
+        verify: (cubit) {
+          expect(cubit.state.inputs, hasLength(4));
+          expect(cubit.state.chosenTemplate!.trackInputs, {
+            0: [2],
+            1: [2],
+            2: [2, 1],
+            3: [1],
+          });
+        },
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'a choice stays when Ed’s setup is chosen again',
+        build: () {
+          rig = interface(4);
+          return build();
+        },
+        act: (cubit) async {
+          await cubit.choose(NewLoopStart.edsSetup);
+          cubit
+            ..chooseInput(EdsInput.guitar, (input: 0, paired: false))
+            ..chooseInput(EdsInput.mic, (input: 3, paired: false));
+          await cubit.choose(NewLoopStart.emptyTracks);
+          await cubit.choose(NewLoopStart.edsSetup);
+        },
+        verify: (cubit) => expect(cubit.state.chosenTemplate!.trackInputs, {
+          0: [0],
+          1: [0],
+          2: [0, 3],
+          3: [3],
+        }),
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'an input the console leaves out is not offered',
+        build: () {
+          rig = interface(2);
+          leftOut = 1;
+          return build();
+        },
+        act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
+        verify: (cubit) =>
+            expect(cubit.state.inputs, [(input: 0, paired: false)]),
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'a stereo pair whose other side the interface lacks is not offered',
+        build: () {
+          rig = interface(3, setup: InputSetup(pairs: const {0: 0, 2: 0}));
+          return build();
+        },
+        act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
+        verify: (cubit) =>
+            expect(cubit.state.inputs, [(input: 0, paired: true)]),
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        'with no interface the tracks keep their inputs, and it can start',
+        build: build,
+        act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
+        verify: (cubit) {
+          expect(cubit.state.edsInputs, isNull);
+          expect(cubit.state.canStart, isTrue);
+          expect(cubit.state.chosenTemplate!.trackInputs, isEmpty);
+        },
+      );
+    });
 
     group('Keep your effects, tempo and pedal setup', () {
       blocTest<NewLoopCubit, NewLoopState>(
