@@ -3047,7 +3047,7 @@
     "monitorThroughActive": "Tu entrada en vivo pasa por esta pista ahora",
     "monitorThroughActiveStopped": "Sigue activo con el loop detenido",
     "monitorThroughUntilRecording": "Empieza cuando esta pista graba",
-    "monitorThroughUntilSelected": "Empieza cuando elegís esta pista en modo Grabar",
+    "monitorThroughUntilSelected": "Empieza cuando eliges esta pista en modo Grabar",
     "monitorThroughOther": "Tu entrada en vivo pasa por la pista {number} ahora",
     "monitorThroughOtherRecords": "Espera mientras graba la pista {number}",
     "monitorThroughRefused": "No queda procesamiento para activarlo",
@@ -3061,7 +3061,7 @@
     "monitorThroughNoOutput": "Sin efecto: esta pista no suena por ninguna salida",
     "monitorThroughNever": "No se oye: Oírlo en vivo está en Nunca para {inputs}",
     "monitorThroughInputMuted": "No se oye: {inputs} está en silencio",
-    "monitorThroughNeedsAlways": "Para oírlo antes de grabar, poné Oírlo en vivo en Siempre",
+    "monitorThroughNeedsAlways": "Para oírlo antes de grabar, pon Oírlo en vivo en Siempre",
     "monitorThroughSomeNever": "Nunca en vivo: {inputs}",
     "monitorThroughDelay": "Los efectos suman hasta {ms} ms de retardo"
 }
