@@ -3,7 +3,6 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -76,11 +75,7 @@ final noticeCopies = <NoticeCopy>[
   ),
   _copy(
     'missing ports',
-    (l) => l.missingPortsTitle,
-    body: (l) => l.fxHeldListAnd(
-      l.routingInputOrdinal(12),
-      l.outputBusLabel(11, channels: 24),
-    ),
+    (l) => l.missingOutputs(23, 24),
     action: (l) => l.missingPortsOpen,
     secondary: (l) => l.dismiss,
   ),

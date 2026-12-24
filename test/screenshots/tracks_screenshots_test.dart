@@ -3461,30 +3461,33 @@ void main() {
     }, skip: !rendersScreenshots);
 
     for (final locale in AppLocalizations.supportedLocales) {
-      testWidgets('inputs and outputs the interface lacks '
-          '(${locale.languageCode})', (tester) async {
-        await stage(tester, locale: locale);
-        notices.raise(
-          Notice(
-            id: 'missing_ports',
-            tone: NoticeTone.warning,
-            title: (l10n) => l10n.missingPortsTitle,
-            body: (l10n) => l10n.fxHeldListAnd(
-              l10n.routingInputOrdinal(5),
-              l10n.outputBusLabel(1, channels: 4),
+      for (final (name, title) in <(String, NoticeText)>[
+        ('one', (l10n) => l10n.missingInput(5)),
+        ('outputs', (l10n) => l10n.missingOutputs(3, 4)),
+        ('more', (l10n) => l10n.missingPorts(2)),
+      ]) {
+        testWidgets('ports the interface lacks: $name '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          notices.raise(
+            Notice(
+              id: 'missing_ports',
+              tone: NoticeTone.warning,
+              title: title,
+              action: NoticeAction(
+                label: (l10n) => l10n.missingPortsOpen,
+                onPressed: () {},
+              ),
+              secondary: NoticeAction(
+                label: (l10n) => l10n.dismiss,
+                closes: true,
+                onPressed: () {},
+              ),
             ),
-            action: NoticeAction(
-              label: (l10n) => l10n.missingPortsOpen,
-              onPressed: () {},
-            ),
-            secondary: NoticeAction(
-              label: (l10n) => l10n.dismiss,
-              onPressed: () {},
-            ),
-          ),
-        );
-        await shoot(tester, 'missing_ports_${locale.languageCode}');
-      }, skip: !rendersScreenshots);
+          );
+          await shoot(tester, 'missing_${name}_${locale.languageCode}');
+        }, skip: !rendersScreenshots);
+      }
     }
 
     for (final view in TrackView.values) {

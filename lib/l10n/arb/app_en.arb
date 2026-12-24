@@ -3429,13 +3429,39 @@
             }
         }
     },
-    "missingPortsTitle": "Not on this interface",
-    "@missingPortsTitle": {
-        "description": "Notice title when the tracks, the live inputs, the click or effects use an input or output the open audio interface does not have. The body lists them: 'Input 5 and Outputs 3–4'."
+    "missingInput": "Input {number} is missing",
+    "@missingInput": {
+        "description": "Notice when a track, a live input or effects use an input the open audio interface does not have, and it is the only one.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
     },
-    "missingPortsMore": "{count} more",
-    "@missingPortsMore": {
-        "description": "Ends the list under missingPortsTitle when more than two are missing: 'Input 5 and 3 more'.",
+    "missingOutputs": "Outputs {first}–{second} are missing",
+    "@missingOutputs": {
+        "description": "As missingInput, for a stereo pair of outputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortNamed": "{name} is missing",
+    "@missingPortNamed": {
+        "description": "As missingInput, for an input or output the player gave a name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "missingPorts": "{count} connections are missing",
+    "@missingPorts": {
+        "description": "As missingInput, for more than one. An output pair counts as one connection.",
         "placeholders": {
             "count": {
                 "type": "int"
@@ -3444,7 +3470,7 @@
     },
     "missingPortsOpen": "Open Sound",
     "@missingPortsOpen": {
-        "description": "Action on missingPortsTitle: opens the Sound page at a track that uses one of them."
+        "description": "Action on missingInput: opens the Sound page at a track that uses one of them."
     },
     "fxHeldTitle": "Some effects are off",
     "@fxHeldTitle": {
