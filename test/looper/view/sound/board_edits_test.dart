@@ -27,17 +27,19 @@ class _MockInputs extends Mock implements InputsCubit;
 
 void main() {
   late _MockFx fx;
-  late _MockInputs inputs;
   late _MockLooper looper;
+  late _MockInputs inputs;
   late BoardEdits edits;
   late List<FxEditStatus> said;
   late List<FxEditAction> asked;
   const home = FxDestination(kind: FxDestinationKind.recordedTrack, index: 0);
 
+  setUpAll(() => registerFallbackValue(MonitorThrough.off));
+
   setUp(() {
     fx = _MockFx();
-    inputs = _MockInputs();
     looper = _MockLooper();
+    inputs = _MockInputs();
     said = [];
     asked = [];
     edits = BoardEdits(
@@ -171,4 +173,55 @@ void main() {
       expect(edits.canUndo, isTrue);
     },
   );
+
+  group('Monitor through track', () {
+    setUp(
+      () => when(() => looper.state).thenReturn(
+        const LooperState(
+          tracks: [Track(monitorThrough: MonitorThrough.recording)],
+        ),
+      ),
+    );
+
+    void answers(FxEditStatus status) =>
+        when(() => fx.setMonitorThrough(0, any()))
+            .thenAnswer((_) async => FxEditResult(status));
+
+    test('a change is undone to what it was', () async {
+      answers(FxEditStatus.applied);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.canUndo, isTrue);
+      await edits.undo();
+      verify(() => fx.setMonitorThrough(0, MonitorThrough.recording)).called(1);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('one with no room is told beside the setting alone, until the '
+        'player goes on', () async {
+      answers(FxEditStatus.overBudget);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      expect(said, isEmpty);
+      expect(edits.canUndo, isFalse);
+      edits.forgetRefusal();
+      expect(edits.throughRefused, isNull);
+
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      edits.forget();
+      expect(edits.throughRefused, isNull);
+
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      await remove();
+      expect(edits.throughRefused, isNull);
+    });
+
+    test('one that was not saved is told and can be undone', () async {
+      answers(FxEditStatus.unsaved);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(said, [FxEditStatus.unsaved]);
+      expect(edits.canUndo, isTrue);
+    });
+  });
 }

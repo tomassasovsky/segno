@@ -1249,7 +1249,28 @@ static void test_bounce_clear_wait_spares_a_new_take(void) {
   le_engine_destroy(e);
 }
 
+/* A mute Stop made after the Bounce, on a track that was muted before it: the
+ * Undo brings the ordinary mute back, and Stop's mark goes (SEG-125). */
+static void test_bounce_undo_drops_a_stop_mute(void) {
+  printf("test_bounce_undo_drops_a_stop_mute\n");
+  le_engine* e = bg_fixture();
+  CHECK(le_engine_set_lane_mute(e, 1, 0, 1) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x1, LE_RENDER_CUT);
+  const le_mix_settings two = bb_lanes(1, 2);
+  CHECK(bb_bounce(e, job, 1, &two) == LE_OK);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_muted) == 0);
+  CHECK(le_engine_set_lane_mute(e, 1, 0, LE_LANE_MUTE_STOP) == LE_OK);
+  drain(e);
+  CHECK(e->tracks[1].stop_muted == 1u);
+  CHECK(bb_recover(e, 1, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_muted) == 1);
+  CHECK(e->tracks[1].stop_muted == 0u);
+  le_engine_destroy(e);
+}
+
 static void run_bounce_group_tests(void) {
+  test_bounce_undo_drops_a_stop_mute();
   test_bounce_clear_carries_on();
   test_bounce_clear_onto_a_source();
   test_bounce_clear_start_rule();

@@ -62,6 +62,7 @@ class LooperState extends Equatable {
     this.missingInputs = const [],
     this.missingOutputs = const [],
     this.liveSources = const [],
+    this.armedTrack,
   });
 
   /// Master loop transport.
@@ -121,6 +122,11 @@ class LooperState extends Equatable {
   /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
   /// not listed.
   final List<LiveSource> liveSources;
+
+  /// The track that counts as armed for [MonitorThrough.armed] (SEG-125): the
+  /// one selected in Record mode, and in Custom and FX reached from it. Null
+  /// for none.
+  final int? armedTrack;
 
   /// What the chromatic tuner hears on its armed input. Disarmed by default,
   /// and disarmed costs nothing — the engine gates detection on the arm.
@@ -309,6 +315,24 @@ class LooperState extends Equatable {
     LooperMode.multi || LooperMode.sync || LooperMode.free => false,
   };
 
+  /// Whether a first take on [channel] over a running loop starts on the
+  /// loop's top whatever Record timing says: any Band section, and a Sync or
+  /// Band track fitted to the timing track (the engine's
+  /// `le_take_starts_at_top`).
+  bool takeStartsAtLoopTop(int channel) {
+    final mode = transport.looperMode;
+    if (mode != LooperMode.sync && mode != LooperMode.band) return false;
+    if (mode == LooperMode.band && isSection(channel)) return true;
+    final primary = transport.primaryTrack;
+    return primary != channel &&
+        tracks.any(
+          (track) =>
+              track.channel == primary &&
+              track.lengthFrames > 0 &&
+              track.lengthFrames == transport.masterLengthFrames,
+        );
+  }
+
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no
   /// content yet but is the section that sounds; else, of [candidates], the
@@ -385,5 +409,6 @@ class LooperState extends Equatable {
     missingInputs,
     missingOutputs,
     liveSources,
+    armedTrack,
   ];
 }

@@ -514,4 +514,61 @@ void main() {
     expect(repo.monitorThroughHeld(0), isTrue);
     expect(inForce(0), le.MonitorThrough.off);
   });
+
+  group('the state', () {
+    LooperState shown({bool muted = false}) {
+      engine.nextSnapshot = _snapshot(
+        first: le.TrackSnapshot(
+          state: le.TrackState.playing,
+          volume: 1,
+          muted: muted,
+          lengthFrames: 96000,
+          undoDepth: 0,
+          rms: 0,
+          peak: 0,
+          lanes: [
+            le.LaneSnapshot(
+              inputChannel: 0,
+              outputMask: 0x3,
+              volume: 1,
+              muted: muted,
+              lengthFrames: 96000,
+              rms: 0,
+              peak: 0,
+            ),
+          ],
+        ),
+      );
+      ticks.add(null);
+      return repo.state;
+    }
+
+    test('shows each track’s setting, and the selected track', () {
+      start();
+      turnOn(0);
+      repo.setArmedTrack(2);
+      final state = shown();
+      expect(state.tracks[0].monitorThrough, MonitorThrough.armed);
+      expect(state.tracks[0].monitorThroughHeld, isFalse);
+      expect(state.tracks[1].monitorThrough, MonitorThrough.off);
+      expect(state.armedTrack, 2);
+    });
+
+    test('shows which mute is Stop’s', () async {
+      start();
+      addTearDown(repo.looperState.listen((_) {}).cancel);
+      await pumpEventQueue();
+      shown();
+      repo.setMute(muted: true, byStop: true);
+      expect(shown(muted: true).tracks[0].lanes[0].mutedByStop, isTrue);
+      expect(shown().tracks[0].lanes[0].mutedByStop, isFalse);
+      repo.setMute(muted: false);
+      shown();
+      repo.setMute(muted: true);
+      shown(muted: true);
+      // A Stop on a track the player muted leaves the player's mute.
+      repo.setMute(muted: true, byStop: true);
+      expect(shown(muted: true).tracks[0].lanes[0].mutedByStop, isFalse);
+    });
+  });
 }
