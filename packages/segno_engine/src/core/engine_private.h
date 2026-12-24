@@ -3634,6 +3634,9 @@ struct le_engine {
    * transport step and the count-in downbeat. Such a take captures from the
    * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
   int fire_after_mix;
+  /* 1 while the transport step runs: the record heads have counted the frame
+   * it is for (finalize_new_track's lead). */
+  int frame_counted;
   uint32_t launch_stopped_mask; /* canceled Play stays stopped during unpark */
   /* One following command drain may cancel only these newly launched actions.
    * An ordinary stopped/playback track has no grace; its older audio survives. */

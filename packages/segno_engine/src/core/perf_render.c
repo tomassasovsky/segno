@@ -1422,7 +1422,11 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
 
 /* The loop phase a RECORD_END segment (channel's fresh take finalized at
  * `end_frame`, image length `image_len` frames) starts playing from — the
- * TRACK's epoch, anchored at its own RECORD_START (#255 re-review):
+ * TRACK's epoch. A take over a master says where it began (events.log version
+ * 28, SEG-276), so the phase is that position plus the run to the finalize,
+ * also when the capture was armed inside the take. Otherwise, a take that
+ * defined the loop or an older file, the epoch is anchored at its own
+ * RECORD_START (#255 re-review):
  *
  *   phase0 = (master_pos_at(start_frame) + (end_frame - start_frame))
  *            % image_len
@@ -1455,8 +1459,14 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
 static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
                                        const le_pr_log_entry* log,
                                        int log_count, int32_t channel,
-                                       uint64_t end_frame, int32_t image_len) {
+                                       uint64_t end_frame,
+                                       const le_log_command* end,
+                                       int32_t image_len) {
   if (image_len <= 0) return 0;
+  if (end->take.lead > 0) { /* the take says where it began (SEG-276) */
+    return ((uint64_t)end->take.start + (uint64_t)end->take.lead) %
+           (uint64_t)image_len;
+  }
   const uint64_t start_frame =
       le_pr_find_record_start(log, log_count, channel, end_frame);
   uint64_t lock_frame = 0;
@@ -1619,8 +1629,9 @@ typedef struct le_pr_dub_walk {
    * after the take's finalize (take_frame, cont), or idle. */
   enum { LE_PR_DUB_IDLE, LE_PR_DUB_TAKE, LE_PR_DUB_SESSION } state;
   int64_t start, take_frame, cont;
-  /* The take's first frame (its RECORD_START), or -1 for a take whose length
-   * is not counted from there: one that defined the loop. */
+  /* The take's first frame, before the capture (negative) for one the arm
+   * found recording; its own frame for a take that defined the loop, or one
+   * whose log does not say (before version 28). */
   int64_t take_start;
   /* The Record and Stop presses on the channel since the last retire, the
    * latest LE_PR_DUB_PRESSES of them. Every press is logged as it applies,
@@ -1799,15 +1810,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         }
       }
       w.cont = w.take_frame + !pressed;
-      uint64_t lock_frame = 0;
-      int32_t lock_base = 0, lock_pos = 0;
-      w.take_start = (int64_t)le_pr_find_record_start(log, log_count, channel,
-                                                      e->frame);
-      if (le_pr_find_lock(log, log_count, e->frame, &lock_frame, &lock_base,
-                          &lock_pos) == 1 &&
-          (int64_t)lock_frame >= w.take_start) {
-        w.take_start = -1;
-      }
+      w.take_start = w.take_frame - e->cmd.take.lead;
     } else if ((code == LE_CMD_RECORD || code == LE_CMD_STOP) &&
                e->cmd.arg_i == channel) {
       if (w.open) le_pr_dub_press(&w, e->frame, code == LE_CMD_RECORD);
@@ -1853,7 +1856,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         continue;
       }
       /* The first pass began inside the take when that ran past its length. */
-      if (w.state == LE_PR_DUB_TAKE && w.take_start >= 0 &&
+      if (w.state == LE_PR_DUB_TAKE && w.take_start < w.take_frame &&
           w.take_start + len < w.cont) {
         w.cont = w.take_start + len;
       }
@@ -2211,7 +2214,7 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
           le_pr_append_segment(
               build, e->frame,
               le_pr_record_end_phase(m, log, log_count, channel, e->frame,
-                                     frames),
+                                     &e->cmd, frames),
               image, frames);
           le_pr_mark_heard(build, heard);
           /* A fresh take reads forward (#1162): its direction reset is

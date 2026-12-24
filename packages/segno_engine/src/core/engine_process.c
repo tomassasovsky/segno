@@ -2105,13 +2105,16 @@ static int32_t le_fold_shadow(le_track* t, int32_t len) {
   return s;
 }
 
+/* The shortest part past a take's length that becomes an overdub. */
+#define LE_TAKE_EXTRA_MIN_MS 40
+
 /* Plans [t]'s fold into [len] for a take the write head wrote with record
  * offset [off]; nothing to plan when all that was played already sits inside
- * [len]. [on]: a dub goes on from the take's end. [cut]: how far the heads are
- * past that end (capture_cut). Runs before the taper, which fades the frames
- * where they lie. */
+ * [len]. [dub]: a dub goes on from the finalize. [cut]: how far the heads are
+ * past the take's end then (capture_cut). Runs before the taper, which fades
+ * the frames where they lie. */
 static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
-                         int on, int32_t cut) {
+                         int dub, int32_t cut) {
   t->fold = (le_fold){.shadow = -1};
   const int32_t k = le_effective_multiple(e);
   const int32_t wrap = k >= 1 && e->clock.length > 0 ? k * e->clock.length : 0;
@@ -2130,7 +2133,11 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
   if (extra > len) extra = len;
   const int32_t from = s < 0 ? (int32_t)-s : 0;
   int32_t shadow = -1;
-  if (wrap > 0 || extra <= from) {
+  /* A press a little late is not an overdub the player made: its Undo would
+   * seem to do nothing. With a dub going on ([dub]) it is part of that. */
+  const int32_t least =
+      dub ? 1 : (int32_t)((int64_t)e->sample_rate * LE_TAKE_EXTRA_MIN_MS / 1000);
+  if (wrap > 0 || extra - from < least) {
     extra = 0;
   } else {
     shadow = le_fold_shadow(t, len);
@@ -2160,7 +2167,7 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
                       .extra = (int32_t)extra,
                       .from = extra > 0 ? from : 0,
                       .fade = fade,
-                      .on = on,
+                      .on = dub && cut == 0,
                       .seam = seam};
 }
 
@@ -2884,7 +2891,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
   const int dub_continues = end_state == LE_TRACK_OVERDUBBING;
   const int32_t cut = t->capture_cut;
   if (sync_fold) {
-    le_fold_plan(e, t, new_len, rec_off, dub_continues && cut == 0, cut);
+    le_fold_plan(e, t, new_len, rec_off, dub_continues, cut);
   } else {
     t->fold.left = 0;
     t->fold.extra = 0;
@@ -2917,12 +2924,17 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
    * cleared or undone sibling while this take was in progress, it lands
    * here (a defining take goes through finalize_master's own call). */
   le_primary_reconcile(e);
+  const int32_t lead = t->record_pos - t->record_start - e->frame_counted;
   t->record_pos = 0;
   /* Take id (#819): logged in the RECORD_END payload and published as the
-   * settled take so the disarm manifest can anchor by identity. */
+   * settled take so the disarm manifest can anchor by identity. Its lead is
+   * counted to [frame], which a finish on the transport step has captured. */
   le_plog_push(e, frame,
                (le_command){.code = LE_PLOG_RECORD_END,
-                            .take = {.channel = ch, .take_id = t->take_seq}});
+                            .take = {.channel = ch,
+                                     .take_id = t->take_seq,
+                                     .lead = lead,
+                                     .start = t->record_start}});
   store_i32(&t->a_settled_take_id, t->take_seq);
   if (end_state == LE_TRACK_STOPPED) le_perf_take_stopped(e, t, frame);
   if (dub_continues || extra > 0) {
@@ -9082,6 +9094,7 @@ static void le_transport_park(le_engine* e, uint64_t frame) {
 static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int tc,
                                            const int32_t* st, uint64_t frame,
                                            int free_or_song) {
+  e->frame_counted = 1;
   for (int t = 0; t < tc; ++t) {
     if (st[t] != LE_TRACK_RECORDING) continue;
     le_track* tr = &e->tracks[t];
@@ -9261,6 +9274,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       advance_track_clock_frame(e, t, st[t], frame);
     }
   }
+  e->frame_counted = 0;
 }
 
 /* ---- per-block setup snapshots ----

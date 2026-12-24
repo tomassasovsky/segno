@@ -141,7 +141,7 @@ static void tx_check_history(le_engine* e, const tx_take* c, int32_t len) {
 }
 
 static const struct { int32_t played, len; } tx_lengths[] = {
-    {3400, 2000}, {6900, 4000}, {13900, 8000}, {2050, 2000}, {4015, 4000}};
+    {3400, 2000}, {6900, 4000}, {13900, 8000}, {2060, 2000}, {4030, 4000}};
 
 /* Each length a press can leave a take short of, in Sync and Band, from the
  * loop top and from the middle of the loop, with and without a latency
@@ -150,7 +150,7 @@ static void test_take_extra_is_an_overdub(void) {
   printf("test_take_extra_is_an_overdub\n");
   for (int n = 0; n < 5; ++n) {
     for (int v = 0; v < 8; ++v) {
-      const int fade_fits = tx_lengths[n].played - tx_lengths[n].len >= 50;
+      const int late = tx_lengths[n].played - tx_lengths[n].len < 40;
       tx_take c = {TX_BASE, TX_CAP, (v & 1) ? 2600 : 0, (v & 2) ? 17 : 0,
                    tx_lengths[n].played, (v & 4) != 0, 0};
       const int32_t len = tx_lengths[n].len;
@@ -165,16 +165,50 @@ static void test_take_extra_is_an_overdub(void) {
       CHECK(tx_track(e).state ==
             ((v & 1) ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
       CHECK(tx_track(e).length_frames == len);
-      if (fade_fits) {
+      if (!late) {
         tx_check_history(e, &c, len);
       } else {
-        /* 15 frames: shorter fades, and none at all inside the latency. */
-        CHECK(tx_track(e).undo_depth == (c.start == 0 && c.offset ? 0 : 1));
+        /* A press 30 ms late makes no layer. */
+        CHECK(tx_track(e).undo_depth == 0);
       }
       CHECK(load_i32((_Atomic int32_t*)&e->a_take_extra_dropped) == 0);
       le_engine_destroy(e);
     }
   }
+}
+
+/* A part shorter than 40 ms is dropped, one of 40 ms is an overdub; when a dub
+ * goes on from the take, even the shorter one belongs to it. */
+static void test_take_extra_shortest(void) {
+  printf("test_take_extra_shortest\n");
+  for (int n = 39; n <= 40; ++n) {
+    for (int offset = 0; offset <= 17; offset += 17) {
+      const tx_take c = {TX_BASE, TX_CAP, 0, offset, TX_BASE + offset + n, 0, 0};
+      le_engine* e = tx_record(&c);
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      drain(e);
+      settle_layers(e);
+      CHECK(tx_track(e).undo_depth == (n == 40 ? 1 : 0));
+      CHECK(load_i32((_Atomic int32_t*)&e->a_take_extra_dropped) == 0);
+      le_engine_destroy(e);
+    }
+  }
+  const tx_take c = {TX_BASE, TX_CAP, 0, 0, TX_BASE + 30, 0, 1};
+  le_engine* e = tx_record(&c);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  int64_t at = c.played;
+  tx_feed(e, &at, 300);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  tx_feed(e, &at, 64);
+  settle_layers(e);
+  CHECK(tx_track(e).undo_depth == 1);
+  const float* got = cx_take(e, 1);
+  int bad = 0;
+  for (int32_t i = 20; i < 300; ++i) {
+    bad += fabsf(got[i] - tx_in(i) - tx_in(TX_BASE + i)) > 1e-5f;
+  }
+  CHECK(bad == 0);
+  le_engine_destroy(e);
 }
 
 /* A take at 7/8 of the longer length rounds up and leaves nothing over. */
@@ -582,11 +616,20 @@ static void test_take_extra_reopen(void) {
   }
 }
 
+/* Arms a capture in [dir] with nothing pending. */
+static void tx_arm(le_engine* e, const char* dir) {
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+}
+
 /* A performance's stem plays the take, then the overdub from its first lap,
- * and follows its Undo and Redo, sample for sample what was played. */
+ * and follows its Undo and Redo, sample for sample what was played. From case
+ * 12 the capture is armed while the take records, before its length runs out
+ * or after. */
 static void test_take_extra_render_matches_live(void) {
   printf("test_take_extra_render_matches_live\n");
-  for (int v = 0; v < 12; ++v) {
+  for (int c = 0; c < 36; ++c) {
+    const int v = c % 12;
     const int32_t offset = (v & 1) ? 200 : 0;
     const int rec_dub = (v & 2) != 0;
     const int32_t played = v < 4   ? ODR_LEN * 7 / 5
@@ -594,10 +637,11 @@ static void test_take_extra_render_matches_live(void) {
                                    : ODR_LEN * 3;
     const int32_t len = v < 4 ? ODR_LEN : v < 8 ? ODR_LEN / 2 : 2 * ODR_LEN;
     char name[32];
-    snprintf(name, sizeof(name), "take-extra-%d", v);
+    snprintf(name, sizeof(name), "take-extra-%d", c);
     const char* dir = render_test_dir(name);
     le_engine* e = le_engine_create();
-    CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
+    /* A rate at which the shortest extra part here is over 40 ms. */
+    CHECK(le_engine_configure(e, 12000, 1, 1, 48000) == LE_OK);
     CHECK(le_perf_set_follow_output(e, 0) == LE_OK);
     CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
     CHECK(le_engine_set_record_offset(e, offset) == LE_OK);
@@ -605,8 +649,7 @@ static void test_take_extra_render_matches_live(void) {
     drain(e);
     CHECK(le_engine_crown_primary(e, 0) == LE_OK);
     drain(e);
-    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
-    drain(e);
+    if (c < 12) tx_arm(e, dir);
     odr_signal quiet = {0.0, 0.0f, 0.0};
     odr_signal sig = {3.3 / ODR_LEN, 0.30f, 0.2};
     CHECK(le_engine_record(e, 0) == LE_OK);
@@ -616,7 +659,10 @@ static void test_take_extra_render_matches_live(void) {
     CHECK(le_engine_set_rec_dub(e, rec_dub) == LE_OK);
     CHECK(le_engine_record(e, 1) == LE_OK);
     odr_pump(e, &quiet, ODR_LEN - e->clock.position);
-    odr_pump(e, &sig, played);
+    const int32_t before = c < 12 ? 0 : c < 24 ? played / 3 : len + 300;
+    odr_pump(e, &sig, before);
+    if (c >= 12) tx_arm(e, dir);
+    odr_pump(e, &sig, played - before);
     CHECK(tx_track(e).state == LE_TRACK_RECORDING);
     CHECK(le_engine_record(e, 1) == LE_OK);
     if (rec_dub) {
@@ -643,7 +689,7 @@ static void test_take_extra_render_matches_live(void) {
       const int32_t n = ch == 0 ? ODR_LEN : len;
       CHECK(le_engine_export_track_lane(e, ch, 0, buf, n) == n);
       snprintf(path, sizeof(path), "%s/track%d-lane0.wav", dir, ch);
-      test_write_wav_mono(path, buf, n, 48000);
+      test_write_wav_mono(path, buf, n, 12000);
     }
     CHECK(le_perf_disarm(e) == LE_OK);
     char names[ODR_MAX_IMAGES][64];
@@ -667,7 +713,7 @@ static void test_take_extra_render_matches_live(void) {
       if (fabsf(live[f] - stem[f]) > 1e-5f && bad++ == 0) first = f;
     }
     if (bad) {
-      printf("  FAIL: case %d: %d frames differ from %d on (%g, stem %g)\n", v,
+      printf("  FAIL: case %d: %d frames differ from %d on (%g, stem %g)\n", c,
              bad, first, live[first], stem[first]);
     }
     CHECK(bad == 0 && peak > 0.25f);
@@ -680,6 +726,7 @@ static void test_take_extra_render_matches_live(void) {
 
 static void run_take_extra_tests(void) {
   test_take_extra_is_an_overdub();
+  test_take_extra_shortest();
   test_take_extra_only_when_rounded_down();
   test_take_extra_without_a_layer();
   test_take_extra_goes_on_as_a_dub();
