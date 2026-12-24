@@ -4149,7 +4149,9 @@ class LooperRepository {
   /// ([EngineResult.reversed]) is also reported on [overdubRefusals], and a
   /// record or punch-in refused while Speed is not 1x
   /// ([EngineResult.transformed]) on [speedRecordRefusals]; at 1x the same
-  /// refusal of a transposed track is reported on [transposeRecordRefusals].
+  /// refusal of a transposed track is reported on [transposeRecordRefusals],
+  /// unless the track is stopped: then it plays, as a track that takes no
+  /// overdub can only be resumed.
   EngineResult record({int channel = 0}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
@@ -4159,12 +4161,18 @@ class LooperRepository {
     if (result == EngineResult.transformed) {
       // A take a tempo change moved off its span is refused with the same
       // code; that one is neither, and only the caller hears of it.
-      final refusals = state.speed != SpeedFactor.normal
+      final track = state.tracks.elementAtOrNull(channel);
+      final normalSpeed = state.speed == SpeedFactor.normal;
+      final transposed =
+          normalSpeed &&
+          !state.transposeBypass &&
+          (track?.transpose.stored ?? 0) != 0;
+      if (transposed && track?.state == TrackState.stopped) {
+        return play(channel: channel);
+      }
+      final refusals = !normalSpeed
           ? _speedRecordRefusals
-          : !state.transposeBypass &&
-                (state.tracks.elementAtOrNull(channel)?.transpose.stored ??
-                        0) !=
-                    0
+          : transposed
           ? _transposeRecordRefusals
           : null;
       if (refusals != null && !refusals.isClosed) {

@@ -2321,13 +2321,6 @@ class ControlCubit({
         return _looper.play(channel: channel).isOk; // parked -> resume
       }
     }
-    // A transposed track takes no overdub, so a stopped one is resumed.
-    if (track != null &&
-        track.state == TrackState.stopped &&
-        track.transpose.stored != 0 &&
-        !_l.transposeBypass) {
-      return _looper.play(channel: channel).isOk;
-    }
     // The engine's cycling record() walks empty -> record, capturing -> play
     // (finalize), playing -> overdub.
     return _recordAccepted(channel);

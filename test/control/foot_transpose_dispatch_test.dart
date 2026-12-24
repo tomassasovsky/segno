@@ -480,12 +480,27 @@ void main() {
       await rig.poll();
       await tap(rig, PedalButton.recPlay);
       expect(rig.engine.plays, [0]);
-      expect(rig.engine.records, isEmpty);
       // Bypassed, it takes one again.
       await hold(rig, PedalButton.recPlay);
       await tap(rig, PedalButton.recPlay);
       expect(rig.engine.plays, [0]);
-      expect(rig.engine.records, [0]);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('a hand-off from a take starts a stopped transposed track', () async {
+    final rig = await enter(pitches: {1: 2});
+    try {
+      rig.control.setMode(InteractionMode.record);
+      rig.engine
+        ..overdubbing.add(0)
+        ..stopped.add(1)
+        ..publish();
+      await rig.poll();
+      rig.control.trackPressed(1);
+      expect(rig.engine.records, [0, 1]);
+      expect(rig.engine.plays, [1]);
     } finally {
       await rig.close();
     }

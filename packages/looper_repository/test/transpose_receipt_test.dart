@@ -7,8 +7,11 @@ import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
 
-TrackSnapshot _playing(TransposePitch transpose) => TrackSnapshot(
-  state: le.TrackState.playing,
+TrackSnapshot _playing(
+  TransposePitch transpose, {
+  le.TrackState state = le.TrackState.playing,
+}) => TrackSnapshot(
+  state: state,
   volume: 1,
   muted: false,
   lengthFrames: 48000,
@@ -127,6 +130,26 @@ void main() {
       for (final subscription in subscriptions) {
         await subscription.cancel();
       }
+    });
+
+    test('Record plays a stopped transposed track, which takes no '
+        'overdub', () async {
+      final transposed = <int>[];
+      final subscription = repository.transposeRecordRefusals.listen(
+        transposed.add,
+      );
+      engine
+        ..recordResult = le.EngineResult.transformed
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [
+            _playing((stored: 2, effective: 2), state: le.TrackState.stopped),
+          ],
+        );
+      expect(repository.record(), EngineResult.ok);
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.calls, contains('play'));
+      expect(transposed, isEmpty);
+      await subscription.cancel();
     });
 
     test('an admission refusal completes at once and posts nothing', () async {
