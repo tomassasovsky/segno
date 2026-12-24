@@ -28,6 +28,8 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
+class _MockLooperRepository extends Mock implements LooperRepository;
+
 class _MockSessionRepository extends Mock implements SessionRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
@@ -55,6 +57,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  late LooperRepository looperRepository;
   late NoticesCubit notices;
 
   setUpAll(() async {
@@ -103,6 +106,8 @@ void main() {
       const SessionSummary(id: 's-other', name: 'Acoustic set'),
     ]);
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
+    looperRepository = _MockLooperRepository();
+    when(() => looperRepository.holdsBounce).thenReturn(false);
     pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
   });
@@ -136,6 +141,7 @@ void main() {
         providers: [
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
+          RepositoryProvider<LooperRepository>.value(value: looperRepository),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: drive),
         ],
