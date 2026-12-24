@@ -12302,6 +12302,10 @@
     "@boardRecordsTo": {
         "description": "Sound page, the pedalboard."
     },
+    "boardNotOnInterface": "Not on this interface",
+    "@boardNotOnInterface": {
+        "description": "Under an input or output a track uses that the open audio interface does not have. It is kept."
+    },
     "boardRecordsFrom": "Records from",
     "@boardRecordsFrom": {
         "description": "Sound page, the pedalboard."
