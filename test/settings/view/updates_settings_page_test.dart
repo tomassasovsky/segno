@@ -207,6 +207,7 @@ void main() {
         findsOneWidget,
       );
       expect(focused(tester, 'updates_download'), isTrue);
+      expect(find.text('Download and install'), findsOneWidget);
       verifyNever(update.startDownload);
 
       await tester.tap(find.byKey(const Key('updates_download')));
@@ -263,7 +264,7 @@ void main() {
       );
       final l10n = l10nOf(tester);
 
-      expect(title(l10n.updatesPanelInstalling), findsOneWidget);
+      expect(title(l10n.updatesPanelPreparing), findsOneWidget);
       expect(title(l10n.updatesPanelPaused), findsNothing);
       expect(find.text(l10n.updatesPageVersion('1.1.0')), findsOneWidget);
       expect(find.text(l10n.updatesPageRaucInstalling), findsOneWidget);
@@ -379,16 +380,25 @@ void main() {
       verify(update.cancelDownload).called(1);
     });
 
-    testWidgets('Installing: no Cancel once RAUC is writing the slot', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        _running.copyWith(
-          phase: UpdatePhase.downloading,
-          available: _offer,
-          progress: 0.6,
+    testWidgets('Preparing: from 40% the panel says so, that it cannot be '
+        'cancelled, and to keep the console on (SEG-180)', (tester) async {
+      final downloading = _running.copyWith(
+        phase: UpdatePhase.downloading,
+        available: _offer,
+        progress: 0.39,
+      );
+      await pump(tester, downloading);
+      expect(title('Downloading'), findsOneWidget);
+      expect(find.byKey(const Key('updates_status_sentence')), findsNothing);
+      expect(find.byKey(const Key('updates_cancel')), findsOneWidget);
+
+      await emit(tester, downloading.copyWith(progress: 0.41));
+      expect(title('Preparing the update'), findsOneWidget);
+      expect(
+        find.text(
+          'This part cannot be cancelled. Keep the console switched on.',
         ),
+        findsOneWidget,
       );
       expect(find.byKey(const Key('updates_progress')), findsOneWidget);
       expect(find.byKey(const Key('updates_cancel')), findsNothing);

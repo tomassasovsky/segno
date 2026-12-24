@@ -8,6 +8,7 @@ import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
 import 'package:settings_repository/src/midi_sync_settings.dart';
+import 'package:settings_repository/src/pedal_hold_time.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
 import 'package:settings_repository/src/visible_area.dart';
 
@@ -594,14 +595,14 @@ class SettingsRepository {
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
-  /// Loads the pedal long-press threshold in milliseconds (Undo long-press =
-  /// redo). Defaults to the accepted `800` ms baseline when unset.
-  Future<int> loadPedalLongPressMs() async =>
-      await _store.getInt(_pedalLongPressMsKey) ?? 800;
+  /// Loads how long a pedal is held for its Hold. A stored time that is not
+  /// offered loads as the nearest one that is.
+  Future<PedalHoldTime> loadPedalHoldTime() async =>
+      PedalHoldTime.nearest(await _store.getInt(_pedalLongPressMsKey));
 
-  /// Saves the pedal long-press threshold in milliseconds.
-  Future<void> savePedalLongPressMs(int ms) =>
-      _store.setInt(_pedalLongPressMsKey, ms);
+  /// Saves how long a pedal is held for its Hold.
+  Future<void> savePedalHoldTime(PedalHoldTime time) =>
+      _store.setInt(_pedalLongPressMsKey, time.milliseconds);
 
   static const String _tunerReferenceHzKey = 'tuner.reference_hz';
   static const String _tunerInputKey = 'tuner.input';

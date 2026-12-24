@@ -27,6 +27,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
@@ -339,6 +340,8 @@ class SoundHarness {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.monitorChainEnabled(any())).thenReturn(true);
     when(() => repository.trackEffects(any())).thenReturn(const []);
+    when(repository.allTrackChains).thenReturn(const {});
+    when(repository.allLaneChains).thenReturn(const {});
     when(() => repository.fxRoomNs).thenReturn(1 << 40);
     when(() => repository.fxChainHeld(any())).thenReturn(false);
     when(() => repository.fxHeldChainFits(any())).thenReturn(true);
@@ -648,6 +651,7 @@ Future<MonitorCubit> _mountSound(
           BlocProvider<ControlCubit>.value(value: control),
           BlocProvider<TempoCubit>.value(value: tempo),
           BlocProvider<BackingMixCubit>.value(value: backing),
+          BlocProvider<NoticesCubit>(create: (_) => NoticesCubit()),
         ],
         child: textSized(
           large: largeText,

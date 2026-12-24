@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
+import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -23,8 +27,12 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:storage_repository/testing.dart';
 
+import '../helpers/fake_storage_io.dart';
 import '../helpers/test_log.dart';
+
+class _MockPedalRepository extends Mock implements PedalRepository;
 
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
 /// real engine, with the real fingerprint: nothing stubbed between the
@@ -377,6 +385,462 @@ void main() {
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
       expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
+    });
+
+    group('never takes audio away from the open session (SEG-138)', () {
+      /// Every file of [id]'s bundle, by path.
+      Future<Map<String, List<int>>> filesOf(SessionId id) async {
+        final path = await sessions.bundlePathOf(id);
+        return {
+          for (final file in Directory(path).listSync().whereType<File>())
+            file.path: file.readAsBytesSync(),
+        };
+      }
+
+      /// Waits until the engine has published [done].
+      Future<void> until(bool Function() done) async {
+        final waited = Stopwatch()..start();
+        while (!done()) {
+          if (waited.elapsed > const Duration(seconds: 2)) fail('timed out');
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+      }
+
+      Future<void> clearAll() async {
+        expect(looper.clearAll([0, 1]), EngineResult.ok);
+        await until(() => !looper.state.tracks.any((t) => t.hasContent));
+      }
+
+      /// `Other` with one take, then `Kept`, current, with two.
+      Future<SessionId> twoTakesSaved() async {
+        await session.saveAs('Other');
+        take(1, .25);
+        await session.saveAs('Kept');
+        return session.state.currentSessionId!;
+      }
+
+      /// Lets the repository observe what the engine published, as a player's
+      /// next press comes well after it.
+      Future<void> settled() =>
+          Future<void>.delayed(const Duration(milliseconds: 50));
+
+      /// Overdubs one pass of [level] on [channel] and waits for its layer.
+      Future<void> overdub(int channel, double level) async {
+        await settled();
+        final depth = engine.snapshot().tracks[channel].undoDepth;
+        expect(looper.record(channel: channel), EngineResult.ok);
+        engine.pump(frames: 256, input: level);
+        expect(looper.record(channel: channel), EngineResult.ok);
+        await until(() {
+          final now = engine.snapshot().tracks[channel];
+          return !now.layerInFlight && now.undoDepth > depth;
+        });
+        await until(() => looper.state.tracks[channel].undoDepth > depth);
+      }
+
+      Future<void> undo(int channel) async {
+        await settled();
+        final depth = engine.snapshot().tracks[channel].undoDepth;
+        expect(looper.undo(channel: channel), EngineResult.ok);
+        await until(
+          () => engine.snapshot().tracks[channel].undoDepth == depth - 1,
+        );
+      }
+
+      /// The layers of [id]'s saved [channel], oldest first.
+      Future<List<Float32List>> layersOf(SessionId id, int channel) async =>
+          (await sessions.read(await sessions.bundlePathOf(id)))
+              .laneStems[(channel, 0)]!;
+
+      final automatic = <String, Future<void> Function()>{
+        'opening another session': () async =>
+            await session.open(await idOf('Other')),
+        'New session': () async => await session.newLoop(),
+        'a power-off': () async => await session.saveKeepingAudio(),
+      };
+      for (final MapEntry(key: name, value: leave) in automatic.entries) {
+        test('$name after a Clear all leaves its bundle as it was, and it '
+            'opens again with its takes', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          final takes = [track(0), track(1)];
+          await clearAll();
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          expect(session.state.savedApart, (
+            session: 'Kept',
+            changes: 'New session 1',
+          ));
+          final apart = await sessions.read(
+            await sessions.bundlePathOf(await idOf('New session 1')),
+          );
+          expect(apart.session.tracks, isEmpty);
+
+          await session.open(id);
+          expect(session.state.status, SessionStatus.success);
+          expect([track(0), track(1)], takes);
+        });
+
+        test('$name with one take cleared keeps both, and what is left goes '
+            'to its own session', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          final left = track(1);
+          expect(looper.clear(), EngineResult.ok);
+          await until(() => !looper.state.tracks[0].hasContent);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          await session.open(await idOf('New session 1'));
+          expect(session.state.status, SessionStatus.success);
+          expect(track(0), isEmpty);
+          expect(track(1), left);
+        });
+
+        test('$name after a take was recorded over, with as many layers, '
+            'keeps the saved one, and the new one goes to its own '
+            'session', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          final kept = track(1);
+          expect(looper.clear(channel: 1), EngineResult.ok);
+          await until(() => !looper.state.tracks[1].hasContent);
+          await settled();
+          take(1, .75);
+          await until(() => looper.state.tracks[1].hasContent);
+          final over = track(1);
+          expect(over, isNot(kept));
+          expect(over, hasLength(kept.length));
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          expect(session.state.savedApart, (
+            session: 'Kept',
+            changes: 'New session 1',
+          ));
+          final made = await idOf('New session 1');
+          expect((await layersOf(made, 1)).single, over);
+          await session.open(id);
+          expect(session.state.status, SessionStatus.success);
+          expect(track(1), kept);
+        });
+
+        test('$name after a saved overdub was undone and another recorded '
+            'keeps the saved one', () async {
+          await session.saveAs('Other');
+          await overdub(0, .25);
+          await session.saveAs('Kept');
+          final id = session.state.currentSessionId!;
+          final files = await filesOf(id);
+          final kept = track(0);
+          await undo(0);
+          await overdub(0, .125);
+          expect(track(0), isNot(kept));
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          expect(session.state.savedApart?.changes, 'New session 1');
+          await session.open(id);
+          expect(session.state.status, SessionStatus.success);
+          expect(track(0), kept);
+        });
+
+        test('$name after an overdub on top saves the open session in '
+            'place', () async {
+          final id = await twoTakesSaved();
+          final before = [track(0), track(1)];
+          await overdub(0, .25);
+          final after = track(0);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(session.state.savedApart, isNull);
+          expect(await layersOf(id, 0), [before[0], after]);
+          expect(await layersOf(id, 1), [before[1]]);
+        });
+
+        test('$name after a saved overdub was only undone saves in place, '
+            'with the overdub one Redo away', () async {
+          await session.saveAs('Other');
+          final base = track(0);
+          await overdub(0, .25);
+          await session.saveAs('Kept');
+          final id = session.state.currentSessionId!;
+          final dubbed = track(0);
+          await undo(0);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(session.state.savedApart, isNull);
+          expect(await layersOf(id, 0), [base, dubbed]);
+        });
+
+        test('$name after a Clear all taken back saves in place', () async {
+          final id = await twoTakesSaved();
+          await clearAll();
+          await settled();
+          expect(looper.undoClearAll().isOk, isTrue);
+          await until(
+            () => looper.state.tracks.take(2).every((t) => t.hasContent),
+          );
+          await settled();
+          take(2, .75);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(session.state.savedApart, isNull);
+          final saved = await sessions.read(await sessions.bundlePathOf(id));
+          expect(saved.session.tracks.map((t) => t.channel), [0, 1, 2]);
+        });
+
+        test('$name from a session opened with its layers: an overdub on '
+            'top saves in place, a take recorded over does not', () async {
+          await overdub(0, .25);
+          await overdub(0, .125);
+          await session.saveAs('Kept');
+          final id = session.state.currentSessionId!;
+          final layers = await layersOf(id, 0);
+          expect(layers, hasLength(3));
+          await session.saveAs('Other');
+          await session.open(id);
+          expect(session.state.status, SessionStatus.success);
+          expect(looper.play(), EngineResult.ok);
+          engine.pump();
+          await until(() => looper.state.tracks[0].state == TrackState.playing);
+          await overdub(0, .0625);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(session.state.savedApart, isNull);
+          final grown = await layersOf(id, 0);
+          expect(grown, hasLength(4));
+          expect(grown.take(3), layers);
+
+          // The rig a power-off leaves is still the open session.
+          if (session.state.currentSessionId != id) await session.open(id);
+          final files = await filesOf(id);
+          expect(looper.clear(), EngineResult.ok);
+          await until(() => !looper.state.tracks[0].hasContent);
+          await settled();
+          take(0, .5);
+          await until(() => looper.state.tracks[0].hasContent);
+          for (final level in [.25, .125, .0625]) {
+            await overdub(0, level);
+          }
+
+          if (name == 'opening another session') {
+            await session.open(await idOf('Other'));
+          } else {
+            await leave();
+          }
+
+          expect(session.state.savedApart?.session, 'Kept');
+          expect(await filesOf(id), files);
+        });
+
+        test('$name whose save fails changes nothing', () async {
+          final id = await twoTakesSaved();
+          final files = await filesOf(id);
+          await clearAll();
+          SessionRepository.debugOnSaveWrite = (_) =>
+              throw const FileSystemException('disk full');
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.failure);
+          expect(session.state.error, SessionError.saveFailed);
+          expect(session.state.savedApart, isNull);
+          expect(session.state.currentSessionId, id);
+          expect(await filesOf(id), files);
+          expect(
+            (await sessions.listSessions()).map((s) => s.name),
+            unorderedEquals(['Kept', 'Other']),
+          );
+        });
+
+        test('$name leaves a session whose manifest cannot be read as it '
+            'was', () async {
+          final id = await twoTakesSaved();
+          File('${await sessions.bundlePathOf(id)}/${Session.manifestName}')
+              .writeAsStringSync('{');
+          final files = await filesOf(id);
+          take(2, .75);
+
+          await leave();
+
+          expect(session.state.status, SessionStatus.success);
+          expect(await filesOf(id), files);
+          final apart = await sessions.read(
+            await sessions.bundlePathOf(await idOf('New session 1')),
+          );
+          expect(apart.session.tracks.map((t) => t.channel), [0, 1, 2]);
+        });
+      }
+
+      test('a power-off asked again writes the session it made, not a third '
+          'one', () async {
+        final id = await twoTakesSaved();
+        final files = await filesOf(id);
+        await clearAll();
+        await session.saveKeepingAudio();
+        final made = session.state.currentSessionId;
+
+        await session.saveKeepingAudio();
+
+        expect(session.state.outcome, SessionOutcome.saved);
+        expect(session.state.savedApart, isNull);
+        expect(session.state.currentSessionId, made);
+        expect(await filesOf(id), files);
+        expect(await sessions.listSessions(), hasLength(3));
+      });
+
+      test('a power-off with a take added writes the open session', () async {
+        final id = await twoTakesSaved();
+        take(2, .75);
+
+        await session.saveKeepingAudio();
+
+        expect(session.state.outcome, SessionOutcome.saved);
+        expect(session.state.currentSessionId, id);
+        final saved = await sessions.read(await sessions.bundlePathOf(id));
+        expect(saved.session.tracks.map((t) => t.channel), [0, 1, 2]);
+        expect(await sessions.listSessions(), hasLength(2));
+      });
+
+      test('a session opened and left unchanged is written in place by a '
+          'power-off, and not at all by an Open', () async {
+        final other = await twoTakesSaved().then((_) => idOf('Other'));
+        final id = session.state.currentSessionId!;
+        await session.open(other);
+        await session.open(id);
+        final layers = [await layersOf(id, 0), await layersOf(id, 1)];
+
+        await session.saveKeepingAudio();
+
+        expect(session.state.outcome, SessionOutcome.saved);
+        expect(session.state.savedApart, isNull);
+        expect(session.state.currentSessionId, id);
+        expect([await layersOf(id, 0), await layersOf(id, 1)], layers);
+
+        final files = await filesOf(id);
+        await session.open(other);
+        expect(session.state.status, SessionStatus.success);
+        expect(await filesOf(id), files);
+        expect(await sessions.listSessions(), hasLength(2));
+      });
+
+      test('a session saved by an older version is known once it is opened: '
+          'unchanged it is written in place, a take recorded over is '
+          'kept', () async {
+        final id = await twoTakesSaved();
+        final manifest = File(
+          '${await sessions.bundlePathOf(id)}/${Session.manifestName}',
+        );
+        final older =
+            jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>
+              ..['version'] = Session.formatVersion - 1;
+        manifest.writeAsStringSync(jsonEncode(older));
+        await session.open(await idOf('Other'));
+        await session.open(id);
+        expect(session.state.status, SessionStatus.success);
+        expect(
+          session.state.conversion?.fromVersion,
+          Session.formatVersion - 1,
+        );
+
+        await session.saveKeepingAudio();
+        expect(session.state.savedApart, isNull);
+        expect(session.state.currentSessionId, id);
+
+        final kept = await layersOf(id, 1);
+        expect(looper.clear(channel: 1), EngineResult.ok);
+        await until(() => !looper.state.tracks[1].hasContent);
+        await settled();
+        take(1, .75);
+        await session.saveKeepingAudio();
+        expect(session.state.savedApart?.session, 'Kept');
+        expect(await layersOf(id, 1), kept);
+      });
+
+      test('a session moved to a folder is still known', () async {
+        final id = await twoTakesSaved();
+        await session.createFolder('Set');
+        await session.moveSession(id, folder: 'Set');
+        take(2, .75);
+
+        await session.saveKeepingAudio();
+
+        expect(session.state.savedApart, isNull);
+        expect(session.state.currentSessionId, id);
+      });
+
+      test('Back up to USB of a cleared rig: the drive gets the session as '
+          'it was kept, and the rig a session of its own', () async {
+        final id = await twoTakesSaved();
+        final files = await filesOf(id);
+        await clearAll();
+        Directory('${directory.path}/usb').createSync();
+        final drive = FakeDrive(
+          '${directory.path}/usb',
+          storageIo: FakeStorageIo(),
+        );
+        addTearDown(drive.close);
+        final pedal = _MockPedalRepository();
+        when(() => pedal.events).thenAnswer((_) => const Stream.empty());
+        final library = LibraryCubit(
+          log: silentLog,
+          sessions: sessions,
+          storage: drive,
+          pedal: pedal,
+          guards: guards,
+          onRestoreEndedAway: ({required restored}) {},
+        );
+        addTearDown(library.close);
+
+        // The Library's own two steps (backUpLibrarySession).
+        await session.saveKeepingAudio();
+        await library.backUp(id: id, name: 'Kept', purpose: 'Backing up');
+
+        expect(library.state.backup, isA<LibraryBackupDone>());
+        expect(session.state.savedApart, (
+          session: 'Kept',
+          changes: 'New session 1',
+        ));
+        expect(await filesOf(id), files);
+        final copy = Directory('${drive.mount}/Segno/Sessions/$id');
+        expect(
+          {
+            for (final file in copy.listSync().whereType<File>())
+              file.uri.pathSegments.last: file.readAsBytesSync(),
+          },
+          {
+            for (final MapEntry(:key, :value) in files.entries)
+              key.split('/').last: value,
+          },
+        );
+      });
+
+      test('a power-off with no open session saves under the next automatic '
+          'name', () async {
+        await session.saveKeepingAudio();
+
+        expect(session.state.outcome, SessionOutcome.savedAs);
+        expect(session.state.currentSessionName, 'New session 1');
+        expect(session.state.savedApart, isNull);
+      });
     });
   });
 }

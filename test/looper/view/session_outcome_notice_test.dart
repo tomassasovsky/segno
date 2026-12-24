@@ -1,5 +1,8 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -9,6 +12,8 @@ import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';
+
+class _Looper extends Mock implements LooperRepository;
 
 /// What the top bar says when a session action settles (#1562).
 void main() {
@@ -23,6 +28,17 @@ void main() {
       tone: notice.tone,
     );
   }
+
+  test('a Save says that a Bounce cannot be undone from it', () {
+    const saved = SessionState(
+      status: SessionStatus.success,
+      outcome: SessionOutcome.saved,
+    );
+    expect(said(saved)!.body, isNull);
+    final notice = sessionOutcomeNotice(saved, holdsBounce: true)!;
+    expect(notice.title(l10n), 'Session saved');
+    expect(notice.body!(l10n), 'Bounce Undo and Redo are not saved');
+  });
 
   test('a quick Save that named the session says which name', () {
     expect(
@@ -94,6 +110,98 @@ void main() {
       expect(notice.title(l10n), 'Session saved without its audio');
       expect(notice.action, isNull);
     });
+  });
+
+  group('a rig saved apart from the session it left (SEG-138)', () {
+    const apart = (session: 'Evening loop', changes: 'New session 5');
+    const words =
+        'Evening loop kept as it was. Your changes are in New session 5.';
+
+    for (final (name, state, first) in [
+      (
+        'an Open',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.loaded,
+          currentSessionName: 'Verse',
+          savedApart: apart,
+        ),
+        'Verse opened',
+      ),
+      (
+        'an Open of a session converted from an older version',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.loaded,
+          conversion: SessionConversionNotice(fromVersion: 7, written: true),
+          savedApart: apart,
+        ),
+        l10n.sessionLoadedConverted,
+      ),
+      (
+        'an Open that then failed',
+        const SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.modeMismatch,
+          savedApart: apart,
+        ),
+        l10n.sessionLoadFailed,
+      ),
+      (
+        'a power-off that did not go through',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          currentSessionName: 'New session 5',
+          savedApart: apart,
+        ),
+        l10n.sessionSavedAs('New session 5'),
+      ),
+      (
+        'a New session, by foot too',
+        const SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.newLoop,
+          currentSessionName: 'New session 6',
+          keptSessionName: 'Evening loop',
+          savedApart: apart,
+        ),
+        null,
+      ),
+    ]) {
+      testWidgets('$name says its own outcome, then names both sessions', (
+        tester,
+      ) async {
+        final looper = _Looper();
+        when(() => looper.holdsBounce).thenReturn(false);
+        final notices = NoticesCubit();
+        addTearDown(notices.close);
+        await tester.pumpApp(
+          RepositoryProvider<LooperRepository>.value(
+            value: looper,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSessionOutcome(context, state),
+                  child: const Text('show'),
+                ),
+              ),
+            ),
+          ),
+          notices: notices,
+        );
+        String? showing() => notices.state.message?.notice.title(l10n);
+
+        await tester.tap(find.text('show'));
+        if (first != null) {
+          expect(showing(), first);
+          await tester.pump(notices.state.message!.notice.onScreen);
+        }
+        expect(showing(), words);
+        await tester.pump(notices.state.message!.notice.onScreen);
+        expect(showing(), isNull);
+      });
+    }
   });
 
   test('an opened session is a confirmation that names it (#1910)', () {
@@ -331,20 +439,25 @@ void main() {
   });
 
   testWidgets('showSessionOutcome says it in the top bar', (tester) async {
+    final looper = _Looper();
+    when(() => looper.holdsBounce).thenReturn(true);
     final notices = NoticesCubit();
     addTearDown(notices.close);
     await tester.pumpApp(
-      Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showSessionOutcome(
-              context,
-              const SessionState(
-                status: SessionStatus.success,
-                outcome: SessionOutcome.saved,
+      RepositoryProvider<LooperRepository>.value(
+        value: looper,
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSessionOutcome(
+                context,
+                const SessionState(
+                  status: SessionStatus.success,
+                  outcome: SessionOutcome.saved,
+                ),
               ),
+              child: const Text('show'),
             ),
-            child: const Text('show'),
           ),
         ),
       ),
@@ -352,6 +465,7 @@ void main() {
     );
     await tester.tap(find.text('show'));
     expect(notices.state.message?.notice.id, 'session');
+    expect(notices.state.message?.notice.body, isNotNull);
     await tester.pump(const Duration(seconds: 4));
   });
 }

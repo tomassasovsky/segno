@@ -1,9 +1,11 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -16,6 +18,7 @@ typedef NoticeCopy = ({
   NoticeTone tone,
   NoticeText title,
   NoticeText? body,
+  NoticeText? shortBody,
   NoticeText? action,
   NoticeText? secondary,
 });
@@ -25,6 +28,7 @@ NoticeCopy _copy(
   NoticeText title, {
   NoticeTone tone = NoticeTone.warning,
   NoticeText? body,
+  NoticeText? shortBody,
   NoticeText? action,
   NoticeText? secondary,
 }) => (
@@ -32,6 +36,7 @@ NoticeCopy _copy(
   tone: tone,
   title: title,
   body: body,
+  shortBody: shortBody,
   action: action,
   secondary: secondary,
 );
@@ -70,7 +75,8 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'effects held',
     (l) => l.fxHeldTitle,
-    body: (l) => l.fxHeldBanner('TRACK 8', 1),
+    body: (l) => l.fxHeldTake('TRACK 8', 'Acoustic guitar'),
+    shortBody: (l) => 'TRACK 8',
     action: (l) => l.fxHeldOpen,
     secondary: (l) => l.dismiss,
   ),
@@ -229,6 +235,13 @@ final noticeCopies = <NoticeCopy>[
     tone: NoticeTone.neutral,
     action: (l) => l.updateBannerUpdateAction,
   ),
+  _copy(
+    'update ready',
+    (l) => l.updateReadyTitle('1.62.0'),
+    tone: NoticeTone.neutral,
+    action: (l) => l.updateReadyOpen,
+    secondary: (l) => l.updatesPageDismiss,
+  ),
   _copy('waveform window', (l) => l.waveformWindowFailedBanner),
   _copy(
     'fx stop changed',
@@ -272,6 +285,15 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.assignedActionRefused('Selected track · Overdub'),
   ),
   _copy('session saved', (l) => l.sessionSaved, tone: NoticeTone.success),
+  _copy(
+    'session saved without the Bounce Undo',
+    (l) => l.sessionSavedAs('Night set, second half'),
+    body: (l) => l.sessionSavedBounceNotKept,
+    tone: NoticeTone.success,
+  ),
+  for (final notice in FootBounceNotice.values)
+    if (notice != FootBounceNotice.landed)
+      _copy('bounce ${notice.name}', (l) => footBounceNoticeText(l, notice)),
   _copy(
     'session saved as',
     (l) => l.sessionSavedAs('Night set, second half'),
