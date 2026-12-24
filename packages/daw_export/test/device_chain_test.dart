@@ -380,6 +380,98 @@ void main() {
       expect(_plugin(devices[1]).plugin, segnoPlugins[7]);
     });
 
+    test('an entry a published chain moved into a slot has its own channel '
+        "handling, not the slot's at arm", () {
+      final effects = [
+        {
+          'type': 3,
+          'params': [0.35, 0.4, 0.5],
+          'channels': {'placement': -1.0, 'level': 0.2},
+        },
+        {
+          'type': 1,
+          'params': [0.5, 0.8],
+          'channels': {'input': 'left', 'level': 0.7},
+        },
+      ];
+      final devices = devicesOfChain(
+        effects,
+        origin: origin,
+        timeline: timeline([
+          // A setting moves: both entries stay, on one device each.
+          FxLog.laneCount(12000, 0, 0, 2),
+          FxLog.laneEntry(
+            12000,
+            0,
+            0,
+            0,
+            3,
+            renewed: false,
+            placement: -1,
+            level: 0.2,
+          ),
+          FxLog.laneEntry(
+            12000,
+            0,
+            0,
+            1,
+            1,
+            renewed: false,
+            input: 1,
+            level: 0.7,
+          ),
+          // The delay goes: the drive moves into its slot.
+          FxLog.laneCount(24000, 0, 0, 1),
+          FxLog.laneEntry(24000, 0, 0, 0, 1, input: 1, level: 0.7),
+          FxLog.laneEntry(24000, 0, 0, 1, 0, on: false, renewed: false),
+        ], effects),
+      ).map(_plugin).toList();
+      expect(devices.map((d) => d.state.type), [3, 1, 1]);
+      expect(devices.map((d) => d.state.slot), [0, 0, 1]);
+      expect(devices[0].state.level, 0.2);
+      expect(devices[0].state.placement, -1);
+      expect(devices[1].state.level, closeTo(0.7, 1e-6));
+      expect(devices[1].state.placement, 0);
+      expect(devices[1].state.input, 1);
+      expect(values(devices[1].switching), [0, 1]);
+      expect(values(devices[2].switching), [1, 0]);
+    });
+
+    test('an entry that stays keeps its one device while its channel '
+        'handling is swept', () {
+      final effects = [
+        {
+          'type': 1,
+          'params': [0.3, 0.8],
+        },
+      ];
+      final drive = _plugin(
+        devicesOfChain(
+          effects,
+          origin: origin,
+          timeline: timeline([
+            for (var i = 1; i <= 20; i++) ...[
+              FxLog.laneEntry(
+                2400 * i,
+                0,
+                0,
+                0,
+                1,
+                renewed: false,
+                level: 1 - i / 40,
+              ),
+              // The first after the arm logs every setting, as floats.
+              if (i == 1) FxLog.laneParam(2400, 0, 0, 0, 0, 0.3),
+              if (i == 1) FxLog.laneParam(2400, 0, 0, 0, 1, 0.8),
+            ],
+          ], effects),
+        ).single,
+      );
+      expect(drive.state.level, 1);
+      expect(drive.switching, isNull);
+      expect(drive.parameters, isEmpty);
+    });
+
     test('switches the Amb / Dub section on while any entry of its rack '
         'runs, as the engine fades it to its input when none does', () {
       const rack = {'id': 'd', 'name': 'Dub Rack'};

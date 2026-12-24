@@ -24,9 +24,9 @@ not need it reflashed.
 framing, CRC-16/CCITT-FALSE, version 3, PIO UART at 115200 8N1.
 
 - **STATE**, console to ring, on every app frame and every 100 ms: the activity
-  colour (RGB, black when none), the master level, and four flags — LIVE (the
+  colour (RGB, black when none), the master level, and five flags — LIVE (the
   app is connected), ACTIVE (the transport is doing something), LOADED (a
-  loop exists) and DIMMED (the console idled and the screens dimmed, #1349). The ring goes dark if no valid STATE arrives for 500 ms.
+  loop exists) and DIMMED (the console idled and the screens dimmed, #1349), and STARTING, without LIVE, before the app's first frame (SEG-270). The ring goes dark if no valid STATE arrives for 500 ms.
 - **LEVEL**, console to ring, just before every STATE (#1564): the console's
   LED brightness, one byte, 1..255 of full. It is its own type so the version
   stays 3: firmware 1.1 and older drop it as an unknown type and stay at full
@@ -37,7 +37,15 @@ framing, CRC-16/CCITT-FALSE, version 3, PIO UART at 115200 8N1.
   detent count and the cumulative button edge count (odd means pressed).
   Snapshots recover dropped short presses as well as missing clicks; the
   console turns them into the pedal link's `ENCODER` and `ENCODER_BUTTON`
-  frames.
+  frames. None is sent while an update arrives (firmware 1.4).
+
+**The two data wires must not run together** (SEG-273). Twisted or tied side by
+side, each picks up the other's signal: on the owner's console no 1 KB update
+chunk reached the ring, and the ring went dark now and then. With the same wires
+kept apart every message arrived. So route them a few centimetres apart, or
+twist each one with a ground wire of its own, never with the other. As a second
+measure the console (firmware 2.12) sends in the 18 ms after a snapshot, while
+the ring is quiet, and the ring sends no snapshots during an update.
 
 ## Rendering
 
@@ -56,6 +64,10 @@ The approved console ring behaviour, now on this board:
   scaled uniformly.
 - **LED level** (firmware 1.2, #1564): every push is scaled by LEVEL after the
   budget, at once on a still frame. At 255 nothing changes.
+- **Starting** (firmware 1.3, SEG-270): a white comet at half the usual duty, one
+  turn every 2.4 s, while the console sends STARTING without LIVE. The Pi may be
+  reflashing the console meanwhile, so it lasts 20 s without a state. It mixes
+  into what follows over 400 ms and ignores the LED level.
 - **Dimmed**: while DIMMED is set, every push drops to about 20 % (51/255) after
   the budget, whatever the view, and at once on a still frame. The level and
   the dim are one factor (`ring_link::outputLevel`), and each pixel is rounded
