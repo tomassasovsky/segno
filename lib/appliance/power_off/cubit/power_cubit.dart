@@ -23,10 +23,11 @@ part 'power_state.dart';
 /// flush settings, save the session, hold [GuardKind.restart], wait for
 /// storage leases, ask the installer again, then reboot or halt. The save
 /// reports each of those stages as [PowerState.step], so the Saving face can
-/// tick them off. A failed save keeps Segno on (Stay on / Retry); there is no
-/// way to halt without saving. An unnamed session with nothing to lose
-/// ([PowerSnapshot.sessionHasContent] false) skips only the session write:
-/// there is nothing to name and nothing to write.
+/// tick them off. A failed save keeps Segno on (Stay on / Retry), as does a
+/// reset that fails after it ([PowerPhase.resetFailed]); there is no way to
+/// halt without saving. An unnamed session is saved under the next automatic
+/// name; one with nothing to lose ([PowerSnapshot.sessionHasContent] false)
+/// skips only the session write.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -47,6 +48,7 @@ class PowerCubit({
   required final LogSink _log,
   required final GuardRegistry _guards,
   required final void Function() _pedalGoodbye,
+  required final void Function() _pedalResume,
   required final Future<void> Function() _powerOff,
   required final Future<void> Function() _reboot,
   required final Future<bool> Function() _updateInstalling,
@@ -61,9 +63,10 @@ class PowerCubit({
   /// The name [_save] writes the session under; null when it writes nothing.
   String? _session;
 
-  /// A Retry sent this Save As: its save repairs, as the Retry would have.
-  bool _repairOnSaveAs = false;
   OperationGuard? _guard;
+
+  /// When [updateEnded] turned the refusal into Power options.
+  DateTime? _turnedAt;
 
   /// Marks the save in progress as slow once [slowSave] has passed.
   Timer? _slowTimer;
@@ -76,6 +79,11 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
+  /// How long Power options ignore Restart and Shut down after the update
+  /// refusal turned into them: Shut down takes Keep playing's place, and a tap
+  /// already on its way there must not switch Segno off.
+  static const Duration turnedHold = Duration(milliseconds: 700);
+
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
   /// options, or the refusal while a take, an update install or a transfer
   /// is in flight. No-op while any power UI is up.
@@ -85,13 +93,22 @@ class PowerCubit({
     _set(PowerPhase.options);
   }
 
+  /// The update install ended. The refusal that was waiting for it turns
+  /// into Power options, or into whatever else [snapshot] refuses on.
+  void updateEnded(PowerSnapshot snapshot) {
+    if (state.refusal != PowerRefusal.update || _refused(snapshot)) return;
+    _turnedAt = clock.now();
+    _set(PowerPhase.options);
+  }
+
   /// Cancel, Keep playing or Stay on: drops the power UI. No-op once the
   /// save is under way.
   void dismiss() {
     if (!state.isDismissible) return;
+    _releaseReset();
+    _turnedAt = null;
     _save = null;
     _session = null;
-    _repairOnSaveAs = false;
     _set(PowerPhase.idle);
   }
 
@@ -110,33 +127,23 @@ class PowerCubit({
     required Future<void> Function() save,
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
-  /// The host named an unnamed session [name]; [save] writes it under that
-  /// name.
-  void commitSaveAs(
-    PowerSnapshot snapshot, {
-    required String name,
-    required Future<void> Function() save,
-  }) {
-    if (state.phase != PowerPhase.saveAs) return;
-    if (_refused(snapshot)) return;
-    _save = save;
-    _session = name;
-    unawaited(_run(state.action!, retry: _repairOnSaveAs));
-  }
-
   /// Retry after a failed save: the same steps, with the settings flush in
   /// its repairing mode. A commit that chose to write nothing decides again
   /// from [snapshot], so a session that gained content or a name since then
-  /// is saved: Save As when unnamed, [save] when named. A session write
-  /// already chosen (named, or the Save As name) is kept.
+  /// is saved. A session write already chosen is kept.
+  ///
+  /// After a failed reset, only the reset runs again: the session is on disk
+  /// and the restart guard has let nothing change since.
   void retry(PowerSnapshot snapshot, {required Future<void> Function() save}) {
+    if (state.phase == PowerPhase.resetFailed) {
+      if (_refused(snapshot)) return;
+      unawaited(_retryReset());
+      return;
+    }
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (_refused(snapshot)) return;
     final action = state.action!;
-    if (_save == _nothingToSave && !_decide(action, snapshot, save)) {
-      _repairOnSaveAs = true;
-      return;
-    }
+    if (_save == _nothingToSave) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
 
@@ -148,34 +155,27 @@ class PowerCubit({
     if (state.phase != PowerPhase.idle && state.phase != PowerPhase.options) {
       return;
     }
+    if (_turnedAt case final at? when clock.now().difference(at) < turnedHold) {
+      return;
+    }
+    _turnedAt = null;
     if (_refused(snapshot)) return;
-    _repairOnSaveAs = false;
-    if (!_decide(action, snapshot, save)) return;
+    _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
 
-  /// Chooses the session write for [snapshot]: [save] for a named session,
-  /// none for an empty unnamed one. An unnamed session with content goes to
-  /// Save As instead, and this returns false.
-  bool _decide(
-    PowerAction action,
-    PowerSnapshot snapshot,
-    Future<void> Function() save,
-  ) {
-    if (snapshot.currentSessionName case final name?) {
-      _save = save;
-      _session = name;
-      return true;
+  /// Chooses the session write for [snapshot]: [save], under the open
+  /// session's name or, for an unnamed session with content, the next
+  /// automatic one; none for an empty unnamed one.
+  void _decide(PowerSnapshot snapshot, Future<void> Function() save) {
+    if (snapshot.currentSessionName == null && !snapshot.sessionHasContent) {
+      _log.info('power: unnamed session is empty, nothing to save');
+      _session = null;
+      _save = _nothingToSave;
+      return;
     }
-    _session = null;
-    if (snapshot.sessionHasContent) {
-      _save = null;
-      emit(PowerState(phase: PowerPhase.saveAs, action: action));
-      return false;
-    }
-    _log.info('power: unnamed session is empty, nothing to save');
-    _save = _nothingToSave;
-    return true;
+    _session = snapshot.currentSessionName ?? snapshot.automaticName;
+    _save = save;
   }
 
   /// The session write of an empty unnamed session: none. Kept as the
@@ -191,19 +191,23 @@ class PowerCubit({
         transferInFlight:
             snapshot.transferInFlight || _storage.transferInFlight,
         updateInFlight: snapshot.updateInFlight,
-        currentSessionName: snapshot.currentSessionName,
-        sessionHasContent: snapshot.sessionHasContent,
       ),
     );
     if (refusal == null) return false;
+    _releaseReset();
     _save = null;
     _session = null;
     emit(PowerState(phase: PowerPhase.refuse, refusal: refusal));
     return true;
   }
 
+  /// The commit's save wrote the session as [name], not under the name it
+  /// was committed with (SEG-138). Called by the save, while it runs.
+  void sessionSavedAs(String name) {
+    if (state.phase == PowerPhase.saving) _session = name;
+  }
+
   Future<void> _run(PowerAction action, {required bool retry}) async {
-    final session = _session;
     final watch = clock.stopwatch()..start();
     var slow = false;
     void reach(PowerStep step) {
@@ -213,7 +217,7 @@ class PowerCubit({
           phase: PowerPhase.saving,
           action: action,
           step: step,
-          session: session,
+          session: _session,
           slow: slow,
         ),
       );
@@ -231,7 +235,7 @@ class PowerCubit({
       reach(PowerStep.saveSettings);
       await _flush(retry: retry);
       // An empty unnamed session's save writes nothing, so it has no step.
-      if (session != null) reach(PowerStep.writeSession);
+      if (_session != null) reach(PowerStep.writeSession);
       await _save!();
     } on Object catch (error, stack) {
       _log.error('power: save failed', error: error, stack: stack);
@@ -239,6 +243,7 @@ class PowerCubit({
       return;
     }
     if (isClosed) return;
+    final session = _session;
     final savedAt = session == null ? null : clock.now();
     reach(PowerStep.finishOnDisk);
     // Held from here to the end: no take, session write or transfer may
@@ -277,6 +282,31 @@ class PowerCubit({
       return;
     }
     if (isClosed) return;
+    await _reset(action, session: session, savedAt: savedAt);
+  }
+
+  /// Runs a failed reset again, asking the installer first as the save did:
+  /// an install may have started since. Stay on, or a second Retry that got
+  /// there first, ends it.
+  Future<void> _retryReset() async {
+    final busy = await _installerBusy();
+    if (isClosed || state.phase != PowerPhase.resetFailed) return;
+    if (busy) {
+      _log.warn('power: the installer reports an update in progress');
+      _refuseForUpdate();
+      return;
+    }
+    await _reset(state.action!, session: state.session, savedAt: state.savedAt);
+  }
+
+  /// Shows the goodbye face, then restarts or halts. A reset the system
+  /// accepted returns, or never returns at all; one that fails leaves the
+  /// face for Stay on / Retry.
+  Future<void> _reset(
+    PowerAction action, {
+    required String? session,
+    required DateTime? savedAt,
+  }) async {
     _slowTimer?.cancel();
     _pedalGoodbye();
     emit(
@@ -295,14 +325,20 @@ class PowerCubit({
       await (action == PowerAction.restart ? _reboot() : _powerOff());
     } on UpdateInstallingException catch (error) {
       // An install started during the goodbye hold. Nothing was reset, so
-      // the face must not stay on Restarting or Safe to switch off. The
-      // pedal keeps its goodbye mark until the next restart.
+      // the face must not stay on Restarting or Safe to switch off.
       _log.warn('power: $error');
       _refuseForUpdate();
     } on Object catch (error, stack) {
-      // The reset did not happen: freeze on the face, do not retry. A reset
-      // the system accepted returns, or never returns at all.
       _log.error('power: helper failed', error: error, stack: stack);
+      if (isClosed) return;
+      emit(
+        PowerState(
+          phase: PowerPhase.resetFailed,
+          action: action,
+          session: session,
+          savedAt: savedAt,
+        ),
+      );
     }
   }
 
@@ -318,12 +354,22 @@ class PowerCubit({
     }
   }
 
+  /// Gives up on the reset, as Segno stays on: the restart guard goes, and a
+  /// pedal darkened for the goodbye face lights again.
+  void _releaseReset() {
+    _guard?.release();
+    _guard = null;
+    if (state.phase == PowerPhase.goodbye ||
+        state.phase == PowerPhase.resetFailed) {
+      _pedalResume();
+    }
+  }
+
   /// Leaves a committed restart or shutdown for the update refusal: the
   /// session is saved, the restart guard goes, and Segno stays on.
   void _refuseForUpdate() {
     _slowTimer?.cancel();
-    _guard?.release();
-    _guard = null;
+    _releaseReset();
     _save = null;
     _session = null;
     if (isClosed) return;

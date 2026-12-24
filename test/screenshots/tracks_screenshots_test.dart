@@ -209,6 +209,7 @@ void main() {
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
     registerFallbackValue(const FxAddress(stage: FxStage.track));
+    registerFallbackValue(const SelectedRender(sources: {}));
     when(() => repository.fxReachFits(any())).thenReturn(true);
     // Live levels reach the meters apart from the state (#1301); a test sets
     // them with [levels].
@@ -221,6 +222,7 @@ void main() {
     when(() => repository.cancelArm(channel: any(named: 'channel')))
         .thenReturn(EngineResult.ok);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;
@@ -719,6 +721,193 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // The foot Bounce (SEG-64): each step, what holds it back, what the result
+  // leaves out, and the Spanish strings.
+  for (final scene in [
+    'sources',
+    'sources_empty',
+    'sources_other_bank',
+    'sources_length',
+    'sources_never_line_up',
+    'sources_never_line_up_spanish',
+    'sources_too_long',
+    'sources_left_out',
+    'sources_spanish',
+    'destination',
+    'destination_chosen',
+    'destination_replace',
+    'destination_recording',
+    'destination_spanish',
+    'bouncing',
+    'done',
+    'undone',
+    'done_spanish',
+  ]) {
+    testWidgets('Foot Bounce $scene', (tester) async {
+      Track track(int channel, {TrackState state = TrackState.playing}) =>
+          Track(
+            channel: channel,
+            state: state,
+            lengthFrames: 48000,
+            transpose: scene == 'sources_left_out' && channel == 1
+                ? (stored: 3, effective: 3)
+                : (stored: 0, effective: 0),
+          );
+      final done = scene.startsWith('done') || scene == 'undone';
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            track(0),
+            track(1),
+            track(
+              2,
+              state: scene == 'destination_recording'
+                  ? TrackState.recording
+                  : TrackState.playing,
+            ),
+            if (done && scene != 'undone')
+              track(3)
+            else
+              const Track(channel: 3),
+            track(4),
+            for (final channel in [5, 6, 7]) Track(channel: channel),
+          ],
+        ),
+      );
+      levels(
+        MeterLevels(
+          tracks: [
+            const TrackLevels(peak: 0.5),
+            const TrackLevels(peak: 0.3),
+            const TrackLevels(peak: 0.6),
+            TrackLevels(peak: done && scene != 'undone' ? 0.55 : 0),
+            const TrackLevels(peak: 0.4),
+          ],
+        ),
+      );
+      final refusal = switch (scene) {
+        'sources_never_line_up' ||
+        'sources_never_line_up_spanish' => EngineResult.noCommonCycle,
+        'sources_too_long' => EngineResult.capacity,
+        _ => EngineResult.ok,
+      };
+      when(() => repository.measureBounce(any())).thenAnswer((call) {
+        final render = call.positionalArguments.single as SelectedRender;
+        // Each source alone has a cycle.
+        final result = render.sources.length == 1 ? EngineResult.ok : refusal;
+        final bars = render.lengthBars ?? 12;
+        return (
+          result: result,
+          plan: result.isOk
+              ? SelectedRenderPlan(
+                  frames: bars * 96000,
+                  seconds: bars * 2,
+                  commonCycle: render.lengthBars == null,
+                  beats: bars * 4,
+                  bars: bars.toDouble(),
+                  pluginTracks: scene == 'sources_left_out' ? {0} : const {},
+                  fadedTracks: scene == 'sources_left_out' ? {4} : const {},
+                )
+              : null,
+        );
+      });
+      final progress = StreamController<RenderProgress>(sync: true);
+      final outcome = Completer<BounceOutcome>();
+      when(
+        () => repository.bounce(
+          any(),
+          destination: any(named: 'destination'),
+          keepSources: any(named: 'keepSources'),
+        ),
+      ).thenReturn((
+        result: EngineResult.ok,
+        run: BounceRun(
+          progress: progress.stream,
+          outcome: outcome.future,
+          cancel: () {},
+        ),
+      ));
+      final step = (
+        bounce: BounceRecord(
+          render: const SelectedRender(sources: {0, 1, 4}),
+          destination: 3,
+          keepSources: true,
+          plan: repository
+              .measureBounce(const SelectedRender(sources: {0, 1, 4}))
+              .plan,
+        ),
+        ready: true,
+      );
+      void press(PedalButton button) => control.activateFootBouncePedal(button);
+
+      control.setMode(InteractionMode.bounce);
+      if (scene != 'sources_empty') {
+        press(PedalButton.track1);
+        press(PedalButton.track2);
+        press(PedalButton.bank);
+        press(PedalButton.track1);
+        if (scene != 'sources_other_bank') press(PedalButton.bank);
+      }
+      if (scene == 'sources_length') control.setFootBounceLength(8);
+      if (!scene.startsWith('sources')) {
+        press(PedalButton.recPlay);
+        switch (scene) {
+          case 'destination' || 'destination_recording':
+            break;
+          case 'destination_replace' || 'destination_spanish':
+            press(PedalButton.track3);
+          default:
+            press(PedalButton.track4);
+        }
+        if (scene == 'destination_replace') press(PedalButton.clear);
+      }
+      if (scene == 'bouncing' || done) {
+        press(PedalButton.recPlay);
+        progress.add(
+          const RenderProgress(phase: RenderPhase.rendering, permille: 420),
+        );
+      }
+      if (done) {
+        when(() => repository.latestBounce(redo: false)).thenReturn(step);
+        outcome.complete(const BounceOutcome(result: EngineResult.ok));
+        await tester.pump();
+        await tester.pump();
+      }
+      if (scene == 'undone') {
+        when(() => repository.undoBounce(channel: 3))
+            .thenAnswer((_) async => EngineResult.ok);
+        press(PedalButton.undo);
+        when(() => repository.latestBounce(redo: false)).thenReturn(null);
+        when(() => repository.latestBounce(redo: true)).thenReturn(step);
+        await tester.pump();
+        await tester.pump();
+      }
+      await pump(
+        tester,
+        locale: scene.endsWith('spanish') ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_bounce_$scene.png'),
+      );
+      if (scene == 'bouncing') control.setMode(InteractionMode.record);
+      unawaited(progress.close());
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('the stage marks a loop playing at another speed', (
     tester,
   ) async {
@@ -752,17 +941,19 @@ void main() {
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
   // strings.
-  for (final scene in ['default', 'bank', 'empty', 'spanish']) {
+  for (final scene in ['default', 'bank', 'empty', 'spanish', 'peeled']) {
     testWidgets('Foot Peel $scene scene', (tester) async {
       Track track(
         int channel, {
         int layers = 0,
         TrackState state = TrackState.playing,
+        int historySeq = 0,
       }) => Track(
         channel: channel,
         state: state,
         lengthFrames: 48000,
         peelDepth: layers,
+        historySeq: historySeq,
       );
       seed(
         LooperState(
@@ -780,7 +971,7 @@ void main() {
                 ]
               : [
                   track(0, layers: 3),
-                  track(1),
+                  track(1, historySeq: 7),
                   track(2, layers: 1, state: TrackState.overdubbing),
                   const Track(channel: 3),
                   track(4, layers: 2),
@@ -792,6 +983,12 @@ void main() {
       );
       control.setMode(InteractionMode.peel);
       if (scene == 'bank') control.browseBank(1);
+      if (scene == 'peeled') {
+        // Track 2's only overdub was just peeled: Undo brings it back.
+        control.emit(
+          control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -1336,6 +1533,10 @@ void main() {
       seed(
         LooperState(
           outputBusCount: 1,
+          outputChains: {
+            if (scene == 'states_long')
+              0: FxChainEnvelope(entries: [boom.first]),
+          },
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
@@ -1448,11 +1649,16 @@ void main() {
       ];
       when(repository.allMonitors).thenReturn({
         for (var input = 0; input < 4; input++)
-          input: InputMonitor(input: input, effects: effects[input]),
+          input: InputMonitor(
+            input: input,
+            effects: effects[input],
+            // Input 1 and 4 are on; a momentary one only while held.
+            chainEnabled:
+                input == 0 || input == 3 || (input == 1 && scene == 'held'),
+          ),
       });
-      // A slot target's light also asks whether a hold has the chain.
-      when(() => repository.fxChainHeld(const FxAddress(stage: FxStage.input)))
-          .thenReturn(false);
+      // A target's reading also asks whether a hold has the chain.
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
       for (var input = 0; input < 4; input++) {
         when(() => repository.monitorEffects(input)).thenReturn(effects[input]);
         // Input 1 and 4 are on; the momentary ones rest off.
@@ -1515,6 +1721,11 @@ void main() {
             ? const Locale('es')
             : null,
       );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
       final contact = Object();
       if (scene == 'held') {
         when(
@@ -1746,6 +1957,82 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // SEG-143: a track that plays in reverse wears REV in every track view; the
+  // Mute scene has the fullest header, in Spanish.
+  for (final (scene, view) in const [
+    ('meters', TrackView.meters),
+    ('waves', TrackView.waves),
+    ('rings', TrackView.rings),
+    ('mute_es', TrackView.meters),
+  ]) {
+    testWidgets('a reversed track: $scene', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      await appearance.choose(appearance.state.copyWith(trackView: view));
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(peak: 0.95),
+            TrackLevels(peak: 0.5),
+            TrackLevels(peak: 0.6),
+          ],
+        ),
+      );
+      final effects = [BuiltInEffect(type: TrackEffectType.drive)];
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            const Track(
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+            ),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              reversed: true,
+              effects: effects,
+            ),
+            Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 192000,
+              muted: true,
+              reversed: true,
+              effects: effects,
+            ),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      if (scene == 'mute_es') control.setMode(InteractionMode.mute);
+      await pump(
+        tester,
+        locale: scene == 'mute_es' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_reverse_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // SEG-229: a Song names each section pedal's next action in a word chip.
   for (final locale in const ['en', 'es']) {
     testWidgets('Song sections name the pedal action ($locale)', (
@@ -1789,6 +2076,7 @@ void main() {
   for (final scene in const [
     'open',
     'locked',
+    'first',
     'sound',
     'spanish',
     'unset',
@@ -1804,20 +2092,22 @@ void main() {
             deviceName: 'Segno',
             sampleRate: 48000,
             inputChannels: 2,
-            outputChannels: 2,
+            outputChannels: 4,
           ),
+          outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
               : const TransportState(
                   tempoBpm: 84,
                   tempoSource: TempoSource.manual,
                 ),
-          // Locked: loops recorded with no tempo have no bar grid to retime.
+          // Locked: a take recorded off the bar grid used the tempo. First:
+          // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
               : TempoFollowState.free,
           tracks: [
-            if (scene == 'locked')
+            if (scene == 'locked' || scene == 'first')
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
@@ -1931,8 +2221,9 @@ void main() {
       deviceName: 'Segno',
       sampleRate: 48000,
       inputChannels: 2,
-      outputChannels: 2,
+      outputChannels: 4,
     ),
+    outputBusCount: 2,
     transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
     tracks: [
       Track(state: TrackState.playing, lengthFrames: 96000),
@@ -1946,6 +2237,13 @@ void main() {
     'backing_panel',
     'backing_panel_es',
     'rec',
+    'rec_low_space',
+    'rec_dropouts',
+    'rec_warnings_backing',
+    'rec_warnings_es',
+    'rec_warnings_message',
+    'rec_warnings_message_es',
+    'rec_warnings_message_backing',
     'saving',
     'menu_empty',
     'menu_backing',
@@ -1953,7 +2251,9 @@ void main() {
   ]) {
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
-      if (scene.startsWith('backing') || scene.startsWith('menu_backing')) {
+      if (scene.startsWith('backing') ||
+          scene.startsWith('menu_backing') ||
+          (scene.startsWith('rec') && scene.endsWith('_backing'))) {
         backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
@@ -1962,12 +2262,13 @@ void main() {
           ),
         );
       }
-      if (scene == 'rec' || scene == 'saving') {
+      if (scene.startsWith('rec') || scene == 'saving') {
         when(() => performanceRecorder.state).thenReturn(
-          scene == 'rec'
-              ? const PerformanceRecorderArmed(
-                  elapsed: Duration(minutes: 3, seconds: 42),
-                  overrun: false,
+          scene.startsWith('rec')
+              ? PerformanceRecorderArmed(
+                  elapsed: const Duration(minutes: 3, seconds: 42),
+                  overrun: scene != 'rec' && scene != 'rec_low_space',
+                  lowDiskWarning: scene != 'rec' && scene != 'rec_dropouts',
                 )
               : const PerformanceRecorderRendering(percent: 64),
         );
@@ -1976,6 +2277,28 @@ void main() {
         tester,
         locale: scene.endsWith('_es') ? const Locale('es') : null,
       );
+      if (scene.startsWith('rec_warnings_message')) {
+        notices.raise(
+          Notice(
+            id: 'lost',
+            tone: NoticeTone.critical,
+            title: (l10n) => l10n.deviceLostNamedBanner('Scarlett 4i4'),
+            action: NoticeAction(
+              label: (l10n) => l10n.deviceLostBannerAction,
+              onPressed: () {},
+            ),
+          ),
+        );
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        // The message is clear of the timer, with a backing pill too.
+        expect(
+          tester.getRect(find.byKey(const Key('stage_rec_timer'))).left -
+              tester.getRect(find.byKey(const Key('notice_bar_lost'))).right,
+          greaterThanOrEqualTo(24),
+        );
+      }
       if (scene.startsWith('backing_panel')) {
         await tester.tap(find.byKey(const Key('stage_backing_pill')));
         await tester.pump();
@@ -3037,6 +3360,7 @@ void main() {
       WidgetTester tester, {
       TrackView view = TrackView.meters,
       bool animations = false,
+      bool largeText = false,
       Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
@@ -3071,7 +3395,12 @@ void main() {
           ],
         ),
       );
-      await pump(tester, animations: animations, locale: locale);
+      await pump(
+        tester,
+        animations: animations,
+        locale: locale,
+        largeText: largeText,
+      );
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -3179,6 +3508,106 @@ void main() {
       }
     });
 
+    // SEG-274: the time line is on the band's bottom edge, clear of the
+    // words, for one line and two, in each language and text size.
+    group('time line', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final large in [false, true]) {
+          testWidgets("the time line is on the band's edge, clear of the "
+              'words (${locale.languageCode}${large ? ', large' : ''})', (
+            tester,
+          ) async {
+            await stage(tester, locale: locale, largeText: large);
+            final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+            for (final (lines, title) in [
+              (1, 'Saved Evening loop'),
+              (2, 'Could not save your current session. ' * 2),
+            ]) {
+              notices.show(Notice(id: 'said', title: (_) => title.trim()));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 200));
+              expect(
+                find.byKey(const Key('notice_sentence_wrapped')),
+                lines == 2 ? findsOneWidget : findsNothing,
+              );
+              final words = tester.getRect(
+                find.byKey(const Key('notice_bar_text')),
+              );
+              final line = tester.getRect(
+                find.byKey(const Key('notice_bar_time_left')),
+              );
+              expect(line.bottom, band.bottom, reason: title);
+              expect(
+                line.top - words.bottom,
+                greaterThanOrEqualTo(16),
+                reason: title,
+              );
+              notices.clear('said');
+              await tester.pump(const Duration(milliseconds: 200));
+            }
+            await tester.pump(const Duration(seconds: 10));
+          });
+        }
+      }
+
+      testWidgets('once a message has faded in, the time line runs from its '
+          'left edge to its right, and its parts share one centre '
+          '(SEG-281)', (tester) async {
+        await stage(tester);
+        for (final (shape, title, button) in [
+          ('one line', 'Saved Evening loop', null),
+          ('with a button', 'Cleared all tracks', 'Undo'),
+          ('two lines', 'Could not save your current session. ' * 2, null),
+          (
+            'two lines and a button',
+            'Could not save the session. ' * 3,
+            'Undo',
+          ),
+        ]) {
+          notices.show(
+            Notice(
+              id: 'said',
+              tone: NoticeTone.warning,
+              title: (_) => title.trim(),
+              action: button == null
+                  ? null
+                  : NoticeAction(
+                      id: 'said_action',
+                      label: (_) => button,
+                      onPressed: () {},
+                    ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            shape.startsWith('two') ? findsOneWidget : findsNothing,
+            reason: shape,
+          );
+          final mark = rect('notice_glyph');
+          final words = rect('notice_bar_text');
+          final last = button == null ? words : rect('said_action');
+          final line = rect('notice_bar_time_left');
+          expect(line.left, moreOrLessEquals(mark.left), reason: shape);
+          expect(line.right, moreOrLessEquals(last.right), reason: shape);
+          for (final part in [mark, last]) {
+            expect(
+              part.center.dy,
+              moreOrLessEquals(words.center.dy, epsilon: 0.5),
+              reason: shape,
+            );
+          }
+          notices.clear('said');
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(seconds: 10));
+      });
+    });
+
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(
       id: 'lost',
@@ -3201,6 +3630,23 @@ void main() {
       );
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
+
+    // SEG-274: a message too long for one line, clear of its time line.
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('two lines over the time line (${locale.languageCode})', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale, largeText: true);
+        notices.show(
+          Notice(
+            id: 'saveFailed',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.librarySaveFailed,
+          ),
+        );
+        await shoot(tester, 'two_lines_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
 
     // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
     // app's own presenter, as the Penpot frame "External pedal
@@ -3288,6 +3734,26 @@ void main() {
       await shoot(tester, 'undo');
     }, skip: !rendersScreenshots);
 
+    testWidgets('an update ready to install (SEG-180)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'updateReady',
+          icon: NoticeIcon.download,
+          title: (l10n) => l10n.updateReadyTitle('0.1.1'),
+          action: NoticeAction(
+            label: (l10n) => l10n.updateReadyOpen,
+            onPressed: () {},
+          ),
+          secondary: NoticeAction(
+            label: (l10n) => l10n.updatesPageDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'update_ready');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(
@@ -3301,6 +3767,20 @@ void main() {
         )!,
       );
       await shoot(tester, 'saved_without_audio');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
     }, skip: !rendersScreenshots);
 
     testWidgets('warning in the top bar', (tester) async {
@@ -3354,26 +3834,36 @@ void main() {
       await shoot(tester, 'must_act_count_in');
     }, skip: !rendersScreenshots);
 
-    testWidgets('warning must-act: the whole bar', (tester) async {
-      await stage(tester);
-      notices.raise(
-        Notice(
-          id: 'fx_held',
-          tone: NoticeTone.warning,
-          title: (l10n) => l10n.fxHeldTitle,
-          body: (l10n) => l10n.fxHeldBanner('RC-20', 1),
-          action: NoticeAction(
-            label: (l10n) => l10n.fxHeldOpen,
-            onPressed: () {},
+    for (final locale in [null, const Locale('es')]) {
+      final tag = locale == null ? '' : '_es';
+      testWidgets('effects held off: a warning until it is closed$tag', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale);
+        notices.raise(
+          Notice(
+            id: 'fx_held',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+            body: (l10n) => l10n.fxHeldTake('RC-20', 'Acoustic guitar'),
+            shortBody: (_) => 'RC-20',
+            action: NoticeAction(
+              label: (l10n) => l10n.fxHeldOpen,
+              onPressed: () {},
+            ),
+            secondary: NoticeAction(
+              label: (l10n) => l10n.dismiss,
+              closes: true,
+              onPressed: () {},
+            ),
           ),
-          secondary: NoticeAction(
-            label: (l10n) => l10n.dismiss,
-            onPressed: () {},
-          ),
-        ),
-      );
-      await shoot(tester, 'must_act_warning');
-    }, skip: !rendersScreenshots);
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        await shoot(tester, 'must_act_warning$tag');
+      }, skip: !rendersScreenshots);
+    }
 
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
@@ -3592,8 +4082,10 @@ void main() {
       List<TrackEffect> effects = const [],
       bool chainOn = true,
       List<Lane> lanes = const [],
+      Set<FxAddress> held = const {},
     }) => LooperState(
       status: status,
+      fxHeld: held,
       outputBusCount: 2,
       transport: const TransportState(
         tempoBpm: 84,
@@ -3836,6 +4328,27 @@ void main() {
           locale: locale,
         );
         await shoot(tester, 'edit_panel_fx$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      // SEG-153: a take whose chain the effects budget holds off.
+      testWidgets('a chain held off for room$tag', (tester) async {
+        stubWrites();
+        await tracks.rename(1, 'RC-20');
+        const take = FxAddress(stage: FxStage.loop, index: 1, lane: 1);
+        when(() => repository.fxHeldChainFits(take)).thenReturn(false);
+        final lanes = [
+          const Lane(inputChannel: 0),
+          Lane(inputChannel: 1, effects: chain),
+        ];
+        seed(rig(lanes: lanes, held: {take}));
+        await openPanel(
+          tester,
+          FxDestination.recordedTrack(1, part: FxTrackPart.part(1)),
+          locale: locale,
+        );
+        await shoot(tester, 'fx_chain_held$tag');
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);

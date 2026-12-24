@@ -144,6 +144,7 @@ void main() {
       ),
     ).thenAnswer((_) async => EngineResult.ok);
     when(() => repository.mixSettingsSettled).thenReturn(true);
+    when(() => repository.mixWaitsForBounce(any())).thenReturn(false);
     when(() => repository.mixRecoveryRequired).thenReturn(false);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
@@ -1779,6 +1780,24 @@ void main() {
           expect(decoded.chainEnabled, isFalse); // the repo flag rode along
         },
       );
+
+      test('saves a track chain a Bounce changed', () async {
+        final bloc = LooperBloc(
+          fxPersistence: FxChainPersistence(looper: repository),
+          mixSettings: testMixSettings(repository),
+          repository: repository,
+          settings: settings,
+        );
+        addTearDown(bloc.close);
+        final callback =
+            verify(() => repository.onTrackChainChanged = captureAny())
+                    .captured
+                    .last
+                as void Function(int)?;
+        callback!(2);
+        await pumpEventQueue();
+        verify(() => settings.saveTrackFxChain(2, any())).called(1);
+      });
 
       test(
         'a delayed recipe callback still leads to one durable editor save',

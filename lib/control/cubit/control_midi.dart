@@ -492,6 +492,7 @@ extension MidiControlEditing on ControlCubit {
     if (readings.isEmpty) return;
     final revision = _midiIngressRevision;
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final origins = {
       for (final event in readings)
         event: _controlOrigins([
@@ -514,6 +515,7 @@ extension MidiControlEditing on ControlCubit {
           await _applyMidiProposals(
             _midiEngine.prepare(event),
             dispatched: origins[event],
+            bounces: bounces,
           );
         }
       }),
@@ -619,6 +621,7 @@ extension MidiControlEditing on ControlCubit {
   Future<void> _applyMidiProposals(
     List<MidiProposal> proposals, {
     _ControlOrigins? dispatched,
+    int? bounces,
   }) async {
     final session = _looper.sessionRevision;
     final feedbackActions = <ExternalActionResult>[];
@@ -673,10 +676,9 @@ extension MidiControlEditing on ControlCubit {
               final channels = List<int>.unmodifiable(
                 _channelsForAction(action),
               );
-              final applied = await _runAction(
-                action,
-                channels,
-                control: proposal.mappingId,
+              final applied = await _pressedAt(
+                bounces ?? _looper.bounceRevision,
+                () => _runAction(action, channels, control: proposal.mappingId),
               );
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
@@ -1160,8 +1162,13 @@ extension MidiControlEditing on ControlCubit {
     _syncMidiDurableFx();
   }
 
-  double? _readControlValue(ControlValueTarget target) =>
-      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
+  double? _readControlValue(ControlValueTarget target) => switch (target) {
+    OwnedValueTarget() => _owned.read(target),
+    // A turn builds on the last one, also while a Bounce holds it back.
+    MixValueTarget() =>
+      _mixSettings.waitingValue(target) ?? _live.value(target),
+    _ => _live.value(target),
+  };
 
   bool _controlValueResolves(
     ControlValueTarget target, {

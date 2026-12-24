@@ -82,6 +82,10 @@ class ScreenLinkMain implements MainScreenLink {
   @override
   Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
 
+  /// Whether the readout is drawn in the high-contrast colours, sent again to
+  /// each readout that announces itself.
+  bool _highContrast = false;
+
   /// Whether the readout is currently shown.
   @visibleForTesting
   bool get isOpen => _open;
@@ -111,6 +115,7 @@ class ScreenLinkMain implements MainScreenLink {
         // anything still awaiting an ack from an earlier announcement will
         // never get one.
         _forgetScreenState();
+        _sendHighContrast();
         // The link is open BEFORE anyone hears of the announcement: the caller
         // re-seeds the readout from [windowReady], and a push made while
         // still closed would be dropped without the error that makes the
@@ -184,6 +189,15 @@ class ScreenLinkMain implements MainScreenLink {
     if (!arrived && generation == _openGeneration) _opening = false;
     return arrived;
   }
+
+  @override
+  void setHighContrast({required bool on}) {
+    _highContrast = on;
+    _sendHighContrast();
+  }
+
+  void _sendHighContrast() =>
+      _screen?.send({'op': ScreenLinkOp.highContrast, 'on': _highContrast});
 
   /// Calibration does not depend on the readout preference: the 7" is
   /// calibrated whether or not it is showing the readout, and the readout

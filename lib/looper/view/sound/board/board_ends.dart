@@ -15,7 +15,6 @@ import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
-import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
@@ -39,6 +38,7 @@ class BoardSource extends StatelessWidget {
     required this.label,
     required this.top,
     this.small = false,
+    this.note,
     this.onTap,
     super.key,
   });
@@ -54,6 +54,9 @@ class BoardSource extends StatelessWidget {
 
   /// Whether it is one of two.
   final bool small;
+
+  /// Smaller words under its name, or null.
+  final String? note;
 
   /// Opens what can be chosen about it, or null.
   final VoidCallback? onTap;
@@ -135,10 +138,79 @@ class BoardSource extends StatelessWidget {
               ),
             ),
           ),
+          if (note case final note?)
+            SizedBox(
+              width: 230,
+              child: AppText(
+                note,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.soundBoardPalette.muted,
+                  fontSize: 24,
+                  height: 1.15,
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+/// What comes in for the pedals two inputs share, beside their row: both
+/// pictures over [label].
+class BoardBothSources extends StatelessWidget {
+  /// Creates a [BoardBothSources].
+  const new({
+    required this.glyphs,
+    required this.label,
+    required this.centre,
+    super.key,
+  });
+
+  /// The pictures of the inputs.
+  final List<BoardGlyph> glyphs;
+
+  /// What they are called together.
+  final String label;
+
+  /// The middle of the row.
+  final double centre;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: 20,
+    top: centre - 44,
+    width: 260,
+    child: Column(
+      spacing: 8,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 10,
+          children: [
+            for (final glyph in glyphs)
+              BoardGlyphView(
+                glyph: glyph,
+                size: 40,
+                color: context.soundBoardPalette.caption,
+              ),
+          ],
+        ),
+        AppText(
+          label,
+          maxLines: 1,
+          style: TextStyle(
+            color: context.soundBoardPalette.ink,
+            fontSize: 26,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The speaker at the end of a board: its ring is the level of [spot], and
@@ -157,7 +229,7 @@ class BoardSpeaker extends StatefulWidget {
   });
 
   /// Whose level it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// The top of the cabinet.
   final double top;
@@ -642,6 +714,7 @@ class _TrackKey extends StatelessWidget {
 class BoardAddButton extends StatelessWidget {
   /// Creates a [BoardAddButton] at the end of [section].
   const new({
+    required this.index,
     required this.section,
     required this.motion,
     required this.alone,
@@ -649,14 +722,20 @@ class BoardAddButton extends StatelessWidget {
     super.key,
   });
 
-  /// The section it ends.
+  /// Which section of the board it ends.
+  final int index;
+
+  /// That section.
   final BoardSection section;
 
-  /// What slides it.
+  /// What moves it.
   final BoardMotion motion;
 
   /// Whether it is all there is on the board.
   final bool alone;
+
+  /// Whether its section is folded into a case, which it is under.
+  bool get _folded => section.fold != null;
 
   /// Opens the shelf.
   final VoidCallback onTap;
@@ -664,94 +743,227 @@ class BoardAddButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = context.l10n.boardAddPedal;
-    final x = alone ? (section.left + section.right) / 2 - 150 : section.addX;
-    final y = section.addY - (alone ? 220 : 52);
     return AnimatedBuilder(
       animation: motion,
       builder: (context, child) {
-        final left = x - motion.slide;
-        final under = section.over > 0 && left > 1500;
+        final at = motion.addAt(index, section);
+        final left = alone ? (section.left + section.right) / 2 - 150 : at.dx;
+        final size = motion.addSizeAt(index, section);
         return Positioned(
           left: left,
-          top: y,
+          top: at.dy - (alone ? 220 : size / 2),
           child: IgnorePointer(
-            ignoring: under,
-            child: Opacity(opacity: under ? 0 : 1, child: child),
+            ignoring: _folded,
+            child: Transform.scale(
+              scale: alone ? 1 : size / section.addSize,
+              alignment: Alignment.topLeft,
+              child: child,
+            ),
           ),
         );
       },
-      child: BoardTap(
-        semanticLabel: label,
-        borderRadius: alone ? 26 : 52,
-        color: alone
-            ? context.soundBoardPalette.pad
-            : context.soundBoardPalette.button,
-        pressedColor: context.soundBoardPalette.buttonPressed,
-        shadows: alone
-            ? const []
-            : [
-                BoxShadow(
-                  color: context.soundBoardPalette.shadow,
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-        back: Duration.zero,
-        onTap: onTap,
-        pressedChild: alone
-            ? null
-            : SizedBox.square(
-                dimension: 104,
-                child: Center(
-                  child: BoardGlyphView(
-                    glyph: BoardGlyph.plus,
-                    color: context.soundBoardPalette.ink,
-                    size: 44,
+      child: _Faded(
+        out: _folded,
+        child: BoardTap(
+          semanticLabel: label,
+          borderRadius: alone ? 26 : section.addSize / 2,
+          color: alone
+              ? context.soundBoardPalette.pad
+              : context.soundBoardPalette.button,
+          pressedColor: context.soundBoardPalette.buttonPressed,
+          shadows: alone
+              ? const []
+              : [
+                  BoxShadow(
+                    color: context.soundBoardPalette.shadow,
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+          back: Duration.zero,
+          onTap: onTap,
+          pressedChild: alone
+              ? null
+              : SizedBox.square(
+                  dimension: section.addSize,
+                  child: Center(
+                    child: BoardGlyphView(
+                      glyph: BoardGlyph.plus,
+                      color: context.soundBoardPalette.ink,
+                      size: section.addSize * 0.42,
+                    ),
                   ),
                 ),
-              ),
-        child: alone
-            ? SizedBox(
-                width: 300,
-                height: 440,
-                child: DashedOutline(
-                  color: context.soundBoardPalette.dashes,
-                  radius: 26,
-                  width: 3,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 18,
-                    children: [
-                      BoardGlyphView(
-                        glyph: BoardGlyph.plus,
-                        color: context.soundBoardPalette.label,
-                        size: 64,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: AppText(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: context.soundBoardPalette.ink,
-                            fontSize: 30,
+          child: alone
+              ? SizedBox(
+                  width: 300,
+                  height: 440,
+                  child: DashedOutline(
+                    color: context.soundBoardPalette.dashes,
+                    radius: 26,
+                    width: 3,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      spacing: 18,
+                      children: [
+                        BoardGlyphView(
+                          glyph: BoardGlyph.plus,
+                          color: context.soundBoardPalette.label,
+                          size: 64,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: AppText(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: context.soundBoardPalette.ink,
+                              fontSize: 30,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                  ),
+                )
+              : SizedBox.square(
+                  dimension: section.addSize,
+                  child: Center(
+                    child: BoardGlyphView(
+                      glyph: BoardGlyph.plus,
+                      color: context.soundBoardPalette.label,
+                      size: section.addSize * 0.42,
+                    ),
                   ),
                 ),
-              )
-            : SizedBox.square(
-                dimension: 104,
-                child: Center(
-                  child: BoardGlyphView(
-                    glyph: BoardGlyph.plus,
+        ),
+      ),
+    );
+  }
+}
+
+/// [child], fading [out] and in again. Nothing of it can be reached while out.
+class _Faded extends StatelessWidget {
+  const new({required this.out, required this.child});
+
+  final bool out;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    excluding: out,
+    child: ExcludeFocus(
+      excluding: out,
+      child: AnimatedOpacity(
+        opacity: out ? 0 : 1,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : boardBack,
+        curve: boardEase,
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// The case one group of pedals waits in while the other stands on the board:
+/// small pictures of them over how many there are. The pictures are the pedals
+/// themselves, drawn over it. A tap opens it.
+class BoardCase extends StatelessWidget {
+  /// Creates a [BoardCase] at [place].
+  const new({
+    required this.place,
+    required this.count,
+    required this.whose,
+    required this.folded,
+    required this.target,
+    required this.onTap,
+    super.key,
+  });
+
+  /// Where it stands.
+  final Rect place;
+
+  /// How many pedals are in it.
+  final int count;
+
+  /// Whose they are, for a screen reader.
+  final String whose;
+
+  /// Whether it is on the board.
+  final bool folded;
+
+  /// Whether a pedal is held over it.
+  final bool target;
+
+  /// Opens it.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final duration = still ? Duration.zero : boardBack;
+    final words = context.l10n.fxModuleCount(count);
+    return Positioned.fromRect(
+      rect: place,
+      child: IgnorePointer(
+        ignoring: !folded,
+        child: _Faded(
+          out: !folded,
+          child: BoardTap(
+            semanticLabel: '$whose, $words',
+            borderRadius: 24,
+            shrink: 0.97,
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: duration,
+              curve: boardEase,
+              alignment: Alignment.bottomCenter,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: target
+                      ? [
+                          context.soundBoardPalette.target,
+                          context.soundBoardPalette.target,
+                        ]
+                      : [
+                          context.soundBoardPalette.button,
+                          context.soundBoardPalette.cabinet,
+                        ],
+                ),
+                border: Border.all(
+                  color: target
+                      ? context.soundBoardPalette.sky
+                      : context.soundBoardPalette.outline,
+                  width: 2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: context.soundBoardPalette.shadow,
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AppText(
+                  words,
+                  maxLines: 1,
+                  style: TextStyle(
                     color: context.soundBoardPalette.label,
-                    size: 44,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -852,21 +1064,25 @@ class _GapButtonState extends State<_GapButton> {
 /// first is, and how far they scroll.
 class InputsBoxPlan {
   /// Lays out [count] inputs.
-  new(this.count)
-    : spacing = count > 5 ? 122 : 138,
-      over = count > 5 ? math.max(0, (count - 1) * 122.0 - 552) : 0;
+  new(this.count) : over = count > 5 ? (count - 1) * spacing - 552 : 0;
 
   /// How many there are.
   final int count;
 
   /// From one to the next.
-  final double spacing;
+  static const double spacing = 122;
 
   /// How far they scroll.
   final double over;
 
   /// The middle of the first one's disc.
-  double get top => over > 0 ? 196 : 475 - spacing * (count - 1) / 2 - 16;
+  static const double top = 190;
+
+  /// The bottom of the box, which is no higher than its inputs need.
+  double get bottom => 122 + math.min(712, 44 + spacing * count);
+
+  /// The line the cable of the inputs that are not open leaves on.
+  double get others => bottom - 44;
 
   /// The middle of each disc when scrolled by [scroll].
   List<double> middles(double scroll) => [
@@ -888,6 +1104,7 @@ class BoardInputsBox extends StatelessWidget {
   /// Creates a [BoardInputsBox].
   const new({
     required this.inputs,
+    required this.counts,
     required this.plan,
     required this.open,
     required this.target,
@@ -899,6 +1116,9 @@ class BoardInputsBox extends StatelessWidget {
 
   /// The inputs.
   final List<BoardInput> inputs;
+
+  /// How many pedals each has.
+  final List<int> counts;
 
   /// Where they stand.
   final InputsBoxPlan plan;
@@ -929,8 +1149,8 @@ class BoardInputsBox extends StatelessWidget {
               left: 0,
               right: 0,
               top:
-                  plan.top +
-                  i * plan.spacing -
+                  InputsBoxPlan.top +
+                  i * InputsBoxPlan.spacing -
                   motion.value('inputs') -
                   122 -
                   42,
@@ -940,6 +1160,7 @@ class BoardInputsBox extends StatelessWidget {
               key: Key('board_input_$i'),
               glyph: watchInputGlyph(context, each.input),
               name: watchInputName(context, each.input),
+              count: i == open ? 0 : counts[i],
               on: i == open,
               target: i == target,
               onTap: () => onOpen(i),
@@ -951,7 +1172,7 @@ class BoardInputsBox extends StatelessWidget {
       left: 18,
       top: 122,
       width: 186,
-      height: 712,
+      height: plan.bottom - 122,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragUpdate: plan.over == 0
@@ -1009,6 +1230,7 @@ class _BoxedInput extends StatefulWidget {
   const new({
     required this.glyph,
     required this.name,
+    required this.count,
     required this.on,
     required this.target,
     required this.onTap,
@@ -1017,6 +1239,9 @@ class _BoxedInput extends StatefulWidget {
 
   final BoardGlyph glyph;
   final String name;
+
+  /// How many pedals it has that are not on show.
+  final int count;
   final bool on;
   final bool target;
   final VoidCallback onTap;
@@ -1034,14 +1259,16 @@ class _BoxedInputState extends State<_BoxedInput> {
 
   @override
   Widget build(BuildContext context) {
-    final _BoxedInput(:glyph, :name, :on, :target, :onTap) = widget;
+    final _BoxedInput(:glyph, :name, :count, :on, :target, :onTap) = widget;
     return Listener(
       onPointerDown: (_) => _press(down: true),
       onPointerUp: (_) => _press(down: false),
       onPointerCancel: (_) => _press(down: false),
       child: FocusableTapTarget(
         selected: on,
-        semanticLabel: name,
+        semanticLabel: count == 0
+            ? name
+            : '$name, ${context.l10n.fxModuleCount(count)}',
         borderRadius: 24,
         onTap: onTap,
         child: Column(
@@ -1099,14 +1326,25 @@ class _BoxedInputState extends State<_BoxedInput> {
                     color: on
                         ? context.soundBoardPalette.ink
                         : context.soundBoardPalette.muted,
-                    builder: (context, color) => AppText(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    builder: (context, color) => DefaultTextStyle.merge(
                       style: TextStyle(
                         color: color,
                         fontSize: 24,
                         fontWeight: FontWeight.w600,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: AppText(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          // It is never what a long name cuts off.
+                          if (count > 0) AppText(' · $count', maxLines: 1),
+                        ],
                       ),
                     ),
                   ),
@@ -1123,28 +1361,32 @@ class _BoxedInputState extends State<_BoxedInput> {
 /// The words over a section that say whose its pedals are. They fade in when
 /// they change.
 class BoardOwnLabel extends StatelessWidget {
-  /// Creates a [BoardOwnLabel] from [left] to [right].
+  /// Creates a [BoardOwnLabel] round [centre], [width] wide.
   const new({
     required this.text,
-    required this.left,
-    required this.right,
+    required this.centre,
+    required this.top,
+    required this.width,
     super.key,
   });
 
   /// The words.
   final String text;
 
-  /// The left edge.
-  final double left;
+  /// Its middle.
+  final double centre;
 
-  /// The right edge.
-  final double right;
+  /// Its top.
+  final double top;
+
+  /// The most room it has.
+  final double width;
 
   @override
   Widget build(BuildContext context) => Positioned(
-    left: left,
-    top: 112,
-    width: right - left,
+    left: centre - width / 2,
+    top: top,
+    width: width,
     height: 34,
     child: IgnorePointer(
       child: AnimatedSwitcher(
@@ -1177,7 +1419,7 @@ class BoardLoomLabel extends StatelessWidget {
   const new({
     required this.text,
     required this.motion,
-    required this.junction,
+    required this.cables,
     super.key,
   });
 
@@ -1187,35 +1429,47 @@ class BoardLoomLabel extends StatelessWidget {
   /// What moves the cable.
   final BoardMotion motion;
 
-  /// Where the cable ends, once everything stands still.
-  final double junction;
+  /// Where the cable is.
+  final BoardCables cables;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: motion,
     builder: (context, child) {
-      final at = loomLabel(motion, motion.value('junction', or: junction));
-      return Positioned(left: at.dx, top: at.dy, child: child!);
+      final at = cables.loomLabel;
+      return Positioned(
+        left: at.dx,
+        top: at.dy,
+        // Its cable is under the deck.
+        child: Opacity(
+          opacity: 1 - motion.deckShown(BoardDeck.own),
+          child: child,
+        ),
+      );
     },
     child: IgnorePointer(
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
         child: Container(
           height: 42,
+          constraints: const BoxConstraints(maxWidth: 270),
           padding: const EdgeInsets.symmetric(horizontal: 22),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: context.soundBoardPalette.loom,
             borderRadius: BorderRadius.circular(21),
             border: Border.all(color: context.soundBoardPalette.shadow),
           ),
-          child: AppText(
-            text,
-            maxLines: 1,
-            style: TextStyle(
-              color: context.soundBoardPalette.caption,
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
+          child: Center(
+            widthFactor: 1,
+            child: AppText(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.soundBoardPalette.caption,
+                fontSize: 24,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),

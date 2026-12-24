@@ -21,7 +21,6 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -36,6 +35,47 @@ import 'package:settings_repository/settings_repository.dart';
 /// The root navigator key, so settings can be opened from outside the widget
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
+
+/// What is over the stage on the root navigator: pages, sheets and dialogs,
+/// however they were opened. Notifies when that changes, so a message that
+/// waits for the stage hears it come back.
+class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
+  final List<Route<dynamic>> _stack = [];
+
+  /// Whether the message bar cannot be read or pressed: something without a
+  /// bar of its own is on top. The Library draws one.
+  bool get coversMessageBar =>
+      _stack.length > 1 && _stack.last.settings.name != segnoLibraryRouteName;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // The first route of a navigator: whatever an earlier one held is gone.
+    if (previousRoute == null) _stack.clear();
+    _stack.add(route);
+    notifyListeners();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didRemove(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    notifyListeners();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at < 0 || newRoute == null) return;
+    _stack[at] = newRoute;
+    notifyListeners();
+  }
+}
+
+/// The root navigator's [SegnoRouteStack].
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
 
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
@@ -134,14 +174,12 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-248), open on the board of [item] or [player]; of the
-/// selected track when neither is given. Guarded against stacking duplicates
+/// Pushes Sound (SEG-248), open on the board of [item], or of the selected
+/// track. Guarded against stacking duplicates
 /// like the routes below.
-Future<void> openSound({FxDestination? item, SoundPlayer? player}) => _pushOnce(
+Future<void> openSound({FxDestination? item}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead()
-      ? (_) => SoundPage(initial: item, player: player)
-      : null,
+  () async => await _catalogueRead() ? (_) => SoundPage(initial: item) : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),

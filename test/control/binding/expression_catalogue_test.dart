@@ -133,7 +133,8 @@ void main() {
 
     test('an effect that is gone still says what the mapping holds', () {
       // The row exists so a performer can repair it. A row that went blank
-      // would name nothing they could act on.
+      // would name nothing they could act on, and neither would the effect's
+      // id.
       const target = FxParamTarget(
         address: FxAddress(stage: FxStage.track),
         slotId: 'vanished',
@@ -141,9 +142,44 @@ void main() {
       );
       final name = expressionTargetName(l10n, names, rig(), target);
       expect(name.destination, 'drums');
-      expect(name.group, 'vanished');
-      expect(name.control, '#3');
+      expect(name.control, 'Missing effect');
+      expect(expressionRowName(l10n, names, rig(), target), 'Missing effect');
+      expect(
+        expressionActivationName(
+          l10n,
+          rig(),
+          const FxSlotTarget(
+            address: FxAddress(stage: FxStage.track),
+            slotId: 'vanished',
+          ),
+        ),
+        'Missing effect',
+      );
     });
+  });
+
+  test('an effect is removed only once its chain is there without it', () {
+    trackChains = {
+      0: [_drive('t-1')],
+    };
+    const track = FxAddress(stage: FxStage.track);
+    bool removed(Object target) => controlEffectRemoved(rig(), target);
+    expect(removed(const FxSlotTarget(address: track, slotId: 't-1')), isFalse);
+    expect(removed(const FxSlotTarget(address: track, slotId: 'x')), isTrue);
+    expect(removed(const FxRackTarget(address: track, rackId: 'x')), isTrue);
+    expect(removed(const FxChainTarget(track)), isFalse);
+    expect(removed(const TrackVolumeTarget(0)), isFalse);
+    // An output the interface does not have now keeps its effects.
+    expect(
+      removed(
+        const FxParamTarget(
+          address: FxAddress(stage: FxStage.output, index: 9),
+          slotId: 'x',
+          param: 0,
+        ),
+      ),
+      isFalse,
+    );
   });
 
   group('row pictures', () {

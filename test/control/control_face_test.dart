@@ -69,6 +69,7 @@ void main() {
     registerFallbackValue(<FxControlReach>[]);
     when(() => looper.fxReachFits(any())).thenReturn(true);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     when(() => looper.mixGeneration).thenReturn(0);
     when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
     when(() => looper.laneCount(any())).thenReturn(1);
