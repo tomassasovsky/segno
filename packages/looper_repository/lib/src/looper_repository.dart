@@ -667,6 +667,8 @@ class LooperRepository {
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _outputFaults = StreamController<List<int>>.broadcast();
+  final _outputFaultCounts = <int, int>{};
   final _takeSnaps = StreamController<int>.broadcast();
   final _takeSnapCounts = <int, int>{};
 
@@ -1225,6 +1227,9 @@ class LooperRepository {
     _mixGeneration++;
     if (_pendingImages.isNotEmpty) _snapshotAndSettleImages();
     _pendingImages.clear();
+    // The next read is a new baseline: a fault met before the reopen is not
+    // the new device's.
+    _outputFaultCounts.clear();
     // A refused Record press belongs to the lifetime that refused it: never
     // start a take on a restarted engine or a loaded session for it.
     _recordRetry = null;
@@ -1508,6 +1513,19 @@ class LooperRepository {
     }
   }
 
+  /// Reports the outputs whose engine count of damaged signals rose since the
+  /// last snapshot, together (SEG-73). The first read of an engine lifetime is
+  /// the baseline, and a lower count only resets it.
+  void _noticeOutputFaults(EngineSnapshot snapshot) {
+    final risen = <int>[];
+    for (final (bus, count) in snapshot.outputFaultCounts.indexed) {
+      final seen = _outputFaultCounts[bus];
+      _outputFaultCounts[bus] = count;
+      if (seen != null && count > seen) risen.add(bus);
+    }
+    if (risen.isNotEmpty && !_outputFaults.isClosed) _outputFaults.add(risen);
+  }
+
   /// Reports each track whose engine count of free first takes that closed
   /// on their own beat rose since the last snapshot (SEG-226). The first
   /// read is the baseline, and a lower count (a new engine) only resets it.
@@ -1532,6 +1550,7 @@ class LooperRepository {
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
     _noticeTakeSnaps(snapshot);
+    _noticeOutputFaults(snapshot);
     final heardBefore = _laneHeard;
     _laneHeard = _heardLanesOf(snapshot);
     // A take that came back with its image (an Undo of a Clear, a recall)
@@ -2981,6 +3000,8 @@ class LooperRepository {
         )
         ? _clearRedoGroup
         : const {},
+    undoableBounceTracks: _groupedBounceTracks(s, redo: false),
+    redoableBounceTracks: _groupedBounceTracks(s, redo: true),
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -3128,9 +3149,8 @@ class LooperRepository {
       for (final at in _fxHoldNotice)
         if (fxChainHeld(at)) at,
     ]),
-    outputFxWaiting: List.unmodifiable(
-      _outputFxWaiting(s.outputBusCount, open: s.isRunning),
-    ),
+    missingInputs: _missingInputs(s),
+    missingOutputs: _missingOutputs(s),
     liveSources: _liveSources(s),
     inputSetup: _inputSetup,
     outputSetup: _outputSetup,
@@ -5355,6 +5375,15 @@ class LooperRepository {
     );
   }
 
+  /// The tracks whose next Undo step, or Redo step with [redo], is a Bounce
+  /// that cleared its sources.
+  Set<int> _groupedBounceTracks(EngineSnapshot s, {required bool redo}) => {
+    for (var channel = 0; channel < s.tracks.length; channel++)
+      if (_engine.bounceGroup(channel: channel, redo: redo)
+          case BounceGroup(:final sources) when sources.isNotEmpty)
+        channel,
+  };
+
   /// The newest Bounce in place, for Undo, or with [redo] the one undone
   /// last; `null` when there is none. It is `ready` unless a newer edit on one
   /// of its tracks has to be undone first.
@@ -6034,6 +6063,8 @@ class LooperRepository {
     _fxHeld.clear();
     _fxHoldUnpushed.clear();
     _fxHoldNotice = const [];
+    // What this session uses is named even where the last one's was dismissed.
+    _missingDismissed = _noPorts;
     _fxRestoring = true;
     try {
       // A loaded target receives exactly one final recipe. Clearing it first
@@ -10292,43 +10323,86 @@ class LooperRepository {
   bool fxChainHeld(FxAddress address) =>
       _fxHeld.contains(address) && _chainAt(address).isNotEmpty;
 
-  /// Output destinations whose waiting notice the player took down, and the
-  /// device (by name and destination count) that was open then
-  /// ([dismissOutputFxWaitingNotice]): a reopen of the same device keeps
-  /// them dismissed, another device names them again.
-  Set<int> _outputFxWaitingDismissed = const {};
-  (String, int)? _outputFxWaitingDevice;
+  /// The inputs and outputs whose missing notice the player took down, and the
+  /// device (by name and size) that was open then
+  /// ([dismissMissingPortsNotice]): a reopen of the same device keeps them
+  /// dismissed. Another device, or another session, names them again.
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissed = _noPorts;
+  static const ({Set<int> inputs, Set<int> outputs}) _noPorts = (
+    inputs: {},
+    outputs: {},
+  );
+  (String, int, int)? _missingDismissedOn;
 
-  /// The output destinations at or past [busCount] that hold an effects
-  /// chain, in order, but those dismissed on this device; none while no
-  /// device is [open]. Their chains are kept and are applied when a device
-  /// with those outputs opens (each start replays them, #1421).
-  List<int> _outputFxWaiting(int busCount, {required bool open}) {
-    if (!open) return const [];
-    final dismissed = _outputFxWaitingDevice == (_engine.deviceName, busCount)
-        ? _outputFxWaitingDismissed
-        : const <int>{};
+  (String, int, int) _portsDevice(EngineSnapshot s) =>
+      (_engine.deviceName, s.inputChannels, s.outputBusCount);
+
+  ({Set<int> inputs, Set<int> outputs}) _missingDismissedFor(
+    EngineSnapshot s,
+  ) => _missingDismissedOn == _portsDevice(s) ? _missingDismissed : _noPorts;
+
+  /// The inputs the rig uses that the open device lacks, in order, but those
+  /// dismissed on it: a track records one, it is always heard live, or it has
+  /// effects. All of it is kept, and works again on a device that has the
+  /// input (each start replays the routes and the chains). A device with no
+  /// inputs names none: every track is made to record the first one, so that
+  /// is not a choice to keep.
+  List<int> _missingInputs(EngineSnapshot s) {
+    if (!s.isRunning || s.inputChannels <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).inputs;
+    final used = {
+      for (final input in _monitorInputMode.keys)
+        if (monitorMode(input) == MonitorMode.on) input,
+      for (final MapEntry(:key, :value) in _monitorEffects.entries)
+        if (value.isNotEmpty) key,
+      for (var channel = 0; channel < s.tracks.length; channel++)
+        for (var lane = 0; lane < laneCount(channel); lane++)
+          _laneInput[(channel, lane)] ?? lane,
+    };
     return [
-      for (final bus in _outputEffects.keys.toList()..sort())
-        if (bus >= busCount &&
-            _outputEffects[bus]!.isNotEmpty &&
+      for (var input = s.inputChannels; input < kMaxChannels; input++)
+        if (used.contains(input) && !dismissed.contains(input)) input,
+    ];
+  }
+
+  /// The output destinations the rig uses that the open device lacks, as
+  /// [_missingInputs]: a track, a live input or the click plays through one,
+  /// or it has effects (#1421).
+  List<int> _missingOutputs(EngineSnapshot s) {
+    if (!s.isRunning || s.outputBusCount <= 0) return const [];
+    final dismissed = _missingDismissedFor(s).outputs;
+    // A click that is off plays nowhere.
+    var mask = _clickMode.live == ClickMode.off ? 0 : _clickMask;
+    for (final input in _monitorInputMode.keys) {
+      if (monitorMode(input) != MonitorMode.off) mask |= monitorOutput(input);
+    }
+    for (var channel = 0; channel < s.tracks.length; channel++) {
+      for (var lane = 0; lane < laneCount(channel); lane++) {
+        mask |= _laneOutput[(channel, lane)] ?? const Lane().outputMask;
+      }
+    }
+    return [
+      for (var bus = s.outputBusCount; bus < kMaxOutputBuses; bus++)
+        if ((outputMaskDrivesBus(mask, bus) ||
+                (_outputEffects[bus]?.isNotEmpty ?? false)) &&
             !dismissed.contains(bus))
           bus,
     ];
   }
 
-  /// Takes down the notice about effects kept for outputs the open device
-  /// lacks; the chains stay kept. It comes back when another device opens.
-  void dismissOutputFxWaitingNotice() {
+  /// Takes down the notice about inputs and outputs the open device lacks;
+  /// what uses them stays as it is.
+  void dismissMissingPortsNotice() {
     final s = _engine.snapshot();
-    final waiting = _outputFxWaiting(s.outputBusCount, open: s.isRunning);
-    if (waiting.isEmpty) return;
-    final device = (_engine.deviceName, s.outputBusCount);
-    _outputFxWaitingDismissed = {
-      if (_outputFxWaitingDevice == device) ..._outputFxWaitingDismissed,
-      ...waiting,
-    };
-    _outputFxWaitingDevice = device;
+    final inputs = _missingInputs(s);
+    final outputs = _missingOutputs(s);
+    if (inputs.isEmpty && outputs.isEmpty) return;
+    final before = _missingDismissedFor(s);
+    _missingDismissed = (
+      inputs: {...before.inputs, ...inputs},
+      outputs: {...before.outputs, ...outputs},
+    );
+    _missingDismissedOn = _portsDevice(s);
     _reproject();
   }
 
@@ -11143,6 +11217,11 @@ class LooperRepository {
   /// with it on Stop instead of ringing out.
   Stream<int> get fxTakePrinted => _fxTakePrinted.stream;
 
+  /// Outputs (their stereo pairs, from 0) that just met a damaged signal, a
+  /// NaN or an infinity the engine played as silence (SEG-73). A fault that
+  /// goes on reports again up to ten times a second.
+  Stream<List<int>> get outputFaults => _outputFaults.stream;
+
   /// Undo or Redo taps on a track's length edit that did nothing (the
   /// channel), from any surface (#1168), that their own result could not
   /// report: the callback refused a posted tap because the length no longer
@@ -11611,11 +11690,20 @@ class LooperRepository {
     return block;
   }
 
+  /// What [crownPrimary] would do with [channel] now: open, the reason
+  /// it is refused, or `playing`, the answer a "stop and switch" confirmation
+  /// stands for. A stopped engine holds no takes to measure: open.
+  LooperModeGate timingTrackGate({required int channel}) => _intendRunning
+      ? _engine.timingTrackGate(channel: channel).toRepo
+      : LooperModeGate.open;
+
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
-  /// Held until the next start when the engine is not running (see
-  /// [_pendingCrown]). There is no "un-crown" call: the engine crowns the
-  /// first completed take by itself and clears the crown when the session
-  /// empties, so moving it explicitly means crowning a different channel.
+  /// In Sync and Band its take becomes the shared loop: the playing tracks
+  /// stop, and no recording changes. Held until the next start when the
+  /// engine is not running (see [_pendingCrown]). There is no "un-crown"
+  /// call: the engine crowns the first completed take by itself and clears
+  /// the crown when the session empties, so moving it explicitly means
+  /// crowning a different channel.
   EngineResult crownPrimary({required int channel}) {
     if (!_intendRunning) {
       _pendingCrown = channel;
@@ -11909,6 +11997,7 @@ class LooperRepository {
     await _speedRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _outputFaults.close();
     await _takeSnaps.close();
     await _mixSettingsFailures.close();
     await _mixChanges.close();

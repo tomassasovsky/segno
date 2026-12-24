@@ -80,6 +80,12 @@ final noticeCopies = <NoticeCopy>[
     secondary: (l) => l.dismiss,
   ),
   _copy(
+    'missing ports',
+    (l) => l.missingOutputs(23, 24),
+    action: (l) => l.missingPortsOpen,
+    secondary: (l) => l.dismiss,
+  ),
+  _copy(
     'session boot',
     (l) => l.sessionBootRecoveryTitle,
     tone: NoticeTone.critical,
@@ -300,6 +306,10 @@ final noticeCopies = <NoticeCopy>[
   for (final kind in GuardKind.values)
     _copy('busy ${kind.name}', (l) => l.operationBusy(kind.name)),
   _copy('save failed', (l) => l.librarySaveFailed),
+  _copy(
+    'save failed, Internal nearly full',
+    (l) => l.sessionSaveFailedLowSpace,
+  ),
   _copy('open session protected', (l) => l.libraryDeleteCurrentRefused),
   _copy('folder not empty', (l) => l.libraryFolderNotEmpty),
   _copy('take running', (l) => l.libraryTakeStillRunning),
@@ -354,7 +364,9 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.loopSettingsRefusedBody,
   ),
   _copy('fx refused', (l) => l.fxChangeNotApplied),
-  _copy('fx over budget', (l) => l.fxOverBudget),
+  _copy('fx no room to add', (l) => l.fxNoRoomToAdd),
+  _copy('fx no room to turn on', (l) => l.fxNoRoomToTurnOn),
+  _copy('fx no room for a setting', (l) => l.fxNoRoomForSetting),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
     'preset saved',
@@ -384,5 +396,10 @@ final noticeCopies = <NoticeCopy>[
     'record refused',
     (l) => l.recordRefusedTitle,
     body: (l) => l.recordRefusedBody,
+  ),
+  _copy(
+    'damaged signal on two outputs',
+    (l) => l.outputFaultTitle(l.outputTwoPairsLabel(1, 2, 3, 4)),
+    action: (l) => l.stageMenuSound,
   ),
 ];

@@ -221,6 +221,24 @@ static void test_sound_wait_gives_way_to_a_section_wait(void) {
   le_engine_destroy(e);
 }
 
+/* An overdub that starts ends the wait too: the first note would end it. */
+static void test_sound_wait_gives_way_to_an_overdub(void) {
+  printf("test_sound_wait_gives_way_to_an_overdub\n");
+  le_engine* e = tg_make_engine(1000);
+  tg_record_defining_loop(e, 100);
+  CHECK(record_start_sound(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  CHECK(sound_wait_pending(e) == 2u);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  CHECK(sound_wait_pending(e) == 0 && sound_wait_armed(e) == 0);
+  sound_wait_play(e, 1, 0, 0.5f, 40);
+  CHECK(sound_wait_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
+  le_engine_destroy(e);
+}
+
 /* A wait for the external clock moves as one for sound does (#1228 Part 5):
  * whichever a track waits for, a later press for sound, for the clock or for a
  * section's end ends it. */

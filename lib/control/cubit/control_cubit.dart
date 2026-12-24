@@ -2808,7 +2808,13 @@ class ControlCubit({
   /// bindings are a later part.
   void toggleTrackChain(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
-    _setTrackChain(channel, enabled: !_looper.trackChainEnabled(channel));
+    final address = FxAddress(stage: FxStage.track, index: channel);
+    final held = _looper.fxChainHeld(address);
+    // One held off for room reads off, so a press asks for on.
+    final enabled = held || !_looper.trackChainEnabled(channel);
+    if (!_setTrackChain(channel, enabled: enabled) && held) {
+      _reportFxRefusal(_switchRefusal(FxChainTarget(address)));
+    }
   }
 
   /// Flips Track-stage chains across every channel, ASYMMETRICALLY on empties:
@@ -2850,7 +2856,8 @@ class ControlCubit({
     final target = FxChainTarget(
       FxAddress(stage: FxStage.track, index: channel),
     );
-    if (_looper.trackChainEnabled(channel) == enabled) {
+    final held = enabled && _looper.fxChainHeld(target.address);
+    if (!held && _looper.trackChainEnabled(channel) == enabled) {
       final hasHeldIntent =
           (_activationHolders[target]?.keys ?? const <Object>[]).any(
             (key) => key is! (Symbol, Object),
@@ -4882,21 +4889,22 @@ class ControlCubit({
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;
     }
+    final on = _looper.bindingOn(target)!;
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
-        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
-        if (!_looper.setBindingEnabled(target, enabled: !prior)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        _trace('binding toggle ${binding.key.button.name} -> ${!on}');
+        if (!_looper.setBindingEnabled(target, enabled: !on)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
-        _fxPersistence.ordinaryTarget(target, enabled: !prior);
+        _fxPersistence.ordinaryTarget(target, enabled: !on);
         // A toggle is the player's new setting, so the chain it changed is
         // saved and a reload keeps it — a rack's switch (#1711) as much as a
         // chain's or an effect's. A momentary returns to what is saved. An
         // empty chain switched off is not saved, as the Effects page's own
         // switch does not save it: every boot would restore a bypass on the
         // effects added there later.
-        if (!prior ||
+        if (!on ||
             (_looper.chainEntriesAt(target.address)?.isNotEmpty ?? false)) {
           _fxPersistence.scheduleSave(
             target.address,
@@ -4912,8 +4920,8 @@ class ControlCubit({
         // a down — would otherwise re-capture the state THIS binding just
         // enabled, and the eventual release would restore `true` and strand
         // the target on: the stuck momentary (B1) with no foot on the switch.
-        if (!prior && !_looper.setBindingEnabled(target, enabled: true)) {
-          _reportFxRefusal(FootFxRefusal.failed);
+        if (!on && !_looper.setBindingEnabled(target, enabled: true)) {
+          _reportFxRefusal(_switchRefusal(target));
           return false;
         }
         final holder = Object();
@@ -4938,6 +4946,14 @@ class ControlCubit({
     _pushProjected();
     return true;
   }
+
+  /// Why the rig refused to switch [target].
+  FootFxRefusal _switchRefusal(FxBindingTarget target) =>
+      target is FxChainTarget &&
+          _looper.fxChainHeld(target.address) &&
+          !_looper.fxHeldChainFits(target.address)
+      ? FootFxRefusal.noRoom
+      : FootFxRefusal.failed;
 
   /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
   /// binding the rig can no longer resolve, or a write the rig refused.
@@ -5035,7 +5051,7 @@ class ControlCubit({
   /// What [target]'s own switch reads and whether it is heard, or null when
   /// it does not resolve.
   FxTargetReading? _targetReading(FxBindingTarget? target) {
-    final on = target == null ? null : _looper.bindingEnabled(target);
+    final on = target == null ? null : _looper.bindingOn(target);
     if (on == null) return null;
     return (
       on: on,

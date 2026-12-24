@@ -1771,9 +1771,17 @@
     "@updatesUsbCopying": {
         "description": "While the package is copied off the drive."
     },
+    "updatesUsbWaiting": "Waiting for the recording to end.",
+    "@updatesUsbWaiting": {
+        "description": "Shown while a USB update that is copied waits for a recording to end. The install then goes on by itself."
+    },
     "updatesUsbInstalling": "Installing the package…",
     "@updatesUsbInstalling": {
         "description": "While the helper verifies and stages the package."
+    },
+    "updatesUsbRemoveDrive": "You can remove the drive.",
+    "@updatesUsbRemoveDrive": {
+        "description": "Follows Ready to install when the update came from a USB drive."
     },
     "updatesUsbUnverified": "This package could not be verified. Nothing was changed.",
     "@updatesUsbUnverified": {
@@ -2299,6 +2307,10 @@
                 "type": "String"
             }
         }
+    },
+    "sessionSaveFailedLowSpace": "Could not save. Storage is nearly full.",
+    "@sessionSaveFailedLowSpace": {
+        "description": "Main screen message for a failed save while Internal is nearly full. One short line: the top band has no room for more."
     },
     "librarySaveFailed": "Could not save your current session. Nothing was changed.",
     "@librarySaveFailed": {
@@ -3467,9 +3479,17 @@
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
     },
-    "fxOverBudget": "Not enough processing left to add this",
-    "@fxOverBudget": {
-        "description": "Shown when adding an effect would overload the audio processing, so the add was refused."
+    "fxNoRoomToAdd": "No processing left to add this",
+    "@fxNoRoomToAdd": {
+        "description": "Shown when adding an effect or a sound would overload the audio processing, so it was refused."
+    },
+    "fxNoRoomToTurnOn": "No processing left to turn this on",
+    "@fxNoRoomToTurnOn": {
+        "description": "Shown when switching an effect, a rack or a whole chain on would overload the audio processing, so it was refused."
+    },
+    "fxNoRoomForSetting": "No processing left for this setting",
+    "@fxNoRoomForSetting": {
+        "description": "Shown when a setting that costs more, such as the octaver's mode, would overload the audio processing, so it was refused."
     },
     "fxTakePrintedTitle": "This take's Post effects are recorded into it",
     "@fxTakePrintedTitle": {
@@ -3483,21 +3503,104 @@
     "@fxBindOverBudget": {
         "description": "Shown when saving a pedal, MIDI or external switch assignment is refused: the effects it could switch on would not fit the audio processing, so nothing was saved."
     },
-    "outputFxWaitingTitle": "Effects kept for a missing output",
-    "@outputFxWaitingTitle": {
-        "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."
-    },
-    "outputFxWaitingBody": "{outputs} {count, plural, =1{isn't} other{aren't}} on this interface. {count, plural, =1{Its effects are} other{Their effects are}} kept and apply when an interface with {count, plural, =1{it} other{them}} is connected.",
-    "@outputFxWaitingBody": {
-        "description": "Notice body for outputFxWaitingTitle. outputs is a list of output names such as 'Output 3 and Output 4'; their effects are kept and apply when an interface with those outputs is connected (#1421).",
+    "outputFaultTitle": "Damaged signal on {outputs}",
+    "@outputFaultTitle": {
+        "description": "Top bar warning when an output met samples that are not numbers, which were played as silence.",
         "placeholders": {
             "outputs": {
                 "type": "String"
+            }
+        }
+    },
+    "outputTwoPairsLabel": "Outputs {a}–{b} and {c}–{d}",
+    "@outputTwoPairsLabel": {
+        "description": "Two unnamed output pairs by their jack numbers, as outputPairLabel names one.",
+        "placeholders": {
+            "a": {
+                "type": "int"
             },
+            "b": {
+                "type": "int"
+            },
+            "c": {
+                "type": "int"
+            },
+            "d": {
+                "type": "int"
+            }
+        }
+    },
+    "outputFaultTitleMany": "Damaged signal on {count} outputs",
+    "@outputFaultTitleMany": {
+        "description": "outputFaultTitle for three outputs or more, whose names do not fit on one line.",
+        "placeholders": {
             "count": {
                 "type": "int"
             }
         }
+    },
+    "missingInput": "Input {number} is missing",
+    "@missingInput": {
+        "description": "Notice when a track, a live input or effects use an input the open audio interface does not have, and it is the only one.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "missingInputs": "Inputs {first}–{second} are missing",
+    "@missingInputs": {
+        "description": "As missingInput, for a stereo pair of inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingOutputs": "Outputs {first}–{second} are missing",
+    "@missingOutputs": {
+        "description": "As missingInput, for a stereo pair of outputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortNamed": "{name} is missing",
+    "@missingPortNamed": {
+        "description": "As missingInput, for an input or output the player gave a name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "missingPorts": "{count} connections are missing",
+    "@missingPorts": {
+        "description": "As missingInput, for more than one. An output pair counts as one connection.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortsOpen": "Open Sound",
+    "@missingPortsOpen": {
+        "description": "Action on missingInput: opens the Sound page at a track that uses one of them."
+    },
+    "missingPortsOpenClick": "Open click",
+    "@missingPortsOpenClick": {
+        "description": "As missingPortsOpen, when only the click uses it: opens the tempo panel, where the click's outputs are."
+    },
+    "missingPortsOpenBacking": "Open backing",
+    "@missingPortsOpenBacking": {
+        "description": "As missingPortsOpen, when only the backing track uses it: opens the backing panel."
     },
     "fxHeldTitle": "Effects off",
     "@fxHeldTitle": {
@@ -6474,6 +6577,27 @@
     "libraryAudioDeleteBusy": "Not while a performance is recording or rendering.",
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
+    },
+    "libraryAudioName": "Recording name",
+    "@libraryAudioName": {
+        "description": "Title and field label of the keyboard sheet that renames a performance recording in Library > Audio."
+    },
+    "libraryAudioNameInvalid": "Enter a valid recording name.",
+    "@libraryAudioNameInvalid": {
+        "description": "On the rename sheet: the name has no letters or digits."
+    },
+    "libraryAudioNameTaken": "A recording named “{name}” already exists.",
+    "@libraryAudioNameTaken": {
+        "description": "On the rename sheet: another recording has the name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioRenameFailed": "Could not rename the recording.",
+    "@libraryAudioRenameFailed": {
+        "description": "On the rename sheet: the rename failed and the recording is as it was."
     },
     "libraryAudioDeleteFailed": "Could not delete the recording.",
     "@libraryAudioDeleteFailed": {
@@ -11105,6 +11229,39 @@
     "setupLoopFollowOff": "Loops keep their speed",
     "@setupLoopFollowOff": {
         "description": "Setup > Loop: loops keep their recorded speed"
+    },
+    "loopTimingSourceTitle": "Timing source",
+    "@loopTimingSourceTitle": {
+        "description": "Setup > Loop, Sync and Band: the block that picks the track the others follow."
+    },
+    "loopTimingSourceHelp": "Sync and Band follow this recorded track. Recordings keep their length.",
+    "@loopTimingSourceHelp": {
+        "description": "Setup > Loop: the help under Timing source."
+    },
+    "loopTimingSourceRecordFirst": "Record an empty track before using it for timing.",
+    "@loopTimingSourceRecordFirst": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track is empty."
+    },
+    "loopTimingSourceUnfitWhy": "A dimmed recording doesn’t line up with the others.",
+    "@loopTimingSourceUnfitWhy": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track cannot set the timing."
+    },
+    "loopTimingSwitchTitle": "Use {track} for timing?",
+    "@loopTimingSwitchTitle": {
+        "description": "The question before the timing source moves while loops play.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopTimingSwitchBody": "Stop playing tracks and switch the timing source. Recordings keep their length.",
+    "@loopTimingSwitchBody": {
+        "description": "Under loopTimingSwitchTitle."
+    },
+    "loopTimingSwitchConfirm": "Stop and switch",
+    "@loopTimingSwitchConfirm": {
+        "description": "The button that stops the loops and moves the timing source."
     },
     "setupLoopTracksTitle": "Each track",
     "@setupLoopTracksTitle": {

@@ -217,6 +217,37 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
+  // The result with Eject, then the drive out or still in (SEG-179).
+  for (final (name, status, failed, locale) in [
+    ('done', RemovableVolumeStatus.mounted, false, null),
+    ('done_safe', RemovableVolumeStatus.ejected, false, null),
+    ('done_eject_failed', RemovableVolumeStatus.mounted, true, null),
+    ('done_es', RemovableVolumeStatus.mounted, false, const Locale('es')),
+  ]) {
+    testWidgets('Backed up, with Eject: $name', (tester) async {
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        locale: locale,
+        storageCubit: mockStorageCubit(
+          state: StorageState(volumes: [drive.volume]),
+          states: states.stream,
+        ),
+      );
+      await backUp(tester);
+      drive.status = status;
+      states.add(
+        StorageState(
+          volumes: [drive.volume],
+          ejectFailed: failed ? drive.generation : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Backed up, with the changes saved apart', (tester) async {
     const apart = (session: 'Evening loop', changes: 'New session 5');
     when(session.saveKeepingAudio).thenAnswer((_) async {

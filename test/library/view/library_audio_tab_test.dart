@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -316,6 +317,107 @@ void main() {
     expect(find.byKey(const Key('library_audio_delete')), findsOneWidget);
   });
 
+  testWidgets('Eject on the result: Ejecting with Cancel, then Safe to remove '
+      'once the drive is out, and a failed eject says so', (tester) async {
+    final states = StreamController<StorageState>.broadcast();
+    addTearDown(states.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume]),
+      states: states.stream,
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
+    expect(
+      find.text(l10n.libraryAudioCopied('USB', 'Performances')),
+      findsOneWidget,
+    );
+
+    final eject = find.byKey(const Key('library_eject'));
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(() => storage.eject(drive.generation)).called(1);
+    // The tap alone does not say it is safe.
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+
+    states.add(
+      StorageState(volumes: [drive.volume], ejectFailed: drive.generation),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    // Coming back to the result keeps the word of it.
+    await tester.tap(find.byKey(const Key('library_tab_sessions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_tab_audio')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    verifyNever(() => storage.forgetEjectFailure(any()));
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    expect(
+      find.descendant(of: eject, matching: find.text(l10n.storageEject)),
+      findsOneWidget,
+    );
+
+    drive.status = RemovableVolumeStatus.ejecting;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbEjecting), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(storage.cancelEject).called(1);
+
+    drive.status = RemovableVolumeStatus.ejected;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
+    expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while another drive ejects', (tester) async {
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      status: RemovableVolumeStatus.ejecting,
+    );
+    addTearDown(other.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume, other.volume]),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
+  testWidgets('Eject waits while something else is written to the '
+      'drive', (tester) async {
+    final storage = mockStorageCubit(
+      state: StorageState(
+        volumes: [drive.volume],
+        holders: {
+          drive.generation: const {WritePurpose.recording},
+        },
+      ),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
   testWidgets('a running copy leaves the list usable, is there on return, '
       'and Cancel leaves nothing', (tester) async {
     final hold = Completer<void>();
@@ -557,6 +659,45 @@ void main() {
 
     expect(inCard(find.text(l10n.libraryAudioNotEnoughSpace)), findsOneWidget);
     expect(drive.copies, isEmpty);
+  });
+
+  testWidgets('Rename keeps the sheet open on a taken name, then renames the '
+      'recording', (tester) async {
+    when(() => performance.renameCapture(any(), any()))
+        .thenThrow(const PerformanceNameCollision(slug: 'Evening loopx'));
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_rename');
+    final sheet = find.byKey(const Key('console_rename_sheet'));
+    expect(sheet, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(
+      find.text(l10n.libraryAudioNameTaken('Evening loopx')),
+      findsOneWidget,
+    );
+
+    final renamed = take('Evening loopx');
+    when(() => performance.renameCapture(any(), any()))
+        .thenAnswer((_) async => renamed);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    verify(() => performance.renameCapture(single, 'Evening loopx')).called(2);
+    expect(inCard(find.text('Evening loopx')), findsOneWidget);
+  });
+
+  testWidgets('a session export has no Rename: its session is renamed in '
+      'Sessions', (tester) async {
+    await openAudio(tester);
+    await press(tester, 'library_audio_folder_sessions');
+    await tester.tap(row('session:s-gig'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_audio_rename')), findsNothing);
   });
 
   testWidgets('Delete asks first, then deletes the recording', (tester) async {

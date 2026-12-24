@@ -20,22 +20,21 @@ sessions/
   <id>/                   # an Unfiled bundle; the directory name is the session's identity
     session.json          # the manifest (source of truth)
     mixdown.wav           # flattened preview: every unmuted lane's live buffer summed
-    track0_lane0_L0.wav   # per (track, lane, layer-ordinal) mono 32-bit-float WAV
-    track0_lane0_L0_heard.wav  # v19: that layer's heard image, stereo 32-bit float
-    track0_lane0_L1.wav
-    track0_lane0_L2.wav
-    track0_lane1_L0.wav
-    track1_lane0_L0.wav
-    ...
+    audio/                # every recording, named by the SHA-256 of its samples
+      <hex>.wav           # a layer: mono 32-bit-float WAV
+      <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
+      ...
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
 
 The **manifest is the only source of truth** inside a bundle. WAV files are
-opaque and named purely by index (`track{channel}_lane{lane}_L{ordinal}.wav`,
-and `track{channel}_lane{lane}_L{ordinal}_heard.wav` for a heard image); a file
-the manifest does not reference is ignored on load and pruned on the
-next save.
+opaque. A save names each one by its content, so a file never changes under
+its name and equal recordings are stored once. A bundle saved before that
+(SEG-58) has them beside the manifest, named by place
+(`track{channel}_lane{lane}_L{ordinal}.wav`, `..._heard.wav` for a heard
+image); it opens the same, and its next save links them into `audio/`. A file the
+manifest does not reference is ignored on load and left out of the next save.
 
 **Identity and name.** A bundle's directory name is its id for its whole life
 (`s-YYYYMMDD-HHMMSS` for bundles the Library creates; older bundles keep the
@@ -51,16 +50,44 @@ builds, which ignore unknown keys.
 
 **Folders.** A directory under `sessions/` with no manifest is a folder, one
 level deep; bundles directly under the root are "Unfiled". Moving a bundle is
-a directory rename. A manifest-less directory that holds layer WAVs or a
-`mixdown.wav` is an interrupted save, not a folder: the catalog lists it
+a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
+or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
 
-**Saving over a bundle.** A save never edits an existing bundle in place.
-It writes the whole new bundle beside it as `<id>.saving`, then renames the
-old one to `<id>.old`, the new one to `<id>`, and deletes `<id>.old`. A
-failure before the renames leaves the previous save untouched. The catalog
-lists neither suffix, and on its next read it undoes a swap a power cut
-interrupted (`<id>.old` without `<id>` is put back) and removes leftovers.
+**Saving.** A new session is written in its own directory: an empty
+`mixdown.wav` first, then the audio, then the manifest, every file and
+directory flushed (`fsync`). Until the manifest is there it is an interrupted
+save (above). A save never edits a bundle in place. It writes the whole new
+bundle the same way beside it as `<id>.<mark>.next`, where the mark is the
+start of the SHA-256 of the manifest it replaces, then renames the old one to `<id>.old`, the new one to `<id>`, and
+deletes `<id>.old`. A failure before the renames leaves the previous save
+untouched. A recording the previous save already holds, checked by its size,
+header and digest, is hard-linked and not written again; a damaged one is
+written afresh. A save whose new audio does not fit is refused before any is
+written.
+
+**After a power cut.** The catalog lists none of the suffixes, and its next
+read ends what was interrupted:
+
+- A finished stage is put in place, whichever side of the renames the cut fell
+  on, while the save it replaces still matches its mark. Otherwise an earlier
+  build ran in between, and the stage becomes a session of its own.
+- An unfinished one never replaces anything. While it holds a recording the
+  session does not, compared by content, it is kept as an interrupted save (above), under the
+  session's id if that is free and a new one otherwise. Nothing in the app
+  shows it yet. With nothing of its own it is deleted.
+- `<id>.old` is put back when `<id>` is missing, and deleted beside a whole
+  `<id>`.
+- `<id>.deleting.saving`, the name a session takes while it is deleted, and
+  `<id>.copying.saving`, an unfinished Duplicate or restore, are deleted.
+
+**After a rollback.** A build from before SEG-58 opens, saves, copies and backs
+up these bundles: it follows the manifest's paths, and its save names the audio
+by place again. It draws no waveform for audio in `audio/`. It deletes every
+directory named `*.saving`, so only what may be deleted is named that way. It
+hides an unfinished save, and lists a finished stage as a second session of the
+same name until this build puts it in place or gives it its own id.
+
 The stage is registered before it is created, so a catalog read during a
 save never takes it for a leftover. A failed second rename puts `<id>.old`
 back at once. The parent directory is flushed (`fsync`) after the renames,
@@ -236,10 +263,10 @@ string per chain.
           "inputChannel": 0,
           "recordedInput": 0,       // v18: see "The input a take came from"
           "layers": [
-            { "file": "track0_lane0_L0.wav" },
-            { "file": "track0_lane0_L1.wav" },
+            { "file": "audio/3f1a….wav" },
+            { "file": "audio/92c0….wav" },
             // v19: see "What a take was heard as"
-            { "file": "track0_lane0_L2.wav", "heard": "track0_lane0_L2_heard.wav" }
+            { "file": "audio/b7e4….wav", "heard": "audio/05dd…_stereo.wav" }
           ],
           // "pan" and "balance" are written only off their defaults (0, 1).
           "history": [                // v12: one entry per undo/redo step

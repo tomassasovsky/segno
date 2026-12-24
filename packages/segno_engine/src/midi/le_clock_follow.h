@@ -1,8 +1,8 @@
 /*
  * le_clock_follow.h - the MIDI clock follower (#1228 Part 2; plan D3).
  *
- * Pure value logic in the shape of le_midi_clock.h: no engine state, no
- * atomics, no allocation, no clock reads. The audio thread feeds it the
+ * Pure value logic: no engine state, no atomics, no allocation, no clock
+ * reads. The audio thread feeds it the
  * timestamped Timing Clock and transport bytes of the selected source port
  * (le_midi_ports_drain) and asks it once per block whether the clock was
  * lost; the unit tests drive the same functions with synthetic timestamps.

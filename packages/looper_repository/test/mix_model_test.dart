@@ -18,12 +18,13 @@ EngineSnapshot _rig(
   bool pending = false,
   int outputBusCount = 0,
   int lanes = 1,
+  int inputChannels = 2,
 }) => EngineSnapshot(
   isRunning: true,
   devicePresent: true,
   sampleRate: 48000,
   bufferFrames: 128,
-  inputChannels: 2,
+  inputChannels: inputChannels,
   outputChannels: 2,
   outputBusCount: outputBusCount,
   framesProcessed: 0,
@@ -89,26 +90,85 @@ void main() {
       expect(repo.setOutputEffects(bus: 3, effects: [delay]), EngineResult.ok);
       expect(repo.setOutputEffects(bus: 0, effects: [delay]), EngineResult.ok);
       // Bus 0 exists; bus 3 does not, and its chain is kept, not dropped.
-      expect(repo.state.outputFxWaiting, [3]);
+      expect(repo.state.missingOutputs, [3]);
       expect(repo.outputEffects(3), [delay]);
-      repo.dismissOutputFxWaitingNotice();
-      expect(repo.state.outputFxWaiting, isEmpty);
+      repo.dismissMissingPortsNotice();
+      expect(repo.state.missingOutputs, isEmpty);
       expect(repo.outputEffects(3), [delay]);
       // The same device reopened (a buffer change): still dismissed.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 1);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
       // A device with four destinations: the chain applies, nothing waits.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 4);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
       // Another device that lacks it too: named again.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 2);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, [3]);
+      expect(repo.state.missingOutputs, [3]);
+    });
+  });
+
+  group('inputs and outputs the device lacks', () {
+    setUp(() => engine.nextSnapshot = _rig(2, outputBusCount: 1));
+
+    test('what uses one is kept, named until dismissed, and works again when '
+        'the device has it', () {
+      final repo = start()
+        ..setLaneInput(channel: 1, lane: 0, inputChannel: 4)
+        ..setLaneOutput(channel: 1, lane: 0, mask: 0xF);
+      expect(repo.state.missingInputs, [4]);
+      expect(repo.state.missingOutputs, [1]);
+      repo.dismissMissingPortsNotice();
+      expect(repo.state.missingInputs, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
+      // Another one is named on its own, and the route is untouched.
+      repo.setLaneInput(channel: 2, lane: 0, inputChannel: 6);
+      expect(repo.state.missingInputs, [6]);
+      expect(repo.state.laneInputs[(1, 0)], 4);
+      expect(repo.state.laneOutputs[(1, 0)], 0xF);
+      // The wider device: both routes go to the engine again.
+      repo.stopEngine();
+      engine.nextSnapshot = _rig(2, outputBusCount: 2, inputChannels: 8);
+      repo.startEngine(const EngineConfig());
+      expect(repo.state.missingInputs, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
+      expect(repo.state.laneInputs[(1, 0)], 4);
+    });
+
+    test('a live input, its effects and the click count too', () async {
+      final repo = start()
+        ..setMonitorInputMode(input: 3, mode: MonitorMode.on)
+        ..setMonitorOutput(input: 3, mask: 0x30)
+        ..setMonitorEffects(
+          input: 5,
+          effects: [BuiltInEffect(type: TrackEffectType.delay, slotId: 'd')],
+        )
+        ..setClickOutput(0xC0);
+      expect(repo.state.missingInputs, [3, 5]);
+      // The click is off: only the live input plays through one.
+      expect(repo.state.missingOutputs, [2]);
+      repo.setClickMode(ClickMode.playRec);
+      await repo.settleClickMode();
+      expect(repo.state.missingOutputs, [2, 3]);
+    });
+
+    test('a device with no inputs names none', () {
+      engine.nextSnapshot = _rig(2, inputChannels: 0);
+      expect(start().state.missingInputs, isEmpty);
+    });
+
+    test('a session opened later names them again', () async {
+      final repo = start()
+        ..setLaneInput(channel: 1, lane: 0, inputChannel: 4)
+        ..dismissMissingPortsNotice();
+      expect(repo.state.missingInputs, isEmpty);
+      await repo.applySession(const SessionRig(laneInputs: {(1, 0): 4}));
+      expect(repo.state.missingInputs, [4]);
     });
   });
 
