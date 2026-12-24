@@ -1131,6 +1131,12 @@ class FootStripCell extends StatelessWidget {
           );
     final name = footPedalName(l10n, pedal.button);
     final hold = pedal.hold;
+    final words = TextStyle(
+      fontSize: 26,
+      height: 1.1,
+      fontWeight: FontWeight.w700,
+      color: fg,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
@@ -1178,18 +1184,23 @@ class FootStripCell extends StatelessWidget {
                   child: AppTextOptics(
                     key: ValueKey(pedal.press),
                     opticalOffset: Offset.zero,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: AppText(
-                        pedal.press,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 26,
-                          height: 1.1,
-                          fontWeight: FontWeight.w700,
-                          color: fg,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: AppText(
+                              pedal.press,
+                              maxLines: 1,
+                              style: words,
+                            ),
+                          ),
                         ),
-                      ),
+                        // Words set smaller to fit keep the whole line, so
+                        // the caption over them stays level too.
+                        AppText('', style: words),
+                      ],
                     ),
                   ),
                 ),
