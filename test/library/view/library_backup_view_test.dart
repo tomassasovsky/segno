@@ -32,6 +32,8 @@ class _MockSessionRepository extends Mock implements SessionRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
 
+class _MockLooperRepository extends Mock implements LooperRepository;
+
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
@@ -55,6 +57,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  late LooperRepository looperRepository;
   late NoticesCubit notices;
 
   setUpAll(() async {
@@ -72,6 +75,8 @@ void main() {
     Directory('${temp.path}/usb').createSync();
     drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     sessionStates = StreamController<SessionState>.broadcast();
+    looperRepository = _MockLooperRepository();
+    when(() => looperRepository.holdsBounce).thenReturn(false);
     session = _MockSessionCubit();
     whenListen(
       session,
@@ -136,6 +141,7 @@ void main() {
         providers: [
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
+          RepositoryProvider<LooperRepository>.value(value: looperRepository),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: drive),
         ],
