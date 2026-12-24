@@ -45,18 +45,7 @@ class _FailingDeleteFactsClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() => _inner.facts();
 
   @override
-  bool get canRemoveCaptures => true;
-
-  @override
   Future<int> removeCaptures(int days) async => throw StateError('read-only');
-}
-
-/// The console: it reads its disk and cannot delete captures.
-class _NoDeleteFactsClient extends FakeConsoleFactsClient {
-  new() : super(latency: Duration.zero);
-
-  @override
-  bool get canRemoveCaptures => false;
 }
 
 /// A client whose reads hang until [release] is called.
@@ -85,9 +74,6 @@ class _SlowFactsClient implements ConsoleFactsClient {
   }
 
   @override
-  bool get canRemoveCaptures => true;
-
-  @override
   Future<int> removeCaptures(int days) async => 0;
 }
 
@@ -104,9 +90,6 @@ class _FailingFactsClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
-
-  @override
-  bool get canRemoveCaptures => true;
 
   @override
   Future<int> removeCaptures(int days) async => 0;
@@ -795,42 +778,6 @@ void main() {
         );
       });
 
-      testWidgets('a delete says how many went under its button, then that '
-          'none is old enough; the next visit starts clean', (tester) async {
-        final l10n = await pump(tester);
-        final result = find.byKey(const Key('storage_deleted_captures'));
-        Future<void> delete() async {
-          await tester.tap(find.byKey(const Key('storage_delete_captures')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-          await tester.pumpAndSettle();
-        }
-
-        expect(result, findsNothing);
-
-        await delete();
-        expect(tester.widget<Text>(result).data, 'Deleted 14 captures');
-        expect(
-          tester.getTopLeft(result).dy,
-          greaterThan(
-            tester
-                .getBottomLeft(find.byKey(const Key('storage_delete_captures')))
-                .dy,
-          ),
-        );
-
-        await delete();
-        expect(
-          tester.widget<Text>(result).data,
-          l10n.setupStorageNoOldCaptures(30),
-        );
-
-        // What opening the page does.
-        await facts.load();
-        await tester.pumpAndSettle();
-        expect(result, findsNothing);
-      });
-
       testWidgets('a refused write says so beside its button, and the '
           'figures stay', (tester) async {
         final l10n = await pump(tester, client: _FailingDeleteFactsClient());
@@ -841,22 +788,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('storage_action_failed')), findsOneWidget);
-        expect(find.byKey(const Key('storage_deleted_captures')), findsNothing);
         expect(find.text(l10n.storageUnknown), findsNothing);
         expect(facts.state.hasStorage, isTrue);
         expect(facts.state.busy, isFalse);
-      });
-
-      testWidgets('a build that cannot delete captures draws no button, and '
-          'keeps the size and the way to the Library', (tester) async {
-        final l10n = await pump(tester, client: _NoDeleteFactsClient());
-
-        expect(find.byKey(const Key('storage_delete_captures')), findsNothing);
-        expect(
-          find.text(l10n.setupStorageCaptures(l10n.storageGigabytes(6.2))),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('storage_open_library')), findsOneWidget);
       });
 
       testWidgets('nothing is claimed while the read is in flight', (

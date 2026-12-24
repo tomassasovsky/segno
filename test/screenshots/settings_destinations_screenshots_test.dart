@@ -23,6 +23,7 @@ import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../helpers/link_streams.dart';
 import '../helpers/screenshot_fonts.dart';
 import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
@@ -73,38 +74,6 @@ void main() {
     }
   }
 
-  // Storage after a delete: how many captures went, then that none is left
-  // to delete.
-  testWidgets('storage_deleted', (tester) async {
-    await DestinationHarness().pump(tester);
-    unawaited(openStorageSettings());
-    await tester.pumpAndSettle();
-    for (final name in const ['deleted', 'none_old']) {
-      await tester.tap(find.byKey(const Key('storage_delete_captures')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/settings_storage_$name.png'),
-      );
-    }
-  }, skip: !rendersScreenshots);
-
-  // Storage on the console, which cannot delete captures: no button.
-  testWidgets('storage_no_delete', (tester) async {
-    await DestinationHarness().pump(
-      tester,
-      factsClient: _NoDeleteFactsClient(),
-    );
-    unawaited(openStorageSettings());
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/settings_storage_no_delete.png'),
-    );
-  }, skip: !rendersScreenshots);
-
   // The Setup home with the SetupHome board's values on its tiles.
   testWidgets('home', (tester) async {
     final link = FakePedalLink();
@@ -146,7 +115,7 @@ void main() {
         currentVersion: Version.parse('2.4.0'),
       ),
     );
-    link.hello(firmwareMajor: 2, firmwareMinor: 7);
+    link.hello(firmwareMajor: 2, firmwareMinor: 10);
     await tester.pump();
     for (var i = 0; i < 12; i++) {
       await harness.presets.save(name: 'Sound $i', entries: const []);
@@ -222,6 +191,77 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The readout's touch calibration, as its taps leave it: taps that do not
+  // line up, a missed test target with Keep still off, the three hit, and a
+  // Keep that cannot be stored.
+  testWidgets('displays_calibrate_readout_messages', (tester) async {
+    final link = _LinkedReadout();
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true)
+      ..link = link;
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.readout),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Iterable<TouchPoint> points) async {
+      for (final point in points) {
+        link.taps.add(point);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_readout_$name.png'),
+    );
+
+    link.answers.add(true);
+    await tester.pumpAndSettle();
+    await tap([for (var i = 0; i < 5; i++) (x: 0.1 * i, y: 0.1 * i)]);
+    await shot('fit_failed');
+    await tap(TouchCalibrationPage.captureTargets);
+    await tap([(x: 0.95, y: 0.05)]);
+    await shot('missed');
+    await tap(TouchCalibrationPage.testTargets);
+    await shot('tested');
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
+  // The stage's own: the same two messages in the middle of its targets.
+  testWidgets('displays_calibrate_stage_messages', (tester) async {
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true);
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.main),
+    );
+    await tester.pumpAndSettle();
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_stage_$name.png'),
+    );
+
+    await tester.tap(find.byKey(const Key('visible_area_next')));
+    await tester.pumpAndSettle();
+    for (var i = 1; i <= 4; i++) {
+      await tester.tapAt(Offset(96.0 * i, 54.0 * i));
+      await tester.pumpAndSettle();
+    }
+    await shot('fit_failed');
+    for (var i = 0; i < 4; i++) {
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {
@@ -229,10 +269,10 @@ void main() {
     final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -261,16 +301,16 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  // Console LEDs with a sensor reading 1024 of 4095, in Automatic.
+  // Console LEDs with a sensor seeing 23 lux, in Automatic.
   testWidgets('console_leds_sensor', (tester) async {
     final link = FakePedalLink();
     final harness = DestinationHarness();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -302,14 +342,13 @@ class _BoardFactsClient extends FakeConsoleFactsClient {
   );
 }
 
-class _NoDeleteFactsClient extends FakeConsoleFactsClient {
-  new() : super(latency: Duration.zero);
-
-  @override
-  bool get canRemoveCaptures => false;
-}
-
-class _LinkedReadout extends NoopMainScreenLink {
+class _LinkedReadout extends NoopMainScreenLink with LinkStreams {
   @override
   Future<bool> showCalibrationArea(PanelInsets area) async => true;
+
+  @override
+  Future<bool> showCalibrationTarget(
+    TouchPoint? target, {
+    String label = '',
+  }) async => true;
 }

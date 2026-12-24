@@ -188,6 +188,35 @@ static void test_clock_follow_readout_follows_glides(void) {
   CHECK(lag >= 0.0 && lag < 2.0);
 }
 
+/* On a ramp from a clean source every stretch of a re-fit runs at another
+ * tempo than the one before it. The re-fit is handed over all the same, so
+ * the tempo is never unready for longer than three beats. */
+static void test_clock_follow_ramp_refits_end(void) {
+  printf("test_clock_follow_ramp_refits_end\n");
+  le_clock_follow f;
+  le_clock_follow_reset(&f, 4);
+  int refit = 0, longest = 0;
+  /* Quarter notes since the ramp's start: 2 u + (10/60) u^2 / 16, over 8 s
+   * from 120 to 130 BPM. */
+  for (int k = 1; k <= 24 * 60; ++k) {
+    const double q = (double)k / LE_CLOCK_FOLLOW_PPQN - 20.0;
+    double t;
+    if (q < 0.0) {
+      t = q / 2.0;
+    } else {
+      const double a = 10.0 / 60.0 / 16.0;
+      t = (sqrt(4.0 + 4.0 * a * q) - 2.0) / (2.0 * a);
+      if (t > 8.0) t = 8.0 + (q - (16.0 + 64.0 * a)) * 60.0 / 130.0;
+    }
+    le_clock_follow_pulse(&f, (uint64_t)llround((t + 20.0) * 1e9));
+    refit = f.refit ? refit + 1 : 0;
+    if (refit > longest) longest = refit;
+  }
+  CHECK(f.reacquisitions > 0u);
+  CHECK(longest <= 3 * LE_CLOCK_FOLLOW_PPQN);
+  CHECK(fabs(le_clock_follow_quarter_bpm(&f) - 130.0) < 0.05);
+}
+
 /* A pulse dropped while the period is re-fitted after a step is counted
  * too. */
 static void test_clock_follow_drop_during_refit_counted(void) {
@@ -758,6 +787,7 @@ static void run_clock_follow_tests(void) {
   test_clock_follow_integer_divisions();
   test_clock_follow_readout_follows_glides();
   test_clock_follow_dropped_pulse_counted();
+  test_clock_follow_ramp_refits_end();
   test_clock_follow_drop_during_refit_counted();
   test_clock_follow_acquisition_and_units();
   test_clock_follow_acquisition_drop_and_restart();

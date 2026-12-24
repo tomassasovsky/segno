@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/double_tap.dart';
+import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -629,7 +630,12 @@ class EditToggle extends StatelessWidget {
 /// (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
   /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
-  const new({required this.child, this.axis = Axis.horizontal, super.key});
+  const new({
+    required this.child,
+    this.axis = Axis.horizontal,
+    this.behind,
+    super.key,
+  });
 
   /// How far a fade reaches in from a side edge.
   static const double width = 64;
@@ -642,6 +648,10 @@ class ScrollEdgeFade extends StatefulWidget {
 
   /// The way it scrolls.
   final Axis axis;
+
+  /// The colour behind the scroll view, where it is known
+  /// ([EdgeFadeMask.behind]).
+  final Color Function(Offset place)? behind;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
@@ -687,6 +697,10 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
               start: start,
               end: end,
               axis: widget.axis,
+              reach: widget.axis == Axis.horizontal
+                  ? ScrollEdgeFade.width
+                  : ScrollEdgeFade.height,
+              behind: widget.behind,
               child: child!,
             ),
             child: child,
@@ -696,56 +710,4 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       ),
     );
   }
-}
-
-/// Masks [child] to transparent at the two ends of [axis]: [start] and [end]
-/// are each fade's strength, 0 (none) to 1 (gone at the edge).
-///
-/// Only what is inside its box is masked: a lifted block or a focused tile's
-/// glow still shows past it.
-class EdgeFadeMask extends StatelessWidget {
-  /// Creates an [EdgeFadeMask].
-  const new({
-    required this.start,
-    required this.end,
-    required this.child,
-    this.axis = Axis.horizontal,
-    super.key,
-  });
-
-  /// The left or top fade's strength.
-  final double start;
-
-  /// The right or bottom fade's strength.
-  final double end;
-
-  /// The way the fades run.
-  final Axis axis;
-
-  /// What fades.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (bounds) {
-      final across = axis == Axis.horizontal;
-      final length = across ? bounds.width : bounds.height;
-      final reach = across ? ScrollEdgeFade.width : ScrollEdgeFade.height;
-      final edge = length <= 0 ? 0.0 : math.min(reach / length, 0.5);
-      // Only the alpha masks; the colour never shows.
-      return LinearGradient(
-        begin: across ? Alignment.centerLeft : Alignment.topCenter,
-        end: across ? Alignment.centerRight : Alignment.bottomCenter,
-        colors: [
-          context.stagePalette.ink.withValues(alpha: 1 - start),
-          context.stagePalette.ink,
-          context.stagePalette.ink,
-          context.stagePalette.ink.withValues(alpha: 1 - end),
-        ],
-        stops: [0, edge, 1 - edge, 1],
-      ).createShader(bounds);
-    },
-    child: child,
-  );
 }

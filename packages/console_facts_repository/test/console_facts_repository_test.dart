@@ -31,18 +31,6 @@ void main() {
       );
     });
 
-    test('whether captures can be deleted comes from the source', () {
-      expect(
-        const ConsoleFactsRepository(client: UnsupportedConsoleFactsClient())
-            .canDeleteCaptures,
-        isFalse,
-      );
-      expect(
-        ConsoleFactsRepository(client: _FixedClient()).canDeleteCaptures,
-        isTrue,
-      );
-    });
-
     test('an unknown disk stays unknown', () async {
       final usage = await const ConsoleFactsRepository(
         client: UnsupportedConsoleFactsClient(),
@@ -145,9 +133,6 @@ class _FixedClient implements ConsoleFactsClient {
 
   @override
   Future<ConsoleFactsReading> facts() async => identity ?? unknownFacts;
-
-  @override
-  bool get canRemoveCaptures => true;
 
   @override
   Future<int> removeCaptures(int days) async {

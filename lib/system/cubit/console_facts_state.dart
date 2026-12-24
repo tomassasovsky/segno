@@ -21,22 +21,16 @@ class ConsoleFactsState extends Equatable {
   /// Creates a [ConsoleFactsState].
   const new({
     required this.supported,
-    required this.canDeleteCaptures,
     this.status = ConsoleFactsStatus.initial,
     this.storage = const StorageUsage.unknown(),
     this.facts = ConsoleFacts.unknown,
     this.givenName = '',
     this.busy = false,
     this.actionFailed = false,
-    this.deletedCaptures,
   });
 
   /// Whether this build can read any of it.
   final bool supported;
-
-  /// Whether this build can delete captures. The Storage face draws the
-  /// button only where it can.
-  final bool canDeleteCaptures;
 
   /// Where the last read got to.
   final ConsoleFactsStatus status;
@@ -65,11 +59,6 @@ class ConsoleFactsState extends Equatable {
   /// five correct figures off the screen with it.
   final bool actionFailed;
 
-  /// How many captures the last delete removed, 0 when none was old enough;
-  /// null until a delete lands, and again once the next one starts or the
-  /// facts are loaded afresh.
-  final int? deletedCaptures;
-
   /// Whether the Storage face can draw figures at all.
   ///
   /// A supported build whose READ threw is not usable: zeroes drawn as facts
@@ -95,32 +84,24 @@ class ConsoleFactsState extends Equatable {
     String? givenName,
     bool? busy,
     bool? actionFailed,
-    int? deletedCaptures,
-    bool clearDeletedCaptures = false,
   }) => ConsoleFactsState(
     supported: supported ?? this.supported,
-    canDeleteCaptures: canDeleteCaptures,
     status: status ?? this.status,
     storage: storage ?? this.storage,
     facts: facts ?? this.facts,
     givenName: givenName ?? this.givenName,
     busy: busy ?? this.busy,
     actionFailed: actionFailed ?? this.actionFailed,
-    deletedCaptures: clearDeletedCaptures
-        ? null
-        : (deletedCaptures ?? this.deletedCaptures),
   );
 
   @override
   List<Object?> get props => [
     supported,
-    canDeleteCaptures,
     status,
     storage,
     facts,
     givenName,
     busy,
     actionFailed,
-    deletedCaptures,
   ];
 }

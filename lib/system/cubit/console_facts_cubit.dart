@@ -17,13 +17,7 @@ class ConsoleFactsCubit({
   required final SettingsRepository _settings,
 }) extends Cubit<ConsoleFactsState> {
   /// Creates a [ConsoleFactsCubit].
-  this
-    : super(
-        ConsoleFactsState(
-          supported: facts.isSupported,
-          canDeleteCaptures: facts.canDeleteCaptures,
-        ),
-      );
+  this : super(ConsoleFactsState(supported: facts.isSupported));
 
   final ConsoleFactsRepository _facts = facts;
 
@@ -32,15 +26,10 @@ class ConsoleFactsCubit({
   /// Safe to call repeatedly — the Storage face calls it every time it opens.
   /// Reports [ConsoleFactsStatus.failed] rather than throwing: a face that
   /// cannot read the disk says so, and there is nothing above it to catch.
-  /// The last delete's result goes with it: that belonged to the visit it was
-  /// asked on.
   Future<void> load() async {
-    emit(state.copyWith(actionFailed: false, clearDeletedCaptures: true));
-    await _read();
-  }
-
-  Future<void> _read() async {
-    emit(state.copyWith(status: ConsoleFactsStatus.loading));
+    emit(
+      state.copyWith(status: ConsoleFactsStatus.loading, actionFailed: false),
+    );
     try {
       final storage = await _facts.storage();
       final facts = await _facts.facts();
@@ -69,21 +58,16 @@ class ConsoleFactsCubit({
   /// what the face shows afterwards is measured, not the figures it held minus
   /// what the delete claimed to remove.
   ///
-  /// How many went is kept in [ConsoleFactsState.deletedCaptures], so ten
-  /// deleted and none deleted do not look the same.
+  /// Returns nothing, and the delete's count is dropped on the floor here
+  /// deliberately: a cubit's output is its state, and no face draws "14
+  /// captures removed". The figures after the re-read are the answer.
   Future<void> deleteCapturesOlderThan(int days) async {
-    emit(
-      state.copyWith(
-        busy: true,
-        actionFailed: false,
-        clearDeletedCaptures: true,
-      ),
-    );
+    emit(state.copyWith(busy: true, actionFailed: false));
     try {
-      final deleted = await _facts.deleteCapturesOlderThan(days);
+      await _facts.deleteCapturesOlderThan(days);
       if (isClosed) return;
-      emit(state.copyWith(busy: false, deletedCaptures: deleted));
-      await _read();
+      emit(state.copyWith(busy: false));
+      await load();
     } on Object {
       // The ACTION failed, not the read: the figures already on screen were
       // measured and are still true.

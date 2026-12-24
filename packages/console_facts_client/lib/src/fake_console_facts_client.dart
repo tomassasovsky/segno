@@ -76,9 +76,6 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
   }
 
   @override
-  bool get canRemoveCaptures => true;
-
-  @override
   Future<int> removeCaptures(int days) async {
     await _wait();
     final removed = _staleCaptures;

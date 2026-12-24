@@ -47,9 +47,7 @@ Future<void> printFacts({
   console board flash record under `/data/segno`) and never starts a
   process. Volume capacity comes from the caller's `diskSpace` function; the
   app passes the engine's `statvfs` reading.
-- `LocalConsoleFactsClient.removeCaptures` is not implemented: it throws
-  `UnsupportedError` and deletes nothing. Its `canRemoveCaptures` is false,
-  so the Storage page does not offer the delete. The repository's
+- `removeCaptures` deletes nothing and returns 0. The repository's
   `deleteCapturesOlderThan` is the retention policy the app calls. Plugin
   bytes in a local reading are always 0 (plugin data is counted in
   `systemBytes`).

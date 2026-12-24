@@ -34,6 +34,7 @@ authoritative where a specification and the code disagree.
 | [`formats/session-bundle-format.md`](formats/session-bundle-format.md) | A saved session (`.segno`): a directory with a JSON manifest, one WAV per audio layer and a mixdown. |
 | [`formats/performance-manifest-format.md`](formats/performance-manifest-format.md) | `performance.json`, the manifest written with each performance recording and read by the DAW export and the offline renderer. |
 | [`formats/performance-event-log-format.md`](formats/performance-event-log-format.md) | `events.log`, the sample-accurate record of every change made during a performance recording. |
+| [`formats/library-sounds-format.md`](formats/library-sounds-format.md) | `Segno/Sounds/*.json`, the saved sounds the Library copies to a USB drive and adds from one. |
 
 ## Design records
 
