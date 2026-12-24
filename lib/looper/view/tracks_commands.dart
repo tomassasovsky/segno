@@ -142,6 +142,7 @@ class TracksCommands {
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -295,6 +296,7 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.bounce ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -395,6 +397,7 @@ class TracksCommands {
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.bounce:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -463,6 +466,7 @@ void showSessionOutcome(BuildContext context, SessionState state) {
       : null;
   final notice = sessionOutcomeNotice(
     state,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {
@@ -495,9 +499,11 @@ Notice? sessionKeptApartNotice(SessionState state) {
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. With
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it.
 Notice? sessionOutcomeNotice(
   SessionState state, {
+  bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
@@ -515,6 +521,8 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String notKept(AppLocalizations l10n) => l10n.sessionSavedBounceNotKept;
+  final bounceNotKept = holdsBounce ? notKept : null;
   final name = state.currentSessionName ?? '';
   switch (state.status) {
     case SessionStatus.success:
@@ -537,11 +545,14 @@ Notice? sessionOutcomeNotice(
                 : null,
           );
         case SessionOutcome.saved:
-          return confirm((l10n) => l10n.sessionSaved);
+          return confirm((l10n) => l10n.sessionSaved, body: bounceNotKept);
         // A quick Save with no open session names the session itself (plan
         // D4); the message says which name it took.
         case SessionOutcome.savedAs:
-          return confirm((l10n) => l10n.sessionSavedAs(name));
+          return confirm(
+            (l10n) => l10n.sessionSavedAs(name),
+            body: bounceNotKept,
+          );
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
@@ -633,6 +644,9 @@ Notice? sessionOutcomeNotice(
         ),
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
+        ),
+        SessionError.templateInputsChanged => refuse(
+          (l10n) => l10n.sessionTemplateInputsChanged,
         ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
