@@ -3702,6 +3702,26 @@ void main() {
       await shoot(tester, 'undo');
     }, skip: !rendersScreenshots);
 
+    testWidgets('an update ready to install (SEG-180)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'updateReady',
+          icon: NoticeIcon.download,
+          title: (l10n) => l10n.updateReadyTitle('0.1.1'),
+          action: NoticeAction(
+            label: (l10n) => l10n.updateReadyOpen,
+            onPressed: () {},
+          ),
+          secondary: NoticeAction(
+            label: (l10n) => l10n.updatesPageDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'update_ready');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(
@@ -3715,6 +3735,20 @@ void main() {
         )!,
       );
       await shoot(tester, 'saved_without_audio');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the outgoing changes saved apart', (tester) async {
+      await stage(tester);
+      notices.show(
+        sessionKeptApartNotice(
+          const SessionState(
+            status: SessionStatus.success,
+            outcome: SessionOutcome.loaded,
+            savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          ),
+        )!,
+      );
+      await shoot(tester, 'session_kept_apart');
     }, skip: !rendersScreenshots);
 
     testWidgets('warning in the top bar', (tester) async {
