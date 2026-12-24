@@ -10118,6 +10118,18 @@
     "@setupUpdateChannelHelp": {
         "description": "Setup > Updates: help under Update channel."
     },
+    "setupExperimentalAskTitle": "Switch to Experimental?",
+    "@setupExperimentalAskTitle": {
+        "description": "Setup > Updates: the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskBody": "Experimental builds may be unstable. Updates come from this channel until you switch back.",
+    "@setupExperimentalAskBody": {
+        "description": "Setup > Updates: under the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskConfirm": "Switch",
+    "@setupExperimentalAskConfirm": {
+        "description": "Setup > Updates: the answer that makes the update channel Experimental."
+    },
     "setupStable": "Stable",
     "@setupStable": {
         "description": "Setup > Updates: the production channel."
@@ -11066,6 +11078,30 @@
                 "type": "int"
             }
         }
+    },
+    "keyboardShift": "Shift",
+    "@keyboardShift": {
+        "description": "Screen reader: the on-screen keyboard's shift key."
+    },
+    "keyboardCapsLock": "Caps lock",
+    "@keyboardCapsLock": {
+        "description": "Screen reader: the on-screen keyboard's shift key while capitals are locked."
+    },
+    "keyboardDelete": "Delete",
+    "@keyboardDelete": {
+        "description": "Screen reader: the on-screen keyboard's key that deletes the last character."
+    },
+    "keyboardSpace": "Space",
+    "@keyboardSpace": {
+        "description": "Screen reader: the on-screen keyboard's space bar."
+    },
+    "keyboardLetters": "ABC",
+    "@keyboardLetters": {
+        "description": "The on-screen keyboard's key that goes back to the letters. At most four characters."
+    },
+    "keyboardSymbols": "123",
+    "@keyboardSymbols": {
+        "description": "The on-screen keyboard's key that shows the digits and symbols. At most four characters."
     },
     "footReverseSwitchBank": "Switch bank",
     "@footReverseSwitchBank": {
