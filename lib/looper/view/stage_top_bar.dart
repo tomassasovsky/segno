@@ -808,6 +808,20 @@ class _SessionName extends StatelessWidget {
 /// fact changes.
 typedef _TempoFacts = ({double bpm, bool hasTempo, int tsNum, int tsDen});
 
+/// The tempo panel of the band on screen, for what opens it from elsewhere.
+abstract final class StageTempoPanelHost {
+  /// Whether there is a band to show it from.
+  static bool get onScreen => _TempoBlockState._onScreen != null;
+
+  /// Shows it; nothing without a band.
+  static void show() {
+    final panel = _TempoBlockState._onScreen?._panel;
+    if (panel == null || panel.isShowing) return;
+    StageLayers.dismissOpen();
+    panel.show();
+  }
+}
+
 /// The band's tempo: `84` large and `BPM · 4/4` under it. The figure reads
 /// `—` on the tempo-free path (`TempoSource.none`): drawing `0` over a grid
 /// that does not exist would state a wrong fact. A whole tempo has no
@@ -824,7 +838,22 @@ class _TempoBlock extends StatefulWidget {
 }
 
 class _TempoBlockState extends State<_TempoBlock> {
+  /// The tempo of the band on screen.
+  static _TempoBlockState? _onScreen;
+
   final OverlayPortalController _panel = OverlayPortalController();
+
+  @override
+  void initState() {
+    super.initState();
+    _onScreen = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(_onScreen, this)) _onScreen = null;
+    super.dispose();
+  }
 
   void _openAllSettings() {
     _panel.hide();

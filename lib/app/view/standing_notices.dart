@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
     show
+        ClickMode,
         EngineReopened,
         FxAddress,
         FxStage,
@@ -22,9 +23,13 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Raises the console's standing conditions as must-act messages, and clears
@@ -129,10 +134,12 @@ class _StandingNoticesState extends State<StandingNotices> {
           );
   }
 
-  void _openMissingPorts(List<int> inputs, List<int> outputs) {
+  /// Where the outputs of what uses one of these are chosen.
+  SoundSpot? _missingPortsSpot(List<int> inputs, List<int> outputs) {
     final looper = context.read<LooperBloc>().state;
     final monitors = context.read<MonitorCubit>().state;
-    final where = missingPortsSpot(
+    final tempo = context.read<TempoCubit>().state;
+    return missingPortsSpot(
       looper,
       inputs: inputs,
       outputs: outputs,
@@ -141,9 +148,25 @@ class _StandingNoticesState extends State<StandingNotices> {
           if (monitors.forInput(input).mode != MonitorMode.off)
             input: monitors.forInput(input).outputMask,
       },
+      clickMask: tempo.clickMode == ClickMode.off ? 0 : tempo.clickOutputMask,
+      backingMask: _backingMissing(looper) == null
+          ? 0
+          : context.read<BackingMixCubit>().state.mix.outputMask,
     );
-    unawaited(openSound(item: where));
   }
+
+  /// Opens [where]. The click and the backing choose their outputs in their
+  /// own panels, which hang from the stage's band; Speed has no band, so
+  /// Sound opens there.
+  static void _openMissingPorts(SoundSpot? where) => unawaited(switch (where) {
+    PlayerSpot(player: SoundPlayer.click) when StageTempoPanelHost.onScreen =>
+      openTempoPanel(),
+    PlayerSpot(player: SoundPlayer.backing)
+        when StageBackingPanelHost.onScreen =>
+      openBackingPanel(),
+    ChainSpot(:final destination) => openSound(item: destination),
+    _ => openSound(),
+  });
 
   /// Inputs and outputs the rig uses that the open device lacks (#1421): named
   /// once per device and session, logged when named, until the player
@@ -166,6 +189,12 @@ class _StandingNoticesState extends State<StandingNotices> {
       inputs: context.read<InputsCubit>().state.names,
       outputs: context.read<OutputsCubit>().state.names,
     );
+    // A stereo pair is one, by its left jack, as Sound shows it.
+    final shown = [
+      ...{for (final input in inputs) soundInputShown(looper, input)},
+    ];
+    final paired = looper.inputSetup.pairs.containsKey(shown.firstOrNull);
+    final where = _missingPortsSpot(inputs, outputs);
     final was = _raised[AppNoticeId.missingPorts];
     if (was is! _MissingPorts ||
         !listEquals(was.inputs, inputs) ||
@@ -178,19 +207,20 @@ class _StandingNoticesState extends State<StandingNotices> {
     }
     _set(
       AppNoticeId.missingPorts,
-      _MissingPorts(inputs, outputs, names),
+      _MissingPorts(inputs, outputs, names, shown, where),
       () => Notice(
         id: AppNoticeId.missingPorts,
         tone: NoticeTone.warning,
         title: (l10n) {
-          if (inputs.length + outputs.length > 1) {
-            return l10n.missingPorts(inputs.length + outputs.length);
-          }
-          if (inputs.firstOrNull case final input?) {
+          final count = shown.length + outputs.length;
+          if (count > 1) return l10n.missingPorts(count);
+          if (shown.firstOrNull case final input?) {
             final name = names.inputs[input] ?? '';
-            return name.isEmpty
-                ? l10n.missingInput(input + 1)
-                : l10n.missingPortNamed(name);
+            return name.isNotEmpty
+                ? l10n.missingPortNamed(name)
+                : paired
+                ? l10n.missingInputs(input + 1, input + 2)
+                : l10n.missingInput(input + 1);
           }
           // A destination the device lacks is a stereo pair.
           final bus = outputs.first;
@@ -199,11 +229,17 @@ class _StandingNoticesState extends State<StandingNotices> {
               ? l10n.missingOutputs(2 * bus + 1, 2 * bus + 2)
               : l10n.missingPortNamed(name);
         },
-        // Sound names what uses each and changes it.
+        // Sound names what uses each and changes it; the click's and the
+        // backing's outputs are in their panels.
         action: NoticeAction(
           id: AppNoticeId.missingPortsOpen,
-          label: (l10n) => l10n.missingPortsOpen,
-          onPressed: () => _openMissingPorts(inputs, outputs),
+          label: (l10n) => switch (where) {
+            PlayerSpot(player: SoundPlayer.click) => l10n.missingPortsOpenClick,
+            PlayerSpot(player: SoundPlayer.backing) =>
+              l10n.missingPortsOpenBacking,
+            _ => l10n.missingPortsOpen,
+          },
+          onPressed: () => _openMissingPorts(where),
         ),
         secondary: NoticeAction(
           id: AppNoticeId.missingPortsDismiss,
@@ -370,6 +406,7 @@ class _StandingNoticesState extends State<StandingNotices> {
             previous.status.deviceName != current.status.deviceName ||
             previous.outputBusCount != current.outputBusCount ||
             previous.fxHoldNotice != current.fxHoldNotice ||
+            previous.inputSetup.pairs != current.inputSetup.pairs ||
             !listEquals(previous.missingInputs, current.missingInputs) ||
             !listEquals(previous.missingOutputs, current.missingOutputs),
         listener: (_, _) => _sync(),
@@ -413,14 +450,16 @@ class _Reopen extends Equatable {
 }
 
 class _MissingPorts extends Equatable {
-  const new(this.inputs, this.outputs, this.names);
+  const new(this.inputs, this.outputs, this.names, this.shown, this.where);
 
   final List<int> inputs;
   final List<int> outputs;
   final Object names;
+  final List<int> shown;
+  final SoundSpot? where;
 
   @override
-  List<Object?> get props => [inputs, outputs, names];
+  List<Object?> get props => [inputs, outputs, names, shown, where];
 }
 
 /// The outputs a backing file plays through that a device lacks, and which
@@ -487,16 +526,18 @@ String fxHeldList(AppLocalizations l10n, List<String> labels) =>
         labels.last,
       );
 
-/// The board Sound opens on for the missing [inputs] and [outputs]: the first
+/// Where to change what uses the missing [inputs] and [outputs]: the first
 /// track that uses one of them, one with no recording if any, whose inputs can
-/// still change; else the first live input that plays through one. Null when
-/// nothing with a board uses them: the click and the backing are in Levels,
-/// and a missing input has no board until it is back.
-FxDestination? missingPortsSpot(
+/// still change; else the first live input, the click or the backing that
+/// plays through one. Null when only what the device lacks uses them, such as
+/// a missing input's own effects: it has no board until it is back.
+SoundSpot? missingPortsSpot(
   LooperState looper, {
   required List<int> inputs,
   required List<int> outputs,
   Map<int, int> liveMasks = const {},
+  int clickMask = 0,
+  int backingMask = 0,
 }) {
   bool plays(int mask) => outputs.any((bus) => outputMaskDrivesBus(mask, bus));
   for (final track in [
@@ -505,15 +546,17 @@ FxDestination? missingPortsSpot(
   ]) {
     final route = TrackRoute.of(looper, track.channel);
     if (route.inputs.any(inputs.contains) || plays(route.mask)) {
-      return FxDestination.recordedTrack(track.channel);
+      return ChainSpot(FxDestination.recordedTrack(track.channel));
     }
   }
   final rig = SoundRig.of(looper);
   for (final source in [...rig.inputs, ...rig.instruments]) {
     if (plays(liveMasks[source.input] ?? 0)) {
-      return FxDestination.liveInput(source.input);
+      return ChainSpot(FxDestination.liveInput(source.input));
     }
   }
+  if (plays(clickMask)) return const PlayerSpot(SoundPlayer.click);
+  if (plays(backingMask)) return const PlayerSpot(SoundPlayer.backing);
   return null;
 }
 

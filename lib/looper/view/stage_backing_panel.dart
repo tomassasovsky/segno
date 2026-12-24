@@ -24,6 +24,9 @@ class StageBackingPanelHost extends StatefulWidget {
   /// The band.
   final Widget child;
 
+  /// Whether there is a band to show it from.
+  static bool get onScreen => _StageBackingPanelHostState._onScreen != null;
+
   /// Shows the panel of the band on screen; nothing without a band (a
   /// foot mode's surface has none).
   static void show() {

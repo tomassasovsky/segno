@@ -3438,6 +3438,18 @@
             }
         }
     },
+    "missingInputs": "Inputs {first}–{second} are missing",
+    "@missingInputs": {
+        "description": "As missingInput, for a stereo pair of inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
     "missingOutputs": "Outputs {first}–{second} are missing",
     "@missingOutputs": {
         "description": "As missingInput, for a stereo pair of outputs.",
@@ -3471,6 +3483,14 @@
     "missingPortsOpen": "Open Sound",
     "@missingPortsOpen": {
         "description": "Action on missingInput: opens the Sound page at a track that uses one of them."
+    },
+    "missingPortsOpenClick": "Open click",
+    "@missingPortsOpenClick": {
+        "description": "As missingPortsOpen, when only the click uses it: opens the tempo panel, where the click's outputs are."
+    },
+    "missingPortsOpenBacking": "Open backing",
+    "@missingPortsOpenBacking": {
+        "description": "As missingPortsOpen, when only the backing track uses it: opens the backing panel."
     },
     "fxHeldTitle": "Some effects are off",
     "@fxHeldTitle": {

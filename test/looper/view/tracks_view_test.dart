@@ -3102,6 +3102,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
+
+      // The tempo panel opened from elsewhere replaces the backing's.
+      expect(StageTempoPanelHost.onScreen, isTrue);
+      StageTempoPanelHost.show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_backing_panel'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
     });
 
     testWidgets('a second tap on the tempo closes it, with its motion, and '

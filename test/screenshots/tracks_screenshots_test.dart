@@ -3461,10 +3461,15 @@ void main() {
     }, skip: !rendersScreenshots);
 
     for (final locale in AppLocalizations.supportedLocales) {
-      for (final (name, title) in <(String, NoticeText)>[
-        ('one', (l10n) => l10n.missingInput(5)),
-        ('outputs', (l10n) => l10n.missingOutputs(3, 4)),
-        ('more', (l10n) => l10n.missingPorts(2)),
+      for (final (name, title, open) in <(String, NoticeText, NoticeText)>[
+        ('one', (l) => l.missingInput(5), (l) => l.missingPortsOpen),
+        ('outputs', (l) => l.missingOutputs(3, 4), (l) => l.missingPortsOpen),
+        ('more', (l) => l.missingPorts(2), (l) => l.missingPortsOpen),
+        (
+          'backing',
+          (l) => l.missingOutputs(3, 4),
+          (l) => l.missingPortsOpenBacking,
+        ),
       ]) {
         testWidgets('ports the interface lacks: $name '
             '(${locale.languageCode})', (tester) async {
@@ -3474,10 +3479,7 @@ void main() {
               id: 'missing_ports',
               tone: NoticeTone.warning,
               title: title,
-              action: NoticeAction(
-                label: (l10n) => l10n.missingPortsOpen,
-                onPressed: () {},
-              ),
+              action: NoticeAction(label: open, onPressed: () {}),
               secondary: NoticeAction(
                 label: (l10n) => l10n.dismiss,
                 closes: true,

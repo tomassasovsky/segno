@@ -25,6 +25,7 @@ import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
@@ -162,6 +163,13 @@ Future<void> openFx({
 Future<void> openBackingPanel() async {
   segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   StageBackingPanelHost.show();
+}
+
+/// Opens the tempo panel over the stage, as a tap on the band's tempo does.
+/// The pages above the stage close first.
+Future<void> openTempoPanel() async {
+  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  StageTempoPanelHost.show();
 }
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
