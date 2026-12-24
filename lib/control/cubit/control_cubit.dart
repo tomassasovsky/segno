@@ -2909,7 +2909,7 @@ class ControlCubit({
 
   /// Redoes the last undone layer on [channel] (including resurrecting an
   /// undone-to-empty track).
-  void redo(int channel) => _looper.redo(channel: channel);
+  void redo(int channel) => _redo(channel);
 
   /// Admits a screen contact into the same ledger as physical pedals.
   /// Its originating token also qualifies release and cancellation.
@@ -3017,7 +3017,7 @@ class ControlCubit({
         return;
       case PedalButton.undo:
         if (hold) {
-          _looper.redo(channel: state.cursor);
+          _redo(state.cursor);
         } else {
           undo(state.cursor);
         }
@@ -3263,12 +3263,19 @@ class ControlCubit({
     _dispatchPeelAction(role.press, role.slot);
   }
 
+  /// Brings back the last layer peeled on this visit, as the Undo pedal does,
+  /// and answers through [onUndone] when one came back.
+  void undoPeel({required void Function() onUndone}) {
+    if (_peelEditable && _undoPeel()) onUndone();
+  }
+
   /// Removes the newest overdub layer of the track in visible [slot] of the
   /// current bank. An empty track has nothing to peel and stays silent, as
   /// on Fade and Reverse; a recorded track that removes nothing says why.
   void peelFootPeelTrack(int slot) {
     if (!_peelEditable || slot < 0 || slot >= 4) return;
-    final refusal = _footPeelActions.peel(state.activeBank * 4 + slot);
+    final channel = state.activeBank * 4 + slot;
+    final refusal = _peel(channel);
     if (refusal != null && refusal != FootPeelRefusal.empty) {
       _reportPeelRefusal(refusal);
     }
@@ -4001,9 +4008,10 @@ class ControlCubit({
       case ControlCommand.stop:
         return _recStop(selectedChannel);
       case ControlCommand.undo:
+        if (state.mode == InteractionMode.peel) return _undoPeel();
         return _looper.undo(channel: selectedChannel).isOk;
       case ControlCommand.redo:
-        return _looper.redo(channel: selectedChannel).isOk;
+        return _redo(selectedChannel).isOk;
       case ControlCommand.clearAll:
         return _clearAllAccepted();
       case ControlCommand.cutSound:
@@ -4057,7 +4065,7 @@ class ControlCubit({
       case TrackOperation.undo:
         return _looper.undo(channel: channel).isOk;
       case TrackOperation.redo:
-        return _looper.redo(channel: channel).isOk;
+        return _redo(channel).isOk;
       case TrackOperation.fade:
         if (track == null) return false;
         return _footFadeActions.toggle(channel).then((result) => result.isOk);
@@ -4068,7 +4076,7 @@ class ControlCubit({
             .then((result) => result.isOk);
       case TrackOperation.peel:
         // An assigned Peel says why it removed nothing, from any mode.
-        final refusal = _footPeelActions.peel(channel);
+        final refusal = _peel(channel);
         if (refusal != null) _reportPeelRefusal(refusal);
         return refusal == null;
       case TrackOperation.multiply:
@@ -4295,7 +4303,7 @@ class ControlCubit({
       cue: PedalButton.undo,
       onHold: () {
         _trace('redo ch=$channel  (long-press)');
-        return _looper.redo(channel: channel).isOk;
+        return _redo(channel).isOk;
       },
       onTap: () {
         _trace('undo ch=$channel  (tap)');
@@ -5007,6 +5015,9 @@ class ControlCubit({
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();
     _reduce(looperState, wasParked: wasParked);
+    if (state.footPeeled.any((p) => footPeelBroughtBack(looperState, p))) {
+      _forgetReturnedPeels();
+    }
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:

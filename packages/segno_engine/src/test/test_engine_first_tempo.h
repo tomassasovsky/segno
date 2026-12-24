@@ -622,6 +622,49 @@ static void test_first_tempo_follows_the_clock(void) {
   le_engine_destroy(e);
 }
 
+/* A take that waits for the clock (#1228 Part 5) has recorded nothing yet: the
+ * clock goes on setting the tempo over the old loop until the take begins,
+ * which then holds it. */
+static void test_first_tempo_while_a_take_waits_for_the_clock(void) {
+  printf("test_first_tempo_while_a_take_waits_for_the_clock\n");
+  mi_fake_capture c;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+  le_engine_set_now_fn_for_test(e, ec_now, NULL);
+  ec_now_ns = 10000000000ull;
+  memset(&c, 0, sizeof(c));
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+  CHECK(le_engine_set_sync_tempo(e, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  tg_advance(e, 7000);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  tg_advance(e, 2000);
+  CHECK(le_engine_set_clock_sync(e, 0, 1, 0) == LE_OK);
+  drain(e);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 96000, NULL);
+  CHECK(fabsf(tf_snap(e).tempo_bpm - 120.0f) < 0.1f);
+  (void)cx_lose(e, &c, &m);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(tf_snap(e).tracks[1].pending_trigger == LE_ARM_CLOCK);
+  CHECK(tf_snap(e).tempo_follow == LE_TEMPO_FOLLOW_FREE);
+  m = cl_master_at(e, 126.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 192000, NULL);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.tracks[1].pending_trigger == LE_ARM_CLOCK);
+  CHECK(fabsf(s.tempo_bpm - 126.0f) < 0.1f);
+  CHECK(s.master_length_frames == 7000);
+  (void)ct_start(e, &c, &m, 0xFA);
+  CHECK(ct_state(e, 1) == LE_TRACK_RECORDING);
+  CHECK(tf_snap(e).tempo_follow == LE_TEMPO_FOLLOW_BUSY);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  ct_run(e, &c, &m, 14000, NULL);
+  CHECK(ct_state(e, 1) != LE_TRACK_RECORDING);
+  CHECK(tf_snap(e).tempo_follow != LE_TEMPO_FOLLOW_FREE);
+  le_engine_destroy(e);
+}
+
 /* Tempo-synced effects and the performance capture: every change over an old
  * loop is one logged anchor, and the stem rendered from the log is the mix
  * that was heard. */
@@ -712,5 +755,6 @@ static void run_first_tempo_tests(void) {
   test_first_tempo_after_a_forgotten_derived_one();
   test_first_tempo_in_an_unbacked_pass();
   test_first_tempo_follows_the_clock();
+  test_first_tempo_while_a_take_waits_for_the_clock();
   test_first_tempo_stems_match_live();
 }

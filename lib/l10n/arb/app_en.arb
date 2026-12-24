@@ -13,6 +13,19 @@
         }
     },
     "updateBannerUpdateAction": "Update…",
+    "updateReadyTitle": "Segno {version} is ready to install",
+    "@updateReadyTitle": {
+        "description": "The message when a downloaded update waits for Install and restart and Updates is not open.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "updateReadyOpen": "Open Updates",
+    "@updateReadyOpen": {
+        "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -101,6 +114,18 @@
     "sessionSavedWithoutAudioUndo": "Undo",
     "@sessionSavedWithoutAudioUndo": {
         "description": "Action on the saved-without-audio notice: puts back the takes the Clear all cleared and saves the session again with them."
+    },
+    "sessionKeptApart": "{session} kept as it was. Your changes are in {changes}.",
+    "@sessionKeptApart": {
+        "description": "Stage notice after opening another session or starting a new one: the session that was open still held recordings the player had cleared, so it was left alone and what was on stage was saved as a session of its own.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            },
+            "changes": {
+                "type": "String"
+            }
+        }
     },
     "sessionAudioNotRestored": "The audio did not come back. The session was not saved again.",
     "@sessionAudioNotRestored": {
@@ -6004,7 +6029,7 @@
     },
     "updatesPanelDownloading": "Downloading",
     "@updatesPanelDownloading": {
-        "description": "Updates page status panel title while the update downloads and installs."
+        "description": "Updates page status panel title while the update downloads."
     },
     "updatesPanelReady": "Ready to install",
     "@updatesPanelReady": {
@@ -6014,9 +6039,13 @@
     "@updatesPanelPaused": {
         "description": "Updates page status panel title when an install was cut off."
     },
-    "updatesPanelInstalling": "Installing",
-    "@updatesPanelInstalling": {
-        "description": "Updates page status panel title while the system installer is still writing an update that was started before the app last restarted."
+    "updatesPanelPreparing": "Preparing the update",
+    "@updatesPanelPreparing": {
+        "description": "Updates page status panel title once the download is done and the update is written to the console, also when it was started before the app last restarted."
+    },
+    "updatesPagePreparing": "This part cannot be cancelled. Keep the console switched on.",
+    "@updatesPagePreparing": {
+        "description": "Updates page status sentence while the downloaded update is written to the console."
     },
     "updatesPageRaucInstalling": "The update is still installing and cannot be stopped. Restart and Shut down wait until it finishes.",
     "@updatesPageRaucInstalling": {
@@ -6762,9 +6791,21 @@
     "@powerUpdateTitle": {
         "description": "Power dialog title while an update downloads or installs, online or from a USB drive (#1494). The only action is Keep playing."
     },
-    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes. To check, press the power button again later: when Power options open, it has finished. If it succeeded, the Updates page in Settings says Ready to install.",
+    "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes.",
     "@powerUpdateBody": {
-        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page, which shows neither a USB install's progress nor its failure once the player has left the page. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
+        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). The sheet turns into Power options by itself when the install ends."
+    },
+    "powerUpdateProgress": "Installing Segno {version} · {percent}%",
+    "@powerUpdateProgress": {
+        "description": "Under powerUpdateBody, for an online update this run started: its version, and how much of the download and install is done.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            },
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "storageEjectStuck": "Still ejecting. If it does not finish, unplug the drive.",
     "@storageEjectStuck": {
@@ -8217,7 +8258,7 @@
     "footPeelOriginal": "Original",
     "footPeelNext": "Peels next",
     "footPeelStays": "Stays",
-    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelUndoNote": "Undo brings it back.",
     "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
     "footPeelOriginalNote": "Original only: nothing to peel.",
     "footPeelLayerAction": "Peel layer {number}",
@@ -8434,7 +8475,42 @@
         }
     },
     "footFxNoEffects": "No effects",
-    "footCustomStopAll": "Stop all",
+    "selectedTrackRecordPlay": "Rec/Play {name}",
+    "@selectedTrackRecordPlay": {
+        "description": "Custom mode: a pedal assigned Record / Play, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackStop": "Stop {name}",
+    "@selectedTrackStop": {
+        "description": "Custom mode: a pedal assigned Stop, with the selected track it stops.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackUndo": "Undo {name}",
+    "@selectedTrackUndo": {
+        "description": "Custom mode: a pedal assigned Undo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackRedo": "Redo {name}",
+    "@selectedTrackRedo": {
+        "description": "Custom mode: a pedal assigned Redo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
         "description": "Sessions foot mode: how the track pedals work, beside the page."
@@ -9706,7 +9782,7 @@
     "@readoutPedalHelpSpeed": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Undo brings it back. Rec/Play and Stop work as usual.",
     "@readoutPedalHelpPeel": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
@@ -10146,6 +10222,18 @@
     "setupUpdateChannelHelp": "Experimental gets new features first and may have bugs.",
     "@setupUpdateChannelHelp": {
         "description": "Setup > Updates: help under Update channel."
+    },
+    "setupExperimentalAskTitle": "Switch to Experimental?",
+    "@setupExperimentalAskTitle": {
+        "description": "Setup > Updates: the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskBody": "Experimental builds may be unstable. Updates come from this channel until you switch back.",
+    "@setupExperimentalAskBody": {
+        "description": "Setup > Updates: under the question before the update channel becomes Experimental."
+    },
+    "setupExperimentalAskConfirm": "Switch",
+    "@setupExperimentalAskConfirm": {
+        "description": "Setup > Updates: the answer that makes the update channel Experimental."
     },
     "setupStable": "Stable",
     "@setupStable": {
@@ -10603,6 +10691,14 @@
     "setupDisplaysCalibrateStage": "Calibrate the stage",
     "@setupDisplaysCalibrateStage": {
         "description": "Setup > Displays > Touch: the row that calibrates the main screen's touch."
+    },
+    "setupDisplaysCalibrationKept": "Calibration kept",
+    "@setupDisplaysCalibrationKept": {
+        "description": "Under a screen's Calibrate row on the Displays page, after its new touch calibration was kept."
+    },
+    "setupDisplaysCalibrationTimedOut": "Calibration timed out. Your previous calibration is kept.",
+    "@setupDisplaysCalibrationTimedOut": {
+        "description": "Under a screen's Calibrate row on the Displays page, after the test's countdown put the previous calibration back."
     },
     "setupDisplaysCalibrateHelp": "If taps land off target",
     "@setupDisplaysCalibrateHelp": {
@@ -11095,6 +11191,30 @@
                 "type": "int"
             }
         }
+    },
+    "keyboardShift": "Shift",
+    "@keyboardShift": {
+        "description": "Screen reader: the on-screen keyboard's shift key."
+    },
+    "keyboardCapsLock": "Caps lock",
+    "@keyboardCapsLock": {
+        "description": "Screen reader: the on-screen keyboard's shift key while capitals are locked."
+    },
+    "keyboardDelete": "Delete",
+    "@keyboardDelete": {
+        "description": "Screen reader: the on-screen keyboard's key that deletes the last character."
+    },
+    "keyboardSpace": "Space",
+    "@keyboardSpace": {
+        "description": "Screen reader: the on-screen keyboard's space bar."
+    },
+    "keyboardLetters": "ABC",
+    "@keyboardLetters": {
+        "description": "The on-screen keyboard's key that goes back to the letters. At most four characters."
+    },
+    "keyboardSymbols": "123",
+    "@keyboardSymbols": {
+        "description": "The on-screen keyboard's key that shows the digits and symbols. At most four characters."
     },
     "footReverseSwitchBank": "Switch bank",
     "@footReverseSwitchBank": {
