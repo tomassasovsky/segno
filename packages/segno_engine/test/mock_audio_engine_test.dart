@@ -672,6 +672,23 @@ void main() {
       });
     });
 
+    test("takes a track's own chain on the live input for a track there is, "
+        'and the armed track or none (SEG-125)', () {
+      for (final mode in MonitorThrough.values) {
+        expect(
+          engine.setTrackMonitorThrough(channel: 7, mode: mode),
+          EngineResult.ok,
+        );
+        expect(
+          engine.setTrackMonitorThrough(channel: 8, mode: mode),
+          EngineResult.invalid,
+        );
+      }
+      expect(engine.setArmedTrack(7), EngineResult.ok);
+      expect(engine.setArmedTrack(null), EngineResult.ok);
+      expect(engine.setArmedTrack(-1), EngineResult.invalid);
+    });
+
     group('performance recording capture', () {
       test('requires the engine to be running', () {
         expect(

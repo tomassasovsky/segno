@@ -175,16 +175,17 @@ class _TracksBody extends StatelessWidget {
         ),
         BlocListener<ControlCubit, ControlState>(
           // A refused FX-mode stomp says why: the bound effect is gone, or
-          // the rig refused the write (#1229).
+          // the rig refused the write (#1229). So does a MIDI or external
+          // toggle, in any mode.
           listenWhen: (before, after) =>
-              before.footFxFailure != after.footFxFailure &&
-              after.mode == InteractionMode.fx,
+              before.footFxFailure != after.footFxFailure,
           listener: (_, state) {
             final refusal = state.footFxRefusal;
             onRefused(
               AppNoticeId.footFxFailure,
               (l10n) => switch (refusal) {
                 FootFxRefusal.unavailable => l10n.footFxUnavailable,
+                FootFxRefusal.noRoom => l10n.fxNoRoomToTurnOn,
                 FootFxRefusal.failed => l10n.footFxFailure,
               },
             );

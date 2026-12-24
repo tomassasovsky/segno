@@ -1,5 +1,6 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:audio_values_engine/audio_values_engine.dart';
+import 'package:looper_repository/src/models/clock_sync.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/selected_render.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
@@ -56,16 +57,17 @@ extension SpeedFactorEngine on SpeedFactor {
   engine.SpeedFactor get toEngine => engine.SpeedFactor.values.byName(name);
 }
 
-/// The looper's speed for an engine factor.
-extension SpeedFactorFromEngine on engine.SpeedFactor {
-  /// The looper factor.
-  SpeedFactor get toRepo => SpeedFactor.values.byName(name);
-}
-
 /// The looper's tempo-follow state for an engine state.
 extension TempoFollowStateFromEngine on engine.TempoFollowState {
   /// The looper state.
   TempoFollowState get toRepo => TempoFollowState.values.byName(name);
+}
+
+/// The engine's monitor-through setting for this value.
+extension MonitorThroughEngine on MonitorThrough {
+  /// The engine setting.
+  engine.MonitorThrough get toEngine =>
+      engine.MonitorThrough.values.byName(name);
 }
 
 /// The engine's pitch mode for this value.
@@ -170,4 +172,46 @@ extension LooperModeEngine on LooperMode {
 extension TempoSourceEngine on TempoSource {
   /// The engine value.
   engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
+}
+
+/// The engine's clock vector for these settings.
+extension ClockSettingsEngine on ClockSettings {
+  /// The engine vector.
+  engine.ClockSyncVector get toEngine => engine.ClockSyncVector(
+    sourcePort: sourcePort,
+    followTransport: followTransport,
+    lossPolicy: engine.ClockLossPolicy.values.byName(lossPolicy.name),
+  );
+}
+
+/// What the engine sends an output for this value.
+extension ClockOutputEngine on ClockOutput {
+  /// The engine value.
+  engine.ClockOutputConfig get toEngine => engine.ClockOutputConfig(
+    clock: clock,
+    playStop: playStop,
+    offsetMs: offsetMs,
+    thru: thru,
+  );
+}
+
+/// The looper's clock state for an engine state.
+extension ClockStateFromEngine on engine.ClockState {
+  /// The looper state.
+  ClockState get toRepo => ClockState.values.byName(name);
+}
+
+/// The looper's reading of the engine's clock follower.
+extension ClockStatusFromEngine on engine.ClockSyncSnapshot {
+  /// The looper value.
+  ClockStatus get toRepo => ClockStatus(
+    state: state.toRepo,
+    bpm: bpm,
+    outOfRange: outOfRange,
+    tempoHeld: tempoHeld,
+    losses: losses,
+    cutFrames: cutFrames,
+    detaches: detaches,
+    songPositionsRefused: songPositionsRefused,
+  );
 }

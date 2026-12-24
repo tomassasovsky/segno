@@ -96,7 +96,7 @@ class LoopTempoBlock extends StatelessWidget {
         tempo: tempoLocked(state),
         signature: signatureLocked(state),
         hasLoops: state.hasContent,
-        clockOwns: state.transport.tempoSource == TempoSource.external,
+        clockOwns: clockOwnsTempo(state),
         follow: state.tempoFollow,
       );
     });

@@ -399,20 +399,6 @@ static void test_clock_sync_no_tempo_write_during_refit(void) {
   le_engine_destroy(e);
 }
 
-static void test_clock_send_closed_under_external_source(void) {
-  printf("test_clock_send_closed_under_external_source\n");
-  le_engine* e = tg_make_engine_cap(1000, 100000);
-  CHECK(le_engine_set_clock_send(e, 1) == LE_OK);
-  le_engine_set_tempo(e, 120.0f);
-  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
-  tg_advance(e, 1);
-  tg_record_defining_loop(e, 4000);
-  tg_advance(e, 4000);
-  uint8_t bytes[256];
-  CHECK(clock_drain(e, bytes, 256) == 0);
-  le_engine_destroy(e);
-}
-
 /* ---- Phase lock (#1228 Part 3a) ----
  *
  * The fake clock is the audio clock: each block starts at its frame's time.
@@ -2066,6 +2052,102 @@ static void test_clock_transport_first_take_render(void) {
   }
 }
 
+/* A first take too short for a seam ends in the block its Start comes in and
+ * is heard from that frame. The log says so with one Record, as after a press:
+ * without it the stem would leave that frame silent (SEG-259). A longer
+ * one waits for its seam and logs none. */
+static void test_clock_transport_short_take_log(void) {
+  printf("test_clock_transport_short_take_log\n");
+  enum { ALL = 60000 };
+  for (int longer = 0; longer < 2; ++longer) {
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_FREE, 0, 0, 120.0f, 0);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 60000, NULL);
+    const char* dir = render_test_dir(longer ? "clock-seam" : "clock-short");
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    static float live[ALL], stem[ALL], bare[ALL];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    const int len = longer ? 6400 : 640;
+    ct_run(e, &c, &m, len, live);
+    CHECK(e->tracks[0].record_pos == len);
+    ct_send(e, &c, &m, 0xFA, 0);
+    ct_run(e, &c, &m, 128, live + len);
+    CHECK(ct_state(e, 0) ==
+          (longer ? LE_TRACK_RECORDING : LE_TRACK_PLAYING));
+    ct_run(e, &c, &m, ALL - len - 128, live + len + 128);
+    CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char log[65536];
+    const size_t bytes = read_binary_file_for_test(path, log, sizeof(log));
+    int32_t take = -1;
+    int records = 0, before = 0, ends = 0;
+    size_t extra = 0;
+    uint64_t at = 0;
+    for (size_t i = 0; i < log_entry_count(bytes); ++i) {
+      le_perf_log_entry entry;
+      decode_log_entry_at(log, i, &entry);
+      if (entry.cmd.code == LE_CMD_RECORD) {
+        records++;
+        extra = i;
+        at = entry.frame;
+        CHECK(entry.cmd.arg_i == 0);
+      } else if (entry.cmd.code == LE_PLOG_RECORD_END) {
+        ends++;
+        before = records;
+        take = entry.cmd.take.take_id;
+        if (!longer) CHECK(entry.frame == at && at == (uint64_t)len);
+      }
+    }
+    CHECK(ends == 1 && take > 0);
+    CHECK(records == (longer ? 1 : 2) && before == records);
+    if (!longer) {
+      const le_lane* ln = &e->tracks[0].lanes[0];
+      snprintf(path, sizeof(path), "%s/take.wav", dir);
+      test_write_wav_mono(
+          path, ln->pool[load_i32((_Atomic int32_t*)&ln->a_live)],
+          load_i32((_Atomic int32_t*)&ln->a_len), 48000);
+      char tracks[300];
+      snprintf(tracks, sizeof(tracks),
+               "{\"tracks\":[{\"channel\":0,\"volume\":1,\"lanes\":[{\"lane\":0,"
+               "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]}",
+               take);
+      fade_finalize_manifest_both(dir,
+        "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}", tracks);
+      CHECK(le_perf_render_begin(e, dir) == LE_OK);
+      test_wait_for_render(e, 5000);
+      CHECK(test_read_wet_stem(dir, 0, stem, ALL) == ALL);
+      /* From the frame it ended on, up to the Start's own move. */
+      int bad = 0;
+      for (int i = 0; i < len + 2560; ++i) {
+        bad += fabsf(stem[i] - live[i]) >= 1e-4f;
+      }
+      CHECK(bad == 0);
+      CHECK(fabsf(stem[len]) + fabsf(stem[len + 1]) > 0.0f);
+      const size_t entry_bytes = (bytes - 12) / log_entry_count(bytes);
+      const size_t cut = 12 + extra * entry_bytes;
+      memmove(log + cut, log + cut + entry_bytes, bytes - cut - entry_bytes);
+      snprintf(path, sizeof(path), "%s/events.log", dir);
+      FILE* f = fopen(path, "wb");
+      CHECK(f != NULL);
+      if (f != NULL) {
+        CHECK(fwrite(log, 1, bytes - entry_bytes, f) == bytes - entry_bytes);
+        fclose(f);
+      }
+      CHECK(le_perf_render_begin(e, dir) == LE_OK);
+      test_wait_for_render(e, 5000);
+      CHECK(test_read_wet_stem(dir, 0, bare, ALL) == ALL);
+      CHECK(stem[len] != 0.0f && bare[len] == 0.0f);
+      bare[len] = stem[len];
+      CHECK(memcmp(stem, bare, sizeof(stem)) == 0);
+    }
+    le_engine_destroy(e);
+  }
+}
+
 /* In Free the click has no loop to follow: after a Start its beats are the
  * master's, as the loops' are, whether it was running or not. */
 static void test_clock_transport_free_click(void) {
@@ -2540,6 +2622,45 @@ static void test_clock_loss_first_take(void) {
   le_engine_destroy(e);
 }
 
+/* A take that Auto loop detection (SEG-226) runs on to its beat line, ended
+ * into playback: with Keep playing it plays from the line, else it ends
+ * stopped there. No frame is lost either way. Detection does not begin under
+ * an external source, so the take only gets here when the source was picked
+ * after the press; the test sets the line itself. */
+static void test_clock_loss_snapped_take(void) {
+  printf("test_clock_loss_snapped_take\n");
+  for (int kind = 0; kind < 3; ++kind) { /* 1: Stop loops, 2: into overdub */
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 0, 0, 120.0f, 0);
+    CHECK(le_engine_set_clock_sync(e, 0, 1, kind == 1) == LE_OK);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 60000, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ct_run(e, &c, &m, 88000, NULL);
+    le_track* t = &e->tracks[0];
+    CHECK(ct_state(e, 0) == LE_TRACK_RECORDING);
+    const uint64_t base = e->frame_clock - (uint64_t)t->record_pos;
+    t->snap_press = t->record_pos;
+    t->snap_cut = t->snap_end = 96000;
+    t->snap_end_state = kind == 2 ? LE_TRACK_OVERDUBBING : LE_TRACK_PLAYING;
+    CHECK(le_midi_sink_mark_lost(&c.sink) == 1);
+    ct_run(e, &c, &m, 128, NULL);
+    CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_LOST);
+    CHECK(ct_state(e, 0) == LE_TRACK_RECORDING);
+    m.period = 0.0;
+    ct_run(e, &c, &m, 24000, NULL);
+    CHECK(ct_state(e, 0) ==
+          (kind == 0 ? LE_TRACK_PLAYING : LE_TRACK_STOPPED));
+    CHECK(e->clock.length == 96000);
+    int bad = 0;
+    for (int32_t i = 480; i < 96000; ++i) {
+      bad += cx_take(e, 0)[i] != ct_in(base + (uint64_t)i);
+    }
+    CHECK(bad == 0);
+    le_engine_destroy(e);
+  }
+}
+
 /* With Keep playing, an end the player queued on the loop's top comes there,
  * and the take plays. With Stop loops, or in rec/dub, where it would overdub
  * from there, it ends at the loss. */
@@ -2978,6 +3099,95 @@ static void test_clock_arm_other_presses(void) {
   le_engine_destroy(e);
 }
 
+/* A press that starts an overdub takes the place of the take that waits for
+ * the clock, at once, on the loop's grid or behind a count-in: the Start then
+ * finds the overdub alone and no take after it. A press that ends a take or
+ * an overdub, or one that is refused, leaves the wait. */
+static void test_clock_arm_overdub_press(void) {
+  printf("test_clock_arm_overdub_press\n");
+  for (int kind = 0; kind < 3; ++kind) { /* 1: quantized, 2: count-in */
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    m.period = 0.0;
+    if (kind == 1) CHECK(timing_gate(e, 1) == LE_OK);
+    if (kind == 2) {
+      CHECK(record_start_count(e, 1) == LE_OK);
+      CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    }
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(mi_snapshot(e).tracks[1].pending_trigger == LE_ARM_CLOCK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+    CHECK(!mi_snapshot(e).tracks[1].pending);
+    CHECK((ct_state(e, 0) == LE_TRACK_OVERDUBBING) == (kind == 0));
+    if (kind == 1) CHECK(e->tracks[0].pending_record);
+    if (kind == 2) CHECK(e->count_in_total > 0);
+    cx_return(e, &m);
+    (void)ct_start(e, &c, &m, 0xFA);
+    ct_run(e, &c, &m, 9600, NULL);
+    CHECK(ct_state(e, 1) == LE_TRACK_EMPTY);
+    /* The track is free again on the control side. */
+    (void)mi_snapshot(e);
+    CHECK(!e->armed[1]);
+    le_engine_destroy(e);
+  }
+  /* The last press wins: a take that waits since after an overdub's press is
+   * still there once that overdub begins, on the loop's top. */
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.period = 0.0;
+  CHECK(timing_gate(e, 1) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(e->tracks[0].pending_record);
+  CHECK(le_push(e, LE_CMD_ARM, 1, (float)LE_ARM_CLOCK) == LE_OK);
+  ct_run(e, &c, &m, 192000, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(mi_snapshot(e).tracks[1].pending_trigger == LE_ARM_CLOCK);
+  le_engine_destroy(e);
+  /* Ends: an overdub under way when the take is armed, then ended. */
+  e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 2, 192000, 120.0f, 8);
+  m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.period = 0.0;
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  /* An end that waits for the grid. */
+  CHECK(le_push(e, LE_CMD_RECORD, 0, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 2, (float)LE_ARM_CLOCK) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 0, 0.0f) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_OVERDUBBING);
+  CHECK(e->tracks[0].pending_record);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  ct_run(e, &c, &m, 192000, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  /* Refused by the callback: the track plays in reverse. */
+  e->tracks[1].head.reversed = 1;
+  CHECK(le_push(e, LE_CMD_RECORD, 1, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_ARM, 1, 0.0f) == LE_OK);
+  CHECK(le_push(e, LE_CMD_DISARM, 1, 0.0f) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(ct_state(e, 1) == LE_TRACK_PLAYING);
+  CHECK(mi_snapshot(e).tracks[2].pending_trigger == LE_ARM_CLOCK);
+  le_engine_destroy(e);
+}
+
 /* A first take that began before the master's tempo was known gets its bars
  * from that tempo, whichever way it began. */
 static void test_clock_arm_takes_tempo(void) {
@@ -3010,6 +3220,30 @@ static void test_clock_arm_takes_tempo(void) {
     CHECK(abs(e->clock.length - 96000) <= 40);
     le_engine_destroy(e);
   }
+}
+
+/* Only the first tempo reaches a take that is recording: its length is
+ * counted in the bars it began with, whatever the master does then. */
+static void test_clock_arm_keeps_first_tempo(void) {
+  printf("test_clock_arm_keeps_first_tempo\n");
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 0, 0, 100.0f, 0);
+  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  m.period = 0.0;
+  ct_run(e, &c, &m, 1280, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ct_run(e, &c, &m, 1280, NULL);
+  cx_return(e, &m);
+  while (ct_state(e, 0) == LE_TRACK_EMPTY) ct_run(e, &c, &m, 128, NULL);
+  ct_run(e, &c, &m, 60000, NULL);
+  CHECK(fabsf(mi_snapshot(e).tempo_bpm - 120.0f) < 0.05f);
+  cl_retempo(&m, 126.0);
+  ct_run(e, &c, &m, 240000, NULL);
+  CHECK(ct_state(e, 0) == LE_TRACK_RECORDING);
+  CHECK(fabsf(mi_snapshot(e).clock_bpm - 126.0f) < 0.1f);
+  CHECK(fabsf(mi_snapshot(e).tempo_bpm - 120.0f) < 0.05f);
+  le_engine_destroy(e);
 }
 
 /* Several armed tracks at a Start: one can record, the last armed. None
@@ -3058,7 +3292,6 @@ static void run_engine_clock_tests(void) {
   test_clock_sync_rebind_and_gap();
   test_clock_sync_drops_backlog();
   test_clock_sync_no_tempo_write_during_refit();
-  test_clock_send_closed_under_external_source();
   test_clock_lock_slips_drift();
   test_clock_lock_defers_during_overdub();
   test_clock_lock_auto_take_whole_bars();
@@ -3087,6 +3320,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_primary_keeps_the_take();
   test_clock_transport_free_click();
   test_clock_transport_first_take_render();
+  test_clock_transport_short_take_log();
   test_clock_transport_first_take_beside_another();
   test_clock_transport_take_latency();
   test_clock_transport_cancel_grace();
@@ -3101,6 +3335,7 @@ static void run_engine_clock_tests(void) {
   test_clock_loss_multi();
   test_clock_loss_overdub();
   test_clock_loss_first_take();
+  test_clock_loss_snapped_take();
   test_clock_loss_queued_end();
   test_clock_loss_then_start();
   test_clock_loss_not_after_start();
@@ -3112,6 +3347,8 @@ static void run_engine_clock_tests(void) {
   test_clock_arm_before_synced();
   test_clock_arm_beside_loops();
   test_clock_arm_other_presses();
+  test_clock_arm_overdub_press();
   test_clock_arm_takes_tempo();
+  test_clock_arm_keeps_first_tempo();
   test_clock_arm_one_records();
 }

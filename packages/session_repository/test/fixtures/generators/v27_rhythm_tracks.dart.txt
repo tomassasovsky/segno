@@ -1,6 +1,20 @@
 // Fixture generator for schema 27 (not part of this commit's tree): the
-// v23_console_pedals generator, with Band's rhythm tracks (SEG-203): tracks 1
+// v26_speed_transpose generator, with Band's rhythm tracks (SEG-203): tracks 1
 // and 3.
+//
+// The v26 generator's notes follow.
+// Fixture generator for schema 26 (not part of this commit's tree): the
+// v25_monitor_through generator, played at half speed with track 0 up 2
+// semitones, track 2 down 12 and the Transpose bypass on (#1179).
+//
+// The v25 generator's notes follow.
+// Fixture generator for schema 25 (not part of this commit's tree): the
+// v24_track_names generator, with two tracks whose effects are heard on the
+// inputs they record (SEG-125).
+//
+// The v24 generator's notes follow.
+// Fixture generator for schema 24 (not part of this commit's tree): the
+// v23_console_pedals generator, with the names of two tracks (SEG-252).
 //
 // The v23 generator's notes follow.
 // Fixture generator for schema 23 (not part of this commit's tree): the
@@ -127,6 +141,10 @@ FakeSessionEngine seededEngine() {
   }
   engine
     ..seedAnchor(1, 1)
+    ..speed = le.SpeedFactor.half
+    ..transposeBypass = true
+    ..seedTranspose(0, 2)
+    ..seedTranspose(2, -12)
     ..seedHeard(0, 0, [
       stereo(2400, 0.0625, -0.0625),
       Float32List(0),
@@ -254,6 +272,11 @@ void main() {
         trackFollowTempoOverrides: {1: true, 3: false},
         defaultPitchMode: PitchMode.followsSpeed,
         trackPitchModeOverrides: {2: PitchMode.unchanged},
+        trackNames: {0: 'Guitar', 4: 'Coro 2'},
+        trackMonitorThrough: {
+          1: MonitorThrough.armed,
+          3: MonitorThrough.recording,
+        },
         instruments: SessionInstruments(
           definitions: [
             SessionInstrument(

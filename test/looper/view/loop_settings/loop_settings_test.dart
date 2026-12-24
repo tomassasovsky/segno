@@ -2093,6 +2093,7 @@ void main() {
       LooperState rig(
         TempoFollowState follow, {
         TempoSource source = TempoSource.manual,
+        ClockStatus clock = const ClockStatus(),
       }) => LooperState(
         tracks: _rig.tracks,
         tempoFollow: follow,
@@ -2100,6 +2101,7 @@ void main() {
           deviceRunning: true,
           tempoBpm: 120,
           tempoSource: source,
+          clock: clock,
           masterLengthFrames: 96000,
           looperMode: LooperMode.song,
         ),
@@ -2186,6 +2188,16 @@ void main() {
         (
           'MIDI clock',
           rig(TempoFollowState.free, source: TempoSource.external),
+          l10n.readoutPanelClock,
+          false,
+          true,
+        ),
+        (
+          'MIDI clock that has not arrived',
+          rig(
+            TempoFollowState.free,
+            clock: const ClockStatus(state: ClockState.waiting),
+          ),
           l10n.readoutPanelClock,
           false,
           true,
