@@ -42,7 +42,7 @@ class NoticeSentence extends StatelessWidget {
   /// The detail, shown when it fits.
   final String? body;
 
-  /// The detail said instead where [body] does not fit whole.
+  /// The detail said instead where [body] does not fit on one line.
   final String? shortBody;
 
   /// The detail's style.
@@ -136,10 +136,7 @@ class NoticeSentence extends StatelessWidget {
         }
 
         final full = this.body;
-        final body =
-            shortBody == null || fitsOneLine(full) || wraps && holds(full)
-            ? full
-            : shortBody;
+        final body = shortBody == null || fitsOneLine(full) ? full : shortBody;
         final oneLine = fitsOneLine(body);
         // Past the line cap the body gives way first, whole, as it does on
         // one line; only a title longer than the cap is cut.

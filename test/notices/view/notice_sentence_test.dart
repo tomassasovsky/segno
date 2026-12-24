@@ -35,8 +35,8 @@ void main() {
   for (final (width, wraps, said) in [
     (600.0, false, 'RC-20 Acoustic guitar is off'),
     (300.0, false, 'RC-20 is off'),
-    // Two lines hold what one does not.
-    (300.0, true, 'RC-20 Acoustic guitar is off'),
+    // Shorter on one line, before two.
+    (300.0, true, 'RC-20 is off'),
     // Neither fits: the title stays alone.
     (200.0, false, null),
   ]) {

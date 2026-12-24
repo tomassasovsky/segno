@@ -3438,27 +3438,36 @@ void main() {
       await shoot(tester, 'must_act_count_in');
     }, skip: !rendersScreenshots);
 
-    testWidgets('warning must-act: the whole bar', (tester) async {
-      await stage(tester);
-      notices.raise(
-        Notice(
-          id: 'fx_held',
-          tone: NoticeTone.warning,
-          title: (l10n) => l10n.fxHeldTitle,
-          body: (l10n) =>
-              l10n.fxHeldBanner(l10n.fxHeldTake('RC-20', 'Acoustic guitar'), 1),
-          action: NoticeAction(
-            label: (l10n) => l10n.fxHeldOpen,
-            onPressed: () {},
+    for (final locale in [null, const Locale('es')]) {
+      final tag = locale == null ? '' : '_es';
+      testWidgets('effects held off: a warning until it is closed$tag', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale);
+        notices.raise(
+          Notice(
+            id: 'fx_held',
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+            body: (l10n) => l10n.fxHeldTake('RC-20', 'Acoustic guitar'),
+            shortBody: (_) => 'RC-20',
+            action: NoticeAction(
+              label: (l10n) => l10n.fxHeldOpen,
+              onPressed: () {},
+            ),
+            secondary: NoticeAction(
+              label: (l10n) => l10n.dismiss,
+              closes: true,
+              onPressed: () {},
+            ),
           ),
-          secondary: NoticeAction(
-            label: (l10n) => l10n.dismiss,
-            onPressed: () {},
-          ),
-        ),
-      );
-      await shoot(tester, 'must_act_warning');
-    }, skip: !rendersScreenshots);
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        await shoot(tester, 'must_act_warning$tag');
+      }, skip: !rendersScreenshots);
+    }
 
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (

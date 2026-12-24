@@ -1344,20 +1344,17 @@ void main() {
             .projectFromRepository();
         await tester.pump();
         await tester.pump();
-        expect(find.byKey(const Key('fx_chain_off_note')), findsOneWidget);
-        expect(
-          find.text('Not enough processing. Remove another effect first.'),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('fx_chain_no_room')), findsOneWidget);
+        expect(find.text('No processing left'), findsOneWidget);
+        expect(find.text('Remove an effect'), findsOneWidget);
+        expect(find.text('Push to turn the chain on'), findsNothing);
         expect(find.textContaining('plays dry'), findsNothing);
         expect(find.text('Chain off'), findsOneWidget);
         await tester.tap(find.byKey(const Key('fx_chain_switch')));
         await tester.pump();
-        // Refused for room, so the switch the player left on stays on.
-        expect(
-          find.text('Not enough processing left to add this'),
-          findsOneWidget,
-        );
+        // Refused for room, so the switch the player left on stays on. The
+        // panel says why, so the band does not.
+        expect(find.byKey(const Key('notice_bar_text')), findsNothing);
         verifyNever(
           () => repository.setMonitorChainEnabled(
             input: any(named: 'input'),
@@ -1396,7 +1393,7 @@ void main() {
           rig(chainOn: chainOn, held: {address}),
         );
         expect(find.textContaining('plays dry'), findsOneWidget);
-        expect(find.textContaining('Not enough processing'), findsNothing);
+        expect(find.byKey(const Key('fx_chain_no_room')), findsNothing);
         expect(find.text('Chain off'), findsOneWidget);
         edits.dismiss();
         await settle(tester);

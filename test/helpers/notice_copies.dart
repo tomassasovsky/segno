@@ -72,8 +72,8 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'effects held',
     (l) => l.fxHeldTitle,
-    body: (l) => l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1),
-    shortBody: (l) => l.fxHeldBanner('TRACK 8', 1),
+    body: (l) => l.fxHeldTake('TRACK 8', 'Acoustic guitar'),
+    shortBody: (l) => 'TRACK 8',
     action: (l) => l.fxHeldOpen,
     secondary: (l) => l.dismiss,
   ),

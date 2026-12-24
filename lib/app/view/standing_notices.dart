@@ -18,6 +18,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
@@ -195,7 +196,9 @@ class _StandingNoticesState extends State<StandingNotices> {
 
   void _syncFxHeld(LooperState looper) {
     final held = looper.fxHoldNotice;
-    if (held.isEmpty) {
+    // The edit panel says it itself while it is open on one of them.
+    if (held.isEmpty ||
+        held.any(context.read<StageEditCubit>().state.showsEffects)) {
       _set(AppNoticeId.fxHeld, null);
       return;
     }
@@ -207,7 +210,7 @@ class _StandingNoticesState extends State<StandingNotices> {
     );
     final sources = looper.liveSources;
     final takes = _heldTakeInputs(looper);
-    String banner(AppLocalizations l10n, {required bool namesTakes}) {
+    List<String> chains(AppLocalizations l10n, {required bool namesTakes}) {
       final labels = <String>[];
       for (final (index, address) in held.indexed) {
         final label = fxHeldChainLabel(
@@ -222,7 +225,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         );
         if (!labels.contains(label)) labels.add(label);
       }
-      return l10n.fxHeldBanner(fxHeldList(l10n, labels), labels.length);
+      return labels;
     }
 
     _set(
@@ -232,8 +235,12 @@ class _StandingNoticesState extends State<StandingNotices> {
         id: AppNoticeId.fxHeld,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.fxHeldTitle,
-        body: (l10n) => banner(l10n, namesTakes: true),
-        shortBody: (l10n) => banner(l10n, namesTakes: false),
+        body: (l10n) => fxHeldList(l10n, chains(l10n, namesTakes: true)),
+        shortBody: (l10n) {
+          final labels = chains(l10n, namesTakes: false);
+          final more = labels.length - 1;
+          return more == 0 ? labels.first : '${labels.first} +$more';
+        },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
           id: AppNoticeId.fxHeldOpen,
@@ -245,6 +252,7 @@ class _StandingNoticesState extends State<StandingNotices> {
         secondary: NoticeAction(
           id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
+          closes: true,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
           ),
@@ -307,6 +315,7 @@ class _StandingNoticesState extends State<StandingNotices> {
       ),
       BlocListener<InputsCubit, InputsState>(listener: (_, _) => _sync()),
       BlocListener<OutputsCubit, OutputsState>(listener: (_, _) => _sync()),
+      BlocListener<StageEditCubit, StageEditState>(listener: (_, _) => _sync()),
     ],
     child: widget.child,
   );

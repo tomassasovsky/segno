@@ -452,10 +452,9 @@ void main() {
     );
     given(const ControlState(mode: InteractionMode.fx));
     await pump(tester);
-    expect(within(PedalButton.track1, 'Chain off'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Chain on'), findsNothing);
-    // Its own switch is still on, and a press switches that.
-    expect(within(PedalButton.track1, 'Turn chain off'), findsOneWidget);
+    // Its own switch is still on: that would read Off.
+    expectCard(tester, PedalButton.track1, 'Chain', 'Chain off');
+    expect(within(PedalButton.track1, 'On'), findsNothing);
   });
 
   testWidgets('a pedal on one effect of its own track names the effect; its '

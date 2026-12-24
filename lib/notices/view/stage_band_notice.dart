@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_top_bar.dart' show StageTopBar;
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
@@ -476,7 +477,7 @@ class _MessageRow extends StatelessWidget {
                   wrappedFontSize: 24,
                 ),
               ),
-              if (secondary != null)
+              if (secondary != null && !secondary.closes)
                 _ActionButton(
                   action: secondary,
                   tone: notice.tone,
@@ -484,6 +485,12 @@ class _MessageRow extends StatelessWidget {
                 ),
               if (action != null)
                 _ActionButton(action: action, tone: notice.tone),
+              if (secondary != null && secondary.closes)
+                _ActionButton(
+                  action: secondary,
+                  tone: notice.tone,
+                  quiet: true,
+                ),
             ],
           ),
         );
@@ -493,7 +500,8 @@ class _MessageRow extends StatelessWidget {
 }
 
 /// A message's one action: 56 high, a 2 px edge, red-edged on a critical
-/// message. A way to put the message off is its word alone, in grey.
+/// message. A way to put the message off is its word alone, in grey, or a
+/// close cross.
 class _ActionButton extends StatefulWidget {
   const new({required this.action, required this.tone, this.quiet = false});
 
@@ -506,6 +514,8 @@ class _ActionButton extends StatefulWidget {
     fontSize: 22,
     fontWeight: FontWeight.w600,
   );
+
+  static const double _height = 56;
 
   /// The board's 22 each side of the word, inside the 2 px edge.
   static const double _padding = 22;
@@ -530,12 +540,14 @@ class _ActionButton extends StatefulWidget {
 
   /// How wide [action]'s button is drawn.
   static double widthOf(BuildContext context, NoticeAction action) =>
-      2 * _paddingOf(action) +
-      noticeTextWidth(
-        context,
-        action.label(context.l10n),
-        _labelOf(context, action),
-      );
+      action.closes
+      ? _height
+      : 2 * _paddingOf(action) +
+            noticeTextWidth(
+              context,
+              action.label(context.l10n),
+              _labelOf(context, action),
+            );
 
   @override
   State<_ActionButton> createState() => _ActionButtonState();
@@ -577,10 +589,13 @@ class _ActionButtonState extends State<_ActionButton> {
         child: AnimatedContainer(
           duration: _pressed ? Duration.zero : _ActionButton._release,
           curve: Curves.easeOut,
-          height: 56,
-          padding: EdgeInsets.symmetric(
-            horizontal: _ActionButton._paddingOf(action) - 2,
-          ),
+          height: _ActionButton._height,
+          width: action.closes ? _ActionButton._height : null,
+          padding: action.closes
+              ? null
+              : EdgeInsets.symmetric(
+                  horizontal: _ActionButton._paddingOf(action) - 2,
+                ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: action.filled
@@ -595,14 +610,18 @@ class _ActionButtonState extends State<_ActionButton> {
               width: 2,
             ),
           ),
-          child: AppText(
-            label,
-            maxLines: 1,
-            style: _ActionButton._labelOf(
-              context,
-              action,
-            ).copyWith(color: widget.quiet ? context.stagePalette.muted : null),
-          ),
+          child: action.closes
+              ? StageGlyphView(
+                  glyph: StageGlyph.close,
+                  color: context.stagePalette.muted,
+                )
+              : AppText(
+                  label,
+                  maxLines: 1,
+                  style: _ActionButton._labelOf(context, action).copyWith(
+                    color: widget.quiet ? context.stagePalette.muted : null,
+                  ),
+                ),
         ),
       ),
     );
