@@ -37,7 +37,7 @@ extension _FootFadeControl on ControlCubit {
   bool _dispatchFadeAction(FootFadeAction action, int? slot) {
     switch (action) {
       case FootFadeAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootFadeAction.recordPlay:
         return _recAdvance(state.cursor);
       case FootFadeAction.stop:
