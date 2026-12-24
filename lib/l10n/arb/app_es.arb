@@ -2718,6 +2718,7 @@
     "setupLoopTrackDefaults": "Predeterminada",
     "setupLoopTrackOwn": "{count, plural, =1{1 ajuste propio} other{{count} ajustes propios}}",
     "setupLoopCountInSound": "La grabación empieza con el primer sonido. Una cuenta la pasa a Pisar el pedal.",
+    "setupLoopCountInOff": "Elegir El primer sonido desactiva la cuenta.",
     "setupSoundsHint": "Toca un sonido para usarlo.",
     "setupSoundsSaveNew": "Guardar un sonido nuevo",
     "setupSoundsEmpty": "Todavía no hay sonidos. Guarda los efectos de una entrada, una pista o una salida y aparecen aquí.",

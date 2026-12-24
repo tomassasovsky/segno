@@ -327,7 +327,8 @@ class LoopClickBlock extends StatelessWidget {
 }
 
 /// The Count-in block: Off, 1 bar, 2 bars, 4 bars. While recording starts
-/// on sound, the help says a count-in switches it to the pedal press.
+/// on sound, the help says a count-in switches it to the pedal press; while a
+/// count-in is set, that First sound turns it off.
 class LoopCountInBlock extends StatelessWidget {
   /// Creates a [LoopCountInBlock].
   const new({super.key});
@@ -345,9 +346,12 @@ class LoopCountInBlock extends StatelessWidget {
           ? snapshot == null
                 ? l10n.recordStartUnavailable
                 : l10n.recordStartCaptureLocked
-          // Choosing a count-in turns Sound off (the pair is exclusive).
+          // A count-in and First sound are exclusive: choosing either turns
+          // the other off.
           : (confirmed?.soundStart ?? false)
           ? l10n.setupLoopCountInSound
+          : (confirmed?.countInBars ?? 0) > 0
+          ? l10n.setupLoopCountInOff
           : null,
       children: [
         LoopBlockFoot(
