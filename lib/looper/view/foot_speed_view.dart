@@ -68,10 +68,10 @@ class FootSpeedView extends StatelessWidget {
   }
 }
 
-/// The pedal that sets one factor: its card is filled while that factor is in
-/// force, and nothing while no loop is recorded. A factor is one choice of
-/// five, so the card has no On or Off and its text never moves; a screen
-/// reader still says On.
+/// The pedal that sets one factor: on while that factor is in force, and
+/// nothing while no loop is recorded. A factor is one choice of five, so its
+/// card shows that it is on by its colours alone and its text never moves; a
+/// screen reader still says On.
 FootPedal _factorPedal(
   AppLocalizations l10n,
   PedalButton button,
