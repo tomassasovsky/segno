@@ -33553,8 +33553,9 @@ static void sb_make_primary_ex(le_engine* e, int32_t ch, int32_t base_len,
 
 /* Nearest-log2-match, DOWNWARD leg: 20 frames (1.25x SB_BASE) is closer to
  * 1x than 2x on the log2 grid (log2(1.25) ~= 0.32, nearer 0 than 1) -- the
- * take is TRUNCATED to exactly one base loop, discriminating this from
- * Multi's AUTO, which would round UP to 2 for anything over 1x. */
+ * take keeps exactly one base loop, discriminating this from Multi's AUTO,
+ * which would round UP to 2 for anything over 1x. What was played past it is
+ * an overdub of its own (SEG-276). */
 static void test_sync_nonprimary_snaps_down_to_nearest_multiple(void) {
   printf("test_sync_nonprimary_snaps_down_to_nearest_multiple\n");
   le_engine* e = make_configured_engine();
@@ -33574,8 +33575,10 @@ static void test_sync_nonprimary_snaps_down_to_nearest_multiple(void) {
   CHECK(s.tracks[1].multiple == 1); /* snapped DOWN, not rounded up to 2 */
   CHECK(s.tracks[1].length_frames == SB_BASE);
 
-  /* The truncated content is exactly the first SB_BASE frames of 2.0 (the
-   * captured tail past that point is discarded, never played). */
+  /* Under the overdub is exactly the first SB_BASE frames of 2.0. */
+  settle_layers(e);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  drain(e);
   float pcm[SB_BASE];
   CHECK(le_engine_export_track(e, 1, pcm, SB_BASE) == SB_BASE);
   for (int i = 0; i < SB_BASE; ++i) CHECK(fabsf(pcm[i] - 2.0f) < 1e-6f);
@@ -33963,7 +33966,7 @@ static void test_sync_late_take_folds_into_one_loop(void) {
   CHECK(s.tracks[1].sync_divisor == 0);
   CHECK(s.tracks[1].multiple == 1);
   CHECK(s.tracks[1].length_frames == 3000);
-  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(e->tracks[1].fold.left == 0);
   static float dst[3000];
   qa_advance_to(e, 0.0f, 0);
   qa_capture_out(e, dst, 3000);
@@ -34018,13 +34021,13 @@ static void test_sync_long_fold_stays_ahead_of_playback(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].length_frames == len);
-  CHECK(e->tracks[1].fold_left > 0); /* still moving */
+  CHECK(e->tracks[1].fold.left > 0); /* still moving */
   CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 1);
   static float dst[80000];
   qa_capture_out(e, dst, len); /* from 70000: its own part, then the moved */
   CHECK(fold_count(dst, 2, len - at - 2, 2.0f) == len - at - 4);
   CHECK(fold_count(dst, len - at + 2, len - 2, 3.0f) == at - 4);
-  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(e->tracks[1].fold.left == 0);
   CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 0);
   le_engine_destroy(e);
 }
@@ -41667,6 +41670,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bounce_group.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
+#include "test_engine_take_extra.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -42724,6 +42728,7 @@ int main(void) {
   SHARD(test_sync_late_take_folds_into_one_loop);
   SHARD(test_sync_late_take_folds_into_a_half);
   SHARD(test_sync_long_fold_stays_ahead_of_playback);
+  SHARD(run_take_extra_tests);
   SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_auto_take_ends_where_it_fits);
   SHARD(test_sync_take_without_its_primary_keeps_its_end);

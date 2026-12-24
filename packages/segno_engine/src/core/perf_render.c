@@ -1576,7 +1576,9 @@ static float* le_pr_load_layer(const char* dir, const le_pr_manifest* m,
  * starts where its session's previous pass ended, or on what began the
  * session, the press that punched in (LE_CMD_RECORD, logged as it applies,
  * so the one a later press punched out) or the finalize the take went on
- * from (RECORD_END, the record/dub toggle). A quantized punch-in fires
+ * from (RECORD_END, the record/dub toggle). A Sync or Band take played past
+ * its length lays the rest over its own start (SEG-276): that pass began where
+ * the length ran out, L frames after the take's RECORD_START. A quantized punch-in fires
  * unlogged; its pass is taken to be complete. A track the arm found
  * overdubbing (a deferred arm lane) plays its first retired image from
  * frame 0.
@@ -1617,6 +1619,9 @@ typedef struct le_pr_dub_walk {
    * after the take's finalize (take_frame, cont), or idle. */
   enum { LE_PR_DUB_IDLE, LE_PR_DUB_TAKE, LE_PR_DUB_SESSION } state;
   int64_t start, take_frame, cont;
+  /* The take's first frame (its RECORD_START), or -1 for a take whose length
+   * is not counted from there: one that defined the loop. */
+  int64_t take_start;
   /* The Record and Stop presses on the channel since the last retire, the
    * latest LE_PR_DUB_PRESSES of them. Every press is logged as it applies,
    * one that starts nothing included. */
@@ -1794,6 +1799,15 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         }
       }
       w.cont = w.take_frame + !pressed;
+      uint64_t lock_frame = 0;
+      int32_t lock_base = 0, lock_pos = 0;
+      w.take_start = (int64_t)le_pr_find_record_start(log, log_count, channel,
+                                                      e->frame);
+      if (le_pr_find_lock(log, log_count, e->frame, &lock_frame, &lock_base,
+                          &lock_pos) == 1 &&
+          (int64_t)lock_frame >= w.take_start) {
+        w.take_start = -1;
+      }
     } else if ((code == LE_CMD_RECORD || code == LE_CMD_STOP) &&
                e->cmd.arg_i == channel) {
       if (w.open) le_pr_dub_press(&w, e->frame, code == LE_CMD_RECORD);
@@ -1837,6 +1851,11 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
         w.state = LE_PR_DUB_IDLE;
         w.presses = 0;
         continue;
+      }
+      /* The first pass began inside the take when that ran past its length. */
+      if (w.state == LE_PR_DUB_TAKE && w.take_start >= 0 &&
+          w.take_start + len < w.cont) {
+        w.cont = w.take_start + len;
       }
       const int64_t a = le_pr_dub_pass_start(&w, e->frame, len);
       int64_t heard = a + len - m->latency_offset % len;

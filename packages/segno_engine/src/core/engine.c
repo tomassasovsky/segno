@@ -778,6 +778,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->dub_spare = -1;
     tr->dub_retire_slot = -1;
     tr->dub_count = -1;
+    tr->dub_fold = 0;
     tr->dub_phase = 0;
     tr->dub_len = 0;
     tr->dub_offset = 0;
