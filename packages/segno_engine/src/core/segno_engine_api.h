@@ -2112,6 +2112,15 @@ typedef struct le_snapshot {
    * starts again from silence at the end of the block. A fault of either kind
    * that goes on counts at most ten times a second. */
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
+  /* Trailing (#1228 Part 3b): 1 while the loops do not run at the external
+   * clock's tempo: the change waits for a take, an overdub, an arm or a
+   * count-in to end, or this loop cannot be retimed (no bar grid, or no room
+   * for the new length). */
+  int32_t clock_tempo_held;
+  /* Trailing (#1228 Part 3b): how many times a tempo change on the external
+   * clock left a track with Follow tempo Off at its recorded speed, off the
+   * song's tempo, since the source was selected. */
+  uint32_t clock_detaches;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -2883,9 +2892,59 @@ LE_EXPORT int32_t le_engine_set_lane_output(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_lane_volume(le_engine* engine, int32_t channel,
                                             int32_t lane, float volume);
 
-/* Mutes or unmutes lane [lane] of track [channel]. */
+/* A mute sent by Stop in Record mode (le_engine_set_lane_mute). */
+#define LE_LANE_MUTE_STOP 2
+
+/* Mutes or unmutes lane [lane] of track [channel]. [muted] is 0, 1, or
+ * LE_LANE_MUTE_STOP: the same mute, marked as the one Stop in Record mode
+ * sends. It silences the loop, and an input heard through the track's effects
+ * (le_engine_set_track_monitor_through) goes on being heard. The mark ends
+ * with the mute, or when the lane is muted again with 1; a lane that is muted
+ * already does not take it. */
 LE_EXPORT int32_t le_engine_set_lane_mute(le_engine* engine, int32_t channel,
                                           int32_t lane, int32_t muted);
+
+/* When a track's own effects are heard on the inputs it records
+ * (le_engine_set_track_monitor_through). */
+#define LE_MONITOR_THROUGH_OFF 0       /* never: the default */
+#define LE_MONITOR_THROUGH_ARMED 1     /* while it is armed, waits or records */
+#define LE_MONITOR_THROUGH_RECORDING 2 /* while it records or overdubs */
+
+/* Sets when the inputs track [channel] records are heard through its own
+ * effect chain (SEG-125): [mode] is one of LE_MONITOR_THROUGH_*. While they
+ * are, an input's signal runs through the input's effects as always, then
+ * joins the track's loop ahead of the track's effects, at the levels the take
+ * plays back at, and leaves its ordinary path. Recordings do not change.
+ *
+ * One track at a time: a recording track, by its own setting (Off means
+ * none); otherwise the armed track (le_engine_set_armed_track) on ARMED;
+ * otherwise the lowest track waiting to record on ARMED. A track without a
+ * running effect, or one that cannot be heard (muted other than by
+ * LE_LANE_MUTE_STOP, soloed away, faded out, or routed to no enabled output),
+ * leaves the inputs on their ordinary path, and a monitor that is off or muted
+ * stays silent. Every change fades over ~10 ms.
+ *
+ * Takes effect on the next block (a direct store, so it works while stopped);
+ * reset to OFF by (re)configure. */
+LE_EXPORT int32_t le_engine_set_track_monitor_through(le_engine* engine,
+                                                      int32_t channel,
+                                                      int32_t mode);
+
+/* The armed track: the one selected in Record mode, which the caller knows and
+ * the engine does not. -1 for none, the default and what (re)configure resets
+ * it to. A direct store. */
+LE_EXPORT int32_t le_engine_set_armed_track(le_engine* engine, int32_t channel);
+
+/* Tells the engine that monitor input [input] is heard only While recording.
+ * It matters only for an input that a track with
+ * le_engine_set_track_monitor_through on records: the engine then opens and
+ * closes the input itself, over ~10 ms, instead of following
+ * le_engine_set_monitor_input. It is open while a track that records it waits
+ * for its first frame (not during a count-in) or records. A direct store;
+ * reset to 0 by (re)configure. */
+LE_EXPORT int32_t le_engine_set_monitor_while_recording(le_engine* engine,
+                                                        int32_t input,
+                                                        int32_t on);
 
 /* Sets lane [lane] of track [channel]'s pan, -1 (left) .. 1 (right), 0 centre
  * (accepted design, slice 3). A lane's output is a stereo pair (mono content
@@ -5055,6 +5114,11 @@ LE_EXPORT int32_t le_midi_open(le_midi* m, const char* id,
  * le_midi_open closes the current port before opening another, re-opening also
  * detaches; attach again after opening. */
 LE_EXPORT int32_t le_midi_close(le_midi* m);
+
+/* 1 while the open port still receives from its device, else 0. A device
+ * unplugged and plugged back in is a new one: enumerate lists its id again,
+ * and a capture opened before must be opened again. */
+LE_EXPORT int32_t le_midi_connected(le_midi* m);
 
 /* Whether the capture's backend thread runs at real-time priority (#1228):
  * 1 granted, -1 refused by the OS (no RTPRIO), 0 not applicable (no port

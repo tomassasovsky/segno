@@ -12,15 +12,13 @@ enum PedalLedState {
   /// Summing into an existing loop.
   overdubbing,
 
-  /// A loop is playing.
+  /// A loop is playing, or in Mute mode armed to play. On Rec/Play, also a
+  /// loop that is stopped or muted.
   playing,
 
   /// The selected track (Record cursor, Multiply/Divide target, Mixer
   /// channel).
   selected,
-
-  /// Mute mode: armed and audible.
-  armed,
 
   /// FX mode: the chain or binding behind the switch is on.
   engaged,
@@ -40,18 +38,18 @@ enum PedalLedState {
   /// Tuner mode: the tuned input is muted.
   muted,
 
-  /// Rec/Play lit with no loop running (performance recording armed, or a
-  /// bound FX target engaged).
-  idle,
-
   /// MODE: the mode it is in. MODE is always lit.
   current,
 
   /// Bank: bank B, or a later Tuner page.
   laterBank,
 
-  /// Custom mode: the pedal's assigned function is active.
+  /// Custom mode: the pedal has a function, and one that can be off is on.
   lit,
+
+  /// Custom mode: the pedal does what it does in Tracks. Dimmer than [lit],
+  /// so what the performer put on a pedal stands out.
+  usual,
 
   /// The pedal is held. Every press lights its pedal at once, MODE included.
   pressed,
@@ -81,7 +79,7 @@ const PedalColor ledCustomMode = PedalColor(244, 114, 182);
 /// Sessions and Tuner share one colour.
 const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
-/// The selected track, the press flash, and MODE in Tracks.
+/// The press flash.
 const PedalColor ledWhite = PedalColor.defaultColor;
 
 /// One of the pedals' lights Setup › Pedal lights colours: one colour per
@@ -96,7 +94,7 @@ enum PedalLight {
   /// The loop is heard.
   playing,
 
-  /// The selected track in Tracks mode, not playing.
+  /// The armed track in Tracks mode, whatever it is doing.
   selected,
 
   /// The pedal is held, in every mode.
@@ -119,10 +117,10 @@ enum PedalLight {
       };
 }
 
-/// The colour MODE lights in while [mode] is on, as the top band names it
-/// (`FootRules`, Mode colours).
+/// The colour MODE lights in while [mode] is on: red in Tracks, and in a foot
+/// mode the colour the top band names it in (`FootRules`, Mode colours).
 PedalColor pedalModeColour(InteractionMode mode) => switch (mode) {
-  InteractionMode.record => ledWhite,
+  InteractionMode.record => ledRed,
   InteractionMode.mute => ledGreen,
   InteractionMode.mixer => ledMixerMode,
   InteractionMode.fx => ledFxMode,
@@ -187,10 +185,10 @@ class PedalLedMap extends Equatable {
 
   /// [light]'s colour until another is chosen.
   static PedalColor defaultOf(PedalLight light) => switch (light) {
-    PedalLight.recording => ledRed,
+    PedalLight.recording || PedalLight.selected => ledRed,
     PedalLight.overdub => ledAmber,
     PedalLight.playing => ledGreen,
-    PedalLight.selected || PedalLight.pressed => ledWhite,
+    PedalLight.pressed => ledWhite,
   };
 
   /// The colour [light] shows.

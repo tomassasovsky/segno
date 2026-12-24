@@ -1,0 +1,49 @@
+From: Segno <segno@localhost>
+Subject: [PATCH] drm/v3d: don't sleep when asked whether a BO is idle
+
+Mesa asks whether the GPU is done with a BO by waiting for it with a timeout
+of 0, each time it looks for one to use again. dma_resv_wait_timeout() takes
+0 as 1 jiffy, so for a BO in use the question itself sleeps for up to 4 ms at
+CONFIG_HZ=250, on the thread that draws. On a Pi 5 that was enough to miss a
+60 Hz refresh in the first frames of an animation (SEG-251).
+
+Test the fences without waiting when the timeout is 0.
+
+Upstream-Status: Pending
+---
+--- a/drivers/gpu/drm/v3d/v3d_bo.c
++++ b/drivers/gpu/drm/v3d/v3d_bo.c
+@@ -271,6 +271,22 @@
+ 
+ 	drm_gem_object_put(gem_obj);
+ 	return 0;
++}
++
++static int
++v3d_bo_test_idle(struct drm_file *file_priv, u32 handle)
++{
++	struct drm_gem_object *obj;
++	bool idle;
++
++	obj = drm_gem_object_lookup(file_priv, handle);
++	if (!obj)
++		return -EINVAL;
++
++	idle = dma_resv_test_signaled(obj->resv, dma_resv_usage_rw(true));
++	drm_gem_object_put(obj);
++
++	return idle ? 0 : -ETIME;
+ }
+ 
+ int
+@@ -287,6 +303,10 @@
+ 	if (args->pad != 0)
+ 		return -EINVAL;
+ 
++	/* A wait for 0 jiffies sleeps for one. */
++	if (!args->timeout_ns)
++		return v3d_bo_test_idle(file_priv, args->handle);
++
+ 	ret = drm_gem_dma_resv_wait(file_priv, args->handle,
+ 				    true, timeout_jiffies);
+ 
