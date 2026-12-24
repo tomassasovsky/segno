@@ -463,7 +463,11 @@ class RenderStillPicture extends RenderProxyBox {
 /// ones that have moved and come to rest.
 final class _StillPictures {
   new _() {
-    SchedulerBinding.instance.addPersistentFrameCallback((_) => _look());
+    // Made during a frame, by its first picture. That frame does not call back
+    // what is added in it, so another is asked for.
+    SchedulerBinding.instance
+      ..addPersistentFrameCallback((_) => _look())
+      ..scheduleFrame();
   }
 
   static final _StillPictures instance = _StillPictures._();

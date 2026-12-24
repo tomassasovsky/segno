@@ -222,6 +222,7 @@ void main() {
       when(() => looper.trackOverdubDecayOverrides).thenReturn(const {});
       when(() => looper.trackOneShotOverrides).thenReturn(const {});
       when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
+      when(looper.allMonitorThrough).thenReturn(const {});
       when(() => looper.state).thenReturn(const LooperState());
       when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
       expect(
@@ -1042,8 +1043,8 @@ void main() {
       expect(rig.gridBeats, 28);
     });
 
-    test('the recorded pair, the spans and both Audio & tempo vectors reach '
-        'the rig (#1179)', () {
+    test('the recorded pair, the spans, both Audio & tempo vectors, the '
+        'speed and the pitches reach the rig (#1179)', () {
       final pcm = Float32List(4);
       final rig = rigFromBundle((
         session: const Session(
@@ -1058,6 +1059,9 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {0: PitchMode.unchanged},
+          trackMonitorThrough: {0: MonitorThrough.recording},
+          speed: SpeedFactor.half,
+          transposeBypass: true,
           tracks: [
             SessionTrack(
               channel: 0,
@@ -1066,6 +1070,7 @@ void main() {
               fadeAmount: 1,
               reversed: false,
               spanFrames: 6,
+              transposeSemitones: 7,
               lanes: [
                 SessionLane(
                   lane: 0,
@@ -1093,6 +1098,10 @@ void main() {
       expect(rig.trackFollowTempoOverrides, {0: true});
       expect(rig.defaultPitchMode, PitchMode.followsSpeed);
       expect(rig.trackPitchModeOverrides, {0: PitchMode.unchanged});
+      expect(rig.trackMonitorThrough, {0: MonitorThrough.recording});
+      expect(rig.speed, SpeedFactor.half);
+      expect(rig.transposeBypass, isTrue);
+      expect(rig.tracks.single.transposeSemitones, 7);
     });
 
     test('the lap each take was played on reaches the rig (#854)', () {
@@ -1658,9 +1667,13 @@ void main() {
       trackFollowTempoOverrides: const {1: true},
       defaultPitchMode: PitchMode.followsSpeed,
       trackPitchModeOverrides: const {2: PitchMode.unchanged},
+      trackMonitorThrough: const {1: MonitorThrough.armed},
+      speed: SpeedFactor.twice,
+      transposeBypass: true,
       instruments: const SessionInstruments(
         tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
       ),
+      trackNames: const {0: 'Guitar'},
     );
 
     test('the source session sets every manifest field away from its '
@@ -1722,7 +1735,11 @@ void main() {
         'trackFollowTempoOverrides',
         'defaultPitchMode',
         'trackPitchModeOverrides',
+        'trackMonitorThrough',
         'instruments',
+        'trackNames',
+        'speed',
+        'transposeBypass',
       });
       final defaults = const Session(
         sampleRate: 48000,
@@ -1740,7 +1757,8 @@ void main() {
     });
 
     test('keeps every field and drops exactly the tracks, the grid, the '
-        'crown, the recorded tempo and length, and the name', () {
+        'crown, the recorded tempo and length, the speed, the Transpose '
+        'bypass, and the name', () {
       final source = full.toJson();
       final expected = {
         for (final entry in source.entries)
@@ -1752,6 +1770,8 @@ void main() {
         'primaryTrack': -1,
         'recordedTempoBpm': 0.0,
         'recordedLengthFrames': 0,
+        'speed': 'normal',
+        'transposeBypass': false,
       };
 
       expect(jsonEncode(full.forNewLoop().toJson()), jsonEncode(expected));

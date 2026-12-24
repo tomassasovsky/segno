@@ -5,6 +5,7 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_drive_sheet.dart';
 import 'package:segno/library/view/library_glyphs.dart';
 import 'package:segno/library/view/library_sheet_route.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -13,8 +14,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// Asks the question [export] is, and hands the answer to the Audio cubit:
-/// what to copy, a name that is taken, or a drive to connect. Dismissing it
-/// is `Cancel`.
+/// which drive, what to copy, a name that is taken, or a drive to connect.
+/// Dismissing it is `Cancel`.
 Future<void> askLibraryExport(
   BuildContext context,
   LibraryAudioExport export,
@@ -22,6 +23,11 @@ Future<void> askLibraryExport(
   final cubit = context.read<LibraryAudioCubit>();
   final l10n = context.l10n;
   switch (export) {
+    case LibraryExportChoosingDrive():
+      final drive = await askLibraryDrive(context);
+      if (cubit.isClosed) return;
+      if (drive == null) return cubit.cancelExport();
+      await cubit.chooseDrive(drive);
     case LibraryExportChoosing(:final drive):
       final item = cubit.state.selected;
       if (item is! LibraryRecording) return cubit.cancelExport();

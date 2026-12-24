@@ -1195,6 +1195,48 @@ void main() {
       );
     });
 
+    group("a track's effects heard on its inputs (SEG-125)", () {
+      // Two input racks and one track's rack, that track recording an input:
+      // its job waits for the input's.
+      int load({required int workers, int? throughPath}) => fxLoadNs(
+        serial: 0,
+        jobs: [rackNs, rackNs, rackNs],
+        workers: workers,
+        trackJobs: 1,
+        throughPath: throughPath,
+      );
+
+      test('with workers, the path takes the place of the largest job', () {
+        for (final workers in [1, 2, 3]) {
+          final cores = workers + 1;
+          int critical(int largest) =>
+              (3 * rackNs + (cores - 1) * largest + cores - 1) ~/ cores;
+          expect(
+            load(workers: workers, throughPath: 2 * rackNs) -
+                load(workers: workers),
+            critical(2 * rackNs) - critical(rackNs),
+            reason: '$workers',
+          );
+        }
+      });
+
+      test('a path no longer than the largest job changes nothing', () {
+        for (final workers in [1, 2, 3]) {
+          expect(
+            load(workers: workers, throughPath: rackNs),
+            load(workers: workers),
+          );
+        }
+      });
+
+      test('with no workers, the track jobs are added', () {
+        expect(
+          load(workers: 0, throughPath: 2 * rackNs) - load(workers: 0),
+          kFxTrackJobNs,
+        );
+      });
+    });
+
     test('with workers, the critical path and the handoff', () {
       // Two workers, three cores: (J + 2p) / 3 plus 81 ns of handoff.
       expect(

@@ -239,7 +239,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
         readFxChainShortOfRoom(context, _address)) {
       return;
     }
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
   }
 
   // ---- the encoder --------------------------------------------------------
@@ -268,7 +268,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       index,
       fxEntryKindSetting(entry, index, shown.clamp(0.0, 1.0)),
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.setting);
   }
 
   /// A push: turns an off chain on, a chosen rack on or off, else the
@@ -287,6 +287,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       notifyFxEditResult(
         context,
         fx.setGroupEnabled(_address, rack, enabled: !group.isOn),
+        action: FxEditAction.turnOn,
       );
       return;
     }
@@ -302,7 +303,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       slot,
       enabled: !entry.enabled,
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
   }
 
   // ---- moving -------------------------------------------------------------

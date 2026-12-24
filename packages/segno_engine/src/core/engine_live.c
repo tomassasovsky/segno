@@ -29,6 +29,7 @@
 #include "engine_core.h" /* le_lanes_active */
 #include "engine_fade.h" /* le_gate_step */
 #include "engine_fx.h"   /* le_fx_chain_quiet_frames, LE_FX_DRAIN_QUIET_MS */
+#include "engine_internal.h" /* le_plog_push */
 
 _Static_assert(LE_MAX_MONITORED_INPUTS <= 64, "le_live holds a bit an input");
 _Static_assert(LE_MAX_LANES <= 8, "le_trk_job.live_on holds a bit a lane");
@@ -45,6 +46,35 @@ void le_live_reset(le_engine* e) {
   memset(v->src, 0, sizeof(v->src));
   memset(v->gain, 0, sizeof(v->gain));
   memset(v->gate_now, 0, sizeof(v->gate_now));
+  le_live_perf_armed(e);
+}
+
+void le_live_perf_armed(le_engine* e) {
+  e->live.logged_track = -1;
+  e->live.logged_inputs = 0u;
+}
+
+/* Logs a change of what the player hears through a track, for a capture. */
+static void le_live_log(le_engine* e, uint64_t frame, int32_t track,
+                        uint64_t inputs) {
+  le_live* v = &e->live;
+  if (inputs == 0u) track = -1;
+  if (!e->perf.armed ||
+      (track == v->logged_track && inputs == v->logged_inputs)) {
+    return;
+  }
+  /* A full log ring drops the entry (and counts it): kept unlogged, so the
+   * next frame tries again. */
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_LIVE_TRACK,
+      .live_log = {track, 0u, (uint32_t)inputs, (uint32_t)(inputs >> 32)}});
+  if (atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) !=
+      drops) {
+    return;
+  }
+  v->logged_track = track;
+  v->logged_inputs = inputs;
 }
 
 static inline int le_live_capturing(const le_track* tr) {
@@ -97,7 +127,7 @@ static int le_live_pre_rings(le_engine* e, int t) {
 }
 
 void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
-                   const le_wet_entry* track_ent[]) {
+                   const le_wet_entry* track_ent[], uint64_t frame) {
   le_live* v = &e->live;
   uint32_t modes = 0u;
   for (int t = 0; t < tc; ++t) {
@@ -113,6 +143,7 @@ void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
   v->let_open = 0u;
   if (modes == 0u && v->sounding == 0u && v->hold == 0u && governed == 0u) {
     v->inputs = 0u;
+    le_live_log(e, frame, -1, 0u);
     return;
   }
   v->armed = load_i32(&v->a_armed) - 1;
@@ -162,6 +193,7 @@ void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
     }
   }
   v->on = v->tracks != 0u || v->governed != 0u;
+  if (!v->on) le_live_log(e, frame, -1, 0u);
   /* The live signal has left these, and what it left in their Pre run still
    * rings: a print would cut it off. */
   for (int t = 0; t < tc; ++t) {
@@ -294,7 +326,7 @@ static uint64_t le_live_gates(le_engine* e, uint32_t i, int tc,
 
 void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
                    const int* solo, int any_solo, uint32_t out_enabled,
-                   float step) {
+                   float step, uint64_t frame) {
   le_live* v = &e->live;
   float was[LE_MAX_MONITORED_INPUTS];
   const uint64_t closing = le_live_gates(e, i, tc, lane_n, step, was);
@@ -308,6 +340,7 @@ void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
   }
   v->want = 0u;
   v->sounding = 0u;
+  uint64_t heard = 0u; /* the inputs that go through the live track */
   for (int t = 0; t < tc; ++t) {
     if (!(v->tracks & (1u << t))) continue;
     le_track* tr = &e->tracks[t];
@@ -327,7 +360,10 @@ void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
       const int want =
           t == live && in_bit != 0u && !(closing & in_bit) && outs != 0u &&
           (!load_i32(&ln->a_muted) || ((tr->stop_muted >> l) & 1u));
-      if (want) v->want |= 1u << t;
+      if (want) {
+        v->want |= 1u << t;
+        heard |= in_bit;
+      }
       const float vol = load_f32(&ln->a_vol_bits);
       const float to_l = vol * load_f32(&ln->a_pan_gl_bits);
       const float to_r = vol * load_f32(&ln->a_pan_gr_bits);
@@ -376,6 +412,7 @@ void le_live_frame(le_engine* e, uint32_t i, int tc, const int32_t* lane_n,
       if (used & 1u) taken[c] += mine[c];
     }
   }
+  le_live_log(e, frame, live, heard);
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     if (!(v->inputs & (UINT64_C(1) << c))) continue;
     v->ord[c][i] = taken[c] < 1.0f ? 1.0f - taken[c] : 0.0f;
