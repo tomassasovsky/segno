@@ -7,7 +7,22 @@
 #include "stusb4500_sim.h"
 #include "veml7700_sim.h"
 
+// The ring's snapshot, which it sends every 20 ms: the board answers with its
+// ring state only then (SEG-273).
+static void ringSpeaks() {
+  const uint8_t payload[ring_link::INPUT_LEN] = {7};
+  uint8_t packet[ring_link::MAX_FRAME];
+  const size_t size = ring_link::encode(ring_link::INPUT_STATE, payload, packet);
+  for (size_t i = 0; i < size; ++i) ringLink.received.push_back(packet[i]);
+}
+
 static void at(uint32_t now) {
+  fake_arduino::now = now;
+  ringSpeaks();
+  loop();
+}
+
+static void atWithRingQuiet(uint32_t now) {
   fake_arduino::now = now;
   loop();
 }
@@ -103,7 +118,7 @@ static void ringStateForwarding() {
   auto ring = lastRingState();
   assert(ring.r == 255 && ring.g == 235 && ring.b == 0 && ring.gain == 200);
   assert(ring.flags == (ring_link::FLAG_LIVE | ring_link::FLAG_ACTIVE | ring_link::FLAG_LOADED));
-  // Every frame is forwarded at once, so the gain arc follows without delay.
+  // Every frame is forwarded, so the gain arc follows.
   state.master_gain = 201;
   ringLink.sent.clear();
   receive(state, now += 1);
@@ -125,6 +140,50 @@ static void ringStateForwarding() {
   assert(lastRingState().flags == ring_link::FLAG_LIVE);
   at(now += 5001);
   expectRingDark();
+}
+
+// The ring's wires disturb each other when both carry data, so a state waits
+// for the end of the ring's next snapshot, and one goes out for all that asked
+// meanwhile (SEG-273).
+static void ringStateWaitsForTheRing() {
+  uint32_t now = 500000;
+  pedal_state state = {};
+  receive(state, now);
+  ringLink.sent.clear();
+  const auto frameIn = [&](uint8_t gain) {
+    state.master_gain = gain;
+    uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+    const size_t size = pedal_link_encode_state(&state, bytes);
+    for (size_t i = 0; i < size; ++i) fake_arduino::received.push_back(bytes[i]);
+  };
+  frameIn(10);
+  atWithRingQuiet(now += 5);
+  frameIn(20);
+  atWithRingQuiet(now += 5);
+  assert(ringLink.sent.empty());
+  // Half a snapshot is the ring still speaking.
+  ringSpeaks();
+  const std::deque<uint8_t> whole = ringLink.received;
+  ringLink.received.resize(9);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  // So is a whole one with the next already starting.
+  ringLink.received.assign(whole.begin() + 9, whole.end());
+  ringLink.received.insert(ringLink.received.end(), whole.begin(), whole.begin() + 3);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  ringLink.received.assign(whole.begin() + 3, whole.end());
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.size() == 2 && lastRingState().gain == 20);  // LEVEL, STATE
+  // No ring to listen for: the state goes out anyway, well inside its lease.
+  ringLink.sent.clear();
+  frameIn(30);
+  atWithRingQuiet(now += 1);
+  atWithRingQuiet(now += RING_WAIT_MS - 1);
+  assert(ringLink.sent.empty());
+  atWithRingQuiet(now += 1);
+  assert(lastRingState().gain == 30);
+  static_assert(ring_link::STATE_MS + RING_WAIT_MS < ring_link::TIMEOUT_MS / 2, "");
 }
 
 // Every HELLO is followed by the PD trigger's status (#1352). Nothing answers
@@ -181,6 +240,7 @@ static void ledLevel() {
   receiveLedLevel(128, now += 1);
   at(now += RENDER_MS);  // one render: one fade step, not a jump
   assert(ind.shown[59] == (onePixel(191, 255 - LED_FADE_STEP) << 16));
+  at(now += 1);  // the ring's follows its next snapshot
   assert(lastRingLevel() == 255 - LED_FADE_STEP);
   for (int i = 0; i < 60; ++i) at(now += RENDER_MS);
   assert(ind.shown[59] == (onePixel(191, 128) << 16));
@@ -902,6 +962,7 @@ int main() {
   clearHoldUnderRed();
   clearFlashPerPill();
   ringStateForwarding();
+  ringStateWaitsForTheRing();
   pdStatusFollowsHello();
   lateTrigger();
   ledLevel();
