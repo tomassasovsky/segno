@@ -56,7 +56,7 @@ class BoardMenuPlace extends StatelessWidget {
   final bool open;
 
   /// Whose board it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// What it changes.
   final BoardEdits edits;
@@ -121,9 +121,7 @@ class BoardMenuPlace extends StatelessWidget {
                       onRename: onRename,
                       onDone: onDone,
                     )
-                  : spot is ChainSpot
-                  ? _RecordsFrom(track: spot.destination.index, edits: edits)
-                  : const SizedBox.shrink(),
+                  : _RecordsFrom(track: spot.destination.index, edits: edits),
             ),
           ),
         );
@@ -136,12 +134,10 @@ class BoardMenuPlace extends StatelessWidget {
             child: BoardPopover(
               open: open,
               origin: Alignment.bottomRight,
-              child: spot is ChainSpot
-                  ? BoardThroughMenu(
-                      channel: spot.destination.index,
-                      edits: edits,
-                    )
-                  : const SizedBox.shrink(),
+              child: BoardThroughMenu(
+                channel: spot.destination.index,
+                edits: edits,
+              ),
             ),
           ),
         );
@@ -174,17 +170,15 @@ class BoardMenuPlace extends StatelessWidget {
   }
 }
 
-int? _inputOf(SoundSpot spot) => switch (spot) {
-  ChainSpot(:final destination)
-      when destination.kind == FxDestinationKind.liveInput =>
-    destination.index,
-  _ => null,
-};
+int? _inputOf(ChainSpot spot) =>
+    spot.destination.kind == FxDestinationKind.liveInput
+    ? spot.destination.index
+    : null;
 
 class _Outputs extends StatelessWidget {
   const new({required this.spot, required this.input, required this.edits});
 
-  final SoundSpot spot;
+  final ChainSpot spot;
   final int? input;
   final BoardEdits edits;
 

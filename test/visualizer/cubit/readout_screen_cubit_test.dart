@@ -14,6 +14,7 @@ class _MockRepository extends Mock implements ReadoutScreenRepository;
 void main() {
   late _MockRepository repository;
   late StreamController<bool> visibility;
+  late StreamController<bool> highContrasts;
   late StreamController<WaveformFrame> frames;
   late StreamController<PerformanceReadout> readouts;
   late StreamController<ReadoutCalibration?> calibrations;
@@ -28,6 +29,7 @@ void main() {
   setUp(() {
     repository = _MockRepository();
     visibility = StreamController.broadcast(sync: true);
+    highContrasts = StreamController.broadcast(sync: true);
     frames = StreamController.broadcast(sync: true);
     readouts = StreamController.broadcast(sync: true);
     calibrations = StreamController.broadcast(sync: true);
@@ -37,7 +39,10 @@ void main() {
     when(() => repository.frames).thenAnswer((_) => frames.stream);
     when(() => repository.readouts).thenAnswer((_) => readouts.stream);
     when(() => repository.calibrations).thenAnswer((_) => calibrations.stream);
+    when(() => repository.highContrasts)
+        .thenAnswer((_) => highContrasts.stream);
     when(() => repository.visible).thenReturn(false);
+    when(() => repository.highContrast).thenReturn(false);
     when(() => repository.frame).thenReturn(emptyWaveformFrame);
     when(() => repository.readout).thenReturn(const PerformanceReadout());
     when(() => repository.calibration).thenReturn(null);
@@ -112,6 +117,16 @@ void main() {
         ];
       },
     );
+
+    test('starts in the high-contrast colours, and follows them, while '
+        'nothing is drawn', () async {
+      when(() => repository.highContrast).thenReturn(true);
+      final cubit = build();
+      expect(cubit.state, blank.copyWith(highContrast: true));
+      highContrasts.add(false);
+      expect(cubit.state, blank);
+      await cubit.close();
+    });
 
     test('follows the visible area and sends its changes and answers '
         'back', () async {

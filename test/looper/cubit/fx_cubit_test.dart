@@ -215,6 +215,24 @@ void main() {
     expect(cubit.state.fitsRoom, {'small': true, 'large': true});
   });
 
+  test('a chain with every place taken fits nothing more', () {
+    const address = FxAddress(stage: FxStage.track);
+    final most = [for (var i = 0; i < kTrackEffectMax; i++) _effect('$i')];
+    final added = [_effect('added')];
+    room = 1 << 40;
+    cubit
+      ..weighAdditions(address, most, {'one': added})
+      ..weighPlaces({address: most}, added);
+    expect(cubit.state.fitsRoom, {'one': false});
+    expect(cubit.state.fitsAt, {address: false});
+    final one = most.sublist(1);
+    cubit
+      ..weighAdditions(address, one, {'one': added})
+      ..weighPlaces({address: one}, added);
+    expect(cubit.state.fitsRoom, {'one': true});
+    expect(cubit.state.fitsAt, {address: true});
+  });
+
   test(
     'an added single effect is on, saved only after its native receipt',
     () async {

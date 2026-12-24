@@ -283,7 +283,8 @@ switching it on brings the live signal back, each over 10 ms. The ordinary path
 has the input's own level, pan and outputs, so these can change with it.
 
 **Stop** stops every track in FX mode and mutes none. The live signal stays. A
-Custom pedal that runs the Record mode Stop follows choice B.
+Custom pedal that runs the Record mode Stop follows choice B when the player
+entered Custom from Record.
 
 **A session load** does not change the mode or the selection. The effects stay on
 in Custom and FX mode if they were, with the loaded track's setting and effects.
@@ -572,7 +573,8 @@ and the owner's review can change them.
 - **B. Stop in Record mode.** With When armed, Stop silences the loop but not the
   live playing. This is an exception to decision 5, because Stop mutes the track.
   The live sound stays the same through record, play and stop. Not taken: the
-  normal sound after each Stop, until the next Rec/Play.
+  normal sound after each Stop, until the next Rec/Play. The owner extended it on
+  2026-12-24 to Stop on a Custom pedal, when Custom was entered from Record.
 - **C. Not enough processing.** Decision 8 names a session load and a change of a
   track's input. It now covers every case that cannot be refused, such as an
   audio device that starts with a smaller buffer, or a new control assignment.
@@ -706,7 +708,8 @@ Acceptance:
 - The engine is told of every change of the armed selection, once each.
 - Record to Custom, Record to FX, Custom to FX, and each way back send nothing.
   Every other mode sends none, and so do Custom and FX reached from any of them.
-- Stop in Record mode sends its mute with the mark. No other mute has it.
+- Stop in Record mode, and in Custom reached from Record, sends its mute with the
+  mark. No other mute has it.
 - A change of the pedal setup in Custom or FX mode does not change the armed
   selection.
 - Entering FX mode with a wait or a first recording on the selected track, on
@@ -742,8 +745,8 @@ Acceptance:
 
 Tests: native capture tests, `packages/daw_export` reader tests.
 
-The entry is `LE_PLOG_LIVE_TRACK` (337) in log version 24. A capture that starts
-with every input on its ordinary path logs none at its start, and from version 24
+The entry is `LE_PLOG_LIVE_TRACK` (337) in log version 28. A capture that starts
+with every input on its ordinary path logs none at its start, and from version 28
 on that is what a missing entry means.
 
 ### 4. The switch on the Sound page

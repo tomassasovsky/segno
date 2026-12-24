@@ -455,6 +455,9 @@ static void le_clamp_shape(int32_t* sample_rate, int32_t* input_channels,
  * other engine field moves — the first step of both le_engine_configure and
  * a retained reopen. */
 static void le_engine_quiesce_workers(le_engine* engine) {
+  /* A capture this reconfigure ends keeps the images it played (SEG-50):
+   * staged while the slots still hold them. */
+  le_perf_stage_ending(engine);
   /* Loop-stage wet cache (part 2, [R2](d)): join the render worker and free
    * every cache allocation BEFORE any pool buffer is freed or re-pointed —
    * the worker's enqueue copies read pool memory, and the entries' wet buffers
@@ -736,6 +739,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->gate_spared = 0;
     tr->stop_muted = 0; /* SEG-125 */
     tr->once_current_pass = 0;
+    tr->once_lag = 0.0;
     tr->length_preset_target_frames = 0;
     tr->pending_record = 0;
     tr->pending_trigger = 0;
@@ -1183,6 +1187,9 @@ int32_t le_engine_reopen_configured(le_engine* engine, int32_t sample_rate,
   if (engine->fade_lifetime == UINT64_MAX) return LE_ERR_INVALID;
   le_clamp_shape(&sample_rate, &input_channels, &output_channels,
                  &max_loop_frames);
+  /* A Bounce the callback never applied is taken back whole (#1202), so its
+   * tracks are not half-applied and keep their takes. */
+  le_bounce_abandon_all(engine);
   uint32_t drop_mask = 0u;
   const int32_t decision = le_engine_reopen_outcome(engine, sample_rate,
                                                     max_loop_frames, &drop_mask);

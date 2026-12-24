@@ -1256,17 +1256,18 @@ class FxCubit({
         fitsRoom: {
           for (final MapEntry(:key, value: added) in additions.entries)
             key:
+                chain.length + added.length <= kTrackEffectMax &&
                 _repository.fxGrowthNs({
-                  address: [...chain, ...added],
-                }) <=
-                room,
+                      address: [...chain, ...added],
+                    }) <=
+                    room,
         },
       ),
     );
   }
 
   /// Weighs what appending [added] to each of [chains] would cost there
-  /// against the processing left, into [FxState.fitsAt].
+  /// against the processing and the places left, into [FxState.fitsAt].
   void weighPlaces(
     Map<FxAddress, List<TrackEffect>> chains,
     List<TrackEffect> added,
@@ -1277,10 +1278,11 @@ class FxCubit({
         fitsAt: {
           for (final MapEntry(key: address, value: chain) in chains.entries)
             address:
+                chain.length + added.length <= kTrackEffectMax &&
                 _repository.fxGrowthNs({
-                  address: [...chain, ...added],
-                }) <=
-                room,
+                      address: [...chain, ...added],
+                    }) <=
+                    room,
         },
       ),
     );

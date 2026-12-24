@@ -1142,12 +1142,23 @@ void main() {
       }
     });
 
-    test('only a Stop in Record mode marks its mute', () async {
+    test('a Stop in Record mode, or in Custom reached from it, marks its mute '
+        "as Stop's", () async {
       await rig.stomp(PedalButton.stop);
       expect(rig.engine.stopMutes, [(0, 0)]);
       rig.engine.stopMutes.clear();
 
       rig.control
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      await rig.stomp(PedalButton.stop);
+      expect(rig.looper.trackMuted(1), isTrue);
+      expect(rig.engine.stopMutes, [(1, 0)]);
+    });
+
+    test('a Stop in Custom reached from another mode does not', () async {
+      rig.control
+        ..setMode(InteractionMode.mute)
         ..setMode(InteractionMode.custom)
         ..selectTrack(1);
       await rig.stomp(PedalButton.stop);

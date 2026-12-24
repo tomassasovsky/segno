@@ -25,6 +25,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -139,10 +140,10 @@ LooperState soundBoardRig({
 
 /// The catalogue's pedal [name] in slot [slot].
 BuiltInEffect soundPedal(String slot, String name, {bool enabled = true}) =>
-    fxLoneModule(
-      name,
-      placement: FxPlacement.post,
-    )!.copyWith(slotId: slot, enabled: enabled);
+    (shelfPedal(name)!.entry as BuiltInEffect).copyWith(
+      slotId: slot,
+      enabled: enabled,
+    );
 
 /// The picture of pedal [id] where it stands.
 Finder soundPedalArt(String id) => find.descendant(
@@ -197,6 +198,70 @@ LooperState soundPedalRig({int inputChannels = 8}) => LooperState(
     devicePresent: true,
     deviceName: 'Scarlett 18i20',
     inputChannels: inputChannels,
+    outputChannels: 4,
+  ),
+  outputBusCount: 2,
+  transport: const TransportState(tempoBpm: 84),
+);
+
+/// Pedals the catalogue has, in the order a crowded chain here has them.
+const List<String> soundCrowd = [
+  'Compressor', 'Overdrive', 'Amp', 'Four-band EQ', 'Chorus', 'Delay', //
+  'Reverb', 'Tremolo', 'Octaver', 'High-pass gate', 'Distortion',
+  'Modulation',
+  'Echo',
+  'Spring reverb',
+  'Parametric EQ',
+  'Pitch shift',
+  'Dub delay',
+  'Vinyl',
+  'Doubler',
+  'Ambience',
+];
+
+/// A rig of boards with more pedals than one line holds: track 1 has [first]
+/// on one input; track 2 two inputs with a row each; track 3 two with a long
+/// chain on the first; track 4 seven inputs and ten pedals after them.
+LooperState soundCrowdedRig({int first = 9}) => LooperState(
+  tracks: [
+    _takes(0, [
+      (0, [for (var i = 0; i < first; i++) soundCrowd[i % soundCrowd.length]]),
+    ]),
+    _takes(
+      1,
+      [
+        (0, ['Compressor', 'Overdrive', 'Chorus', 'Amp', 'Four-band EQ']),
+        (1, ['High-pass gate', 'Compressor', 'Four-band EQ']),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    _takes(
+      2,
+      [
+        (0, soundCrowd.take(14).toList()),
+        (1, ['High-pass gate', 'Compressor', 'Four-band EQ']),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    _takes(3, [
+      for (var i = 0; i < 7; i++)
+        (
+          i,
+          switch (i) {
+            0 => ['Amp', 'Four-band EQ', 'Overdrive'],
+            1 => ['Compressor', 'Reverb'],
+            _ => [],
+          },
+        ),
+    ], shared: soundCrowd.take(10).toList()),
+    for (var i = 4; i < 8; i++)
+      Track(channel: i, lanes: const [Lane(inputChannel: 2)]),
+  ],
+  status: const EngineStatus(
+    isConnected: true,
+    devicePresent: true,
+    deviceName: 'Scarlett 18i20',
+    inputChannels: 8,
     outputChannels: 4,
   ),
   outputBusCount: 2,
@@ -350,6 +415,7 @@ class SoundHarness {
         .thenAnswer((_) => const Stream<MeterLevels>.empty());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(repository.readInterfaceInputs).thenAnswer(
       (_) async => const InterfaceInputs(
         status: InterfaceInputsStatus.controls,

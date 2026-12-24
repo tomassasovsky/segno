@@ -47,7 +47,7 @@ void main() {
       backing: MockSoundBacking(),
       inputs: inputs,
       report: (result) => said.add(result.status),
-    )..here = (spot: const ChainSpot(home), open: 0);
+    )..here = (spot: const ChainSpot(home), open: 0, shared: null);
     addTearDown(edits.dispose);
     when(() => inputs.state).thenReturn(const InputsState());
   });

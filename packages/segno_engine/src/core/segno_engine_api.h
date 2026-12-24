@@ -2112,6 +2112,15 @@ typedef struct le_snapshot {
    * starts again from silence at the end of the block. A fault of either kind
    * that goes on counts at most ten times a second. */
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
+  /* Trailing (#1228 Part 3b): 1 while the loops do not run at the external
+   * clock's tempo: the change waits for a take, an overdub, an arm or a
+   * count-in to end, or this loop cannot be retimed (no bar grid, or no room
+   * for the new length). */
+  int32_t clock_tempo_held;
+  /* Trailing (#1228 Part 3b): how many times a tempo change on the external
+   * clock left a track with Follow tempo Off at its recorded speed, off the
+   * song's tempo, since the source was selected. */
+  uint32_t clock_detaches;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -5106,6 +5115,11 @@ LE_EXPORT int32_t le_midi_open(le_midi* m, const char* id,
  * detaches; attach again after opening. */
 LE_EXPORT int32_t le_midi_close(le_midi* m);
 
+/* 1 while the open port still receives from its device, else 0. A device
+ * unplugged and plugged back in is a new one: enumerate lists its id again,
+ * and a capture opened before must be opened again. */
+LE_EXPORT int32_t le_midi_connected(le_midi* m);
+
 /* Whether the capture's backend thread runs at real-time priority (#1228):
  * 1 granted, -1 refused by the OS (no RTPRIO), 0 not applicable (no port
  * open, or a backend whose OS owns the thread, as CoreMIDI does). */
@@ -5304,7 +5318,7 @@ LE_EXPORT int32_t le_engine_render_copy(le_engine* engine, uint32_t job,
  * partial file. Returns LE_OK or LE_ERR_INVALID for an unknown job. */
 LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
 
-/* ---- Bounce (#1202, Part 4a: Keep sources) ----
+/* ---- Bounce (#1202) ----
  *
  * Installs a finished memory render (le_engine_render_begin with
  * LE_RENDER_TARGET_MEMORY) on one destination track in ONE callback drain:
@@ -5315,11 +5329,19 @@ LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
  * `topology` (optional) is the destination's lane count, routing and mix,
  * applied first through the ordinary mix path; the reset values then win.
  * The destination's previous state becomes one LE_HIST_BOUNCE history entry;
- * le_engine_bounce_recover undoes or redoes it whole. */
+ * le_engine_bounce_recover undoes or redoes it whole.
+ *
+ * Clear sources (keep_sources 0) clears every source other than the
+ * destination in the same drain, so the result takes over from them on one
+ * frame. It starts PLAYING when a source was playing and not muted, else it
+ * waits STOPPED. The sources and the destination move as one group from then
+ * on: le_engine_bounce_recover brings them all back, or takes them all away
+ * again, in one drain. Nothing is erased: every cleared source keeps its take
+ * and its layers behind a Clear restore point. */
 typedef struct le_bounce_request {
   uint32_t job;          /* a DONE memory render */
   int32_t destination;   /* the track that receives the result */
-  int32_t keep_sources;  /* must be 1 until Clear sources lands (Part 4b) */
+  int32_t keep_sources;  /* 0: clear the sources, the destination aside */
   const le_mix_settings* topology; /* NULL: keep lane count and routing */
   const le_fx_recipe* lane_fx; /* lane_fx_count recipes; NULL: empty chains */
   int32_t lane_fx_count;
@@ -5328,13 +5350,15 @@ typedef struct le_bounce_request {
 
 /* Admits a bounce. Returns LE_OK with *request (read the callback outcome
  * with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
- * finished memory job, or the destination is busy: capturing, armed, a
- * pending command, a layer in flight, a previous bounce not yet filed, or
- * a full undo stack), LE_ERR_TRACKS_CHANGED (a source changed after the
- * render froze it), LE_ERR_MODE_MISMATCH (the length does not fit the loop
- * mode), LE_ERR_CAPACITY (no slot or buffer), LE_ERR_UNSUPPORTED (Clear
- * sources) or LE_ERR_INVALID. The history entry is filed when the outcome is
- * collected (the next le_engine_drain_events after the callback applied). */
+ * finished memory job, or the destination or a source to clear is busy:
+ * capturing, armed, a pending command, a layer in flight, a previous bounce
+ * not yet filed, or a full undo stack), LE_ERR_TRACKS_CHANGED (a source
+ * changed after the render froze it), LE_ERR_MODE_MISMATCH (the length does
+ * not fit the loop mode), LE_ERR_CAPACITY (no slot or buffer) or
+ * LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
+ * so does a device lost before the callback applied it. The history entries
+ * are filed when the outcome is collected (the next le_engine_drain_events
+ * after the callback applied). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
                                    uint64_t* receipt);
@@ -5350,13 +5374,39 @@ typedef struct le_bounce_recover_request {
 } le_bounce_recover_request;
 
 /* Undoes or redoes a whole bounce in one callback drain. Plain le_engine_undo
- * and le_engine_redo refuse a BOUNCE entry on top (LE_ERR_INVALID), so no path
- * restores part of one. Returns LE_OK with *receipt, LE_ERR_INVALID (no
- * bounce on top), LE_ERR_NOT_READY (busy, as le_engine_bounce),
+ * and le_engine_redo refuse a BOUNCE entry on top, and a source's Clear that
+ * belongs to one (LE_ERR_INVALID), so no path restores part of one. Returns
+ * LE_OK with *receipt, LE_ERR_INVALID (no bounce on top),
+ * LE_ERR_TRACKS_CHANGED (a newer edit on the destination or on a cleared
+ * source comes first), LE_ERR_NOT_READY (busy, as le_engine_bounce),
  * LE_ERR_MODE_MISMATCH or a ring refusal. */
 LE_EXPORT int32_t le_engine_bounce_recover(
     le_engine* engine, const le_bounce_recover_request* request,
     uint64_t* receipt);
+
+/* Asks the bounce, or the undo or redo of one, still on its way to `channel`
+ * (its destination or a source) to end without changing any track: one that
+ * waits for the destination's effect tails can take seconds. Its receipt then
+ * reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+ * it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way. */
+LE_EXPORT int32_t le_engine_bounce_withdraw(le_engine* engine,
+                                            int32_t channel);
+
+/* The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
+ * or redo stack (1), whichever of its tracks that is. */
+typedef struct le_bounce_group {
+  int32_t destination; /* what le_engine_bounce_recover takes */
+  int32_t source_mask; /* the sources it cleared; 0 when it kept them */
+  int32_t whole; /* 1: it is the newest step on every one of its tracks; 0: a
+                  * newer edit on one of them comes first */
+} le_bounce_group;
+
+/* LE_OK with *out, or LE_ERR_INVALID when no Bounce owns that entry. A group
+ * that can no longer move whole ends by itself: a new take over a cleared
+ * source, or a destination whose history was dropped, leaves every other
+ * cleared source with an ordinary Clear that le_engine_undo restores. */
+LE_EXPORT int32_t le_engine_bounce_group(le_engine* engine, int32_t channel,
+                                         int32_t redo, le_bounce_group* out);
 /* ---- Instrument slots and notes (#1197) ----------------------------------- *
  *
  * Up to LE_MAX_INSTRUMENTS instruments, each playing one of the
