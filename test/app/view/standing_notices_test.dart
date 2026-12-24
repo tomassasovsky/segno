@@ -24,6 +24,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/top_bar_layout.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
@@ -52,6 +53,7 @@ void main() {
   late _MockLooperBloc looper;
   late StreamController<LooperState> looperStates;
   late NoticesCubit notices;
+  late StageEditCubit edits;
 
   const connected = LooperState(status: EngineStatus(isConnected: true));
 
@@ -69,6 +71,8 @@ void main() {
     looperStates = StreamController<LooperState>();
     notices = NoticesCubit();
     addTearDown(notices.close);
+    edits = StageEditCubit();
+    addTearDown(edits.close);
     // Never awaited: a controller nothing listened to never finishes closing.
     addTearDown(() => unawaited(audioStates.close()));
     addTearDown(() => unawaited(looperStates.close()));
@@ -110,6 +114,7 @@ void main() {
         providers: [
           BlocProvider<AudioSetupCubit>.value(value: audio),
           BlocProvider<LooperBloc>.value(value: looper),
+          BlocProvider<StageEditCubit>.value(value: edits),
           BlocProvider<TracksCubit>.value(value: tracks),
           BlocProvider<InputsCubit>.value(value: inputs),
           BlocProvider<OutputsCubit>.value(value: outputs),
@@ -362,6 +367,26 @@ void main() {
         ]),
       );
       expect(notices.state.banner!.notice.shortBody!(english), 'Vox +2');
+    });
+
+    testWidgets('names first a chain the edit panel is not open on', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        looperState: held(const [
+          FxAddress(stage: FxStage.track, index: 2),
+          FxAddress(stage: FxStage.track, index: 3),
+        ]),
+      );
+      String said() => notices.state.banner!.notice.shortBody!(english);
+      expect(said(), 'Vox +1');
+      edits.open(const FxDestination.recordedTrack(2));
+      await tester.pump();
+      expect(said(), isNot(startsWith('Vox')));
+      edits.open(const FxDestination.recordedTrack(3));
+      await tester.pump();
+      expect(said(), 'Vox +1');
     });
 
     testWidgets("an instrument's live chain is named by the instrument "

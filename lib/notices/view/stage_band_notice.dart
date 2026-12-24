@@ -82,6 +82,21 @@ class StageNoticeBand extends StatelessWidget {
   }
 }
 
+/// The must-act messages the edit panel over the stage says itself: that
+/// effects are off, while it is open on the one chain that is.
+///
+/// For the bars the panel opens under: the stage's band and Speed's top bar.
+Set<String> saidByEditPanel(BuildContext context) {
+  final edits = context.select<StageEditCubit, StageEditState>(
+    (cubit) => cubit.state,
+  );
+  final said = context.select<LooperBloc, bool>((bloc) {
+    final held = bloc.state.fxHoldNotice;
+    return held.isNotEmpty && held.every(edits.showsEffects);
+  });
+  return said ? const {AppNoticeId.fxHeld} : const {};
+}
+
 /// The band's message (SEG-230, `Stage notices`), the session name's size
 /// and line. The band's row gives it a box centred on the band, kept clear
 /// of the name and of the readouts beside it, and it centres in that box:
@@ -111,25 +126,12 @@ class StageNoticeMessage extends StatelessWidget {
   /// Whether the band has a message to show.
   static bool shows(BuildContext context) {
     final cards = stageTrackCards(context);
-    final said = _saidByPanel(context);
+    final said = saidByEditPanel(context);
     return context.selectNotices<bool>(
       (state) =>
           state.bannerExcept(said) != null ||
           state.passing(onCard: cards) != null,
     );
-  }
-
-  /// The must-act message the edit panel over the stage says itself: that
-  /// effects are off, while it is open on the one chain that is.
-  static String? _saidByPanel(BuildContext context) {
-    final edits = context.select<StageEditCubit, StageEditState>(
-      (cubit) => cubit.state,
-    );
-    final said = context.select<LooperBloc, bool>((bloc) {
-      final held = bloc.state.fxHoldNotice;
-      return held.isNotEmpty && held.every(edits.showsEffects);
-    });
-    return said ? AppNoticeId.fxHeld : null;
   }
 
   @override
@@ -138,7 +140,7 @@ class StageNoticeMessage extends StatelessWidget {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
       (state) => state.passing(onCard: cards),
     );
-    final said = _saidByPanel(context);
+    final said = saidByEditPanel(context);
     final banner = context.selectNotices<ShownNotice?>(
       (state) => state.bannerExcept(said),
     );

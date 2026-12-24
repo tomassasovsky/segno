@@ -137,7 +137,7 @@ class NoticeBarMessage extends StatelessWidget {
       (state) => state.passing(onCard: trackCards),
     );
     final banner = context.selectNotices<ShownNotice?>(
-      (state) => leaves.contains(state.banner?.notice.id) ? null : state.banner,
+      (state) => state.bannerExcept(leaves),
     );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
