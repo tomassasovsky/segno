@@ -2053,9 +2053,9 @@ static void test_clock_transport_first_take_render(void) {
 }
 
 /* A first take too short for a seam ends in the block its Start comes in and
- * is heard from that frame. The log says so with one Record, as after a press,
- * and the stem is the same with and without it. A longer one waits for its
- * seam and logs none. */
+ * is heard from that frame. The log says so with one Record, as after a press:
+ * without it the stem would leave that frame silent (SEG-259). A longer
+ * one waits for its seam and logs none. */
 static void test_clock_transport_short_take_log(void) {
   printf("test_clock_transport_short_take_log\n");
   enum { ALL = 60000 };
@@ -2140,6 +2140,8 @@ static void test_clock_transport_short_take_log(void) {
       CHECK(le_perf_render_begin(e, dir) == LE_OK);
       test_wait_for_render(e, 5000);
       CHECK(test_read_wet_stem(dir, 0, bare, ALL) == ALL);
+      CHECK(stem[len] != 0.0f && bare[len] == 0.0f);
+      bare[len] = stem[len];
       CHECK(memcmp(stem, bare, sizeof(stem)) == 0);
     }
     le_engine_destroy(e);
