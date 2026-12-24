@@ -156,8 +156,10 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   staged, the card says it installs during the restart, and Updates' Install
   and restart goes through the same path. A take or transfer in flight
   (record, overdub, count-in, punch-tail, performance capture, USB copy or
-  eject): Keep playing only — stop the take, then press again. A second press
-  while that UI is up is ignored.
+  eject): Keep playing only — stop the take, then press again. The refusal
+  during an update shows how far an online install is, and turns into Power
+  options when the install ends. A second press while that UI is up is
+  ignored.
 - **Long press (~5 s).** The PMIC's uninterceptable force-off. Use it if the
   UI is wedged. It does not flush, save, or show goodbye.
 
