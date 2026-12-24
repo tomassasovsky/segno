@@ -3572,6 +3572,7 @@ struct le_engine {
   int32_t click_free_frame; /* frames into the current free-run beat */
   int32_t click_free_fpb;   /* frames per beat, refreshed at each beat */
   int32_t click_free_beat;  /* 0..ts_num-1 within the free-run bar */
+  int32_t click_free_lead;  /* frames the next free-run began before now */
 
   /* Audio-thread-local backing voices (#1200). `backing_cur` is the loaded
    * buffer and owns it; `backing_fade` is an outgoing sound fading out over
@@ -3668,6 +3669,30 @@ struct le_engine {
   int32_t clock_tempo_held;
   uint32_t clock_slips;      /* slips applied since the source was selected */
   int64_t clock_slip_total;  /* their frames, signed */
+  /* Follow Play/Stop (#1228 Part 4, D9; engine_clock_transport.inc). A Start
+   * or Continue waits for its downbeat, the first pulse after it, then for
+   * the captures it ended to close; the loops land where they would be had
+   * they started on the downbeat. Audio-thread owned. */
+  int32_t clock_action;      /* the byte (0xFA, 0xFB) before its downbeat, 0 */
+  int32_t clock_launch;      /* the byte after it, until the loops start, 0 */
+  uint64_t clock_bar_ns;     /* the downbeat pulse's time... */
+  int64_t clock_bar_k;       /* ...and its index in clock_follow.pulses, kept
+                              * right by clock_follow.mark */
+  int32_t clock_wait;        /* 1 from the byte until the loops start (or no
+                              * pulse has come): takes begun now begin then */
+  uint64_t clock_wait_ns;    /* when the byte was drained */
+  uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
+                              * any is set the stopped rig keeps its place */
+  int32_t clock_ending;      /* the clock is ending a take: keep all of it */
+  /* What a Continue adds to the place kept: from the Stop to the pulse the
+   * master goes on with, or the output's latency after a Song Position.
+   * clock_hold_k is that pulse's index until the first is known, else -1. */
+  double clock_hold_lead;
+  int64_t clock_hold_k;
+  uint32_t clock_takes;      /* defining takes a Start began, still recording */
+  /* From a frame leaving the callback to the output: the negotiated playback
+   * buffer, at the engine's rate. Set as the device opens; 0 without one. */
+  int32_t output_latency_frames;
   /* The time base the follower measures pulses against: le_now_ns, or a
    * test clock (le_engine_set_now_fn_for_test). Read only while an external
    * source is selected. */
@@ -3686,6 +3711,8 @@ struct le_engine {
   _Atomic uint32_t a_clock_losses;
   _Atomic int32_t a_clock_tempo_held;
   _Atomic uint32_t a_clock_detaches;
+  _Atomic uint32_t a_clock_resume_mask;
+  _Atomic uint32_t a_clock_spp_refused;
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */
@@ -4820,6 +4847,7 @@ static inline void le_clock_lock_reset(le_engine* e) {
   le_clock_time_reset(&e->clock_time);
   le_clock_lock_drop(e);
   atomic_store_explicit(&e->a_clock_detaches, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_clock_spp_refused, 0u, memory_order_relaxed);
   e->clock_slips = 0;
   e->clock_slip_total = 0;
 }

@@ -167,6 +167,7 @@ void main() {
           child: const LibraryPage(),
         ),
       ),
+      notices: notices,
       locale: locale,
     );
     await tester.pumpAndSettle();
@@ -258,6 +259,41 @@ void main() {
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('A restore that runs', (tester) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_$_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    // Into the bar's sweep: it shows no share.
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shot('restoring');
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+  }, skip: !rendersScreenshots);
+
+  testWidgets('A restore that failed after the page closed', (tester) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_$_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('library_backups_back')));
+    await tester.pump(const Duration(seconds: 1));
+    hold.completeError(const FileSystemException('disk full'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await shot('restore_failed_away');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   }, skip: !rendersScreenshots);
 
   // The board's case: one of the drive's three is already saved, so Keep

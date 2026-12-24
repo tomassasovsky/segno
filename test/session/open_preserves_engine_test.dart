@@ -806,6 +806,7 @@ void main() {
           storage: drive,
           pedal: pedal,
           guards: guards,
+          onRestoreEndedAway: ({required restored}) {},
         );
         addTearDown(library.close);
 

@@ -177,6 +177,7 @@ class _PowerHostState extends State<PowerHost> {
     switch (state.phase) {
       case PowerPhase.refuse:
       case PowerPhase.options:
+      case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
         // Internal's space is read on occasions only, so the panel asks for

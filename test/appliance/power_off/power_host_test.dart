@@ -55,6 +55,7 @@ void main() {
     late FakePowerKeySource keys;
     late PowerCubit cubit;
     var stopFails = false;
+    var resetFails = false;
     late _MockLooperBloc looper;
     late _MockSessionCubit session;
     late _MockRecorder recorder;
@@ -72,6 +73,7 @@ void main() {
       keys = FakePowerKeySource();
       storage = PowerStorage();
       stopFails = false;
+      resetFails = false;
       cubit = PowerCubit(
         log: silentLog,
         stopTransport: () {
@@ -82,7 +84,11 @@ void main() {
         storage: storage,
         guards: GuardRegistry(),
         pedalGoodbye: () => log.add('pedal'),
-        powerOff: () async => log.add('powerOff'),
+        pedalResume: () => log.add('pedal back'),
+        powerOff: () async {
+          log.add('powerOff');
+          if (resetFails) throw StateError('helper');
+        },
         reboot: () async => log.add('reboot'),
         updateInstalling: () async => false,
         markHold: Duration.zero,
@@ -774,6 +780,28 @@ void main() {
         find.textContaining('Internal storage is nearly full.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a switch-off that fails opens Segno is staying on over the '
+        'app; Stay on lights the pedal again (SEG-175)', (tester) async {
+      named();
+      resetFails = true;
+      await openOptions(tester);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('power_retry')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff', 'pedal', 'powerOff']);
+
+      await tester.tap(find.byKey(const Key('power_stay_on')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.idle);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log.last, 'pedal back');
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('a save that fails at once keeps Segno is staying on up '
