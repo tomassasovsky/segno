@@ -47,7 +47,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
-| SEG-280 | Ed's setup also sets which input each track records (`docs/plan/2026-12-24-feat-eds-setup-inputs-plan.md`): Guitar and Boom the guitar, Vox the mic, RC20 both, chosen on the New session sheet | plan-review | needs-plan-approval | `docs/eds-setup-inputs-plan` |
+| SEG-280 | Ed's setup also sets which input each track records (`docs/plan/2026-12-24-feat-eds-setup-inputs-plan.md`), chosen on the New session sheet | in-review | agent-merges | `feat/eds-setup-inputs` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -3857,6 +3857,13 @@ a take's chains, where it used to hold each effect as it stood at arm.
   one rack builder the Effects library also uses). The sheet checks the
   budget and `SessionCubit.newLoop(template:)` checks it again on the chains
   as they are once the take has ended (`SessionError.templateDoesNotFit`).
+- Ed's setup also sets what the four tracks record (SEG-280): Guitar and Boom
+  the guitar, Vox the mic, RC20 both. The sheet has a row for each, with the
+  input names giving the first choice (`guessEdsInputs`). With one input there
+  is nothing to pick, and with no interface the tracks keep their inputs.
+  `SessionCubit.newLoop` checks the inputs again at the start
+  (`SessionError.templateInputsChanged`).
+  Plan: `docs/plan/2026-12-24-feat-eds-setup-inputs-plan.md`.
 - Track names stay global settings: the sheet says so and names the custom
   names it replaces. `TracksCubit` is owned by `AppRuntime` so New loop can
   write them; a failed write is `SessionState.trackNamesNotSaved`.

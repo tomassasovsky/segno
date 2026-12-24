@@ -14,6 +14,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
@@ -40,6 +41,8 @@ class _MockPedalRepository extends Mock implements PedalRepository;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
+
+class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -120,6 +123,18 @@ void main() {
   late SessionCubit session;
   late SessionRepository repository;
   late LooperRepository looperRepository;
+  late _MockInputsCubit inputs;
+
+  /// The console's interface has [count] inputs, or there is none.
+  void interface(int count) => when(() => looperRepository.state).thenReturn(
+    LooperState(
+      status: EngineStatus(
+        isConnected: count > 0,
+        devicePresent: count > 0,
+        inputChannels: count,
+      ),
+    ),
+  );
   late PedalRepository pedal;
   late StreamController<PedalEvent> pedalEvents;
   late AppLocalizations l10n;
@@ -166,6 +181,9 @@ void main() {
     when(() => looperRepository.fxRoomNs).thenReturn(100000);
     when(looperRepository.allTrackChains).thenReturn(const {});
     when(looperRepository.allLaneChains).thenReturn(const {});
+    inputs = _MockInputsCubit();
+    when(() => inputs.state).thenReturn(const InputsState());
+    interface(2);
   });
 
   tearDown(() => pedalEvents.close());
@@ -229,6 +247,7 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<InputsCubit>.value(value: inputs),
             BlocProvider(
               create: (_) => testStorageCubit(low: lowInternalSpace),
             ),
@@ -1574,6 +1593,15 @@ void main() {
       expect(find.byKey(const Key('library_page')), findsOneWidget);
     });
 
+    testWidgets("Ed's setup refused at the start says why on the line", (
+      tester,
+    ) async {
+      await failWith(tester, SessionError.templateInputsChanged);
+      expect(find.text(l10n.sessionTemplateInputsChanged), findsOneWidget);
+      // A refusal starts no loop: the Library stays.
+      expect(find.byKey(const Key('library_page')), findsOneWidget);
+    });
+
     testWidgets('an Open refused for any reason stays off the line', (
       tester,
     ) async {
@@ -1876,6 +1904,89 @@ void main() {
                 as NewLoopTemplate;
         expect(template.names, {0: 'Guitar', 1: 'Boom', 2: 'RC20', 3: 'Vox'});
         expect(template.trackChains.keys, [0, 1, 2, 3]);
+        expect(template.trackInputs, {
+          0: [0],
+          1: [0],
+          2: [0, 1],
+          3: [1],
+        });
+      });
+
+      Finder cell(String row, int input) => find.descendant(
+        of: find.byKey(Key('new_loop_input_$row')),
+        matching: find.byKey(
+          ValueKey<(String, Object)>(('edit_choice', input)),
+        ),
+      );
+
+      Future<NewLoopTemplate> start(WidgetTester tester) async {
+        await tester.tap(find.byKey(const Key('new_loop_start')));
+        await tester.pumpAndSettle();
+        return verify(
+              () => session.newLoop(template: captureAny(named: 'template')),
+            ).captured.single
+            as NewLoopTemplate;
+      }
+
+      testWidgets('the guitar and the mic can be moved to other inputs '
+          '(SEG-280)', (tester) async {
+        interface(3);
+        when(() => inputs.state)
+            .thenReturn(const InputsState(names: {0: 'Vocal mic'}));
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+        expect(find.text('Vocal mic'), findsNWidgets(2));
+
+        await tester.tap(cell('guitar', 2));
+        await tester.pumpAndSettle();
+        await tester.tap(cell('mic', 1));
+        await tester.pumpAndSettle();
+
+        expect((await start(tester)).trackInputs, {
+          0: [2],
+          1: [2],
+          2: [2, 1],
+          3: [1],
+        });
+      });
+
+      testWidgets('with more inputs than fit, a row opens on the chosen one', (
+        tester,
+      ) async {
+        interface(8);
+        when(() => inputs.state)
+            .thenReturn(const InputsState(names: {7: 'Vocal mic'}));
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        final row = tester.getRect(find.byKey(const Key('new_loop_input_mic')));
+        final chosen = tester.getRect(cell('mic', 7));
+        expect(chosen.right, lessThanOrEqualTo(row.right + 0.5));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('one input is said, with nothing to pick', (tester) async {
+        interface(1);
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        expect(find.byKey(const Key('new_loop_input_guitar')), findsNothing);
+        expect(
+          find.text(l10n.libraryNewLoopEdsOneInput('Input 1')),
+          findsOneWidget,
+        );
+        expect((await start(tester)).trackInputs[2], [0]);
+      });
+
+      testWidgets('with no interface it says the inputs stay, and starts', (
+        tester,
+      ) async {
+        interface(0);
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        expect(find.text(l10n.libraryNewLoopEdsNoInputs), findsOneWidget);
+        expect((await start(tester)).trackInputs, isEmpty);
       });
 
       testWidgets('names the custom track names it replaces', (tester) async {
@@ -1993,6 +2104,8 @@ void main() {
 
           await tester.tap(find.byKey(const Key('new_loop_keep')));
           await tester.pumpAndSettle();
+          // Ready, with the names and the rows of inputs.
+          expect(find.byKey(const Key('new_loop_input_mic')), findsOneWidget);
           expect(sheet(), empty);
 
           await tester.tap(find.byKey(const Key('new_loop_template_empty')));

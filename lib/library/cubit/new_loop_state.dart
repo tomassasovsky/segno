@@ -34,6 +34,8 @@ class NewLoopState extends Equatable {
     this.start = NewLoopStart.emptyTracks,
     this.eds = EdsSetupStatus.idle,
     this.template,
+    this.inputs = const [],
+    this.edsInputs,
     this.keepSetup = true,
   });
 
@@ -45,6 +47,12 @@ class NewLoopState extends Equatable {
 
   /// Ed's setup, once read.
   final NewLoopTemplate? template;
+
+  /// The interface's inputs Ed's setup can record, empty with no interface.
+  final List<SoundSource> inputs;
+
+  /// Which of [inputs] are the guitar and the mic, or null with none.
+  final EdsInputs? edsInputs;
 
   /// Whether the new session keeps the effects, tempo and pedal setup (the
   /// sheet's toggle, on by default).
@@ -58,11 +66,16 @@ class NewLoopState extends Equatable {
       : eds;
 
   /// The template Start new session applies: Ed's setup when it is chosen and
-  /// ready, else none.
-  NewLoopTemplate? get chosenTemplate =>
-      start == NewLoopStart.edsSetup && edsForStart == EdsSetupStatus.ready
-      ? template
-      : null;
+  /// ready, else none. With no interface its tracks keep their inputs.
+  NewLoopTemplate? get chosenTemplate {
+    if (start != NewLoopStart.edsSetup || edsForStart != EdsSetupStatus.ready) {
+      return null;
+    }
+    final chosen = edsInputs;
+    return chosen == null
+        ? template
+        : template?.recording(edsTrackInputs(chosen));
+  }
 
   /// Whether Start new session can run.
   bool get canStart =>
@@ -73,14 +86,25 @@ class NewLoopState extends Equatable {
     NewLoopStart? start,
     EdsSetupStatus? eds,
     NewLoopTemplate? template,
+    List<SoundSource>? inputs,
+    EdsInputs? edsInputs,
     bool? keepSetup,
   }) => NewLoopState(
     start: start ?? this.start,
     eds: eds ?? this.eds,
     template: template ?? this.template,
+    inputs: inputs ?? this.inputs,
+    edsInputs: edsInputs ?? this.edsInputs,
     keepSetup: keepSetup ?? this.keepSetup,
   );
 
   @override
-  List<Object?> get props => [start, eds, template, keepSetup];
+  List<Object?> get props => [
+    start,
+    eds,
+    template,
+    inputs,
+    edsInputs,
+    keepSetup,
+  ];
 }

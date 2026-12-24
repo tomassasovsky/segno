@@ -122,8 +122,9 @@ noticeable with this layout.
 
 ## Build
 
-One pull request, after `tomassasovsky/segno#2298` (SEG-279) and
-`tomassasovsky/segno#2235` (SEG-252), which edits the same sheet.
+One pull request, after `tomassasovsky/segno#2298` (SEG-279).
+`tomassasovsky/segno#2235` (SEG-252) edits the same sheet and is still a draft,
+so the later of the two takes in the other's changes.
 
 1. `Session.forNewLoop` takes the three lane maps; `NewLoopTemplate.trackInputs`
    and `rigForNewLoop` fill them.

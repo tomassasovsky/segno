@@ -601,6 +601,9 @@ Notice? sessionOutcomeNotice(
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
         ),
+        SessionError.templateInputsChanged => refuse(
+          (l10n) => l10n.sessionTemplateInputsChanged,
+        ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(

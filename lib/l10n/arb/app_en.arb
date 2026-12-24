@@ -2088,7 +2088,7 @@
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks, three with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox. RC20 has no effects; the others get an Ed’s Rack sound.",
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, with their inputs and Ed’s Rack sounds. RC20 has no effects.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
@@ -2102,7 +2102,28 @@
     },
     "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
-        "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
+        "description": "The New session sheet with Ed's setup chosen when its racks do not fit the effects budget."
+    },
+    "libraryNewLoopEdsGuitar": "Guitar",
+    "@libraryNewLoopEdsGuitar": {
+        "description": "The New session sheet with Ed's setup chosen: label of the row that picks the guitar's input. The names of the tracks that record it are under it."
+    },
+    "libraryNewLoopEdsMic": "Mic",
+    "@libraryNewLoopEdsMic": {
+        "description": "The New session sheet with Ed's setup chosen: label of the row that picks the vocal microphone's input."
+    },
+    "libraryNewLoopEdsOneInput": "All four tracks record {input}.",
+    "@libraryNewLoopEdsOneInput": {
+        "description": "The New session sheet with Ed's setup chosen on an interface with one input: there is nothing to pick.",
+        "placeholders": {
+            "input": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryNewLoopEdsNoInputs": "No audio interface is connected, so the tracks keep the inputs they have.",
+    "@libraryNewLoopEdsNoInputs": {
+        "description": "The New session sheet with Ed's setup chosen and no audio interface connected."
     },
     "libraryNewLoopNamesShared": "Track names are shared by every session.",
     "@libraryNewLoopNamesShared": {
@@ -2128,6 +2149,10 @@
                 "type": "String"
             }
         }
+    },
+    "sessionTemplateInputsChanged": "An input Ed's setup records is no longer there, so no new session started.",
+    "@sessionTemplateInputsChanged": {
+        "description": "Ed's setup was refused when the new session was about to start because the audio interface's inputs changed after they were picked."
     },
     "sessionTemplateDoesNotFit": "Ed's setup would go over the effects budget, so no new session started.",
     "@sessionTemplateDoesNotFit": {
