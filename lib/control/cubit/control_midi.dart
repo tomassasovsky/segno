@@ -603,6 +603,13 @@ extension MidiControlEditing on ControlCubit {
         : 0;
   }
 
+  /// Whether a MIDI toggle on [key] asks for on: a chain held off for room
+  /// reads off, as it does to a pedal, though the toggle left it on.
+  bool _midiAsksOn(String key) => switch (FxBindingTarget.tryParse(key)) {
+    FxChainTarget(:final address) => _looper.fxChainHeld(address),
+    _ => false,
+  };
+
   double _midiStep(String key) {
     final target = ControlValueTarget.tryParse(key);
     // Master uses the hardware encoder's established 1/64 normalized step.
@@ -745,7 +752,8 @@ extension MidiControlEditing on ControlCubit {
               var value = literal;
               if (target is FxBindingTarget) {
                 final current = _looper.bindingEnabled(target);
-                if (current == null) {
+                if (current == null ||
+                    (!ending && _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -765,7 +773,10 @@ extension MidiControlEditing on ControlCubit {
                 }
                 if (value != null) powers[target] = value >= 0.5;
               } else if (target is ControlValueTarget) {
-                if (!_controlValueResolves(target, cleanup: ending)) {
+                if (!_controlValueResolves(target, cleanup: ending) ||
+                    (!ending &&
+                        target is FxParamTarget &&
+                        _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -876,6 +887,10 @@ extension MidiControlEditing on ControlCubit {
           activations: powers,
           parameters: fx,
         );
+        if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
+            MidiBehavior.toggle) {
+          _reportNoRoom(powers, admitted);
+        }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
           final receipt = await _looper.settleFxRecipes(

@@ -365,6 +365,10 @@ class FakeAudioEngine
   ({int channel, int semitones})? lastTransposeInstall;
   bool? lastTransposeBypass;
 
+  /// Pitches accepted by [installTranspose], keyed by channel; the next
+  /// [commitSession] publishes them, and a clear drops them with the material.
+  final Map<int, int> installedTransposes = {};
+
   RequestAdmission _admitTranspose(void Function() record) {
     if (!transposeAdmission.isOk) {
       return (result: transposeAdmission, request: 0);
@@ -385,9 +389,10 @@ class FakeAudioEngine
   RequestAdmission installTranspose({
     required int channel,
     required int semitones,
-  }) => _admitTranspose(
-    () => lastTransposeInstall = (channel: channel, semitones: semitones),
-  );
+  }) => _admitTranspose(() {
+    lastTransposeInstall = (channel: channel, semitones: semitones);
+    installedTransposes[channel] = semitones;
+  });
 
   /// What the Follow tempo and Pitch settings admit and the receipt each
   /// answers later (#1179), and every admitted call, in order.
@@ -531,6 +536,7 @@ class FakeAudioEngine
     lastChannel = channel;
     calls.add('clear');
     installedReverses.remove(channel);
+    installedTransposes.remove(channel);
     if (importedTracks.remove(channel) != null) {
       importedLanes.removeWhere((key, _) => key.$1 == channel);
       importedLayers.removeWhere((key, _) => key.$1 == channel);
@@ -667,13 +673,18 @@ class FakeAudioEngine
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     lastChannel = channel;
     calls.add('setLaneMute');
@@ -1114,6 +1125,13 @@ class FakeAudioEngine
     return setTrackLengthPresets(bars);
   }
 
+  /// What [timingTrackGate] answers for each channel; open when unset.
+  final Map<int, LooperModeGate> timingTrackGates = {};
+
+  @override
+  LooperModeGate timingTrackGate({required int channel}) =>
+      timingTrackGates[channel] ?? LooperModeGate.open;
+
   /// The last channel passed to [crownPrimary].
   int? lastCrownedChannel;
 
@@ -1372,6 +1390,39 @@ class FakeAudioEngine
   }) {
     trackFxEnabled[(channel, index)] = enabled;
     calls.add('setTrackFxEnabled');
+    return EngineResult.ok;
+  }
+
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
     return EngineResult.ok;
   }
 
@@ -1930,6 +1981,7 @@ class FakeAudioEngine
         state: TrackState.stopped,
         fade: installedFades[entry.key] ?? const FadeImage(),
         reversed: installedReverses[entry.key] ?? false,
+        transpose: (stored: installedTransposes[entry.key] ?? 0, effective: 0),
         volume: 1,
         muted: false,
         // The live image's length: a length edit's images differ (#1168).
@@ -2448,6 +2500,7 @@ class _LengthSnapshot extends EngineSnapshot {
         outputMuted: source.outputMuted,
         outputMono: source.outputMono,
         outputBalances: source.outputBalances,
+        outputFaultCounts: source.outputFaultCounts,
         tailResetRev: source.tailResetRev,
         perfFollowOutput: source.perfFollowOutput,
         perfCaptureBus: source.perfCaptureBus,

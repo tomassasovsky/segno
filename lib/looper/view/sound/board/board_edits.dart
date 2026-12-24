@@ -14,6 +14,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
@@ -46,9 +47,16 @@ class BoardEdits extends ChangeNotifier {
   final TempoCubit _tempo;
   final BackingMixCubit _backing;
   final InputsCubit _inputs;
-  final void Function(FxEditResult result) _report;
+  final void Function(FxEditResult result, FxEditAction action) _report;
 
   final List<_Step> _steps = [];
+
+  /// The levels being turned: the last one written, and for a live input what
+  /// it, or each of its pair, had when the turn began.
+  final Map<SoundSpot, ({double to, Map<int, double> live})> _turns = {};
+
+  /// The live levels written and not yet confirmed.
+  final Map<int, double> _writing = {};
   bool _gone = false;
 
   /// Which run of steps is kept: [forget] starts another.
@@ -83,6 +91,7 @@ class BoardEdits extends ChangeNotifier {
   /// Forgets every step: another session or another engine is on.
   void forget() {
     _life++;
+    _turns.clear();
     if (_steps.isEmpty) return;
     _steps.clear();
     notifyListeners();
@@ -102,9 +111,10 @@ class BoardEdits extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Tells the player about [result], and answers whether it was let through.
-  bool _say(FxEditResult result) {
-    if (!_gone) _report(result);
+  /// Tells the player about [result] of [action], and answers whether it was
+  /// let through.
+  bool _say(FxEditResult result, [FxEditAction action = FxEditAction.add]) {
+    if (!_gone) _report(result, action);
     return result.status != FxEditStatus.refused &&
         result.status != FxEditStatus.overBudget;
   }
@@ -197,20 +207,25 @@ class BoardEdits extends ChangeNotifier {
       final result = _fx.setEffectEnabled(address, slotId, enabled: false);
       _say(result);
       if (result.committed) {
-        _push(() => _say(_fx.setEffectEnabled(address, slotId, enabled: true)));
+        _push(
+          () => _say(
+            _fx.setEffectEnabled(address, slotId, enabled: true),
+            FxEditAction.turnOn,
+          ),
+        );
       }
       return;
     }
     final back = <FxEditResult Function()>[];
     void on(FxEditResult result, FxEditResult Function() undo) {
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       if (result.committed) back.insert(0, undo);
     }
 
     if (!_chainOn(address)) {
       final saved = _chainSwitch(address);
       final result = _fx.setChainEnabled(address, enabled: true);
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       // A chain with no room stays silent, so the pedal's own switches stay
       // as the player left them.
       if (!result.committed) return;
@@ -256,7 +271,7 @@ class BoardEdits extends ChangeNotifier {
       final saved = _chainSwitch(address);
       if ((on ? _chainOn(address) : saved) == on) continue;
       final result = _fx.setChainEnabled(address, enabled: on);
-      _say(result);
+      _say(result, FxEditAction.turnOn);
       // Undo leaves one that was only held off switched on, as it was.
       if (result.committed && saved != on) changed.add(address);
     }
@@ -264,14 +279,20 @@ class BoardEdits extends ChangeNotifier {
     _push(
       () => _all([
         for (final address in changed)
-          () => _say(_fx.setChainEnabled(address, enabled: !on)),
+          () => _say(
+            _fx.setChainEnabled(address, enabled: !on),
+            FxEditAction.turnOn,
+          ),
       ]),
     );
   }
 
   /// Sets control [param] of [slotId]. [keepParams] makes it a step.
   void setParam(FxDestination home, String slotId, int param, double value) =>
-      _say(_fx.setParameter(home.address!, slotId, param, value));
+      _say(
+        _fx.setParameter(home.address!, slotId, param, value),
+        FxEditAction.setting,
+      );
 
   /// Puts pedal [slotId], now [pedal], back to how it comes, as one step.
   void reset(FxDestination home, String slotId, TrackEffect pedal) {
@@ -280,7 +301,7 @@ class BoardEdits extends ChangeNotifier {
       for (final param in fxEntryResets(pedal).keys) param: pedal.params[param],
     };
     final result = _fx.resetEffect(home.address!, slotId);
-    _say(result);
+    _say(result, FxEditAction.setting);
     if (result.committed) keepParams(home, slotId, before);
   }
 
@@ -294,13 +315,21 @@ class BoardEdits extends ChangeNotifier {
   }) => _push(
     () => _all([
       for (final MapEntry(:key, :value) in before.entries)
-        () => _say(_fx.setParameter(home.address!, slotId, key, value)),
+        () => _say(
+          _fx.setParameter(home.address!, slotId, key, value),
+          FxEditAction.setting,
+        ),
     ]),
     at: at,
   );
 
   /// Sets the level of [spot], as the setting's own number.
   void setLevel(SoundSpot spot, double value) {
+    _turns[spot] = (to: value, live: _turns[spot]?.live ?? _liveLevels(spot));
+    _writeLevel(spot, value);
+  }
+
+  void _writeLevel(SoundSpot spot, double value) {
     switch (spot) {
       case PlayerSpot(player: SoundPlayer.backing):
         _backing.setLevel(value);
@@ -310,7 +339,11 @@ class BoardEdits extends ChangeNotifier {
         final index = destination.index;
         switch (destination.kind) {
           case FxDestinationKind.liveInput:
-            unawaited(_monitors.setVolume(index, value));
+            unawaited(
+              _writeLive({
+                for (final each in _membersOf(index)) each.input: value,
+              }),
+            );
           case FxDestinationKind.recordedTrack:
             if (!destination.isAllTracks) {
               _looper.add(LooperVolumeChanged(index, value));
@@ -321,57 +354,100 @@ class BoardEdits extends ChangeNotifier {
     }
   }
 
-  /// Keeps [before], the level of [spot] when a turn began, as one step, of
-  /// the board [at] when that is no longer the one on show.
-  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) =>
-      _push(() {
-        setLevel(spot, before);
-        return true;
-      }, at: at);
+  /// How [input], or each input of the pair it is in, is heard.
+  List<InputMonitor> _membersOf(int input) => [
+    for (final member in _looper.state.inputSetup.membersOf(input))
+      _monitors.state.forInput(member),
+  ];
+
+  /// What the live input [spot] is, or each of its pair, plays at. Empty for
+  /// any other spot.
+  Map<int, double> _liveLevels(SoundSpot spot) => switch (spot) {
+    ChainSpot(:final destination)
+        when destination.kind == FxDestinationKind.liveInput =>
+      {
+        for (final InputMonitor(:input, :volume) in _membersOf(
+          destination.index,
+        ))
+          input: _writing[input] ?? volume,
+      },
+    _ => const {},
+  };
+
+  Future<void> _writeLive(Map<int, double> levels) async {
+    _writing.addAll(levels);
+    await _monitors.setVolumes(levels);
+    _writing.removeWhere((input, level) => levels[input] == level);
+  }
+
+  /// Ends the turn of [spot]'s level, which was [before] when it began, and
+  /// keeps it as one step, of the board [at] when that is no longer the one on
+  /// show. A turn that moved nothing leaves none.
+  void keepLevel(SoundSpot spot, double before, {BoardPlaceShown? at}) {
+    final turn = _turns.remove(spot);
+    if (turn == null) return;
+    final (:to, :live) = turn;
+    bool moved(double from) => (to - from).abs() > 0.004;
+    if (!(live.isEmpty ? moved(before) : live.values.any(moved))) return;
+    _push(() {
+      if (live.isEmpty) {
+        _writeLevel(spot, before);
+      } else {
+        unawaited(_writeLive(live));
+      }
+      return true;
+    }, at: at);
+  }
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
-  /// An input that was never heard is heard from then on.
+  /// An input that was never heard is heard from then on, once one is added.
   void setOutputs(ChainSpot spot, int mask, {required int before}) {
     final destination = spot.destination;
-    final silent =
-        destination.kind == FxDestinationKind.liveInput &&
-            _monitors.state.forInput(destination.index).mode == MonitorMode.off
-        ? destination.index
-        : null;
-    _outputs(destination, mask, hear: true);
-    // Not let through: the inputs were not restored, and are not edited.
-    if (silent != null &&
-        _monitors.state.forInput(silent).mode == MonitorMode.off) {
+    if (destination.kind == FxDestinationKind.liveInput) {
+      final input = destination.index;
+      final shown = _membersOf(input).first;
+      final heard = shown.mode == MonitorMode.off ? 0 : shown.outputMask;
+      // One taken away makes nothing heard that was not.
+      final hear = mask & ~heard != 0;
+      _hear(input, () => _monitors.setOutputMask(input, mask, hear: hear));
       return;
     }
+    _outputs(destination, mask);
     _push(() {
       _outputs(destination, before);
-      if (silent != null) {
-        unawaited(_monitors.setMode(silent, MonitorMode.off));
-      }
       return true;
     });
   }
 
-  void _outputs(FxDestination home, int mask, {bool hear = false}) {
+  void _outputs(FxDestination home, int mask) {
     switch (home.kind) {
-      case FxDestinationKind.liveInput:
-        unawaited(_monitors.setOutputMask(home.index, mask, hear: hear));
       case FxDestinationKind.recordedTrack:
         _looper.add(LooperTrackOutputChanged(home.index, mask));
-      case FxDestinationKind.output:
+      case FxDestinationKind.liveInput || FxDestinationKind.output:
         break;
     }
   }
 
   /// Hears [input] live as [mode] says.
-  void setHeard(int input, MonitorMode mode) {
-    final before = _monitors.state.forInput(input).mode;
-    if (before == mode) return;
-    unawaited(_monitors.setMode(input, mode));
-    if (_monitors.state.forInput(input).mode != mode) return;
+  void setHeard(int input, MonitorMode mode) =>
+      _hear(input, () => _monitors.setMode(input, mode));
+
+  /// Does [edit] to how [input], or the pair it is in, is heard. Undo gives
+  /// each input back what it had.
+  void _hear(int input, Future<void> Function() edit) {
+    final before = _membersOf(input);
+    unawaited(edit());
+    // Only what it changed goes back: nothing when it was not let through.
+    final modes = <int, MonitorMode>{};
+    final masks = <int, int>{};
+    for (final InputMonitor(:input, :mode, :outputMask) in before) {
+      final now = _monitors.state.forInput(input);
+      if (now.mode != mode) modes[input] = mode;
+      if (now.outputMask != outputMask) masks[input] = outputMask;
+    }
+    if (modes.isEmpty && masks.isEmpty) return;
     _push(() {
-      unawaited(_monitors.setMode(input, before));
+      unawaited(_monitors.setEach(modes: modes, masks: masks));
       return true;
     });
   }
