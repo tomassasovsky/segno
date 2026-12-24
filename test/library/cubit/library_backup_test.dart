@@ -86,8 +86,11 @@ void main() {
     return cubit;
   }
 
-  Future<void> backUp(LibraryCubit cubit) =>
-      cubit.backUp(name: 'Evening loop', purpose: 'Backing up Evening loop');
+  Future<void> backUp(LibraryCubit cubit) => cubit.backUp(
+    id: id,
+    name: 'Evening loop',
+    purpose: 'Backing up Evening loop',
+  );
 
   /// A backup of [id] already on the drive, holding [fill].
   void existingBackup(String dir, {int fill = 9}) =>
@@ -310,6 +313,35 @@ void main() {
       );
       drive.present = true;
       await cubit.retryBackup();
+      expect(cubit.state.backup, isA<LibraryBackupDone>());
+    });
+
+    test('the open session is saved only once a drive is there to take it, '
+        'and a save that fails backs nothing up', () async {
+      drive.present = false;
+      final cubit = await selected();
+      var saves = 0;
+      var saved = false;
+      await cubit.backUp(
+        id: id,
+        name: 'Evening loop',
+        purpose: 'Backing up',
+        saveFirst: () async {
+          saves++;
+          return saved;
+        },
+      );
+      expect(saves, 0);
+
+      drive.present = true;
+      await cubit.retryBackup();
+      expect(saves, 1);
+      expect(cubit.state.backup, isNot(isA<LibraryBackupDone>()));
+      expect(drive.files, isEmpty);
+
+      saved = true;
+      await cubit.retryBackup();
+      expect(saves, 2);
       expect(cubit.state.backup, isA<LibraryBackupDone>());
     });
 

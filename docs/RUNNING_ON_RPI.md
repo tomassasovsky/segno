@@ -146,7 +146,7 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   options (the same card as Settings' Power row): "Playback will stop and your
   session will be saved", the session name, and Cancel / Restart / Shut down.
   Both actions run one path: stop the transport, flush settings, save the
-  session (Save As first if it has no name), wait for storage leases, then
+  session (under the next automatic name if it has none), wait for storage leases, then
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
   this image has no logind), showing "Restarting" or "Safe to switch off" and
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":
@@ -156,8 +156,10 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   staged, the card says it installs during the restart, and Updates' Install
   and restart goes through the same path. A take or transfer in flight
   (record, overdub, count-in, punch-tail, performance capture, USB copy or
-  eject): Keep playing only — stop the take, then press again. A second press
-  while that UI is up is ignored.
+  eject): Keep playing only — stop the take, then press again. The refusal
+  during an update shows how far an online install is, and turns into Power
+  options when the install ends. A second press while that UI is up is
+  ignored.
 - **Long press (~5 s).** The PMIC's uninterceptable force-off. Use it if the
   UI is wedged. It does not flush, save, or show goodbye.
 

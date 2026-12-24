@@ -61,7 +61,7 @@ class FootTopBar extends StatelessWidget {
               ),
               icon: const Icon(Icons.chevron_left),
             ),
-            centre: const NoticeBarMessage(),
+            centre: NoticeBarMessage(leaves: saidByEditPanel(context)),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

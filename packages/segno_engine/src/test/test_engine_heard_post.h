@@ -253,7 +253,7 @@ static void heard_fading_tail(int gain, int32_t late, int plugin,
   heard_silence(e, F, 64, NULL);
   static float before[N], after[N], right[N];
   tail_image(e, 0, N, before, right);
-  tail_settle(e, 0, 4 * N);
+  CHECK(tail_settle(e, 0, 4 * N) < 4 * N);
   tail_image(e, 0, N, after, right);
   for (int32_t k = 0; k < N; ++k) {
     tail[k] = after[(F + k) % N] - before[(F + k) % N];
