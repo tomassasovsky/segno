@@ -16,6 +16,7 @@ import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
 
 /// The small menus of the page.
 enum BoardMenu {
@@ -27,6 +28,9 @@ enum BoardMenu {
 
   /// The positions of a control.
   choice,
+
+  /// Monitor through track.
+  through,
 }
 
 /// The menu [menu] beside what opened it, for the board of [spot].
@@ -52,7 +56,7 @@ class BoardMenuPlace extends StatelessWidget {
   final bool open;
 
   /// Whose board it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// What it changes.
   final BoardEdits edits;
@@ -117,9 +121,28 @@ class BoardMenuPlace extends StatelessWidget {
                       onRename: onRename,
                       onDone: onDone,
                     )
-                  : spot is ChainSpot
-                  ? _RecordsFrom(track: spot.destination.index, edits: edits)
-                  : const SizedBox.shrink(),
+                  : _RecordsFrom(track: spot.destination.index, edits: edits),
+            ),
+          ),
+        );
+      case BoardMenu.through:
+        return Positioned(
+          right: 1920 - boardThroughPlace.left + 16,
+          top: boardThroughPlace.center.dy - 200,
+          height: 400,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Listener(
+              onPointerDown: (_) => onDown(),
+              child: BoardPopover(
+                open: open,
+                origin: Alignment.centerRight,
+                width: boardThroughMenuWidth,
+                child: BoardThroughMenu(
+                  channel: spot.destination.index,
+                  edits: edits,
+                ),
+              ),
             ),
           ),
         );
@@ -152,17 +175,15 @@ class BoardMenuPlace extends StatelessWidget {
   }
 }
 
-int? _inputOf(SoundSpot spot) => switch (spot) {
-  ChainSpot(:final destination)
-      when destination.kind == FxDestinationKind.liveInput =>
-    destination.index,
-  _ => null,
-};
+int? _inputOf(ChainSpot spot) =>
+    spot.destination.kind == FxDestinationKind.liveInput
+    ? spot.destination.index
+    : null;
 
 class _Outputs extends StatelessWidget {
   const new({required this.spot, required this.input, required this.edits});
 
-  final SoundSpot spot;
+  final ChainSpot spot;
   final int? input;
   final BoardEdits edits;
 
@@ -173,10 +194,11 @@ class _Outputs extends StatelessWidget {
     final before = watchSpotMask(context, spot) ?? 0;
     return BoardOutputsMenu(
       outputs: [
-        for (final (:bus, :name) in watchOutputs(context, heard))
+        for (final (:bus, :name, :here) in watchOutputs(context, heard))
           (
             bus: bus,
             name: name,
+            here: here,
             glyph: boardOutputGlyph(name),
             on: outputMaskDrivesBus(heard, bus),
           ),
@@ -268,6 +290,10 @@ class _RecordsFrom extends StatelessWidget {
                 on: route.inputs.contains(source.input),
                 can: route.canSwitch(source.input),
               ),
+            for (final input in rig.missingFrom(route))
+              // Half a stereo pair is among the inputs above.
+              if (!rig.inputs.any((source) => source.input == input))
+                (input: input, on: true, can: route.canSwitch(input)),
           ];
         });
     return ConstrainedBox(
@@ -289,6 +315,7 @@ class _RecordsFrom extends StatelessWidget {
                         key: Key('board_from_$input'),
                         glyph: watchInputGlyph(context, input),
                         label: watchInputName(context, input),
+                        note: watchInputNote(context, input),
                         on: on,
                         onTap: can
                             ? () => edits.setRecords(track, input, on: !on)

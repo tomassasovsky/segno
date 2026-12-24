@@ -25,7 +25,9 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
@@ -139,10 +141,10 @@ LooperState soundBoardRig({
 
 /// The catalogue's pedal [name] in slot [slot].
 BuiltInEffect soundPedal(String slot, String name, {bool enabled = true}) =>
-    fxLoneModule(
-      name,
-      placement: FxPlacement.post,
-    )!.copyWith(slotId: slot, enabled: enabled);
+    (shelfPedal(name)!.entry as BuiltInEffect).copyWith(
+      slotId: slot,
+      enabled: enabled,
+    );
 
 /// The picture of pedal [id] where it stands.
 Finder soundPedalArt(String id) => find.descendant(
@@ -203,6 +205,161 @@ LooperState soundPedalRig({int inputChannels = 8}) => LooperState(
   transport: const TransportState(tempoBpm: 84),
 );
 
+/// Pedals the catalogue has, in the order a crowded chain here has them.
+const List<String> soundCrowd = [
+  'Compressor', 'Overdrive', 'Amp', 'Four-band EQ', 'Chorus', 'Delay', //
+  'Reverb', 'Tremolo', 'Octaver', 'High-pass gate', 'Distortion',
+  'Modulation',
+  'Echo',
+  'Spring reverb',
+  'Parametric EQ',
+  'Pitch shift',
+  'Dub delay',
+  'Vinyl',
+  'Doubler',
+  'Ambience',
+];
+
+/// A rig of boards with more pedals than one line holds: track 1 has [first]
+/// on one input; track 2 two inputs with a row each; track 3 two with a long
+/// chain on the first; track 4 seven inputs and ten pedals after them.
+LooperState soundCrowdedRig({int first = 9}) => LooperState(
+  tracks: [
+    _takes(0, [
+      (0, [for (var i = 0; i < first; i++) soundCrowd[i % soundCrowd.length]]),
+    ]),
+    _takes(
+      1,
+      [
+        (0, ['Compressor', 'Overdrive', 'Chorus', 'Amp', 'Four-band EQ']),
+        (1, ['High-pass gate', 'Compressor', 'Four-band EQ']),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    _takes(
+      2,
+      [
+        (0, soundCrowd.take(14).toList()),
+        (1, ['High-pass gate', 'Compressor', 'Four-band EQ']),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    _takes(3, [
+      for (var i = 0; i < 7; i++)
+        (
+          i,
+          switch (i) {
+            0 => ['Amp', 'Four-band EQ', 'Overdrive'],
+            1 => ['Compressor', 'Reverb'],
+            _ => [],
+          },
+        ),
+    ], shared: soundCrowd.take(10).toList()),
+    for (var i = 4; i < 8; i++)
+      Track(channel: i, lanes: const [Lane(inputChannel: 2)]),
+  ],
+  status: const EngineStatus(
+    isConnected: true,
+    devicePresent: true,
+    deviceName: 'Scarlett 18i20',
+    inputChannels: 8,
+    outputChannels: 4,
+  ),
+  outputBusCount: 2,
+  transport: const TransportState(tempoBpm: 84),
+);
+
+/// [track] with what the live input through it depends on changed.
+Track soundTrackWith(
+  Track track, {
+  MonitorThrough? through,
+  bool held = false,
+  TrackState? state,
+  bool muted = false,
+  bool byStop = false,
+  bool solo = false,
+  bool pending = false,
+  bool chainOn = true,
+  int outputMask = 0x3,
+  FadeImage fade = const FadeImage(),
+  List<TrackEffect>? effects,
+  List<int>? inputs,
+  List<Lane>? lanes,
+}) => Track(
+  channel: track.channel,
+  state: state ?? track.state,
+  lengthFrames: track.lengthFrames,
+  muted: muted,
+  solo: solo,
+  pending: pending,
+  fade: fade,
+  effects: effects ?? track.effects,
+  chainEnabled: chainOn,
+  monitorThrough: through ?? track.monitorThrough,
+  monitorThroughHeld: held || track.monitorThroughHeld,
+  lanes:
+      lanes ??
+      [
+        for (final (i, input)
+            in (inputs ?? [for (final lane in track.lanes) lane.inputChannel])
+                .indexed)
+          Lane(
+            inputChannel: input,
+            outputMask: outputMask,
+            lengthFrames: track.lengthFrames,
+            muted: muted,
+            mutedByStop: muted && byStop,
+            effects: track.lanes.elementAtOrNull(i)?.effects ?? const [],
+          ),
+      ],
+);
+
+/// [on], or [soundPedalRig], with Monitor through track at [mode] on [track],
+/// and on [also] at When armed. [change] is made to [track], [other] to track
+/// 2.
+LooperState soundThroughRig({
+  LooperState? on,
+  int track = 0,
+  MonitorThrough mode = MonitorThrough.armed,
+  int? also,
+  int? armedTrack,
+  bool held = false,
+  int delayFrames = 0,
+  InputSetup inputSetup = const InputSetup.empty(),
+  Track Function(Track track)? change,
+  Track Function(Track track)? other,
+}) {
+  final rig = on ?? soundPedalRig();
+  return LooperState(
+    tracks: [
+      for (final each in rig.tracks)
+        if (each.channel == track)
+          (change ?? (track) => track)(
+            soundTrackWith(each, through: mode, held: held),
+          )
+        else if (each.channel == also)
+          soundTrackWith(each, through: MonitorThrough.armed)
+        else if (each.channel == 1 && other != null)
+          other(each)
+        else
+          each,
+    ],
+    status: EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Scarlett 18i20',
+      sampleRate: 48000,
+      inputChannels: 8,
+      outputChannels: 4,
+      fxAddedLatencyFrames: delayFrames,
+    ),
+    outputBusCount: 2,
+    transport: rig.transport,
+    inputSetup: inputSetup,
+    armedTrack: armedTrack,
+  );
+}
+
 Track _takes(
   int channel,
   List<(int, List<String>)> inputs, {
@@ -232,6 +389,8 @@ class SoundHarness {
     registerFallbackValue(const FxAddress(stage: FxStage.track));
     registerFallbackValue(<FxAddress, List<TrackEffect>>{});
     registerFallbackValue(<FxAddress, bool>{});
+    registerFallbackValue(MonitorThrough.off);
+    when(() => repository.monitorThrough(any())).thenReturn(MonitorThrough.off);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     when(() => repository.mixSettingsFailures)
@@ -259,6 +418,7 @@ class SoundHarness {
         .thenAnswer((_) => const Stream<MeterLevels>.empty());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(repository.readInterfaceInputs).thenAnswer(
       (_) async => const InterfaceInputs(
         status: InterfaceInputsStatus.controls,
@@ -273,6 +433,8 @@ class SoundHarness {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.monitorChainEnabled(any())).thenReturn(true);
     when(() => repository.trackEffects(any())).thenReturn(const []);
+    when(repository.allTrackChains).thenReturn(const {});
+    when(repository.allLaneChains).thenReturn(const {});
     when(() => repository.fxRoomNs).thenReturn(1 << 40);
     when(() => repository.fxChainHeld(any())).thenReturn(false);
     when(() => repository.fxHeldChainFits(any())).thenReturn(true);
@@ -315,8 +477,10 @@ class SoundHarness {
     Locale? locale,
     bool largeText = false,
     bool named = true,
+    String trackName = 'GUITAR',
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
+    bool highContrast = false,
   }) async {
     addTearDown(changes.close);
     when(() => repository.state).thenReturn(rig);
@@ -334,8 +498,10 @@ class SoundHarness {
       locale: locale,
       largeText: largeText,
       named: named,
+      trackName: trackName,
       catalogue: catalogue,
       moving: moving,
+      highContrast: highContrast,
     );
   }
 }
@@ -493,6 +659,8 @@ Future<MonitorCubit> _mountSound(
   Locale? locale,
   bool largeText = false,
   bool named = true,
+  String trackName = 'GUITAR',
+  bool highContrast = false,
 }) async {
   if (!moving) {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -545,7 +713,7 @@ Future<MonitorCubit> _mountSound(
     await outputs.rename(0, 'Main');
     await outputs.rename(1, 'Monitor');
     for (final (i, name) in [
-      'GUITAR',
+      trackName,
       'BOOM',
       'RC20',
       'VOX',
@@ -582,13 +750,14 @@ Future<MonitorCubit> _mountSound(
           BlocProvider<ControlCubit>.value(value: control),
           BlocProvider<TempoCubit>.value(value: tempo),
           BlocProvider<BackingMixCubit>.value(value: backing),
+          BlocProvider<NoticesCubit>(create: (_) => NoticesCubit()),
         ],
         child: textSized(
           large: largeText,
           MaterialApp(
             debugShowCheckedModeBanner: false,
             locale: locale,
-            theme: AppTheme.neon,
+            theme: highContrast ? AppTheme.highContrast : AppTheme.neon,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: page,

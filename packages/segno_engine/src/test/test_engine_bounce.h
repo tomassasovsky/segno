@@ -315,10 +315,8 @@ static void test_bounce_refusals_and_history(void) {
   le_engine* e = rr_fixture();
   uint32_t job = bb_render(e, 0x3);
   const le_mix_settings two = bb_lanes(2, 2);
-  le_bounce_request q = {job, 2, 0, &two, NULL, 0, NULL};
+  le_bounce_request q = {job, 2, 1, &two, NULL, 0, NULL};
   uint64_t receipt;
-  CHECK(le_engine_bounce(e, &q, &receipt) == LE_ERR_UNSUPPORTED); /* Clear sources */
-  q.keep_sources = 1;
   q.topology = NULL;
   CHECK(le_engine_bounce(e, &q, &receipt) == LE_ERR_INVALID); /* one lane */
   q.topology = &two;
@@ -654,11 +652,11 @@ static void test_bounce_names_its_image(void) {
   le_engine_destroy(e);
 }
 
-/* A Bounce the callback never applied before the device was lost is an
- * unapplied state command: reopen drops its destination with the mask, and
- * retains every other track (the reopen rule, #1140). */
-static void test_bounce_unapplied_at_reopen_drops_track(void) {
-  printf("test_bounce_unapplied_at_reopen_drops_track\n");
+/* A Bounce the callback never applied before the device was lost never
+ * happened: a retained reopen keeps the destination's take, where an
+ * unapplied state command of another kind drops its track (#1140). */
+static void test_bounce_unapplied_at_reopen_keeps_track(void) {
+  printf("test_bounce_unapplied_at_reopen_keeps_track\n");
   le_engine* e = rr_fixture();
   const uint32_t job = bb_render(e, 0x3);
   const le_mix_settings two = bb_lanes(1, 2);
@@ -668,11 +666,14 @@ static void test_bounce_unapplied_at_reopen_drops_track(void) {
   int32_t outcome = -99, mask = -99;
   CHECK(le_engine_reopen_configured(e, RR_SR, 1, 2, 0, &outcome, &mask) ==
         LE_OK);
-  CHECK(outcome == LE_REOPEN_RETAINED_PARTIAL && mask == (1 << 1));
+  CHECK(outcome == LE_REOPEN_RETAINED && mask == 0);
   CHECK(e->tracks[1].bounce_inflight == NULL);
   le_track_snapshot s;
   le_engine_get_track(e, 1, &s);
-  CHECK(s.state == LE_TRACK_EMPTY && s.undo_depth == 0);
+  CHECK(s.state == LE_TRACK_STOPPED && s.length_frames == 24);
+  CHECK(s.undo_depth == 0 && s.lane_count == 1);
+  const float* l = bb_live(e, 1, 0);
+  for (int f = 0; f < 24; ++f) CHECK(l[f] == rr_b(f));
   le_engine_get_track(e, 0, &s);
   CHECK(s.state == LE_TRACK_STOPPED && s.length_frames == 16);
   le_engine_destroy(e);
@@ -1321,7 +1322,8 @@ static void test_bounce_waiting_abandoned(void) {
       int32_t outcome = -99, mask = -99;
       CHECK(le_engine_reopen_configured(e, TF_SR, 1, 1, 4 * TF_LEN, &outcome,
                                         &mask) == LE_OK);
-      CHECK(outcome == LE_REOPEN_RETAINED_PARTIAL && mask == (1 << 1));
+      CHECK(outcome == LE_REOPEN_RETAINED && mask == 0);
+      bt_check_track(e, 1, TF_LEN90, 1, 1000); /* its take stays */
     }
     if (how < 2) {
       CHECK(e->pending_fx_edits == NULL);
@@ -1455,7 +1457,7 @@ static void run_bounce_tests(void) {
   test_bounce_layer_on_top_undoes_first();
   test_bounce_topology_grows_playing_destination();
   test_bounce_names_its_image();
-  test_bounce_unapplied_at_reopen_drops_track();
+  test_bounce_unapplied_at_reopen_keeps_track();
   test_bounce_two_tempos_matches_live();
   test_bounce_reversed_at_another_tempo();
   test_bounce_pitch_unchanged_matches_live();

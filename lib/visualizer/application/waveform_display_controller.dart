@@ -408,7 +408,6 @@ class WaveformDisplayController {
   PerformanceReadout _readoutOf(LooperState looper, CaptureCount count) {
     final transport = looper.transport;
     final playhead = _repository.playhead;
-    final primary = transport.primaryTrack;
     final now = _soundingSection(looper);
     final next = looper.songWaitingSection;
     final nowBars = now == null ? 0 : _barsOf(looper, now);
@@ -469,7 +468,7 @@ class WaveformDisplayController {
           ),
       ],
       beat: time ? transport.currentBeat : 0,
-      loopBar: time ? _barIn(transport.loopBars, playhead.track(primary)) : 0,
+      loopBar: time ? _barIn(transport.loopBars, playhead.loop) : 0,
       loopBars: transport.loopBars,
       countInBeatsLeft: transport.countingIn ? transport.countInBeatsLeft : 0,
       song: transport.looperMode == LooperMode.song,

@@ -20,8 +20,8 @@ class PerformanceNameCollision extends PerformanceException {
   String toString() => 'a capture named "$slug" already exists';
 }
 
-/// A recording could not be deleted because a take is being recorded,
-/// finalized or rendered: any of them may be writing into a bundle.
+/// A recording could not be deleted or renamed because a take is being
+/// recorded, finalized or rendered: any of them may be writing into a bundle.
 class PerformanceCaptureBusy extends PerformanceException {
   /// Creates a [PerformanceCaptureBusy].
   const new();

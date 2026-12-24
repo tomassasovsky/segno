@@ -240,7 +240,7 @@ track pedal opens FX.
 its own, "reached from Record":
 
 - Set when Custom or FX is entered from Record.
-- Kept on a change between Custom and FX.
+- Kept on a change between Custom and FX, and while Sessions is open over them.
 - Cleared when any other mode is entered, Record included.
 
 The existing `_fxReturn` (`lib/control/cubit/control_cubit.dart:2155`) cannot be
@@ -256,8 +256,8 @@ nothing here.
 **Going back.** From Custom or FX to Record the armed selection stays the same,
 so the app sends nothing and the sound is not interrupted. The same holds on the
 way in and between Custom and FX. Leaving for any other mode returns the input to
-its normal sound. Going from Custom to Sessions and back to Custom also ends with
-the normal sound, because Custom was then entered from Sessions.
+its normal sound. Opening Sessions from Custom or FX reached from
+Record keeps the armed selection, also while Sessions is open.
 
 **Waiting and recording tracks.** Entering Custom mode cancels and ends nothing.
 Entering FX mode cancels every waiting recording and ends a running first
@@ -283,7 +283,8 @@ switching it on brings the live signal back, each over 10 ms. The ordinary path
 has the input's own level, pan and outputs, so these can change with it.
 
 **Stop** stops every track in FX mode and mutes none. The live signal stays. A
-Custom pedal that runs the Record mode Stop follows choice B.
+Custom pedal that runs the Record mode Stop follows choice B when the player
+entered Custom from Record.
 
 **A session load** does not change the mode or the selection. The effects stay on
 in Custom and FX mode if they were, with the loaded track's setting and effects.
@@ -572,7 +573,8 @@ and the owner's review can change them.
 - **B. Stop in Record mode.** With When armed, Stop silences the loop but not the
   live playing. This is an exception to decision 5, because Stop mutes the track.
   The live sound stays the same through record, play and stop. Not taken: the
-  normal sound after each Stop, until the next Rec/Play.
+  normal sound after each Stop, until the next Rec/Play. The owner extended it on
+  2026-12-24 to Stop on a Custom pedal, when Custom was entered from Record.
 - **C. Not enough processing.** Decision 8 names a session load and a change of a
   track's input. It now covers every case that cannot be refused, such as an
   audio device that starts with a smaller buffer, or a new control assignment.
@@ -679,9 +681,12 @@ runs the job tests.
 
 The longest-path charge in `fxLoadNs` and `_fxLoadAt`, the setter and its
 refusal, the restore rule (decision 8 and choice C), the device setting, session
-schema 24 and its conversion. The app works out the armed selection, with its own
+schema 25 and its conversion (24 is the tracks' names, #2235). The app works out the armed selection, with its own
 record of how Custom and FX mode were reached, and sends it when it changes and
-again after the engine restarts.
+again after the engine restarts. It also sends the input's balance and pan to the
+lanes of a track with no take, through the existing mix command, when the track
+gets the setting and when either changes. Without that the engine learns them
+when the take starts, and the live signal moves to them there, over 10 ms.
 
 Acceptance:
 
@@ -698,10 +703,13 @@ Acceptance:
 - A switch or an effect that does not fit is refused and changes nothing.
 - A take is never refused.
 - When armed and When recording charge the same.
+- When armed, an input with a balance or a pan, and a stereo pair, sound the same
+  before a take's first frame and after it.
 - The engine is told of every change of the armed selection, once each.
 - Record to Custom, Record to FX, Custom to FX, and each way back send nothing.
   Every other mode sends none, and so do Custom and FX reached from any of them.
-- Stop in Record mode sends its mute with the mark. No other mute has it.
+- Stop in Record mode, and in Custom reached from Record, sends its mute with the
+  mark. No other mute has it.
 - A change of the pedal setup in Custom or FX mode does not change the armed
   selection.
 - Entering FX mode with a wait or a first recording on the selected track, on
@@ -737,8 +745,9 @@ Acceptance:
 
 Tests: native capture tests, `packages/daw_export` reader tests.
 
-PR #2185 (SEG-199) also adds a log version. Whichever merges second takes the
-next number.
+The entry is `LE_PLOG_LIVE_TRACK` (337) in log version 28. A capture that starts
+with every input on its ordinary path logs none at its start, and from version 28
+on that is what a missing entry means.
 
 ### 4. The switch on the Sound page
 

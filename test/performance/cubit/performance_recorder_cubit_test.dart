@@ -431,6 +431,27 @@ void main() {
       expect(cubit.state, isA<PerformanceRecorderIdle>());
     });
 
+    test(
+      'takes locked while the free space is measured start no take',
+      () async {
+        var locked = false;
+        final cubit = build(
+          takeLocked: () => locked,
+          freeSpaceBytes: (_) async {
+            locked = true;
+            return null;
+          },
+        );
+        addTearDown(cubit.close);
+
+        final outcome = await cubit.toggleArm();
+
+        expect(outcome, (accepted: false, announced: false));
+        expect(performance.armedDirectory, isNull);
+        expect(cubit.state, isA<PerformanceRecorderIdle>());
+      },
+    );
+
     test('stamps the provider chains into the arm snapshot', () async {
       // The bug this guards: every call site used to arm with no chains at
       // all, so the snapshot documented an empty rig and a wet stem exported
@@ -2224,6 +2245,30 @@ void main() {
       await completedWithin(cubit);
     }
 
+    test('a second press while the arm is under way joins it, and the take '
+        'keeps its drive', () async {
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+
+      final outcomes = await Future.wait([
+        cubit.toggleArm(),
+        cubit.toggleArm(),
+      ]);
+      await pumpEventQueue();
+
+      expect(outcomes.every((outcome) => outcome.accepted), isTrue);
+      expect(storage.leasesOn(destination), hasLength(1));
+      expect(
+        cubit.state,
+        isA<PerformanceRecorderArmed>().having(
+          (s) => s.volumeLabel,
+          'volumeLabel',
+          'SEGNO USB',
+        ),
+      );
+      await finishTake(cubit);
+    });
+
     test('a take arms on the drive under a recording lease, and the armed '
         'readout names the drive', () async {
       final cubit = buildUsb();
@@ -2298,6 +2343,56 @@ void main() {
       await finishTake(cubit);
 
       expect(storage.leases, isEmpty);
+    });
+
+    test('a take its drive was pulled under is finished when the same drive '
+        'comes back, without asking', () async {
+      final notes = Directory('${tempDir.path}/exports/.takes');
+      final cubit = buildUsb();
+      await cubit.load();
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final dir = performance.armedDirectory!;
+      final away = '${tempDir.path}/away';
+      final takeId = notes.listSync().single.path.split('/').last;
+      // The drive leaves with its files.
+      Directory(mount).renameSync(away);
+      client.detach(1);
+      await cubit.stream
+          .firstWhere((s) => s is! PerformanceRecorderArmed)
+          .timeout(const Duration(seconds: 30));
+      await _until(() => performance.armBusy == null);
+      expect(notes.listSync(), hasLength(1));
+
+      final take = dir.replaceFirst(mount, away);
+      writeManifest(take, finalized: false);
+      final sidecar = File('$take/performance.json');
+      sidecar.writeAsStringSync(
+        jsonEncode({
+          ...jsonDecode(sidecar.readAsStringSync()) as Map<String, dynamic>,
+          'take_id': takeId,
+        }),
+      );
+      Directory(away).renameSync(mount);
+      // The app starts again without the drive, which comes back later.
+      await cubit.close();
+      final again = buildUsb();
+      addTearDown(again.close);
+      await again.load();
+      await pumpEventQueue();
+      final states = <PerformanceRecorderState>[];
+      final sub = again.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      client.attach(usb(2));
+
+      await _until(() => notes.listSync().isEmpty);
+      final manifest = jsonDecode(
+        File('$dir/performance.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(manifest['finalized'], isTrue);
+      await _until(() => storage.leases.isEmpty);
+      await _until(() => again.state == const PerformanceRecorderIdle());
+      expect(states, contains(const PerformanceRecorderIdle(recovering: true)));
     });
 
     test('a chosen drive that is gone at the press refuses the arm and says '
@@ -2491,5 +2586,14 @@ class _DisarmThrowsOnce extends FakeAudioEngine {
   le.EngineResult perfDisarm() {
     if (throwDisarm) throw StateError('native cleanup unavailable');
     return super.perfDisarm();
+  }
+}
+
+/// Waits for real file work to reach [done].
+Future<void> _until(bool Function() done) async {
+  final limit = DateTime.now().add(const Duration(seconds: 30));
+  while (!done()) {
+    if (DateTime.now().isAfter(limit)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
   }
 }

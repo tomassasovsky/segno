@@ -62,7 +62,10 @@ void exportCapture(String captureDir) {
     monitor chain at arm as Segno's plugins, with the input as heard
     (after its monitor chain, volume and pan) on `<name> (as heard)`,
     switched off. A take from before #1805 has only the input as heard,
-    which plays;
+    which plays. The info text of both says when the player heard the input
+    through a looper track's effects (`LE_PLOG_LIVE_TRACK`, SEG-125); these
+    recordings are without them, and the master has what went to the output
+    pair it captured;
   - `Master (as heard)`: the captured output, which holds all of the above,
     switched off.
   An input or the master recorded in several part files has one clip per

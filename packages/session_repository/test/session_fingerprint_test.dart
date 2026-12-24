@@ -77,6 +77,14 @@ void main() {
       );
       expect(
         fingerprint(
+          settings: const SessionSettings(
+            trackMonitorThrough: {0: MonitorThrough.armed},
+          ),
+        ),
+        isNot(before),
+      );
+      expect(
+        fingerprint(
           chains: const SessionChains(
             trackChains: [SessionTrackChain(channel: 0, encoded: '[]')],
           ),

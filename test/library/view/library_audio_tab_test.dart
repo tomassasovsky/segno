@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -11,18 +13,23 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/backing/application/backing_player.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/mock_backing_player.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -151,6 +158,8 @@ void main() {
     StorageRepository? volumes,
     Stream<LooperState> looperStates = const Stream.empty(),
     GuardRegistry? guards,
+    StorageCubit? storageCubit,
+    BackingPlayer? backing,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: const LooperState());
@@ -174,6 +183,16 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider(
+              create: (context) => LibraryBackingCubit(
+                player: backing ?? mockBackingPlayer(),
+                sessions: context.read<SessionRepository>(),
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
+            BlocProvider<StorageCubit>.value(
+              value: storageCubit ?? mockStorageCubit(),
+            ),
           ],
           child: const LibraryPage(),
         ),
@@ -312,6 +331,107 @@ void main() {
     expect(find.byKey(const Key('library_audio_delete')), findsOneWidget);
   });
 
+  testWidgets('Eject on the result: Ejecting with Cancel, then Safe to remove '
+      'once the drive is out, and a failed eject says so', (tester) async {
+    final states = StreamController<StorageState>.broadcast();
+    addTearDown(states.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume]),
+      states: states.stream,
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    verify(() => storage.forgetEjectFailure(drive.generation)).called(1);
+    expect(
+      find.text(l10n.libraryAudioCopied('USB', 'Performances')),
+      findsOneWidget,
+    );
+
+    final eject = find.byKey(const Key('library_eject'));
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(() => storage.eject(drive.generation)).called(1);
+    // The tap alone does not say it is safe.
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+
+    states.add(
+      StorageState(volumes: [drive.volume], ejectFailed: drive.generation),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    // Coming back to the result keeps the word of it.
+    await tester.tap(find.byKey(const Key('library_tab_sessions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_tab_audio')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    verifyNever(() => storage.forgetEjectFailure(any()));
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    expect(
+      find.descendant(of: eject, matching: find.text(l10n.storageEject)),
+      findsOneWidget,
+    );
+
+    drive.status = RemovableVolumeStatus.ejecting;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbEjecting), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(storage.cancelEject).called(1);
+
+    drive.status = RemovableVolumeStatus.ejected;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
+    expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while another drive ejects', (tester) async {
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      status: RemovableVolumeStatus.ejecting,
+    );
+    addTearDown(other.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume, other.volume]),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
+  testWidgets('Eject waits while something else is written to the '
+      'drive', (tester) async {
+    final storage = mockStorageCubit(
+      state: StorageState(
+        volumes: [drive.volume],
+        holders: {
+          drive.generation: const {WritePurpose.recording},
+        },
+      ),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
   testWidgets('a running copy leaves the list usable, is there on return, '
       'and Cancel leaves nothing', (tester) async {
     final hold = Completer<void>();
@@ -382,6 +502,99 @@ void main() {
     expect(find.text(l10n.libraryAudioConflictTitle), findsOneWidget);
   });
 
+  group('with two drives', () {
+    late FakeDrive other;
+    late StreamController<StorageState> states;
+
+    setUp(() {
+      Directory('${temp.path}/usb2').createSync();
+      other = FakeDrive(
+        '${temp.path}/usb2',
+        storageIo: FakeStorageIo(),
+        generation: 4,
+        label: 'STUDIO',
+      );
+      states = StreamController<StorageState>.broadcast();
+    });
+
+    tearDown(() async {
+      await other.close();
+      await states.close();
+    });
+
+    StorageState of(List<FakeDrive> drives) =>
+        StorageState(volumes: [for (final d in drives) d.volume]);
+
+    Future<void> ask(WidgetTester tester) async {
+      await openAudio(
+        tester,
+        volumes: FakeDrives([drive, other]),
+        storageCubit: mockStorageCubit(
+          state: of([drive, other]),
+          states: states.stream,
+        ),
+      );
+      await tester.tap(row(single.path));
+      await tester.pumpAndSettle();
+      await press(tester, 'library_audio_main');
+      expect(find.text(l10n.libraryDriveTitle), findsOneWidget);
+    }
+
+    bool canContinue(WidgetTester tester) =>
+        tester
+            .widget<SetupButton>(
+              find.byKey(const Key('library_drive_continue')),
+            )
+            .onTap !=
+        null;
+
+    testWidgets('Copy to USB asks which one, then what to copy to it', (
+      tester,
+    ) async {
+      await ask(tester);
+      await press(tester, 'library_drive_4');
+      await press(tester, 'library_drive_continue');
+
+      expect(find.text(l10n.libraryAudioCopyTitle('STUDIO')), findsOneWidget);
+      await press(tester, 'library_copy_start');
+      expect(other.files, hasLength(1));
+      expect(drive.files, isEmpty);
+    });
+
+    testWidgets('Cancel copies nothing, and Copy to USB asks again', (
+      tester,
+    ) async {
+      await ask(tester);
+      await press(tester, 'library_drive_cancel');
+      expect(find.byKey(const Key('library_drive_sheet')), findsNothing);
+      await press(tester, 'library_audio_main');
+      expect(find.byKey(const Key('library_drive_sheet')), findsOneWidget);
+    });
+
+    testWidgets('pulling the chosen drive leaves nothing chosen, and the '
+        'sheet keeps its size', (tester) async {
+      await ask(tester);
+      final sheet = find.byKey(const Key('library_drive_sheet'));
+      final size = tester.getSize(sheet);
+      await press(tester, 'library_drive_4');
+
+      states.add(of([drive]));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_drive_4')), findsNothing);
+      expect(canContinue(tester), isFalse);
+      expect(tester.getSize(sheet), size);
+
+      await press(tester, 'library_drive_3');
+      expect(canContinue(tester), isTrue);
+
+      states.add(of([]));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_drive_none')), findsOneWidget);
+      expect(canContinue(tester), isFalse);
+      expect(tester.getSize(sheet), size);
+    });
+  });
+
   testWidgets('without a drive it asks for one, Try again asks again, and '
       'Cancel closes it', (tester) async {
     await openAudio(tester, volumes: NoDrive());
@@ -397,6 +610,62 @@ void main() {
     expect(find.text(l10n.libraryAudioConnectBody), findsNothing);
   });
 
+  testWidgets('a listing that fails says so, and Try again reads it again', (
+    tester,
+  ) async {
+    when(() => performance.listCaptures())
+        .thenThrow(const FileSystemException());
+    await openAudio(tester);
+    expect(find.text(l10n.libraryAudioLoadFailed), findsOneWidget);
+    expect(find.text(l10n.libraryAudioEmpty), findsNothing);
+
+    when(() => performance.listCaptures()).thenAnswer((_) async => [single]);
+    await press(tester, 'library_audio_load_again');
+    expect(find.text(l10n.libraryAudioLoadFailed), findsNothing);
+    expect(row(single.path), findsOneWidget);
+  });
+
+  testWidgets('Make DAW project shows the stems rendering, with Cancel', (
+    tester,
+  ) async {
+    final render = Completer<bool>();
+    when(() => performance.stemsRendered(any())).thenReturn(false);
+    when(
+      () => performance.renderStems(
+        any(),
+        cancelled: any(named: 'cancelled'),
+        onProgress: any(named: 'onProgress'),
+      ),
+    ).thenAnswer((call) {
+      (call.namedArguments[#onProgress] as void Function(double))(0.38);
+      return render.future;
+    });
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_daw_project');
+
+    expect(inCard(find.text(l10n.libraryAudioRenderingStems)), findsOneWidget);
+    expect(inCard(find.text('38%')), findsOneWidget);
+
+    // Another recording waits for it.
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    expect(
+      inCard(find.text(l10n.libraryAudioOtherRendering('Evening loop'))),
+      findsOneWidget,
+    );
+
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    render.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryAudioRenderingStems), findsNothing);
+    expect(find.text(l10n.libraryAudioDawProjectFailed), findsNothing);
+    verifyNever(() => performance.writeDawProject(any()));
+  });
+
   testWidgets('a full drive is reported over the actions', (tester) async {
     drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
     await openAudio(tester);
@@ -404,6 +673,162 @@ void main() {
 
     expect(inCard(find.text(l10n.libraryAudioNotEnoughSpace)), findsOneWidget);
     expect(drive.copies, isEmpty);
+  });
+
+  testWidgets('Rename keeps the sheet open on a taken name, then renames the '
+      'recording', (tester) async {
+    when(() => performance.renameCapture(any(), any()))
+        .thenThrow(const PerformanceNameCollision(slug: 'Evening loopx'));
+    await openAudio(tester);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_rename');
+    final sheet = find.byKey(const Key('console_rename_sheet'));
+    expect(sheet, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(
+      find.text(l10n.libraryAudioNameTaken('Evening loopx')),
+      findsOneWidget,
+    );
+
+    final renamed = take('Evening loopx');
+    when(() => performance.renameCapture(any(), any()))
+        .thenAnswer((_) async => renamed);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    verify(() => performance.renameCapture(single, 'Evening loopx')).called(2);
+    expect(inCard(find.text('Evening loopx')), findsOneWidget);
+  });
+
+  testWidgets('Use as backing hands the file to the backing player and says '
+      'it is loaded', (tester) async {
+    final player = mockBackingPlayer();
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+
+    verify(
+      () => player.importFile(
+        '${single.path}/${single.masterParts.single.file}',
+        name: 'Evening loop.wav',
+      ),
+    ).called(1);
+    expect(find.text(l10n.libraryBackingLoaded), findsOneWidget);
+
+    // The line belongs to that file.
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingLoaded), findsNothing);
+  });
+
+  testWidgets('how Use as backing ended waits for its file to be selected '
+      'again', (tester) async {
+    final copy = Completer<BackingAsset>();
+    await openAudio(
+      tester,
+      backing: mockBackingPlayer(import: () => copy.future),
+    );
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+    await tester.tap(row(recovered.path));
+    await tester.pumpAndSettle();
+    copy.completeError(const BackingFailure(BackingFailureReason.storage));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingNotCopied), findsNothing);
+
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.libraryBackingNotCopied), findsOneWidget);
+  });
+
+  testWidgets('Use as backing asks before it stops a playing file', (
+    tester,
+  ) async {
+    final player = mockBackingPlayer(
+      state: const BackingState(
+        loaded: BackingItem(digest: 'x', name: 'Click.wav'),
+        player: BackingPlayerState(transport: BackingTransport.playing),
+      ),
+    );
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+    expect(find.text(l10n.libraryBackingReplaceTitle), findsOneWidget);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    verifyNever(() => player.importFile(any(), name: any(named: 'name')));
+
+    await press(tester, 'library_audio_use_as_backing');
+    await tester.tap(find.text(l10n.libraryBackingReplace));
+    await tester.pumpAndSettle();
+    verify(() => player.useAsBacking(any(), replacing: 'x')).called(1);
+  });
+
+  testWidgets('a file being added dims what would move or delete it', (
+    tester,
+  ) async {
+    final player = mockBackingPlayer(
+      import: () => Completer<BackingAsset>().future,
+    );
+    await openAudio(tester, backing: player);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_use_as_backing');
+
+    expect(
+      find.text(l10n.libraryBackingAdding('Evening loop')),
+      findsOneWidget,
+    );
+    for (final key in ['use_as_backing', 'rename', 'daw_project', 'delete']) {
+      expect(
+        tester.widget<SetupButton>(find.byKey(Key('library_audio_$key'))).onTap,
+        isNull,
+        reason: key,
+      );
+    }
+  });
+
+  for (final (reason, line) in [
+    (
+      BackingFailureReason.storage,
+      (AppLocalizations l) => l.libraryBackingNotCopied,
+    ),
+    (
+      BackingFailureReason.damaged,
+      (AppLocalizations l) => l.libraryBackingFailed,
+    ),
+  ]) {
+    testWidgets('Use as backing says why it failed: ${reason.name}', (
+      tester,
+    ) async {
+      final player = mockBackingPlayer(
+        import: () => Future.error(BackingFailure(reason)),
+      );
+      await openAudio(tester, backing: player);
+      await tester.tap(row(single.path));
+      await tester.pumpAndSettle();
+      await press(tester, 'library_audio_use_as_backing');
+      expect(find.text(line(l10n)), findsOneWidget);
+    });
+  }
+
+  testWidgets('a session export has no Rename: its session is renamed in '
+      'Sessions', (tester) async {
+    await openAudio(tester);
+    await press(tester, 'library_audio_folder_sessions');
+    await tester.tap(row('session:s-gig'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_audio_rename')), findsNothing);
   });
 
   testWidgets('Delete asks first, then deletes the recording', (tester) async {

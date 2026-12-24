@@ -21,9 +21,6 @@ enum PowerPhase {
   /// Power options: Cancel / Restart / Shut down.
   options,
 
-  /// Host should open Save As for an unnamed session.
-  saveAs,
-
   /// Transport stopping, settings flushing, session writing, storage
   /// settling. Non-cancellable.
   saving,
@@ -33,6 +30,10 @@ enum PowerPhase {
 
   /// Safe to switch off, or Restarting. Non-cancellable.
   goodbye,
+
+  /// The save landed, but the restart or the switch-off itself failed. Segno
+  /// stays on; Stay on or Retry.
+  resetFailed,
 }
 
 /// State of [PowerCubit].
@@ -59,7 +60,7 @@ class PowerState extends Equatable {
   /// Current phase.
   final PowerPhase phase;
 
-  /// The committed action, from Save As onwards; null before a choice.
+  /// The committed action, null before a choice.
   final PowerAction? action;
 
   /// What refused, in [PowerPhase.refuse]; null in every other phase. Kept
@@ -71,7 +72,8 @@ class PowerState extends Equatable {
   /// phase.
   final PowerStep? step;
 
-  /// The name the commit saves the session under, from the commit onwards;
+  /// The name the commit saves the session under, from the commit onwards,
+  /// and the name it was written under once the write has landed;
   /// null when nothing is written (an empty unnamed session) and before a
   /// commit.
   final String? session;
@@ -91,17 +93,17 @@ class PowerState extends Equatable {
   bool get isDismissible =>
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
-      phase == PowerPhase.saveAs ||
-      phase == PowerPhase.saveFailed;
+      phase == PowerPhase.saveFailed ||
+      phase == PowerPhase.resetFailed;
 
   /// The power panel shows this phase; the host opens the panel on it. In
-  /// any other phase the panel keeps what it showed last: under the Save As
-  /// sheet (Power options, or Segno is staying on after a Retry), and while
-  /// idle, the save and the goodbye close it.
+  /// any other phase the panel keeps what it showed last, while idle, the
+  /// save and the goodbye close it.
   bool get shownInPanel =>
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
-      phase == PowerPhase.saveFailed;
+      phase == PowerPhase.saveFailed ||
+      phase == PowerPhase.resetFailed;
 
   /// The stages this save runs, in order: the session write only when there
   /// is a session to write.

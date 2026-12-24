@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/control/binding/binding_labels.dart';
@@ -18,6 +19,7 @@ import 'package:segno/control/binding/midi_edit.dart';
 import 'package:segno/control/binding/midi_labels.dart';
 import 'package:segno/control/binding/midi_mapping_draft.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/cubit/midi_sync_cubit.dart';
 import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/control/view/midi_controls/midi_changes_panel.dart';
 import 'package:segno/control/view/midi_controls/midi_choice_grid.dart';
@@ -124,6 +126,10 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   /// place instead of adding another.
   String? _replacing;
 
+  /// Where Back leads from the destination picker: the view it was opened
+  /// from.
+  _MidiView _pickerFrom = _MidiView.editor;
+
   /// The cubit, remembered so [dispose] can reach it after the element is
   /// detached.
   ControlCubit? _control;
@@ -159,9 +165,11 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     MidiDestination destinationOf(MidiMappingDraft draft, MidiControl control) {
       final key = control.key;
       final parameter = control is MidiParameterControl;
+      final removedFrom = _removedFrom(context, control);
       return MidiDestination(
         control: control,
-        label: _controlLabel(context, control),
+        label: removedFrom ?? _controlLabel(context, control),
+        effectRemoved: removedFrom != null,
         activation: parameter && _parameterTarget(key) is FxBindingTarget,
         available: parameter
             ? availability.resolvesKey(key)
@@ -284,6 +292,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                     draft: draft,
                     position: _position(control.state, draft),
                     onOpen: (key) => _openDestination(control, key),
+                    onChooseAnother: (key) => _changeControl(control, key),
                     onAdd: () => _openPicker(control, _MidiView.destinations),
                     onBehavior: _behavior,
                   ),
@@ -394,6 +403,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                   onEnabled: (mapping, {required enabled}) => unawaited(
                     _setMappingEnabled(control, mapping, enabled: enabled),
                   ),
+                  onChooseAnother: (mapping, key) =>
+                      _chooseAnother(control, mapping, key),
                 ),
               },
             ),
@@ -434,13 +445,29 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         MidiActionControl(:final key) => !_actionResolves(availability, key),
       },
     );
+    final removed = {
+      for (final control in mapping.controls)
+        control.key: ?_removedFrom(context, control),
+    };
+    final works = mapping.controls.length > removed.length;
     return MidiMappingRow(
       mapping: mapping,
       name: midiSourceLabel(l10n, mapping.source),
+      // Beside what still works, the warning says where the lost effect was.
       targets: [
-        for (final control in mapping.controls) _controlLabel(context, control),
+        for (final control in mapping.controls)
+          if (!removed.containsKey(control.key))
+            _controlLabel(context, control)
+          else if (!works)
+            removed[control.key]!,
       ].join(' · '),
-      warning: missing
+      removedKey: removed.keys.firstOrNull,
+      works: works,
+      warning: removed.isNotEmpty
+          ? works
+                ? l10n.bindingEffectRemovedFrom(removed.values.first)
+                : l10n.bindingEffectRemoved
+          : missing
           ? l10n.midiMissingControl
           : connected
           ? null
@@ -537,6 +564,19 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
       _view = _MidiView.editor;
       _notice = null;
     });
+  }
+
+  /// Opens the destination picker for [key] of [mapping], whose effect was
+  /// removed. What is chosen shows in the editor, where Save keeps it.
+  void _chooseAnother(ControlCubit control, MidiMapping mapping, String key) {
+    if (_saving) return;
+    _edit(control, mapping);
+    _openPicker(
+      control,
+      _MidiView.destinations,
+      replacing: key,
+      from: _MidiView.list,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -716,7 +756,12 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   /// accepted design: a control moved while the performer is choosing
   /// something else must not become the mapping's source out of sight. A
   /// Learn that already heard its control keeps what it received on show.
-  void _openPicker(ControlCubit control, _MidiView view, {String? replacing}) {
+  void _openPicker(
+    ControlCubit control,
+    _MidiView view, {
+    String? replacing,
+    _MidiView from = _MidiView.editor,
+  }) {
     if (_saving) return;
     final listening = control.state.midiEdit?.learn?.isListening ?? false;
     if (listening) {
@@ -727,6 +772,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
       _resumesLearn =
           listening && (view == _MidiView.channel || view == _MidiView.format);
       _replacing = replacing;
+      _pickerFrom = from;
       _view = view;
     });
   }
@@ -742,7 +788,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
       });
       unawaited(_pickAction(context));
     } else {
-      _openPicker(control, _MidiView.destinations, replacing: key);
+      _openPicker(control, _MidiView.destinations, replacing: key, from: _view);
     }
   }
 
@@ -956,8 +1002,12 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
       case _MidiView.destination:
         setState(() => _view = _MidiView.editor);
       case _MidiView.destinations:
+        // Opened from the list, nothing was changed yet.
+        if (_pickerFrom == _MidiView.list && control != null) {
+          return _leaveEditor(control);
+        }
         setState(() {
-          _view = _replacing == null ? _MidiView.editor : _MidiView.destination;
+          _view = _pickerFrom;
           _replacing = null;
         });
       case _MidiView.parameters:
@@ -1032,6 +1082,20 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     }
   }
 
+  /// Where the effect [control] drove was, or `null` when it was not removed.
+  String? _removedFrom(BuildContext context, MidiControl control) {
+    if (control is! MidiParameterControl) return null;
+    final target = _parameterTarget(control.key);
+    final rig = controlAvailability(context, watch: true).rig;
+    if (!controlEffectRemoved(rig, target)) return null;
+    final names = context.watch<TracksCubit>().state.names;
+    return switch (target) {
+      FxParamTarget(:final address) || FxBindingTarget(:final address) =>
+        fxStageLabel(context.l10n, names, address),
+      _ => null,
+    };
+  }
+
   /// Whether the action [key] can run: this build reads it, and the rig has
   /// the instrument it plays.
   static bool _actionResolves(ControlAvailability availability, String key) {
@@ -1050,8 +1114,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   }
 }
 
-/// The list, as the SetupMidi board draws it: Controllers and Listen to MIDI
-/// on the left, the selected controller's Mappings on the right.
+/// The list, as the SetupMidi board draws it: Controllers, Listen to MIDI and
+/// the MIDI clock on the left, the selected controller's Mappings on the right.
 class _ListBody extends StatelessWidget {
   const new({
     required this.state,
@@ -1066,6 +1130,7 @@ class _ListBody extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onEnabled,
+    required this.onChooseAnother,
   });
 
   final ControlState state;
@@ -1097,6 +1162,7 @@ class _ListBody extends StatelessWidget {
 
   final ValueChanged<MidiMapping> onEdit;
   final void Function(MidiMapping mapping, {required bool enabled}) onEnabled;
+  final void Function(MidiMapping mapping, String key) onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -1172,6 +1238,28 @@ class _ListBody extends StatelessWidget {
                       ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                SetupBlock(
+                  title: l10n.setupMidiClock,
+                  help: l10n.setupMidiClockHelp,
+                  gap: 6,
+                  children: [
+                    SetupLinkRow(
+                      key: const Key('midi_open_sync'),
+                      label: l10n.midiSyncTitle,
+                      sub: context.select<MidiSyncCubit, String>(
+                        (cubit) => switch (cubit.state.settings.source) {
+                          null => l10n.midiSyncInternalTitle,
+                          (id: _, :final name) => l10n.midiSyncExternalTitle(
+                            name,
+                          ),
+                        },
+                      ),
+                      last: true,
+                      onTap: () => unawaited(openMidiSync()),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1234,6 +1322,7 @@ class _ListBody extends StatelessWidget {
                           levels: state.midiLevels,
                           onEdit: onEdit,
                           onEnabled: onEnabled,
+                          onChooseAnother: onChooseAnother,
                         ),
                 ),
               ),

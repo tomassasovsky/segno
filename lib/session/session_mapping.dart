@@ -120,6 +120,7 @@ SessionSettings settingsFromLooper(
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
+  Map<int, String> trackNames = const {},
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -141,6 +142,7 @@ SessionSettings settingsFromLooper(
     trackFollowTempoOverrides: followTempo.trackOverrides,
     defaultPitchMode: pitchMode.defaultValue,
     trackPitchModeOverrides: pitchMode.trackOverrides,
+    trackMonitorThrough: looper.allMonitorThrough(),
     defaultFadeDurationMs: fade.defaultMs,
     trackFadeDurationOverrides: fade.overrides,
     defaultLengthPresetBars: recordLength.defaultBars,
@@ -179,9 +181,11 @@ SessionSettings settingsFromLooper(
     autoRecord: recordStart.soundStart,
     looperMode: transport.looperMode,
     primaryTrack: transport.primaryTrack,
+    rhythmTracks: transport.rhythmTracks,
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }
 
@@ -353,8 +357,9 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
     monitors: [
       // Every CONFIGURED monitor, not just inputs carrying an FX chain —
       // same rule as [chainsFromLooper]: a dry-but-enabled monitor is part of
-      // the rig the capture is documenting.
-      for (final monitor in looper.allMonitors().values)
+      // the rig the capture is documenting. As heard: both of a linked pair
+      // play the pair's chain, as the log's effect changes describe it.
+      for (final monitor in looper.monitorsAsHeard().values)
         PerformanceMonitorState(
           input: monitor.input,
           enabled: monitor.mode != MonitorMode.off,
@@ -425,6 +430,7 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   // off the manifest rather than through `_rigTracks`.
   looperMode: bundle.session.looperMode,
   primaryTrack: bundle.session.primaryTrack,
+  rhythmTracks: bundle.session.rhythmTracks,
   // Desired settings are independent of the audio tracks kept by _rigTracks.
   tempoBpm: bundle.session.tempoBpm,
   tempoSource: bundle.session.tempoSource,
@@ -441,6 +447,9 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   trackFollowTempoOverrides: bundle.session.trackFollowTempoOverrides,
   defaultPitchMode: bundle.session.defaultPitchMode,
   trackPitchModeOverrides: bundle.session.trackPitchModeOverrides,
+  trackMonitorThrough: bundle.session.trackMonitorThrough,
+  speed: bundle.session.speed,
+  transposeBypass: bundle.session.transposeBypass,
   defaultLengthPresetBars: bundle.session.defaultLengthPresetBars,
   trackRecordTimingOverrides: bundle.session.trackRecordTimingOverrides,
   trackOverdubDecayOverrides: bundle.session.trackOverdubDecayOverrides,
@@ -477,12 +486,14 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
 /// [rigFromBundle] an Open uses, so the two cannot disagree about a setting.
 ///
 /// The transforms reset with the clear inside the apply: lane mutes go with
-/// the tracks, and Fade and Reverse reset with the material
-/// (`LE_CMD_RESET_TRANSFORMS`). Speed and Transpose resets belong in that same
-/// apply path when they land, not here.
+/// the tracks, Fade, Reverse and Transpose reset with the material
+/// (`LE_CMD_RESET_TRANSFORMS`) and Speed with the last take. The Transpose
+/// bypass outlives the takes, so the apply turns it off.
 ///
 /// A [template] (#1513 D2) replaces the track chains of its channels with
-/// its own and drops their lane chains; every other chain stays.
+/// its own and drops their lane chains; every other chain stays. The tracks
+/// it sets inputs for (SEG-280) record exactly those, one per lane, and all
+/// their lanes play to the outputs the first one had.
 ///
 /// Without [keepSetup] the new session starts with no effects and no tempo
 /// ([Session.forNewLoop]); a template's chains still go on its tracks.
@@ -492,6 +503,7 @@ SessionRig rigForNewLoop(
   bool keepSetup = true,
 }) {
   final channels = template?.trackChains.keys.toSet() ?? const <int>{};
+  final inputs = template?.trackInputs ?? const <int, List<int>>{};
   final session = template == null
       ? live.forNewLoop(keepSetup: keepSetup)
       : live.forNewLoop(
@@ -511,6 +523,24 @@ SessionRig rigForNewLoop(
               for (final chain in live.laneChains)
                 if (!channels.contains(chain.channel)) chain,
           ],
+          laneInputs: {
+            for (final MapEntry(:key, :value) in live.laneInputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              for (final (lane, input) in value.indexed) (channel, lane): input,
+          },
+          laneOutputs: {
+            for (final MapEntry(:key, :value) in live.laneOutputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              if (live.laneOutputs[(channel, 0)] case final outputs?)
+                for (final lane in value.indexed) (channel, lane.$1): outputs,
+          },
+          laneCounts: {
+            ...live.laneCounts,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              channel: value.length,
+          },
         );
   return rigFromBundle((
     session: session,
@@ -579,6 +609,7 @@ List<SessionRigTrack> _rigTracks(SessionBundle bundle) {
           reversed: track.reversed,
           spanFrames: track.spanFrames,
           anchorLap: track.anchorLap,
+          transposeSemitones: track.transposeSemitones,
           lanes: lanes,
         ),
       );

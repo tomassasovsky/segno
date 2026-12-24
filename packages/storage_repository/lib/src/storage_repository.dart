@@ -237,7 +237,7 @@ class StorageRepository implements ActiveOperationSource {
       if (target is! RemovableDestination) continue;
       final status = next[target.generation]?.status;
       // A read hold needs the volume readable; a read-only one serves it.
-      final keeps = held.purpose == WritePurpose.update
+      final keeps = held.purpose.reads
           ? status == RemovableVolumeRecordStatus.mounted ||
                 status == RemovableVolumeRecordStatus.readOnly
           : status == RemovableVolumeRecordStatus.mounted;
@@ -333,10 +333,15 @@ class StorageRepository implements ActiveOperationSource {
   /// The table is checked here, at the commit, and the lease itself is then
   /// reported through [activeOperations] for as long as it is held. A
   /// `recording` lease is not checked or reported (see the class note).
-  HeldLease acquire(StorageDestination destination, WritePurpose purpose) {
+  /// [item] narrows the hold to one path there, so that an operation on
+  /// another item, such as a session save, is not refused.
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
     if (destination is RemovableDestination) {
-      // An update is read, not written: a read-only volume serves it.
-      if (purpose == WritePurpose.update) {
+      if (purpose.reads) {
         _checkReadable(destination.generation);
       } else {
         _checkWritable(destination.generation);
@@ -347,7 +352,7 @@ class StorageRepository implements ActiveOperationSource {
         _guards
             .enter(
               GuardKind.transfer,
-              _scopeOf(destination),
+              _scopeOf(destination, item),
               purpose: purpose.name,
             )
             .release();
@@ -356,7 +361,7 @@ class StorageRepository implements ActiveOperationSource {
       }
     }
     final held = HeldLease(
-      WriteLease(target: destination, purpose: purpose),
+      WriteLease(target: destination, purpose: purpose, item: item),
       onRelease: (released) {
         _leases.remove(released);
         _notifySettled();
@@ -643,7 +648,7 @@ class StorageRepository implements ActiveOperationSource {
       if (held.purpose != WritePurpose.recording)
         ActiveOperation(
           kind: GuardKind.transfer,
-          scope: _scopeOf(held.target),
+          scope: _scopeOf(held.target, held.lease.item),
           purpose: held.purpose.name,
         ),
     for (final generation in {
@@ -658,11 +663,12 @@ class StorageRepository implements ActiveOperationSource {
       ),
   ];
 
-  static GuardScope _scopeOf(StorageDestination destination) =>
+  static GuardScope _scopeOf(StorageDestination destination, String? item) =>
       switch (destination) {
-        InternalDestination() => const GuardScope.internal(),
+        InternalDestination() => GuardScope.internal(item: item),
         RemovableDestination(:final generation) => GuardScope.removable(
           generation,
+          item: item,
         ),
       };
 
@@ -1065,7 +1071,8 @@ class StorageRepository implements ActiveOperationSource {
   /// A read hold (`update`) is kept on the volume for the copy, so eject is
   /// refused and shutdown waits; a read-only volume serves it. The copy also
   /// takes a `copy` lease on Internal, so a take recording to Internal
-  /// refuses it, and it refuses such a take, through the guard table. The
+  /// refuses it, and it refuses such a take, through the guard table. That
+  /// lease names [stagingDirectory], so a session still saves meanwhile. The
   /// bytes go to a hidden part of the copy's own, are fsynced, and are
   /// renamed into place; the directory is then synced. On any failure the
   /// part is deleted: `volumeLost` when the volume goes away during the
@@ -1087,6 +1094,7 @@ class StorageRepository implements ActiveOperationSource {
       final target = acquire(
         const StorageDestination.internal(),
         WritePurpose.copy,
+        item: stagingDirectory,
       );
       try {
         final name = sourcePath.substring(sourcePath.lastIndexOf('/') + 1);

@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -17,6 +18,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -101,18 +103,29 @@ class StageTempoPanel extends StatelessWidget {
   static const double width = 780;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 24,
-    children: [
-      const _TempoControls(),
-      const _CountInSection(),
-      const _HearClickSection(),
-      const _ClickMix(),
-      _Foot(onDone: onDone, onAllSettings: onAllSettings),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final mask = context.select<TempoCubit, int>(
+      (cubit) => cubit.state.clickOutputMask,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 24,
+      children: [
+        const _TempoControls(),
+        const _CountInSection(),
+        const _HearClickSection(),
+        const _ClickMix(),
+        if (StagePanelOutputs.watchShown(context))
+          StagePanelOutputs(
+            mask: mask,
+            onMask: (mask) =>
+                unawaited(context.read<TempoCubit>().setClickOutput(mask)),
+          ),
+        _Foot(onDone: onDone, onAllSettings: onAllSettings),
+      ],
+    );
+  }
 }
 
 /// The tempo facts the panel draws.
@@ -242,7 +255,7 @@ class _TempoControlsState extends State<_TempoControls> {
       return (
         bpm: _liveTempo(state),
         locked: tempoLocked(state),
-        clockOwns: state.transport.tempoSource == TempoSource.external,
+        clockOwns: clockOwnsTempo(state),
         follow: state.tempoFollow,
       );
     });
@@ -255,15 +268,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final note = refused != null
         ? tempoClearRefusalReason(refused)?.call(l10n) ??
               l10n.loopTempoClearRefused
-        : tempo.clockOwns
-        ? l10n.readoutPanelClock
-        : switch (tempo.follow) {
-            TempoFollowState.free => null,
-            TempoFollowState.retimes => l10n.readoutPanelRetimes,
-            TempoFollowState.noGrid => l10n.readoutPanelNoGrid,
-            TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
-            TempoFollowState.busy => l10n.readoutPanelBusy,
-          };
+        : tempoLockLine(l10n, clockOwns: tempo.clockOwns, follow: tempo.follow);
     final warns =
         refused != null ||
         (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
@@ -397,17 +402,15 @@ class _TempoControlsState extends State<_TempoControls> {
                   ? () => _set(bpm * 2)
                   : null,
             ),
-            // Live under a tempo lock: the engine says why it keeps the
-            // tempo.
+            // Live while the loops follow the tempo: the engine keeps it for
+            // them and says why.
             StagePanelButton(
               key: const Key('stage_tempo_clear'),
               label: l10n.stageTempoClear,
               semanticLabel: l10n.loopTempoClear,
               width: 156,
               height: 96,
-              onTap: bpm > 0 && !tempo.clockOwns
-                  ? () => unawaited(_clear())
-                  : null,
+              onTap: live && bpm > 0 ? () => unawaited(_clear()) : null,
             ),
           ],
         ),
@@ -416,21 +419,14 @@ class _TempoControlsState extends State<_TempoControls> {
   }
 }
 
-/// A tempo step, 84 × 96: one step on a tap, and while held one more every
-/// [repeatEvery] after [repeatDelay]. The encoder's press steps once.
-class _StepButton extends StatefulWidget {
+/// A tempo step, 84 × 96, which repeats while held.
+class _StepButton extends StatelessWidget {
   const new({
     required this.label,
     required this.semanticLabel,
     required this.onStep,
     super.key,
   });
-
-  /// How long a hold waits before it repeats.
-  static const Duration repeatDelay = Duration(milliseconds: 400);
-
-  /// How often a hold repeats.
-  static const Duration repeatEvery = Duration(milliseconds: 100);
 
   final String label;
   final String semanticLabel;
@@ -439,95 +435,15 @@ class _StepButton extends StatefulWidget {
   final VoidCallback? onStep;
 
   @override
-  State<_StepButton> createState() => _StepButtonState();
-}
-
-class _StepButtonState extends State<_StepButton> {
-  Timer? _hold;
-
-  /// Whether the hold in progress has stepped, so its release adds no step.
-  bool _repeated = false;
-
-  void _down(PointerDownEvent _) {
-    _repeated = false;
-    _hold?.cancel();
-    if (widget.onStep == null) return;
-    _hold = Timer(_StepButton.repeatDelay, () {
-      _repeat();
-      _hold = Timer.periodic(_StepButton.repeatEvery, (_) => _repeat());
-    });
-  }
-
-  void _repeat() {
-    final step = widget.onStep;
-    if (!mounted || step == null) return _stop();
-    _repeated = true;
-    step();
-  }
-
-  void _stop() {
-    _hold?.cancel();
-    _hold = null;
-  }
-
-  /// The release. The tap it makes, if it makes one, runs later in this
-  /// same pointer event, and reads [_repeated]; after it the hold is over,
-  /// so the encoder's next press steps.
-  void _up(PointerUpEvent _) {
-    _stop();
-    if (_repeated) scheduleMicrotask(() => _repeated = false);
-  }
-
-  /// A cancelled touch makes no tap.
-  void _cancel(PointerCancelEvent _) {
-    _stop();
-    _repeated = false;
-  }
-
-  /// A finger that slides off the button ends the hold.
-  void _move(PointerMoveEvent event) {
-    final box = context.findRenderObject();
-    if (box is RenderBox &&
-        !(Offset.zero & box.size).contains(event.localPosition)) {
-      _stop();
-    }
-  }
-
-  /// The tap that ends a touch, or the encoder's press.
-  void _tap() {
-    if (_repeated) {
-      _repeated = false;
-      return;
-    }
-    widget.onStep?.call();
-  }
-
-  @override
-  void didUpdateWidget(_StepButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // A lock or the range's end that lands mid-hold ends the hold.
-    if (widget.onStep == null) _stop();
-  }
-
-  @override
-  void dispose() {
-    _hold?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: _down,
-    onPointerMove: _move,
-    onPointerUp: _up,
-    onPointerCancel: _cancel,
-    child: StagePanelButton(
-      label: widget.label,
-      semanticLabel: widget.semanticLabel,
+  Widget build(BuildContext context) => HoldToRepeat(
+    onStep: onStep,
+    builder: (context, onTap) => StagePanelButton(
+      label: label,
+      semanticLabel: semanticLabel,
       width: 84,
       height: 96,
       fontSize: 44,
-      onTap: widget.onStep == null ? null : _tap,
+      onTap: onTap,
     ),
   );
 }

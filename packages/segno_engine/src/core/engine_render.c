@@ -897,6 +897,13 @@ int32_t le_render_take(le_engine* engine, uint32_t job, const float** stereo,
   return LE_OK;
 }
 
+void le_render_asked(const le_engine* engine, uint32_t* source_mask,
+                     int32_t* tails) {
+  const le_render_job* j = engine->render_job;
+  *source_mask = j->req.source_mask;
+  *tails = j->req.tails;
+}
+
 void le_render_destroy(le_engine* engine) {
   if (engine == NULL) return;
   le_render_free_job(engine->render_job);

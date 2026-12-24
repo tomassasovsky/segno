@@ -45,6 +45,7 @@ void main() {
     registerFallbackValue(ClickMode.off);
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(MixSettingsSnapshot());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(FxPlacement.post);
   });
 
@@ -144,6 +145,7 @@ void main() {
       ),
     ).thenAnswer((_) async => EngineResult.ok);
     when(() => repository.mixSettingsSettled).thenReturn(true);
+    when(() => repository.mixWaitsForBounce(any())).thenReturn(false);
     when(() => repository.mixRecoveryRequired).thenReturn(false);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
@@ -152,6 +154,7 @@ void main() {
     when(() => repository.allTracksEffects).thenReturn(const []);
     when(repository.allLaneChains).thenReturn(const {});
     when(repository.allTrackChains).thenReturn(const {});
+    when(() => repository.inputPairsFit(any())).thenReturn(true);
     when(() => repository.validateMixSettings(any()))
         .thenReturn(EngineResult.ok);
     when(
@@ -998,14 +1001,6 @@ void main() {
   });
 
   blocTest<LooperBloc, LooperState>(
-    'LooperCrownPrimaryPressed forwards the channel to the repository (D18, '
-    'B5c)',
-    build: buildBloc,
-    act: (bloc) => bloc.add(const LooperCrownPrimaryPressed(2)),
-    verify: (_) => verify(() => repository.crownPrimary(channel: 2)).called(1),
-  );
-
-  blocTest<LooperBloc, LooperState>(
     'LooperLaneVolumeChanged applies the live lane level',
     build: buildBloc,
     act: (bloc) => bloc.add(const LooperLaneVolumeChanged(3, 1, 0.5)),
@@ -1778,6 +1773,24 @@ void main() {
           expect(decoded.chainEnabled, isFalse); // the repo flag rode along
         },
       );
+
+      test('saves a track chain a Bounce changed', () async {
+        final bloc = LooperBloc(
+          fxPersistence: FxChainPersistence(looper: repository),
+          mixSettings: testMixSettings(repository),
+          repository: repository,
+          settings: settings,
+        );
+        addTearDown(bloc.close);
+        final callback =
+            verify(() => repository.onTrackChainChanged = captureAny())
+                    .captured
+                    .last
+                as void Function(int)?;
+        callback!(2);
+        await pumpEventQueue();
+        verify(() => settings.saveTrackFxChain(2, any())).called(1);
+      });
 
       test(
         'a delayed recipe callback still leads to one durable editor save',

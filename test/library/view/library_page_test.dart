@@ -14,6 +14,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
@@ -21,9 +22,11 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/session_repair_sheet.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -41,7 +44,11 @@ class _MockPedalRepository extends Mock implements PedalRepository;
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
+class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
+
 class _MockLooperRepository extends Mock implements LooperRepository;
+
+class _MockSessionSettings extends Mock implements SessionSettingsCoordinator;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
@@ -94,6 +101,7 @@ SessionPreview _previewOf(String id) => switch (id) {
   ),
   's-gig' => SessionPreview(
     summary: _catalog[1],
+    trackNames: const {4: 'DRUMS'},
     tracks: [_track(4, 72000)],
     fxCount: 2,
     sampleRate: 48000,
@@ -120,6 +128,23 @@ void main() {
   late SessionCubit session;
   late SessionRepository repository;
   late LooperRepository looperRepository;
+  late _MockInputsCubit inputs;
+
+  /// The console's interface has [count] inputs, or there is none.
+  void interface(int count) {
+    when(() => looperRepository.isSource(any()))
+        .thenAnswer((inv) => (inv.positionalArguments.first as int) < count);
+    when(() => looperRepository.state).thenReturn(
+      LooperState(
+        status: EngineStatus(
+          isConnected: count > 0,
+          devicePresent: count > 0,
+          inputChannels: count,
+        ),
+      ),
+    );
+  }
+
   late PedalRepository pedal;
   late StreamController<PedalEvent> pedalEvents;
   late AppLocalizations l10n;
@@ -127,6 +152,9 @@ void main() {
   setUpAll(() async {
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
     registerFallbackValue(_track(0, 1));
+    registerFallbackValue(repairRecordings.first);
+    const SessionCopy anyCopy = (id: 's', conversion: null);
+    registerFallbackValue(anyCopy);
     registerFallbackValue(<TrackEffect>[]);
   });
 
@@ -166,6 +194,9 @@ void main() {
     when(() => looperRepository.fxRoomNs).thenReturn(100000);
     when(looperRepository.allTrackChains).thenReturn(const {});
     when(looperRepository.allLaneChains).thenReturn(const {});
+    inputs = _MockInputsCubit();
+    when(() => inputs.state).thenReturn(const InputsState());
+    interface(2);
   });
 
   tearDown(() => pedalEvents.close());
@@ -189,6 +220,7 @@ void main() {
     when(() => tracks.state).thenReturn(
       TracksState(
         names: trackNames ?? List.generate(8, (c) => 'TRACK ${c + 1}'),
+        console: const {1: 'OLD KEYS'},
       ),
     );
     tester.view
@@ -223,12 +255,16 @@ void main() {
           RepositoryProvider<StorageRepository>.value(
             value: volumes ?? NoDrive(),
           ),
+          RepositoryProvider<SessionSettingsCoordinator>.value(
+            value: _MockSessionSettings(),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<InputsCubit>.value(value: inputs),
             BlocProvider(
               create: (_) => testStorageCubit(low: lowInternalSpace),
             ),
@@ -363,6 +399,27 @@ void main() {
       expect(preview.right, 1920);
       expect(preview.top, closeTo(112, 2));
     });
+  });
+
+  testWidgets("the track cards carry the selected session's names, not the "
+      "open one's; one saved before sessions had them shows the console's old "
+      'ones (SEG-252)', (tester) async {
+    await openLibrary(
+      tester,
+      trackNames: ['GUITAR', for (var c = 1; c < 8; c++) 'TRACK ${c + 1}'],
+    );
+    Finder card(String name) => find.descendant(
+      of: find.byKey(const Key('library_track_cards')),
+      matching: find.text(name),
+    );
+    // The open session, saved before schema 24.
+    expect(card('GUITAR'), findsNothing);
+    expect(card('OLD KEYS'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library_row_s-gig')));
+    await tester.pumpAndSettle();
+    expect(card('DRUMS'), findsOneWidget);
+    expect(card('OLD KEYS'), findsNothing);
   });
 
   group('edges', () {
@@ -573,6 +630,35 @@ void main() {
       await tester.tap(row('s-new'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_open_refused')), findsNothing);
+    });
+
+    testWidgets('an Open stopped by missing audio asks for copies of it, and '
+        'Cancel leaves its reason on that session (SEG-58)', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: repairRecordings,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('session_repair_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsNothing);
+      expect(find.text(l10n.sessionErrorAudioDamaged), findsOneWidget);
+      verifyNever(() => session.open(any()));
     });
 
     testWidgets('an Open refused for any other reason says why in the '
@@ -1461,10 +1547,12 @@ void main() {
     SessionState failed(
       SessionError error, {
       String? failedSessionId,
+      String? takenName,
       int count = 1,
     }) => SessionState(
       status: SessionStatus.failure,
       error: error,
+      takenName: takenName,
       failedSessionId: failedSessionId,
       currentSessionId: 's-cur',
       sessions: _catalog,
@@ -1476,9 +1564,12 @@ void main() {
       WidgetTester tester,
       SessionError error, {
       String? failedSessionId,
+      String? takenName,
     }) async {
       await openLibrary(tester, states: states.stream);
-      states.add(failed(error, failedSessionId: failedSessionId));
+      states.add(
+        failed(error, failedSessionId: failedSessionId, takenName: takenName),
+      );
       await tester.pump();
       await tester.pump();
     }
@@ -1560,6 +1651,45 @@ void main() {
       expect(find.text(l10n.libraryFolderNotEmpty), findsOneWidget);
     });
 
+    testWidgets('a name another session has says which', (tester) async {
+      await failWith(
+        tester,
+        SessionError.nameCollision,
+        takenName: 'Night set',
+      );
+      expect(find.text(l10n.sessionNameDuplicate('Night set')), findsOneWidget);
+    });
+
+    testWidgets("a folder's taken name says which", (tester) async {
+      await failWith(
+        tester,
+        SessionError.folderNameCollision,
+        takenName: 'Gigs',
+      );
+      expect(find.text(l10n.libraryFolderNameTaken('Gigs')), findsOneWidget);
+    });
+
+    testWidgets('a session whose layers do not read says so on its card', (
+      tester,
+    ) async {
+      await failWith(
+        tester,
+        SessionError.corruptLayers,
+        failedSessionId: 's-cur',
+      );
+      expect(
+        inPreview(
+          find.text(
+            l10n.sessionLayersUnreadable(
+              _catalog.firstWhere((s) => s.id == 's-cur').name,
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('library_failure')), findsNothing);
+    });
+
     testWidgets('any other failed action says it did not work', (tester) async {
       await failWith(tester, SessionError.unknown);
       expect(find.text(l10n.libraryActionFailed), findsOneWidget);
@@ -1570,6 +1700,15 @@ void main() {
     ) async {
       await failWith(tester, SessionError.templateDoesNotFit);
       expect(find.text(l10n.sessionTemplateDoesNotFit), findsOneWidget);
+      // A refusal starts no loop: the Library stays.
+      expect(find.byKey(const Key('library_page')), findsOneWidget);
+    });
+
+    testWidgets("Ed's setup refused at the start says why on the line", (
+      tester,
+    ) async {
+      await failWith(tester, SessionError.templateInputsChanged);
+      expect(find.text(l10n.sessionTemplateInputsChanged), findsOneWidget);
       // A refusal starts no loop: the Library stays.
       expect(find.byKey(const Key('library_page')), findsOneWidget);
     });
@@ -1677,6 +1816,117 @@ void main() {
         await tester.tap(find.byKey(const Key('console_confirm_confirm')));
         await tester.pumpAndSettle();
         verify(() => session.open('s-gig')).called(1);
+      });
+    }
+
+    testWidgets('a session repaired while a track started is asked about '
+        'first (SEG-58)', (tester) async {
+      when(
+        () => repository.findCopies(
+          any(),
+          backups: any(named: 'backups'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async => const [internalCopy]);
+      when(
+        () => repository.repairAudio(
+          any(),
+          any(),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) async {});
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        states: states.stream,
+        looperState: withTrack(TrackState.playing),
+      );
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.audioDamaged,
+          audioToRepair: [repairRecordings.first],
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['find_0', 'use_0', 'open']) {
+        await tester.tap(find.byKey(Key('session_repair_$key')));
+        await tester.pumpAndSettle();
+      }
+      verifyNever(() => session.open(any()));
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
+      verify(() => session.open('s-gig')).called(1);
+    });
+
+    for (final confirmed in [true, false]) {
+      testWidgets('a session made without the lost recordings is '
+          '${confirmed ? 'opened' : 'deleted when it is not opened'} '
+          '(SEG-58)', (tester) async {
+        const SessionCopy copy = (id: 's-copy', conversion: null);
+        when(
+          () => repository.findCopies(
+            any(),
+            backups: any(named: 'backups'),
+            stopped: any(named: 'stopped'),
+          ),
+        ).thenAnswer((_) async => const []);
+        when(() => repository.withoutAudio(any(), any())).thenAnswer(
+          (_) async => const SessionWithoutAudio(empty: [1], less: []),
+        );
+        when(
+          () => repository.copyWithoutAudio(
+            any(),
+            recordings: any(named: 'recordings'),
+            copies: any(named: 'copies'),
+            liveSettings: any(named: 'liveSettings'),
+            stopped: any(named: 'stopped'),
+          ),
+        ).thenAnswer((_) async => copy);
+        when(() => session.openCopy(any())).thenAnswer((_) async {});
+        when(() => session.discardCopy(any())).thenAnswer((_) async {});
+        final states = StreamController<SessionState>();
+        addTearDown(states.close);
+        await openLibrary(
+          tester,
+          states: states.stream,
+          looperState: withTrack(TrackState.playing),
+        );
+        states.add(
+          SessionState(
+            status: SessionStatus.failure,
+            failureCount: 1,
+            error: SessionError.audioDamaged,
+            audioToRepair: repairRecordings,
+            failedSessionId: 's-gig',
+            currentSessionId: 's-cur',
+            sessions: _catalog,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('session_repair_open')));
+        await tester.pumpAndSettle();
+        verifyNever(() => session.openCopy(any()));
+
+        await tester.tap(
+          find.byKey(
+            Key('console_confirm_${confirmed ? 'confirm' : 'cancel'}'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        verifyNever(() => session.open(any()));
+        if (confirmed) {
+          verify(() => session.openCopy(copy)).called(1);
+          verifyNever(() => session.discardCopy(any()));
+        } else {
+          verify(() => session.discardCopy('s-copy')).called(1);
+          verifyNever(() => session.openCopy(any()));
+        }
       });
     }
 
@@ -1853,9 +2103,7 @@ void main() {
       });
 
       testWidgets("Ed's setup says what it does, outlines tracks 1 to 4, "
-          'says names are shared, and starts with its template', (
-        tester,
-      ) async {
+          'and starts with its template', (tester) async {
         await tapNewLoop(tester);
 
         await chooseEds(tester);
@@ -1863,7 +2111,8 @@ void main() {
         expect(selected(tester, 'new_loop_template_eds'), isTrue);
         expect(find.text(l10n.libraryNewLoopEdsSummary), findsOneWidget);
         expect(find.byKey(const Key('new_loop_tick')), findsOneWidget);
-        expect(find.text(l10n.libraryNewLoopNamesShared), findsOneWidget);
+        // It replaces no custom name, so it says nothing of names.
+        expect(find.byKey(const Key('new_loop_names')), findsNothing);
 
         await tester.tap(find.byKey(const Key('new_loop_start')));
         await tester.pumpAndSettle();
@@ -1876,6 +2125,89 @@ void main() {
                 as NewLoopTemplate;
         expect(template.names, {0: 'Guitar', 1: 'Boom', 2: 'RC20', 3: 'Vox'});
         expect(template.trackChains.keys, [0, 1, 2, 3]);
+        expect(template.trackInputs, {
+          0: [0],
+          1: [0],
+          2: [0, 1],
+          3: [1],
+        });
+      });
+
+      Finder cell(String row, int input) => find.descendant(
+        of: find.byKey(Key('new_loop_input_$row')),
+        matching: find.byKey(
+          ValueKey<(String, Object)>(('edit_choice', input)),
+        ),
+      );
+
+      Future<NewLoopTemplate> start(WidgetTester tester) async {
+        await tester.tap(find.byKey(const Key('new_loop_start')));
+        await tester.pumpAndSettle();
+        return verify(
+              () => session.newLoop(template: captureAny(named: 'template')),
+            ).captured.single
+            as NewLoopTemplate;
+      }
+
+      testWidgets('the guitar and the mic can be moved to other inputs '
+          '(SEG-280)', (tester) async {
+        interface(3);
+        when(() => inputs.state)
+            .thenReturn(const InputsState(names: {0: 'Vocal mic'}));
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+        expect(find.text('Vocal mic'), findsNWidgets(2));
+
+        await tester.tap(cell('guitar', 2));
+        await tester.pumpAndSettle();
+        await tester.tap(cell('mic', 1));
+        await tester.pumpAndSettle();
+
+        expect((await start(tester)).trackInputs, {
+          0: [2],
+          1: [2],
+          2: [2, 1],
+          3: [1],
+        });
+      });
+
+      testWidgets('with more inputs than fit, a row opens on the chosen one', (
+        tester,
+      ) async {
+        interface(8);
+        when(() => inputs.state)
+            .thenReturn(const InputsState(names: {7: 'Vocal mic'}));
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        final row = tester.getRect(find.byKey(const Key('new_loop_input_mic')));
+        final chosen = tester.getRect(cell('mic', 7));
+        expect(chosen.right, lessThanOrEqualTo(row.right + 0.5));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('one input is said, with nothing to pick', (tester) async {
+        interface(1);
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        expect(find.byKey(const Key('new_loop_input_guitar')), findsNothing);
+        expect(
+          find.text(l10n.libraryNewLoopEdsOneInput('Input 1')),
+          findsOneWidget,
+        );
+        expect((await start(tester)).trackInputs[2], [0]);
+      });
+
+      testWidgets('with no interface it says the inputs stay, and starts', (
+        tester,
+      ) async {
+        interface(0);
+        await tapNewLoop(tester);
+        await chooseEds(tester);
+
+        expect(find.text(l10n.libraryNewLoopEdsNoInputs), findsOneWidget);
+        expect((await start(tester)).trackInputs, isEmpty);
       });
 
       testWidgets('names the custom track names it replaces', (tester) async {
@@ -1893,10 +2225,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')}',
-          ),
+          find.text(l10n.libraryNewLoopNamesReplaced('Lead', 'Keys')),
           findsOneWidget,
         );
       });
@@ -1914,10 +2243,7 @@ void main() {
         await chooseEds(tester);
 
         expect(
-          find.text(
-            '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNameReplaced('Bass')}',
-          ),
+          find.text(l10n.libraryNewLoopNameReplaced('Bass')),
           findsOneWidget,
         );
       });
@@ -1993,6 +2319,8 @@ void main() {
 
           await tester.tap(find.byKey(const Key('new_loop_keep')));
           await tester.pumpAndSettle();
+          // Ready, with the names and the rows of inputs.
+          expect(find.byKey(const Key('new_loop_input_mic')), findsOneWidget);
           expect(sheet(), empty);
 
           await tester.tap(find.byKey(const Key('new_loop_template_empty')));

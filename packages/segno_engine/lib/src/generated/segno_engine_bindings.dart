@@ -254,6 +254,27 @@ external int le_engine_attach_midi_input(
   int port,
 );
 
+/// Gives open output `out` to the engine, as output `slot`
+/// (0..LE_MAX_MIDI_OUTS-1), to send clock to (le_engine_set_clock_output).
+/// Until it is detached the engine's own thread is its only writer: do not
+/// call le_midi_out_send on it. An output attached elsewhere moves, and one
+/// already on `slot` is detached. Returns LE_OK, LE_ERR_INVALID for a null
+/// argument or a slot out of range, or LE_ERR_DEVICE when `out` is not open or
+/// the thread could not start. Attach and detach, le_midi_out_open/close/
+/// destroy and le_engine_destroy run on one control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<le_midi_out>,
+  )
+>()
+external int le_engine_attach_midi_out(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<le_midi_out> out,
+);
+
 /// Starts [buffer] from frame 0 on every enabled output at the next block,
 /// replacing a preview already playing (no fade). LE_ERR_INVALID: NULL, a
 /// buffer the engine already owns, a rate other than the engine's, more than
@@ -424,13 +445,15 @@ external int le_engine_begin_instrument_samples(
 
 /// Admits a bounce. Returns LE_OK with *request (read the callback outcome
 /// with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
-/// finished memory job, or the destination is busy: capturing, armed, a
-/// pending command, a layer in flight, a previous bounce not yet filed, or
-/// a full undo stack), LE_ERR_TRACKS_CHANGED (a source changed after the
-/// render froze it), LE_ERR_MODE_MISMATCH (the length does not fit the loop
-/// mode), LE_ERR_CAPACITY (no slot or buffer), LE_ERR_UNSUPPORTED (Clear
-/// sources) or LE_ERR_INVALID. The history entry is filed when the outcome is
-/// collected (the next le_engine_drain_events after the callback applied).
+/// finished memory job, or the destination or a source to clear is busy:
+/// capturing, armed, a pending command, a layer in flight, a previous bounce
+/// not yet filed, or a full undo stack), LE_ERR_TRACKS_CHANGED (a source
+/// changed after the render froze it), LE_ERR_MODE_MISMATCH (the length does
+/// not fit the loop mode), LE_ERR_CAPACITY (no slot or buffer) or
+/// LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
+/// so does a device lost before the callback applied it. The history entries
+/// are filed when the outcome is collected (the next le_engine_drain_events
+/// after the callback applied).
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -444,10 +467,31 @@ external int le_engine_bounce(
   ffi.Pointer<ffi.Uint64> receipt,
 );
 
+/// LE_OK with *out, or LE_ERR_INVALID when no Bounce owns that entry. A group
+/// that can no longer move whole ends by itself: a new take over a cleared
+/// source, or a destination whose history was dropped, leaves every other
+/// cleared source with an ordinary Clear that le_engine_undo restores.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<le_bounce_group>,
+  )
+>()
+external int le_engine_bounce_group(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int redo,
+  ffi.Pointer<le_bounce_group> out,
+);
+
 /// Undoes or redoes a whole bounce in one callback drain. Plain le_engine_undo
-/// and le_engine_redo refuse a BOUNCE entry on top (LE_ERR_INVALID), so no path
-/// restores part of one. Returns LE_OK with *receipt, LE_ERR_INVALID (no
-/// bounce on top), LE_ERR_NOT_READY (busy, as le_engine_bounce),
+/// and le_engine_redo refuse a BOUNCE entry on top, and a source's Clear that
+/// belongs to one (LE_ERR_INVALID), so no path restores part of one. Returns
+/// LE_OK with *receipt, LE_ERR_INVALID (no bounce on top),
+/// LE_ERR_TRACKS_CHANGED (a newer edit on the destination or on a cleared
+/// source comes first), LE_ERR_NOT_READY (busy, as le_engine_bounce),
 /// LE_ERR_MODE_MISMATCH or a ring refusal.
 @ffi.Native<
   ffi.Int32 Function(
@@ -460,6 +504,17 @@ external int le_engine_bounce_recover(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<le_bounce_recover_request> request,
   ffi.Pointer<ffi.Uint64> receipt,
+);
+
+/// Asks the bounce, or the undo or redo of one, still on its way to `channel`
+/// (its destination or a source) to end without changing any track: one that
+/// waits for the destination's effect tails can take seconds. Its receipt then
+/// reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+/// it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_bounce_withdraw(
+  ffi.Pointer<le_engine> engine,
+  int channel,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
@@ -616,9 +671,13 @@ external int le_engine_configure(
 external ffi.Pointer<le_engine> le_engine_create();
 
 /// Crowns [channel] the primary track — the explicit timing handoff (D18).
-/// Rejects only an out-of-range channel; accepted in every looper mode (the
-/// crown persists regardless of mode) though it only gates timing in
-/// Sync/Band. There is no "un-crown" call: the engine crowns the first
+/// Accepted in every looper mode (the crown persists regardless of mode)
+/// though it only gates timing in Sync/Band. There, a track with a take
+/// becomes the shared loop: every playing track is stopped and stays stopped,
+/// the other takes keep their audio and length and are counted as 1/2, 1, 2 or
+/// 4 of it, and the tempo stays. LE_ERR_INVALID, changing nothing, for an
+/// out-of-range channel and while the gate above reads CAPTURING, QUEUED or
+/// SPANS. There is no "un-crown" call: the engine crowns the first
 /// completed take on its own and clears the crown when the session empties
 /// (LE_CMD_CROWN_PRIMARY's doc).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
@@ -650,6 +709,13 @@ external int le_engine_detach_midi_input(
   ffi.Pointer<le_engine> engine,
   int port,
 );
+
+/// Takes the output off `slot`, sending it the Stop it is owed. When this
+/// returns the engine no longer uses it. le_midi_out_close, _destroy and
+/// _open on an open handle, and le_engine_destroy, do this first. Returns
+/// LE_OK (also when nothing was attached) or LE_ERR_INVALID.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_detach_midi_out(ffi.Pointer<le_engine> engine, int slot);
 
 /// Name of the active duplex/playback device, or "" if not running. The returned
 /// pointer is owned by the engine and valid until the next start/stop.
@@ -739,6 +805,29 @@ external int le_engine_export_history(
   ffi.Pointer<ffi.Int32> starts,
   int max,
   ffi.Pointer<ffi.Int32> undo_count,
+);
+
+/// Writes the content key of each of track `channel`'s images into `keys`, in
+/// ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+/// many there are. A key names one content of the track for the engine's
+/// lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+/// Clear puts it, and audio written later never has a key seen before. So a
+/// key that is no longer listed names audio the track no longer holds
+/// (SEG-138). Meaningful for a settled track only: a take being recorded has
+/// no key of its own until it closes. Copies no audio. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_export_image_keys(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  ffi.Pointer<ffi.Uint32> keys,
+  int max,
 );
 
 /// Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
@@ -1529,8 +1618,8 @@ external int le_engine_peel(ffi.Pointer<le_engine> engine, int channel);
 /// section sounds (plays, overdubs or records) it waits for that section's
 /// next lap edge (le_snapshot.song_queued_track), then stops the sounding
 /// section and starts the target from its beginning on the next sample.
-/// Band does the same for a section (a non-primary track) while another
-/// section sounds, landing on the primary's next loop top in phase with it.
+/// Band does the same for a section (a track not marked rhythm) while another
+/// section sounds, landing on the shared loop's next top in phase with it.
 /// Requesting the waiting target again, or a playing section, cancels the
 /// request, whatever its kind; another request replaces it. A capture on any
 /// other section refuses it. Count-in launches keep their own rules. Other
@@ -1977,6 +2066,15 @@ external int le_engine_set_all_tracks_fx_param(
   double value,
 );
 
+/// The armed track: the one selected in Record mode, which the caller knows and
+/// the engine does not. -1 for none, the default and what (re)configure resets
+/// it to. A direct store.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_set_armed_track(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
+
 /// Enqueues one callback-confirmed click mode; capturing refuses, arms do not.
 /// One request at a time. Confirm via commands_settled then snapshot receipt.
 /// Raw LE_CMD_SET_CLICK_MODE posts are invalid. Sets mode (le_click_mode, 0..3).
@@ -2011,12 +2109,30 @@ external int le_engine_set_click_volume(
   double volume,
 );
 
-/// Turns clock send on (1) or off (0). Returns LE_ERR_INVALID for any other
-/// value or a null engine. The setting persists across configure.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_clock_send(
+/// What output `slot` (0..LE_MAX_MIDI_OUTS-1) is sent: `clock` (0/1) for the
+/// Timing Clock; `play_stop` (0/1) for Start and Stop as well, which has no
+/// effect without `clock`; `offset_ms`, -10 (earlier) to +10 (later), for
+/// Segno's own clock (a relayed one goes on at once). An offset changed while
+/// the clock runs is reached at 1 ms a beat. Everything is off at first. The
+/// setting belongs to the slot: it can be made before an output is attached,
+/// and outlives the output and a reconfigure. Turning `clock` off sends the
+/// Stop an output is owed. Control thread. Returns LE_OK or
+/// LE_ERR_INVALID.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int le_engine_set_clock_output(
   ffi.Pointer<le_engine> engine,
-  int enabled,
+  int slot,
+  int clock,
+  int play_stop,
+  int offset_ms,
 );
 
 /// Selects the tempo source: `source_port` -1 for Internal, or an input port
@@ -2470,7 +2586,12 @@ external int le_engine_set_lane_input(
   int input_channel,
 );
 
-/// Mutes or unmutes lane [lane] of track [channel].
+/// Mutes or unmutes lane [lane] of track [channel]. [muted] is 0, 1, or
+/// LE_LANE_MUTE_STOP: the same mute, marked as the one Stop in Record mode
+/// sends. It silences the loop, and an input heard through the track's effects
+/// (le_engine_set_track_monitor_through) goes on being heard. The mark ends
+/// with the mute, or when the lane is muted again with 1; a lane that is muted
+/// already does not take it.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
 >()
@@ -2624,6 +2745,23 @@ external int le_engine_set_looper_mode_with_presets(
 external int le_engine_set_master_gain(
   ffi.Pointer<le_engine> engine,
   double gain,
+);
+
+/// Thru: with `enabled` 1, output `slot` repeats every byte that arrives at the
+/// input of the same serial port (le_midi_set_serial_port), as it came, while
+/// that input is attached (le_engine_attach_midi_input). It gets no clock,
+/// Segno's own or a passed-on one, also while the input is not attached: it is
+/// sent the Stop it is owed first. For any
+/// other output it changes nothing. When Thru ends, by this call or because its
+/// input or output is closed or detached, the output is sent pedal up and All
+/// Notes Off on the channels it repeated notes or controls of. Belongs to the slot, as
+/// le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
+/// or LE_ERR_INVALID.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_midi_thru(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int enabled,
 );
 
 /// Opaque engine handle.
@@ -2788,6 +2926,20 @@ external int le_engine_set_monitor_plugin(
   int index,
   ffi.Pointer<ffi.Char> plugin_id,
   ffi.Pointer<ffi.Pointer<le_plugin_slot>> out_slot,
+);
+
+/// Tells the engine that monitor input [input] is heard only While recording.
+/// It matters only for an input that a track with
+/// le_engine_set_track_monitor_through on records: the engine then opens and
+/// closes the input itself, over ~10 ms, instead of following
+/// le_engine_set_monitor_input. It is open while a track that records it waits
+/// for its first frame (not during a count-in) or records. A direct store;
+/// reset to 0 by (re)configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_monitor_while_recording(
+  ffi.Pointer<le_engine> engine,
+  int input,
+  int on,
 );
 
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
@@ -3042,6 +3194,19 @@ external int le_engine_set_record_timing_settings(
   ffi.Pointer<le_record_timing_settings> settings,
 );
 
+/// Sets Band's rhythm tracks (SEG-203): bit c of [mask] marks track c. They
+/// play together under every section; each track left out is a section, one at
+/// a time. A setting in every mode, read only in Band, 1 (track 1) by default
+/// and kept across configure. It takes effect at the next block, changes no
+/// take and starts or stops nothing: a playing track that becomes a section
+/// beside another one stops at the next section change. The first completed
+/// take times the rig whether it is a section or not. 0 is allowed.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint32)>()
+external int le_engine_set_rhythm_tracks(
+  ffi.Pointer<le_engine> engine,
+  int mask,
+);
+
 /// Speed (#1179): plays every recorded track at numer/denom of its speed —
 /// 1/2, 1/1, 2/1, 4/1 or 8/1 (anything else is LE_ERR_INVALID) — through one
 /// fractional read head per track, click-free (each sounding track mixes its
@@ -3264,6 +3429,29 @@ external int le_engine_set_track_length_presets(
   int count,
 );
 
+/// Sets when the inputs track [channel] records are heard through its own
+/// effect chain (SEG-125): [mode] is one of LE_MONITOR_THROUGH_*. While they
+/// are, an input's signal runs through the input's effects as always, then
+/// joins the track's loop ahead of the track's effects, at the levels the take
+/// plays back at, and leaves its ordinary path. Recordings do not change.
+///
+/// One track at a time: a recording track, by its own setting (Off means
+/// none); otherwise the armed track (le_engine_set_armed_track) on ARMED;
+/// otherwise the lowest track waiting to record on ARMED. A track without a
+/// running effect, or one that cannot be heard (muted other than by
+/// LE_LANE_MUTE_STOP, soloed away, faded out, or routed to no enabled output),
+/// leaves the inputs on their ordinary path, and a monitor that is off or muted
+/// stays silent. Every change fades over ~10 ms.
+///
+/// Takes effect on the next block (a direct store, so it works while stopped);
+/// reset to OFF by (re)configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_set_track_monitor_through(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int mode,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_track_mute(
   ffi.Pointer<le_engine> engine,
@@ -3469,6 +3657,19 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_tap_tempo(ffi.Pointer<le_engine> engine);
 
+/// What le_engine_crown_primary would do with [channel] right now: one of
+/// le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
+/// LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
+/// 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+/// one holds a fraction of a bar.
+/// PLAYING is what a "stop and switch" confirmation stands for. OPEN for
+/// today's timing track, for a track with no take, and outside Sync/Band.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_timing_track_gate(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
+
 /// Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
 /// the opposite target on the callback, with a 0.5..30 second full traversal.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
@@ -3619,6 +3820,29 @@ external int le_enumerate_playback_devices(
   ffi.Pointer<ffi.Int32> count,
 );
 
+/// Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+/// file under two names, which stays while either is left. A session save
+/// takes over the unchanged recordings of the save before it this way, without
+/// writing them again (SEG-58). `to` must be free and on the same volume; make
+/// it durable with le_fs_sync_dir on its directory.
+///
+/// Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+/// or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+/// otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+/// has no hard links.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external int le_fs_link(
+  ffi.Pointer<ffi.Char> from,
+  ffi.Pointer<ffi.Char> to,
+  ffi.Pointer<ffi.Int32> out_errno,
+);
+
 /// Renames `from` to `to` (both UTF-8) only if nothing is at `to`, as one
 /// atomic step: renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL)
 /// on macOS, MoveFileExW without MOVEFILE_REPLACE_EXISTING on Windows. A copy
@@ -3761,6 +3985,12 @@ external int le_interface_inputs_read(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
 external int le_midi_close(ffi.Pointer<le_midi> m);
 
+/// 1 while the open port still receives from its device, else 0. A device
+/// unplugged and plugged back in is a new one: enumerate lists its id again,
+/// and a capture opened before must be opened again.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
+external int le_midi_connected(ffi.Pointer<le_midi> m);
+
 /// Allocates a MIDI capture handle bound to the compiled-in per-OS backend.
 /// Returns NULL on allocation failure or when no backend is available for the
 /// platform.
@@ -3811,6 +4041,13 @@ external int le_midi_open(
 /// Returns LE_OK or LE_ERR_INVALID (null handle).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi_out>)>()
 external int le_midi_out_close(ffi.Pointer<le_midi_out> m);
+
+/// 1 while the open port still reaches its device, else 0. A device unplugged
+/// and plugged back in is a new one: enumerate lists its id again, and an
+/// output opened before must be opened again. Safe while the engine sends on
+/// the output.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi_out>)>()
+external int le_midi_out_connected(ffi.Pointer<le_midi_out> m);
 
 /// Allocates a MIDI output handle bound to the compiled-in per-OS backend.
 /// Returns NULL on allocation failure or when no backend is available for the
@@ -3878,6 +4115,16 @@ external int le_midi_out_send(
 /// open, or a backend whose OS owns the thread, as CoreMIDI does).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
 external int le_midi_priority_state(ffi.Pointer<le_midi> m);
+
+/// Names the serial port behind the DIN sockets, e.g. "/dev/ttyAMA0"; "" or
+/// NULL for none, as at first. Once named, and while it exists, both
+/// enumerations list it first, as the input "MIDI In" and the output
+/// "MIDI Out", both with the id "din:<path>". It runs at 31250 baud, and only
+/// one input handle at a time can have it open. A port that is open stays open.
+/// Call it on the thread that opens MIDI ports. Returns LE_OK, or
+/// LE_ERR_INVALID for a path that is too long.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>()
+external int le_midi_set_serial_port(ffi.Pointer<ffi.Char> path);
 
 /// Arms performance-recording capture: allocates the master + per-monitor
 /// rings, freezes the captured input set from whichever inputs are currently
@@ -4433,6 +4680,8 @@ const double LE_CLIP_LEVEL = 0.9990000128746033;
 
 const int LE_CLIP_RUN = 4;
 
+const int LE_CLOCK_OFFSET_MAX_MS = 10;
+
 const int LE_COLLISION_L_AMOUNT1 = 11;
 
 const int LE_COLLISION_L_AMOUNT2 = 13;
@@ -4647,6 +4896,8 @@ const int LE_INTERFACE_MAX_INPUTS = 16;
 
 const int LE_INTERFACE_MAX_PHANTOM = 8;
 
+const int LE_LANE_MUTE_STOP = 2;
+
 const int LE_LANE_SOURCE_CLEAN = 1;
 
 const int LE_LANE_SOURCE_HEARD = 0;
@@ -4664,6 +4915,8 @@ const double LE_MAX_INPUT_TRIM = 3.981071710586548;
 const int LE_MAX_INSTRUMENTS = 8;
 
 const int LE_MAX_LANES = 8;
+
+const int LE_MAX_MIDI_OUTS = 8;
 
 const int LE_MAX_MIDI_PORTS = 8;
 
@@ -4802,6 +5055,12 @@ const int LE_MELD_MOD_SOURCES = 19;
 const int LE_MELD_MOD_TARGETS = 25;
 
 const int LE_MEM_RESERVE_BYTES = 536870912;
+
+const int LE_MONITOR_THROUGH_ARMED = 1;
+
+const int LE_MONITOR_THROUGH_OFF = 0;
+
+const int LE_MONITOR_THROUGH_RECORDING = 2;
 
 const int LE_OPERATOR_DESTS = 24;
 
@@ -5388,6 +5647,33 @@ final class le_backing_state extends ffi.Struct {
     ..ref.owned_bytes = owned_bytes;
 }
 
+/// The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
+/// or redo stack (1), whichever of its tracks that is.
+final class le_bounce_group extends ffi.Struct {
+  /// what le_engine_bounce_recover takes
+  @ffi.Int32()
+  external int destination;
+
+  /// the sources it cleared; 0 when it kept them
+  @ffi.Int32()
+  external int source_mask;
+
+  /// 1: it is the newest step on every one of its tracks; 0: a
+  /// newer edit on one of them comes first
+  @ffi.Int32()
+  external int whole;
+
+  static ffi.Pointer<le_bounce_group> $allocate(
+    ffi.Allocator $allocator, {
+    required int destination,
+    required int source_mask,
+    required int whole,
+  }) => $allocator<le_bounce_group>()
+    ..ref.destination = destination
+    ..ref.source_mask = source_mask
+    ..ref.whole = whole;
+}
+
 final class le_bounce_recover_request extends ffi.Struct {
   @ffi.Int32()
   external int destination;
@@ -5425,7 +5711,7 @@ final class le_bounce_recover_request extends ffi.Struct {
     ..ref.track_fx = track_fx;
 }
 
-/// ---- Bounce (#1202, Part 4a: Keep sources) ----
+/// ---- Bounce (#1202) ----
 ///
 /// Installs a finished memory render (le_engine_render_begin with
 /// LE_RENDER_TARGET_MEMORY) on one destination track in ONE callback drain:
@@ -5437,6 +5723,14 @@ final class le_bounce_recover_request extends ffi.Struct {
 /// applied first through the ordinary mix path; the reset values then win.
 /// The destination's previous state becomes one LE_HIST_BOUNCE history entry;
 /// le_engine_bounce_recover undoes or redoes it whole.
+///
+/// Clear sources (keep_sources 0) clears every source other than the
+/// destination in the same drain, so the result takes over from them on one
+/// frame. It starts PLAYING when a source was playing and not muted, else it
+/// waits STOPPED. The sources and the destination move as one group from then
+/// on: le_engine_bounce_recover brings them all back, or takes them all away
+/// again, in one drain. Nothing is erased: every cleared source keeps its take
+/// and its layers behind a Clear restore point.
 final class le_bounce_request extends ffi.Struct {
   /// a DONE memory render
   @ffi.Uint32()
@@ -5446,7 +5740,7 @@ final class le_bounce_request extends ffi.Struct {
   @ffi.Int32()
   external int destination;
 
-  /// must be 1 until Clear sources lands (Part 4b)
+  /// 0: clear the sources, the destination aside
   @ffi.Int32()
   external int keep_sources;
 
@@ -5910,7 +6204,8 @@ enum le_command_code {
 
   /// arg_i = track: arm a quantized record (fire at loop
   /// top). arg_f selects the trigger: 0 = grid/loop-top
-  /// (quantize), 1 = input level (auto-record), 3 = a
+  /// (quantize), 1 = input level (auto-record), 2 =
+  /// the external clock (LE_ARM_CLOCK), 3 = a
   /// Song or Band Record waiting for the sounding
   /// section's end (#1323; le_engine_record).
   LE_CMD_ARM(16),
@@ -6049,9 +6344,6 @@ enum le_command_code {
 
   /// arg_i = channel, arg_f = 0/1
   LE_CMD_SET_ONE_SHOT(47),
-
-  /// arg_i = 0/1
-  LE_CMD_SET_CLOCK_SEND(48),
 
   /// set a track's Track-stage chain entry type (and
   /// reset its DSP state). fx arm: channel, index,
@@ -6341,7 +6633,6 @@ enum le_command_code {
     45 => LE_CMD_SET_LOOPER_MODE,
     46 => LE_CMD_CROWN_PRIMARY,
     47 => LE_CMD_SET_ONE_SHOT,
-    48 => LE_CMD_SET_CLOCK_SEND,
     49 => LE_CMD_SET_TRACK_FX,
     50 => LE_CMD_SET_TRACK_FX_COUNT,
     53 => LE_CMD_SET_TUNER_INPUT,
@@ -7692,7 +7983,8 @@ typedef Dartle_midi_event_cbFunction = void Function(
 /// A MIDI input port discovered by le_midi_enumerate.
 ///
 /// `id` is a per-OS stable token for re-selecting the same device across replug:
-/// the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM).
+/// the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM),
+/// or "din:<path>" for the serial port (le_midi_set_serial_port).
 /// `name` is the human-readable label. `is_default` marks a system-preferred
 /// input where the OS exposes one (always 0 on ALSA/WinMM, which have none).
 final class le_midi_info extends ffi.Struct {
@@ -9355,11 +9647,11 @@ final class le_snapshot extends ffi.Struct {
   @ffi.Int32()
   external int primary_track;
 
-  /// ---- MIDI clock send (Phase C, D15; trailing for the same
-  /// offset-stability reason as the blocks above). 0/1; default 0, so an
-  /// untouched engine emits no clock bytes. See le_engine_set_clock_send.
-  @ffi.Int32()
-  external int clock_send;
+  /// ---- MIDI clock send (#1228 Part 6). Clock messages that went to an
+  /// output over 1 ms after their time, or were lost on the way to it, since
+  /// the engine was created. See le_engine_set_clock_output.
+  @ffi.Uint32()
+  external int clock_send_late_ticks;
 
   /// ---- input clip detector (input clip, S2; trailing for the same
   /// offset-stability reason as the blocks above). Defaults to 0 — an
@@ -9701,7 +9993,7 @@ final class le_snapshot extends ffi.Struct {
   @ffi.Float()
   external double song_queue_progress;
 
-  /// Trailing (#1077): the Song or Band section (#1323; never Band's primary)
+  /// Trailing (#1077): the Song or Band section (#1323; never a rhythm track)
   /// that sounded most recently, -1 for none. It survives a Stop; it is
   /// forgotten when that track empties, on a mode switch and on configure,
   /// and is never saved with a session.
@@ -9710,7 +10002,7 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (#1323): 1 when the waiting request is a Record (a new take,
   /// or an overdub: from the section's top in Song, in phase with the
-  /// primary in Band), 0 for a Play or with none. It,
+  /// shared loop in Band), 0 for a Play or with none. It,
   /// the track and the progress are decoded from ONE atomic word, so they
   /// always describe the same request.
   @ffi.Int32()
@@ -9783,6 +10075,23 @@ final class le_snapshot extends ffi.Struct {
   /// song's tempo, since the source was selected.
   @ffi.Uint32()
   external int clock_detaches;
+
+  /// Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+  /// which its Continue plays from where they stopped (bit t: track t). 0 with
+  /// none; a local Play or Record forgets them.
+  @ffi.Uint32()
+  external int clock_resume_mask;
+
+  /// Trailing (#1228 Part 4): how many Song Positions were ignored because
+  /// the rig was playing, recording, armed, counting in or about to start,
+  /// since the source was selected.
+  @ffi.Uint32()
+  external int clock_spp_refused;
+
+  /// Trailing (SEG-203): Band's rhythm tracks, bit c for track c
+  /// (le_engine_set_rhythm_tracks). Default 1: track 1.
+  @ffi.Uint32()
+  external int rhythm_mask;
 }
 
 /// Instrument families, in catalogue order.
@@ -10383,7 +10692,10 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (accepted design, slice 1): what the arm reported by `pending`
   /// waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-  /// signal at the recording input (Sound start), 3 = a Song or Band Record
+  /// signal at the recording input (Sound start), 2 = the external clock
+  /// (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+  /// the take begins on the downbeat of its next Start or Continue, or with
+  /// Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
   /// waiting for the sounding section's end (#1323); -1 while nothing is
   /// pending. The stage names
   /// the boundary from this rather than guessing from the settings.
@@ -10528,7 +10840,8 @@ final class le_track_snapshot extends ffi.Struct {
   /// capture_frames counts the frames captured since the press (a take over a
   /// master counts from its own start, not from the master's phase).
   /// capture_target_frames is where the take ends by itself: a length preset
-  /// armed on a defining take, or a fixed multiple of the master loop; 0 when
+  /// armed on a defining take, a fixed multiple of the master loop, or one loop
+  /// for a Sync or Band primary recorded again; 0 when
   /// nothing ends it but a press (Auto, Sync, a free take). Published once per
   /// block beside position_frames.
   @ffi.Int32()

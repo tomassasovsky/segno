@@ -11,6 +11,7 @@ export 'package:audio_values/audio_values.dart'
 export 'package:daw_export/daw_export.dart'
     show DawGroup, DawTrack, DawTrackKind, liveProjectInfoFolder;
 
+export 'src/drive_take.dart' show RecordingDrive;
 export 'src/models/arm_refusal.dart';
 export 'src/models/capture_readings.dart';
 export 'src/models/capture_summary.dart';

@@ -86,7 +86,7 @@ void main() {
     });
 
     test('digestBytes crosses its native window without changing the '
-        'digest', () {
+        'digest, in steps too', () async {
       const io = NativeStorageIo();
       // Two and a half windows of a byte pattern, against the digest of the
       // same bytes read from a file (one native pass, no window).
@@ -97,6 +97,8 @@ void main() {
       }
       final file = File('${dir.path}/window.bin')..writeAsBytesSync(bytes);
       expect(FileDigested(io.digestBytes(bytes)), io.digestFile(file.path));
+      expect(await io.digestBytesInSteps(bytes), io.digestBytes(bytes));
+      expect(await io.digestBytesInSteps(Uint8List(0)), _empty);
       // And a window-sized buffer exactly.
       final exact = Uint8List.sublistView(
         bytes,
@@ -165,6 +167,20 @@ void main() {
         ),
       );
       expect(() => io.syncVolume(''), throwsA(isA<FileSystemException>()));
+    });
+
+    test('linkFile gives a file a second free name, and keeps it whole when '
+        'the first goes', () {
+      const io = NativeStorageIo();
+      final from = File('${dir.path}/from')..writeAsStringSync('take');
+      final to = File('${dir.path}/to');
+
+      expect(io.linkFile('${dir.path}/missing', to.path), isFalse);
+      expect(to.existsSync(), isFalse);
+      expect(io.linkFile(from.path, to.path), isTrue);
+      expect(io.linkFile(from.path, to.path), isFalse, reason: 'taken');
+      from.deleteSync();
+      expect(to.readAsStringSync(), 'take');
     });
 
     test('renameWithoutReplacing moves to a free name and refuses a taken '

@@ -25,6 +25,9 @@ enum FootFxRefusal {
   /// The bound effect or chain is no longer in the rig.
   unavailable,
 
+  /// The chain is held off, and there is no room to switch it on.
+  noRoom,
+
   /// The rig refused the write.
   failed,
 }
@@ -97,7 +100,6 @@ class FootFxPedal extends Equatable {
     this.hold,
     this.channel,
     this.effects = const [],
-    this.chainOn = false,
   });
 
   /// The physical switch.
@@ -119,9 +121,6 @@ class FootFxPedal extends Equatable {
   /// That channel's Track-stage chain, in signal order.
   final List<TrackEffect> effects;
 
-  /// Whether that chain is on.
-  final bool chainOn;
-
   /// Whether [drives] is the whole chain this switch's column shows.
   bool isOwnChain(FootFxTarget drives) =>
       drives.target is FxChainTarget && isOnOwnTrack(drives);
@@ -139,15 +138,7 @@ class FootFxPedal extends Equatable {
   };
 
   @override
-  List<Object?> get props => [
-    button,
-    role,
-    press,
-    hold,
-    channel,
-    effects,
-    chainOn,
-  ];
+  List<Object?> get props => [button, role, press, hold, channel, effects];
 }
 
 /// Every switch of the FX face. Equatable, so the face rebuilds only when
@@ -213,6 +204,11 @@ FootFxPedal _project(
   final track = channel != null && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  // A chain the effects budget holds off is on by its own switch and silent.
+  final chainOn =
+      track != null &&
+      track.chainEnabled &&
+      !looper.fxHeld.contains(FxAddress(stage: FxStage.track, index: channel!));
   final binding = control.bindings.lookup(button, bank: control.activeBank);
   if (binding != null) {
     final reading = control.fxSwitches[button];
@@ -252,7 +248,6 @@ FootFxPedal _project(
           : null,
       channel: channel,
       effects: track?.effects ?? const [],
-      chainOn: track?.chainEnabled ?? false,
     );
   }
   if (PedalBindingKey.keepsItsJob.contains(button)) {
@@ -271,21 +266,22 @@ FootFxPedal _project(
               FxAddress(stage: FxStage.track, index: channel),
             ),
             entries: track.effects,
-            reading: (on: track.chainEnabled, sounds: track.chainEnabled),
+            reading: (on: chainOn, sounds: chainOn),
           ),
     channel: channel,
     effects: track?.effects ?? const [],
-    chainOn: track?.chainEnabled ?? false,
   );
 }
 
-/// Whether every track's chain is switched the same way in [a] and [b], and
-/// is empty in both or in neither: what the words of an unbound pedal
-/// ([FootFxRole.trackChain]) depend on.
+/// Whether every track's chain is switched the same way in [a] and [b], held
+/// off for room in both or in neither, and empty in both or in neither: what
+/// the words of an unbound pedal ([FootFxRole.trackChain]) depend on.
 bool sameTrackChains(LooperState a, LooperState b) {
   if (a.tracks.length != b.tracks.length) return false;
   for (final (i, track) in a.tracks.indexed) {
+    final address = FxAddress(stage: FxStage.track, index: track.channel);
     if (track.chainEnabled != b.tracks[i].chainEnabled ||
+        a.fxHeld.contains(address) != b.fxHeld.contains(address) ||
         track.effects.isEmpty != b.tracks[i].effects.isEmpty) {
       return false;
     }

@@ -17,11 +17,24 @@ import 'package:settings_repository/settings_repository.dart';
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
+  test('a first take held to the loop top names it, whatever Record timing '
+      'says', () {
+    QueueTiming timing(TrackState state, {required bool top}) => queueTimingOf(
+      Track(state: state, pending: true),
+      GridDivision.bar,
+      startsAtLoopTop: top,
+    );
+    expect(timing(TrackState.empty, top: true), QueueTiming.loopStart);
+    expect(timing(TrackState.empty, top: false), QueueTiming.bar);
+    expect(timing(TrackState.recording, top: true), QueueTiming.bar);
+  });
+
   group('trackPedalVerb (Main: an action shows only when not select)', () {
     String? verb(
       Track track, {
       InteractionMode mode = InteractionMode.record,
       LooperMode looperMode = LooperMode.song,
+      bool? section,
       bool queued = false,
       bool parked = false,
     }) => trackPedalVerb(
@@ -29,6 +42,9 @@ void main() {
       track,
       mode: mode,
       looperMode: looperMode,
+      section:
+          section ??
+          (looperMode == LooperMode.song || looperMode == LooperMode.band),
       queued: queued,
       parked: parked,
     );
@@ -81,6 +97,15 @@ void main() {
       expect(word(LooperMode.multi, parked: true), 'Mute');
       // Song's Mute only mutes.
       expect(word(LooperMode.song, parked: true), 'Mute');
+    });
+
+    test('a Band rhythm track names no section action (SEG-203)', () {
+      const stopped = Track(state: TrackState.stopped, lengthFrames: 10);
+      String? word(Track track, InteractionMode mode) =>
+          verb(track, mode: mode, looperMode: LooperMode.band, section: false);
+      expect(word(stopped, InteractionMode.record), isNull);
+      expect(word(const Track(), InteractionMode.record), isNull);
+      expect(word(stopped, InteractionMode.mute), 'Play');
     });
 
     test('a foot mode, Multi and a queued action name nothing', () {
@@ -258,6 +283,54 @@ void main() {
       );
       when(() => bloc.state).thenReturn(state);
       whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    });
+
+    testWidgets('a chain held off for room wears the FX chip of an off one', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(456, 936)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final driven = Track(
+        state: TrackState.playing,
+        lengthFrames: 48000,
+        effects: [BuiltInEffect(type: TrackEffectType.drive)],
+      );
+      for (final (held, chip) in [
+        (const <FxAddress>{}, FxChip.active),
+        ({const FxAddress(stage: FxStage.track)}, FxChip.bypassed),
+      ]) {
+        when(() => bloc.state)
+            .thenReturn(LooperState(tracks: [driven], fxHeld: held));
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(chip),
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: RepositoryProvider<LooperRepository>.value(
+              value: repository,
+              child: BlocProvider<LooperBloc>.value(
+                value: bloc,
+                child: Scaffold(
+                  body: TrackColumn(
+                    track: driven,
+                    name: 'BOOM',
+                    selected: false,
+                    mode: InteractionMode.record,
+                    view: TrackView.values.first,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester.widget<TrackColumnHeader>(find.byType(TrackColumnHeader)).fx,
+          chip,
+        );
+      }
     });
 
     for (final view in TrackView.values) {

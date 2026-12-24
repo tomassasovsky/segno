@@ -14,6 +14,9 @@ enum ArmTrigger {
   /// A signal at the recording input (Sound start).
   sound,
 
+  /// The MIDI clock another device is to send.
+  clock,
+
   /// A Song or Band Record waiting for the sounding section's end (#1323).
   handoff;
 
@@ -21,6 +24,7 @@ enum ArmTrigger {
   static ArmTrigger? fromCode(int code) => switch (code) {
     0 => ArmTrigger.grid,
     1 => ArmTrigger.sound,
+    2 => ArmTrigger.clock,
     3 => ArmTrigger.handoff,
     _ => null,
   };
@@ -53,6 +57,7 @@ class Track extends Equatable {
     this.clearRestore = false,
     this.redoDepth = 0,
     this.peelDepth = 0,
+    this.historySeq = 0,
     this.multiple = 1,
     this.syncDivisor = 0,
     this.inputMask = 0x1,
@@ -70,6 +75,8 @@ class Track extends Equatable {
     this.lanes = const [],
     this.effects = const [],
     this.chainEnabled = true,
+    this.monitorThrough = MonitorThrough.off,
+    this.monitorThroughHeld = false,
   });
 
   /// Track channel index (always 0 in the single-track phase).
@@ -146,6 +153,10 @@ class Track extends Equatable {
   /// history entry that is neither an overdub nor a peel. 0 on an empty or
   /// cleared track. The original take is never counted: Peel stops at it.
   final int peelDepth;
+
+  /// The number of the edit the next [undoDepth] step takes back, 0 with none.
+  /// The engine numbers every edit on every track in one order.
+  final int historySeq;
 
   /// Whether an overdub undo layer is still being captured or drained (the
   /// punch-tail window). Session capture waits this out before exporting.
@@ -231,6 +242,13 @@ class Track extends Equatable {
   /// the bus (NOT a return to per-lane routing; only emptying the chain does
   /// that).
   final bool chainEnabled;
+
+  /// When the track's effects are heard on the inputs it records (SEG-125).
+  final MonitorThrough monitorThrough;
+
+  /// Whether [monitorThrough] is ignored for now, because the effects budget
+  /// has no room for it. It applies again when there is room.
+  final bool monitorThroughHeld;
 
   /// Whether this track spans more than one base loop.
   bool get isMultiple => multiple > 1;
@@ -326,6 +344,7 @@ class Track extends Equatable {
     clearRestore,
     redoDepth,
     peelDepth,
+    historySeq,
     multiple,
     syncDivisor,
     inputMask,
@@ -343,5 +362,7 @@ class Track extends Equatable {
     lanes,
     effects,
     chainEnabled,
+    monitorThrough,
+    monitorThroughHeld,
   ];
 }

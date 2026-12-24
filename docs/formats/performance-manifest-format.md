@@ -94,13 +94,14 @@ What a standalone tool should conclude from each combination:
 | `slug` | string | The bundle directory's own name (D-NAME); redundant with the path but kept so the file is self-describing if moved. |
 | `sample_rate` | int | Negotiated device sample rate at arm time. Every PCM file in the bundle shares this rate (D-RATE — no resampling). |
 | `channel_layout.master_channels` | int | Channel count of the master parts (D-MASTER: stereo, or mono on a mono device). |
-| `channel_layout.captured_inputs` | int[] | Hardware input indices monitored at arm time (frozen for the session, D-INPUT), loopback channels aside; each has its own `input-<n>-NNN.wav` parts, stereo. An input is recorded as its monitor plays it, after its chain, volume and pan (`mix_monitors_frame`), and as silence while its monitor is off or muted. |
+| `channel_layout.captured_inputs` | int[] | Hardware input indices monitored at arm time (frozen for the session, D-INPUT), loopback channels aside; each has its own `input-<n>-NNN.wav` parts, stereo. An input is recorded as its monitor plays it, after its chain, volume and pan (`mix_monitors_frame`), and as silence while its monitor is off or muted. While the player hears it through a track's effects (SEG-125) it is still recorded this way, without them; `LE_PLOG_LIVE_TRACK` in `events.log` says when. |
 | `channel_layout.raw_inputs` | int[] | The inputs recorded raw (#1805), each in its own `input-raw-<n>-NNN.wav` parts, mono: the clean sample (the device's, or an instrument source's), before the monitor's chain, on/off and mute, volume and pan, every frame of the take. Every input the device has (loopback channels aside) and every instrument with a patch at arm, monitored or not, so it is a superset of `captured_inputs`. Absent from a capture written before #1805, which has no raw streams. |
 | `capture_frames` | int | Total frames elapsed since arm, regardless of any ring drop. In a MID-CAPTURE sidecar this is elapsed *as of that cycle's start*, not as of the moment the file was written (the cycle samples the frame count before it drains a single ring — see #710 — so audio produced while the cycle was writing is counted next cycle instead). The final sidecar is unaffected, since no audio is produced after it; only a crash-recovered bundle, whose newest sidecar is a mid-capture one, ever sees the difference. |
 | `overrun_count` | int | Capture-ring overruns (frames the audio thread could not enqueue) since arm. Not the whole story — see `zero_filled_frames`. |
 | `zero_filled_frames` | int | Frames of digital silence the drain actually wrote into the capture files since arm, summed over every file it writes. Since #1198 a dropped frame is never silence-filled: it ends the take (`slow_storage`). What is filled is audio counted but never tapped, which is how #710's takes carried audible silence while `overrun_count` read `0`. Counts bytes that reached disk, so a pad the disk refused (a `disk_full` stop mid-pad) is excluded even though `overrun_gaps` may still name the span. Absent from any sidecar written before #710. |
 | `overrun_gaps` | array | Up to 128 individually-logged `{frame, duration_frames}` gaps — where a file fell behind and by how much it was *asked* to pad. Beyond 128, frames are still silence-filled, just not itemized here; `zero_filled_frames` stays exact regardless. |
 | `layers` | array | Every retired overdub layer's raw PCM, persisted before pool eviction/clear/redo could destroy it (part 5, D-LAYER) — see below. |
+| `log_overruns` | int | Log entries lost to a full log ring, omitted while zero. The renderer fails every stem of such a capture; the audio parts are not affected (SEG-50). |
 | `take_id` | string | The take's 16-byte identity as 32 lowercase hex digits, minted by the repository before arm and written into every part's `sgno` chunk (#1198). |
 | `encoding` | string | `"f32"`: every part holds 32-bit float samples exactly as captured. |
 | `volume_generation` | int | The removable volume generation the take was armed on, or `-1` for Internal. |
@@ -109,7 +110,7 @@ What a standalone tool should conclude from each combination:
 | `parts` | array | The take's audio parts in playback order — see "Audio parts" below. |
 | `stopped_early` | string? | Why the take stopped before a normal disarm; absent otherwise. `"disk_full"`: a write failed (a full disk, a quota, a read-only remount, an I/O error). `"device_changed"`: the audio device changed. `"reserve_reached"` (#1198): the destination reached its reserve, and every stream ends at the last whole frame it could hold above it. `"slow_storage"` (#1198): a capture ring overflowed because the storage fell behind, and every stream ends at the first frame that could not be kept, with nothing filled in after it. `"idle"` (#1767): nothing happened for the arm's idle period (20 minutes): no logged event a player's action leaves (the facts the engine logs on its own, a loop top's tempo anchor or a retired overdub pass, do not count) and no captured input above -40 dBFS through the sound trigger's 100 Hz high-pass; the take ends that long after the last thing that happened. `"length_limit"` (#1767): the take reached its longest length (3 hours, and never past what a 32-bit WAV of the rendered master holds). For the last four, `capture_frames` is the frame the take ends at, and everything up to it is kept. |
 | `armSnapshot` | object? | See below. `null`/absent only if the app crashed before arm's own crash-survival file (`arm-snapshot.json`, deleted at finalize) could even be written. |
-| `disarmSnapshot` | object? | See below. Absent for a capture recovered from a crash — there is no live engine left for a second pass. |
+| `disarmSnapshot` | object? | See below. Absent for a capture recovered from a crash — there is no live engine left for a second pass. The last result a track played is then in no file, so the stem of a track recorded or overdubbed in the capture fails, unless that result was replaced before the crash (`kind: 2`). The audio parts are complete. |
 | `finalized` | bool | `true` once finalize completed. The salvage *trigger* (D-SALVAGE): `false`/absent is what routes a bundle to crash recovery — but since the silent boot salvage (#679) it is no longer the sole salvage marker; the `.boot-recovery` / `.recovered-at` sibling files carry the move half of the story (see "Salvage sibling files" above). |
 
 ## Audio parts (#1198)
@@ -186,9 +187,14 @@ per stream.
 { "channel": 1, "slot": 4, "generation": 2, "frame": 4800, "frame_count": 480, "lane_count": 1, "filename": "layer-1-4800-4.pcm" }
 ```
 
-`frame` is a best-effort, buffer-granularity snapshot (not sample-accurate);
-cross-reference `channel`/`slot`/`generation` against `events.log`'s
-`LE_PLOG_LAYER_RETIRED` entries for the exact retire frame. These raw files
+For a retired layer (`kind: 0`) `frame` is the exact frame of its
+`LE_PLOG_LAYER_RETIRED` entry in `events.log`, and `channel`, `slot`,
+`generation` and `frame` together name that entry: a capture with more passes
+than pool slots repeats the first three. For the other kinds `frame` is the
+buffer in which the control thread copied the image, and a `kind: 2` entry's
+`generation` counts the track's `LE_PLOG_RECORD_END` and
+`LE_PLOG_LAYER_RETIRED` entries before the copy, which says what it is the
+result of. These raw files
 are **not** copied into `loops/` — they exist for the offline renderer (parts
 7-8) to reconstruct overdub-pass-by-pass audibility, not as a directly
 playable deliverable of this part.
@@ -197,7 +203,8 @@ A layer is the loop as it was **before** the pass that retired it: an overdub
 writes the live buffer in place and backs the old values up into the slot it
 retires. So the first pass's layer is the take, each later pass's layer is
 the previous pass's result, and the last pass's result is the disarm image
-(#1808). The renderer plays pass j's result from `a_j + L - d`, where `a_j` is
+(#1808), or the `kind: 2` entry staged before an operation replaced it (SEG-50;
+`kind` is described in the event log format). The renderer plays pass j's result from `a_j + L - d`, where `a_j` is
 the frame of the pass's first write, `L` the loop length and `d` the
 `armSnapshot`'s `latencyOffsetFrames`: the write head trails the read head by
 the record offset, so a pass is first heard `L - d` frames after it starts.
@@ -419,7 +426,7 @@ reads it; absent reads as 0, the placement every capture before #854 used.
 | `lane` | Lane index within the track. |
 | `lenFrames` | Captured length in frames; `0` when `deferred`. |
 | `chainEnabled` | The lane chain's per-chain bypass flag, written only when `false` (absent = engaged, or legacy — see the marker above). |
-| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP) — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
+| `deferred` | `true` when this lane was mid-overdub at snapshot time (D-SNAP) or when a punched-out pass was still being finished (SEG-50) — the audio thread was still writing its buffer, so there is no stable PCM to export here. Its content instead reaches disk via the retired-layer path (`layers[]` above) once the pass retires, or via `disarmSnapshot` if it finishes before disarm. |
 | `pcmRef` | The lane's exported WAV filename, relative to the bundle directory (e.g. `loops/track0-lane0.wav`). Absent when `deferred`, or when the lane was empty. |
 | `heardPcmRef` | #1713: the lane's heard image as a stereo 32-bit float WAV, beside `pcmRef` (`loops/track{c}-lane{l}-heard.wav`). Absent when the take has none. The renderer's wet stem plays it where the lane played its image; the dry stem keeps `pcmRef`. The Ableton export's session clip for the lane uses it in place of `pcmRef`, unless `source` says the lane played clean or the file is missing. |
 | `source` | #1713: `"clean"` when the lane has a `heardPcmRef` but played its clean take through its chain at this snapshot (its effects were edited after it was recorded). Absent otherwise. |
@@ -444,7 +451,7 @@ finalization produces no retire event (retires are overdub-only), so without
 this pass its stem would have no PCM source anywhere (D-SNAP).
 
 ```jsonc
-{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0.wav", "takeId": 2 } ] } ] }
+{ "tempoBpm": 120.0, "tracks": [ { "channel": 2, "state": "playing", "volume": 1.0, "muted": false, "multiple": 1, "lanes": [ { "lane": 0, "lenFrames": 48000, "deferred": false, "pcmRef": "loops/track2-lane0-end.wav", "takeId": 2 } ] } ] }
 ```
 
 Same `tracks[]`/`lanes[]` shape as `armSnapshot`, minus `effects` (see
@@ -459,12 +466,14 @@ need a second capture:
 
 ## Reconciling `armSnapshot` and `disarmSnapshot` for `loops/`
 
-A downstream reader building the full "what PCM exists for track *t* lane
-*l*" picture should prefer `disarmSnapshot`'s entry when present, falling
-back to `armSnapshot`'s — this is exactly what `performance_repository`
-itself does when writing `loops/*.wav` (the disarm pass simply re-exports
-every currently-settled lane, overwriting the file arm already wrote for
-anything unchanged and adding files for anything newly settled since arm).
+The disarm pass exports every settled lane again, to
+`loops/track<c>-lane<l>-end.wav` (`-end-heard.wav` for its heard image), so it
+never replaces the file the arm pass wrote: the renderer plays the arm image
+from frame 0 and the disarm image from the last result on. A reader that wants
+one loop per lane, as the Ableton export does, takes `disarmSnapshot`'s entry
+when there is one and `armSnapshot`'s otherwise.
+When the drive has no room for the disarm pass's files, all of them are deleted
+and `disarmSnapshot` still names them: a stem that needs one is reported failed.
 A lane still `deferred` in **both** snapshots has no `loops/` entry at all;
 its content, if it ever retires, lives only in `layers[]`.
 
@@ -580,19 +589,21 @@ writes `finalized: true`, on a background isolate:
 
 - **How much counts.** At a Stop (the drain has just stopped, in this boot)
   every whole frame the files hold. At recovery after a crash, the same only
-  when the trust rule above holds (recovery runs only for takes under the
-  Internal exports root and this build has no mirror, so: the newest slot's
+  when the trust rule above holds for a take on Internal (the newest slot's
   `boot_id` is this boot and its `volume_generation` is -1); otherwise only
-  the checkpoint's per-stream frames. A take recorded to a USB drive is not
-  recovered yet; that is Part 10, which also records the drive's
-  generation. A take with no valid slot (cut in its first five seconds) has
+  the checkpoint's per-stream frames. A take on a USB drive counts only
+  those, always (see "A take on a USB drive"). A take with no valid slot (cut in its first five seconds) has
   nothing better than its files, and they count. A part counts only while
   its header reads as this take's (`take_id`, stream, index, format); the
   first one that does not ends its stream, and it is never touched.
 - **Every stream ends together**, at the fewest frames any stream with a
   part holds, the raw inputs' included. A stream with no part of the take is left out rather than
   shortening the others to nothing.
-- **Sealing.** Parts past that frame are deleted. The last kept part of each
+- **Sealing.** At a Stop, parts past that frame are deleted. A recovery
+  deletes nothing: before it cuts anything, it copies the audio past that
+  frame, as playable parts, and the whole `events.log` when it is to be cut,
+  into the take's `after-checkpoint/` folder, and moves whole parts there. If
+  the volume has no room for the copy, the take is left as it is. The last kept part of each
   stream is truncated to its share, its RIFF and data sizes patched, and its
   `sha256` and `overs` computed from what it now holds. A part the drain
   sealed with exactly these contents (the sidecar's record at a Stop, the
@@ -621,5 +632,21 @@ writes `finalized: true`, on a background isolate:
   take, a stream the slot does not list when only the slot is trusted, or a
   sidecar with no `take_id` beside part files. A sidecar with no
   `take_id` and no part (a take that captured no audio) finalizes as it was.
+- **A take on a USB drive** (SEG-58). From its arm until its finalized
+  manifest is durable, Internal keeps `exports/.takes/<take_id>/`: the copy of
+  the checkpoint slots, and `drive.json` with the drive's `fingerprint`
+  (serial and filesystem id), its `label`, and the take's `path` on it. When a
+  drive with that fingerprint is mounted for writing, at a start or on a plug,
+  the take is finalized there without asking, from the later of Internal's
+  slots and its own. Before
+  any file is changed, each part the checkpoint names must be there with this
+  take's id and hold its frames, and each sealed one must match its `sha256`.
+  Anything else (another take in its place, a missing or changed part) leaves
+  the drive as it is, and it is tried again the next time the drive is
+  mounted. The folder on Internal goes once the take is durable on the drive;
+  a recovery also renders its stems first, holding the drive. `recovery-attempt`
+  there counts the recoveries the app did not survive: after two the take is
+  left as it is, or without its stems when it is already finalized. A take
+  pulled before its first checkpoint counts its files, as on Internal.
 - A capture converted from raw streams (`converted_from_raw: true`, below)
   is already sealed and is kept as converted.

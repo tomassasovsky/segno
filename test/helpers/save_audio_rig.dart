@@ -10,13 +10,17 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
+import 'mock_backing_player.dart';
+import 'mock_storage_cubit.dart';
 import 'pump_app.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
@@ -201,6 +205,14 @@ class SaveAudioRig {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider<LooperBloc>.value(value: bloc),
+            BlocProvider(
+              create: (context) => LibraryBackingCubit(
+                player: mockBackingPlayer(),
+                sessions: context.read<SessionRepository>(),
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
+            BlocProvider<StorageCubit>.value(value: mockStorageCubit()),
           ],
           child: const LibraryPage(),
         ),

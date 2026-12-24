@@ -29,15 +29,19 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../helpers/audio_repairs.dart';
 import '../../helpers/backing_fixture.dart';
 import '../../helpers/test_log.dart';
 
 class _MockSessionRepository extends Mock implements SessionRepository;
+
+class _MockSessionControls extends Mock implements SessionControls;
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -252,7 +256,10 @@ void main() {
     registerFallbackValue(<SessionId>{});
   });
 
-  SessionSettingsCoordinator buildCapture() => SessionSettingsCoordinator(
+  SessionSettingsCoordinator buildCapture({
+    SessionTrackNamesPort? trackNames,
+  }) => SessionSettingsCoordinator(
+    trackNames: trackNames,
     fade: fade,
     looper: looper,
     mix: mixSettings,
@@ -303,9 +310,11 @@ void main() {
     when(looper.allOutputChains).thenReturn(const {});
     when(looper.allTracksChainEnvelope).thenReturn(const FxChainEnvelope());
     when(looper.allMonitors).thenReturn(const {});
+    when(looper.allMonitorThrough).thenReturn(const {});
     when(() => looper.sessionTransport).thenReturn(const TransportState());
     when(() => looper.lengthSettingsSettled).thenReturn(true);
     when(() => looper.mixSettingsSettled).thenReturn(true);
+    when(looper.settleBounce).thenAnswer((_) async {});
     when(() => looper.mixRecoveryRequired).thenReturn(false);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
@@ -601,6 +610,53 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
+      'open with recordings to find applies nothing and lists them (SEG-58)',
+      setUp: () => stubRead(const SessionAudioDamaged(repairRecordings)),
+      build: build,
+      act: (cubit) => cubit.open('X'),
+      expect: () => [
+        const SessionState(status: SessionStatus.working),
+        isA<SessionState>()
+            .having((s) => s.error, 'error', SessionError.audioDamaged)
+            .having((s) => s.failedSessionId, 'failed', 'X')
+            .having((s) => s.audioToRepair, 'recordings', repairRecordings),
+      ],
+      verify: (_) => verifyNever(() => looper.applySession(any())),
+    );
+
+    // The original of the copy 'X' is never named: only 'X' is.
+    for (final (what, error, code) in <(String, Object, SessionError)>[
+      (
+        'has recordings to find',
+        const SessionAudioDamaged(repairRecordings),
+        SessionError.unknown,
+      ),
+      (
+        'is at another rate',
+        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
+        SessionError.sampleRateMismatch,
+      ),
+    ]) {
+      test('a copy that $what is deleted, and asks for nothing '
+          '(SEG-58)', () async {
+        stubRead(error);
+        when(() => repository.deleteSession(any())).thenAnswer((_) async {});
+        when(repository.listSessions).thenAnswer((_) async => const []);
+        final cubit = build();
+        addTearDown(cubit.close);
+
+        await cubit.openCopy((id: 'X', conversion: null));
+
+        expect(cubit.state.error, code);
+        expect(cubit.state.failedSessionId, isNull);
+        expect(cubit.state.audioToRepair, isEmpty);
+        expect(cubit.state.currentSessionId, isNull);
+        verify(() => repository.deleteSession('X')).called(1);
+        verifyNever(() => looper.applySession(any()));
+      });
+    }
+
+    blocTest<SessionCubit, SessionState>(
       'open classifies a corrupt overdub-layer stack',
       setUp: () => stubRead(
         const SessionCorruptLayers(
@@ -632,6 +688,15 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => list);
       when(
         () => repository.save(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).thenAnswer((_) async => _session);
+      when(
+        () => repository.saveKeepingAudio(
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
@@ -1271,6 +1336,20 @@ void main() {
       ).called(1),
     );
 
+    test('the state names the automatic name over its catalog', () {
+      expect(const SessionState().nextAutomaticName, 'New session 1');
+      expect(
+        const SessionState(
+          sessions: [
+            SessionSummary(id: 'a', name: 'New session 1'),
+            SessionSummary(id: 'b', name: 'new session 2'),
+            SessionSummary(id: 'c', name: 'friday-set'),
+          ],
+        ).nextAutomaticName,
+        'New session 3',
+      );
+    });
+
     blocTest<SessionCubit, SessionState>(
       'save with no open session saves under the next automatic name and '
       'makes it current (D4)',
@@ -1454,6 +1533,48 @@ void main() {
       },
     );
 
+    test('a copy whose settings could not be saved is loaded, so it is kept '
+        '(SEG-58)', () async {
+      stubCatalog();
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: _session,
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
+          ),
+        ),
+      );
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
+      final controls = _MockSessionControls();
+      when(() => controls.commands).thenAnswer((_) => const Stream.empty());
+      when(controls.sessionLoaded).thenThrow(StateError('boot'));
+      final cubit = build(controls: controls);
+      addTearDown(cubit.close);
+
+      await cubit.openCopy((id: 'A', conversion: _conversion));
+
+      expect(cubit.state.bootRecoveryRequired, isTrue);
+      verifyNever(() => repository.deleteSession(any()));
+
+      // Its older schema was converted as it was made; the player still
+      // hears of what changed.
+      when(controls.sessionLoaded).thenReturn(null);
+      await cubit.retryLoadedSession();
+      expect(cubit.state.status, SessionStatus.success);
+      expect(
+        cubit.state.conversion,
+        SessionConversionNotice(
+          fromVersion: _conversion.fromVersion,
+          written: true,
+          changes: _conversion.changes,
+        ),
+      );
+      verifyNever(() => repository.commitConversion(any(), any()));
+    });
+
     group('an older session', () {
       void stubConvertedOpen() {
         stubCatalog();
@@ -1496,9 +1617,11 @@ void main() {
                 ),
               ),
         ],
-        verify: (_) {
+        verify: (_) async {
           verifyInOrder([
             () => looper.applySession(any()),
+            // Before any wait, so nothing recorded since passes for it.
+            () => repository.noteOpened('A'),
             () => repository.commitConversion('/root/A', _conversion),
           ]);
           // The settings the old session never carried come from the
@@ -1510,8 +1633,8 @@ void main() {
                       liveSettings: captureAny(named: 'liveSettings'),
                     ),
                   ).captured.single
-                  as SessionSettings Function();
-          expect(live().recDub, captureSettings.current().recDub);
+                  as Future<SessionSettings> Function();
+          expect((await live()).recDub, looper.sessionTransport.recDub);
         },
       );
 
@@ -1604,15 +1727,26 @@ void main() {
         ),
       );
 
-      void verifyNoSave() => verifyNever(
-        () => repository.save(
-          any(),
-          chains: any(named: 'chains'),
-          settings: any(named: 'settings'),
-          name: any(named: 'name'),
-          captureStillValid: any(named: 'captureStillValid'),
-        ),
-      );
+      void verifyNoSave() {
+        verifyNever(
+          () => repository.save(
+            any(),
+            chains: any(named: 'chains'),
+            settings: any(named: 'settings'),
+            name: any(named: 'name'),
+            captureStillValid: any(named: 'captureStillValid'),
+          ),
+        );
+        verifyNever(
+          () => repository.saveKeepingAudio(
+            any(),
+            chains: any(named: 'chains'),
+            settings: any(named: 'settings'),
+            name: any(named: 'name'),
+            captureStillValid: any(named: 'captureStillValid'),
+          ),
+        );
+      }
 
       test('the target is read first, then a changed named rig is saved to '
           'its identity, then the target applied', () async {
@@ -1633,7 +1767,7 @@ void main() {
             '/root/B',
             liveSettings: any(named: 'liveSettings'),
           ),
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -1728,7 +1862,7 @@ void main() {
           await cubit.save();
           liveFingerprint = 'edited';
           when(
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               any(),
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -1743,6 +1877,79 @@ void main() {
           expect(cubit.state.error, SessionError.saveFailed);
           expect(cubit.state.currentSessionId, 'A');
           verifyNever(() => looper.applySession(any()));
+        },
+      );
+
+      group(
+        'when the rig holds less audio than the open session (SEG-138)',
+        () {
+          const apart = (session: 'A', changes: 'New session 3');
+
+          Future<SessionCubit> withLessAudio() async {
+            stubOpen();
+            when(
+              () => repository.saveKeepingAudio(
+                '/root/A',
+                chains: any(named: 'chains'),
+                settings: any(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).thenAnswer((_) async => null);
+            final cubit = build();
+            addTearDown(cubit.close);
+            cubit.emit(
+              const SessionState(
+                currentSessionId: 'A',
+                currentSessionName: 'A',
+              ),
+            );
+            await cubit.save();
+            clearInteractions(repository);
+            liveFingerprint = 'cleared';
+            return cubit;
+          }
+
+          test('it is saved as the next New session, and the outcome names '
+              'both', () async {
+            final cubit = await withLessAudio();
+
+            await cubit.open('B');
+
+            verifySavedTo('/root/new', name: 'New session 3').called(1);
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.currentSessionId, 'B');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open that fails after it names both, and the new session is '
+              'current', () async {
+            final cubit = await withLessAudio();
+            when(() => looper.applySession(any()))
+                .thenThrow(StateError('refused'));
+
+            await cubit.open('B');
+
+            expect(cubit.state.status, SessionStatus.failure);
+            expect(cubit.state.currentSessionName, 'New session 3');
+            expect(cubit.state.savedApart, apart);
+          });
+
+          test('an Open whose boot settings failed names both once a retry '
+              'lands', () async {
+            final boot = _BootStore()..fail = true;
+            boot.release.complete();
+            settings = SettingsRepository(store: boot);
+            final cubit = await withLessAudio();
+            await cubit.open('B');
+            expect(cubit.state.error, SessionError.bootPersistence);
+            boot.fail = false;
+
+            await cubit.retryLoadedSession();
+
+            expect(cubit.state.outcome, SessionOutcome.loaded);
+            expect(cubit.state.savedApart, apart);
+          });
         },
       );
 
@@ -1888,7 +2095,7 @@ void main() {
                 liveSettings: any(named: 'liveSettings'),
               ),
               () => looper.stopRecordControl(channel: 1),
-              () => repository.save(
+              () => repository.saveKeepingAudio(
                 '/root/A',
                 chains: any(named: 'chains'),
                 settings: any(named: 'settings'),
@@ -1943,7 +2150,7 @@ void main() {
           verifyInOrder([
             () => looper.cancelArm(channel: 1),
             looper.cancelCountIn,
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -2084,6 +2291,17 @@ void main() {
         ),
       );
 
+      VerificationResult verifyPreservedTo(String path, {String? name}) =>
+          verify(
+            () => repository.saveKeepingAudio(
+              path,
+              chains: any(named: 'chains'),
+              settings: any(named: 'settings'),
+              name: name ?? any(named: 'name'),
+              captureStillValid: any(named: 'captureStillValid'),
+            ),
+          );
+
       void stubAudioInRig() {
         when(() => looper.state).thenReturn(
           LooperState(
@@ -2111,6 +2329,7 @@ void main() {
             controls: _controls(
               loaded: onLoaded,
               release: () => events.add('release'),
+              newSession: () => events.add('new session'),
             ),
           );
 
@@ -2264,7 +2483,7 @@ void main() {
 
         verifyInOrder([
           () => looper.stopRecordControl(channel: 1),
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2291,7 +2510,7 @@ void main() {
           await cubit.newLoop();
 
           verifyInOrder([
-            () => repository.save(
+            () => repository.saveKeepingAudio(
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
@@ -2323,7 +2542,7 @@ void main() {
         await cubit.newLoop();
 
         verifyNever(
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2345,7 +2564,7 @@ void main() {
         clearInteractions(repository);
         liveFingerprint = 'edited';
         when(
-          () => repository.save(
+          () => repository.saveKeepingAudio(
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
@@ -2425,7 +2644,7 @@ void main() {
         stubAudioInRig();
         clearInteractions(repository);
         await cubit.open('B');
-        verifySavedTo('/root/new', name: 'New session 3').called(1);
+        verifyPreservedTo('/root/new', name: 'New session 3').called(1);
       });
 
       test('tells the controls a session loaded, and releases a held '
@@ -2439,6 +2658,11 @@ void main() {
         await cubit.newLoop();
 
         expect(loads, 1);
+        expect(events.where((event) => event == 'new session'), hasLength(1));
+        expect(
+          events.indexOf('apply'),
+          lessThan(events.indexOf('new session')),
+        );
         expect(events.indexOf('release'), lessThan(events.indexOf('capture')));
         expect(events.indexOf('capture'), lessThan(events.indexOf('apply')));
       });
@@ -2567,7 +2791,21 @@ void main() {
         }) => SessionCubit(
           log: silentLog,
           guards: GuardRegistry(),
-          captureSettings: captureSettings,
+          captureSettings: buildCapture(
+            trackNames: SessionTrackNamesPort(
+              settle: () async {},
+              holdRenames: (_) {},
+              save: () async {},
+              current: () => const {},
+              loadConsole: () async => const {},
+              install:
+                  renameTracks ??
+                  (names) async {
+                    events.add('rename');
+                    renamed.add(names);
+                  },
+            ),
+          ),
           fxPersistence: fxPersistence,
           settings: settings,
           repository: repository,
@@ -2575,12 +2813,6 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          renameTracks:
-              renameTracks ??
-              (names) async {
-                events.add('rename');
-                renamed.add(names);
-              },
           controls: _controls(
             loaded: onLoaded,
             release: () => events.add('release'),
@@ -2626,6 +2858,25 @@ void main() {
           expect(cubit.state.trackNamesNotSaved, isFalse);
         });
 
+        test('an empty chain clears the effects its track had', () async {
+          stubNewLoop();
+          stubLiveChains();
+          final cubit = buildWithNames();
+          addTearDown(cubit.close);
+          await cubit.recordBaseline();
+
+          await cubit.newLoop(
+            template: const NewLoopTemplate(
+              trackChains: {0: FxChainEnvelope()},
+              names: {0: 'RC20'},
+            ),
+          );
+
+          final rig = applied.single;
+          expect(rig.trackChains[0]!.entries, isEmpty);
+          expect(rig.trackChains[5]!.entries, outgoing.entries);
+        });
+
         test('without a template the chains are left as they were', () async {
           stubNewLoop();
           stubLiveChains();
@@ -2659,7 +2910,7 @@ void main() {
 
           await cubit.newLoop(template: template);
 
-          verifySavedTo('/root/A', name: 'A').called(1);
+          verifyPreservedTo('/root/A', name: 'A').called(1);
           verifyNever(() => looper.applySession(any()));
           verifyNever(repository.newSessionId);
           expect(renamed, isEmpty);
@@ -2667,6 +2918,59 @@ void main() {
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.templateDoesNotFit);
           expect(cubit.state.currentSessionId, 'A');
+        });
+
+        group('that sets inputs (SEG-280)', () {
+          final recording = template.recording(const {
+            0: [0],
+            1: [0, 1],
+          });
+
+          test('has its tracks record them', () async {
+            stubNewLoop();
+            stubLiveChains();
+            when(() => looper.isSource(any())).thenReturn(true);
+            when(() => looper.inputSetup).thenReturn(InputSetup());
+            final cubit = buildWithNames();
+            addTearDown(cubit.close);
+
+            await cubit.newLoop(template: recording);
+
+            expect(applied.single.laneInputs, {
+              (0, 0): 0,
+              (1, 0): 0,
+              (1, 1): 1,
+            });
+            expect(applied.single.laneCounts, {0: 1, 1: 2});
+          });
+
+          for (final (what, has, pairs) in [
+            ('an input has gone', (int input) => input != 1, <int, double>{}),
+            (
+              'an input is now one side of a pair',
+              (int input) => true,
+              const {0: 0.0},
+            ),
+          ]) {
+            test('applies nothing when $what, and says so', () async {
+              stubNewLoop();
+              stubLiveChains();
+              when(
+                () => looper.isSource(any()),
+              ).thenAnswer((inv) => has(inv.positionalArguments.first as int));
+              when(() => looper.inputSetup)
+                  .thenReturn(InputSetup(pairs: pairs));
+              final cubit = buildWithNames();
+              addTearDown(cubit.close);
+
+              await cubit.newLoop(template: recording);
+
+              verifyNever(() => looper.applySession(any()));
+              verifyNever(repository.newSessionId);
+              expect(renamed, isEmpty);
+              expect(cubit.state.error, SessionError.templateInputsChanged);
+            });
+          }
         });
 
         test('the check is on the chains once the take has ended', () async {
@@ -3187,11 +3491,11 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
-      'createFolder on a taken name fails with nameCollision',
+      'createFolder on a taken name fails with folderNameCollision',
       setUp: () {
         stubCatalog();
         when(() => repository.createFolder(any()))
-            .thenThrow(const SessionNameCollision(slug: 'Gigs'));
+            .thenThrow(const SessionNameCollision(slug: 'Gigs', folder: true));
       },
       build: build,
       act: (cubit) => cubit.createFolder('Gigs'),
@@ -3199,7 +3503,29 @@ void main() {
       expect: () => [
         isA<SessionState>()
             .having((s) => s.status, 'st', SessionStatus.failure)
-            .having((s) => s.error, 'error', SessionError.nameCollision),
+            .having((s) => s.error, 'error', SessionError.folderNameCollision)
+            .having((s) => s.takenName, 'takenName', 'Gigs'),
+      ],
+    );
+
+    blocTest<SessionCubit, SessionState>(
+      'a rename onto a taken name keeps the name through a quiet re-list',
+      setUp: () {
+        stubCatalog();
+        when(() => repository.renameSession(any(), any()))
+            .thenThrow(const SessionNameCollision(slug: 'Night set'));
+      },
+      build: build,
+      act: (cubit) async {
+        await cubit.renameSession('A', 'Night set');
+        await cubit.refreshSessions();
+      },
+      skip: 1,
+      expect: () => [
+        for (var i = 0; i < 2; i++)
+          isA<SessionState>()
+              .having((s) => s.error, 'error', SessionError.nameCollision)
+              .having((s) => s.takenName, 'takenName', 'Night set'),
       ],
     );
 
@@ -3673,7 +3999,7 @@ void main() {
       expect(backing.settings.mix.level, 0.4);
       expect(backing.settings.clickPan, -0.5);
       expect(backing.engine.backingState().endMode, le.BackingEnd.repeat);
-      final current = coordinator.current();
+      final current = await coordinator.forConversion();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
     });
@@ -3724,6 +4050,7 @@ void main() {
           controls: _controls(
             loaded: () => order.add('sessionLoaded'),
             release: () => order.add('releaseHeldBindings'),
+            newSession: () => order.add('newSessionStarted'),
           ),
         );
         addTearDown(cubit.close);
@@ -3864,9 +4191,16 @@ Future<OpenedSession> Function(Invocation) _opened(
 
 /// Session controls following a load with [loaded] and a release with
 /// [release], as the control cubit does.
-SessionControls _controls({void Function()? loaded, void Function()? release}) {
-  return SessionControls()
-    ..follow(loaded: loaded ?? () {}, release: release ?? () {});
+SessionControls _controls({
+  void Function()? loaded,
+  void Function()? release,
+  void Function()? newSession,
+}) {
+  return SessionControls()..follow(
+    loaded: loaded ?? () {},
+    release: release ?? () {},
+    newSession: newSession,
+  );
 }
 
 /// The error lines [log] holds.

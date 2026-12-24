@@ -142,6 +142,7 @@ void main() {
   late StreamController<LooperState> looperStates;
 
   setUpAll(() {
+    registerFallbackValue(InputSetup());
     registerFallbackValue(<TrackEffect>[]);
     registerFallbackValue(MonitorMode.off);
     registerFallbackValue(const InputSetup.empty());
@@ -210,11 +211,13 @@ void main() {
       ),
     ).thenAnswer((_) async => EngineResult.ok);
     when(() => repository.mixSettingsSettled).thenReturn(true);
+    when(() => repository.mixWaitsForBounce(any())).thenReturn(false);
     when(() => repository.mixRecoveryRequired).thenReturn(false);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixSettingsSnapshot).thenAnswer((_) => currentMix);
+    when(() => repository.inputPairsFit(any())).thenReturn(true);
     when(() => repository.validateMixSettings(any()))
         .thenReturn(EngineResult.ok);
     when(() => repository.applyMixSettings(any())).thenAnswer((call) {
@@ -420,6 +423,61 @@ void main() {
       mixSettings: mix,
       fxPersistence: fx,
     );
+
+    group('a stereo pair', () {
+      late MonitorCubit cubit;
+
+      setUp(() async {
+        cubit = buildLive();
+        addTearDown(cubit.close);
+        await cubit.load();
+        engine.nextSnapshot = engine.nextSnapshot.copyWith(inputChannels: 4);
+        expect(live.setInputPair(input: 0, paired: true), EngineResult.ok);
+      });
+
+      List<MonitorMode> modes() => [
+        for (var input = 0; input < 3; input++) live.monitorMode(input),
+      ];
+
+      test('is set by either input, and saved for both', () async {
+        await cubit.setMode(1, MonitorMode.auto);
+        expect(modes(), [MonitorMode.auto, MonitorMode.auto, MonitorMode.off]);
+        await cubit.setOutputMask(0, 0x1);
+        expect(live.monitorOutput(0), 0x1);
+        expect(live.monitorOutput(1), 0x1);
+        expect(live.monitorOutput(2), 0x3);
+        for (final input in [0, 1]) {
+          expect(await saved.loadMonitorInputMode(input), 'auto');
+          expect(await saved.loadMonitorOutput(input), 0x1);
+        }
+        expect(await saved.loadMonitorInputMode(2), isNull);
+      });
+
+      test('an output taken away makes neither heard', () async {
+        await cubit.setOutputMask(0, 0x1);
+        expect(modes(), everyElement(MonitorMode.off));
+      });
+
+      test('an output chosen makes both heard as the left one is', () async {
+        await cubit.setEach(modes: {0: MonitorMode.auto});
+        expect(modes().take(2), [MonitorMode.auto, MonitorMode.off]);
+        await cubit.setOutputMask(0, 0x1, hear: true);
+        expect(modes(), [MonitorMode.auto, MonitorMode.auto, MonitorMode.off]);
+      });
+
+      test('an output chosen while neither shows as heard makes both heard '
+          'alike', () async {
+        await cubit.setEach(modes: {1: MonitorMode.auto});
+        await cubit.setOutputMask(0, 0x1, hear: true);
+        expect(modes(), [MonitorMode.on, MonitorMode.on, MonitorMode.off]);
+      });
+
+      test('no longer linked, each is its own', () async {
+        live.setInputPair(input: 0, paired: false);
+        await cubit.setMode(0, MonitorMode.on);
+        expect(modes(), [MonitorMode.on, MonitorMode.off, MonitorMode.off]);
+      });
+    });
 
     for (final shared in [false, true]) {
       final encoded = encodeFxChain(

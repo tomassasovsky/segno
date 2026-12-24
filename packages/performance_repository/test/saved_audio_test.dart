@@ -93,6 +93,17 @@ void main() {
     expect(files.map((f) => f.name), ['Evening']);
   });
 
+  test('throws when the folder does not read', () async {
+    wav('Evening.wav');
+    Process.runSync('chmod', ['000', folder]);
+    addTearDown(() => Process.runSync('chmod', ['755', folder]));
+
+    await expectLater(
+      repo.listSavedAudio(),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
   test('two readings of one file are equal until the file changes', () async {
     final at = DateTime(2026, 12);
     wav('Evening.wav', at: at);
