@@ -15,7 +15,6 @@ import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
-import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
@@ -139,6 +138,60 @@ class BoardSource extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What comes in for the pedals two inputs share, beside their row: both
+/// pictures over [label].
+class BoardBothSources extends StatelessWidget {
+  /// Creates a [BoardBothSources].
+  const new({
+    required this.glyphs,
+    required this.label,
+    required this.centre,
+    super.key,
+  });
+
+  /// The pictures of the inputs.
+  final List<BoardGlyph> glyphs;
+
+  /// What they are called together.
+  final String label;
+
+  /// The middle of the row.
+  final double centre;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: 20,
+    top: centre - 44,
+    width: 260,
+    child: Column(
+      spacing: 8,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 10,
+          children: [
+            for (final glyph in glyphs)
+              BoardGlyphView(
+                glyph: glyph,
+                size: 40,
+                color: context.soundBoardPalette.caption,
+              ),
+          ],
+        ),
+        AppText(
+          label,
+          maxLines: 1,
+          style: TextStyle(
+            color: context.soundBoardPalette.ink,
+            fontSize: 26,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The speaker at the end of a board: its ring is the level of [spot], and
@@ -991,21 +1044,25 @@ class _GapButtonState extends State<_GapButton> {
 /// first is, and how far they scroll.
 class InputsBoxPlan {
   /// Lays out [count] inputs.
-  new(this.count)
-    : spacing = count > 5 ? 122 : 138,
-      over = count > 5 ? math.max(0, (count - 1) * 122.0 - 552) : 0;
+  new(this.count) : over = count > 5 ? (count - 1) * spacing - 552 : 0;
 
   /// How many there are.
   final int count;
 
   /// From one to the next.
-  final double spacing;
+  static const double spacing = 122;
 
   /// How far they scroll.
   final double over;
 
   /// The middle of the first one's disc.
-  double get top => over > 0 ? 196 : 475 - spacing * (count - 1) / 2 - 16;
+  static const double top = 190;
+
+  /// The bottom of the box, which is no higher than its inputs need.
+  double get bottom => 122 + math.min(712, 44 + spacing * count);
+
+  /// The line the cable of the inputs that are not open leaves on.
+  double get others => bottom - 44;
 
   /// The middle of each disc when scrolled by [scroll].
   List<double> middles(double scroll) => [
@@ -1027,6 +1084,7 @@ class BoardInputsBox extends StatelessWidget {
   /// Creates a [BoardInputsBox].
   const new({
     required this.inputs,
+    required this.counts,
     required this.plan,
     required this.open,
     required this.target,
@@ -1038,6 +1096,9 @@ class BoardInputsBox extends StatelessWidget {
 
   /// The inputs.
   final List<BoardInput> inputs;
+
+  /// How many pedals each has.
+  final List<int> counts;
 
   /// Where they stand.
   final InputsBoxPlan plan;
@@ -1068,8 +1129,8 @@ class BoardInputsBox extends StatelessWidget {
               left: 0,
               right: 0,
               top:
-                  plan.top +
-                  i * plan.spacing -
+                  InputsBoxPlan.top +
+                  i * InputsBoxPlan.spacing -
                   motion.value('inputs') -
                   122 -
                   42,
@@ -1079,6 +1140,7 @@ class BoardInputsBox extends StatelessWidget {
               key: Key('board_input_$i'),
               glyph: watchInputGlyph(context, each.input),
               name: watchInputName(context, each.input),
+              count: i == open ? 0 : counts[i],
               on: i == open,
               target: i == target,
               onTap: () => onOpen(i),
@@ -1090,7 +1152,7 @@ class BoardInputsBox extends StatelessWidget {
       left: 18,
       top: 122,
       width: 186,
-      height: 712,
+      height: plan.bottom - 122,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragUpdate: plan.over == 0
@@ -1148,6 +1210,7 @@ class _BoxedInput extends StatefulWidget {
   const new({
     required this.glyph,
     required this.name,
+    required this.count,
     required this.on,
     required this.target,
     required this.onTap,
@@ -1156,6 +1219,9 @@ class _BoxedInput extends StatefulWidget {
 
   final BoardGlyph glyph;
   final String name;
+
+  /// How many pedals it has that are not on show.
+  final int count;
   final bool on;
   final bool target;
   final VoidCallback onTap;
@@ -1173,14 +1239,16 @@ class _BoxedInputState extends State<_BoxedInput> {
 
   @override
   Widget build(BuildContext context) {
-    final _BoxedInput(:glyph, :name, :on, :target, :onTap) = widget;
+    final _BoxedInput(:glyph, :name, :count, :on, :target, :onTap) = widget;
     return Listener(
       onPointerDown: (_) => _press(down: true),
       onPointerUp: (_) => _press(down: false),
       onPointerCancel: (_) => _press(down: false),
       child: FocusableTapTarget(
         selected: on,
-        semanticLabel: name,
+        semanticLabel: count == 0
+            ? name
+            : '$name, ${context.l10n.fxModuleCount(count)}',
         borderRadius: 24,
         onTap: onTap,
         child: Column(
@@ -1238,14 +1306,25 @@ class _BoxedInputState extends State<_BoxedInput> {
                     color: on
                         ? context.soundBoardPalette.ink
                         : context.soundBoardPalette.muted,
-                    builder: (context, color) => AppText(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    builder: (context, color) => DefaultTextStyle.merge(
                       style: TextStyle(
                         color: color,
                         fontSize: 24,
                         fontWeight: FontWeight.w600,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: AppText(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          // It is never what a long name cuts off.
+                          if (count > 0) AppText(' · $count', maxLines: 1),
+                        ],
                       ),
                     ),
                   ),
@@ -1262,28 +1341,32 @@ class _BoxedInputState extends State<_BoxedInput> {
 /// The words over a section that say whose its pedals are. They fade in when
 /// they change.
 class BoardOwnLabel extends StatelessWidget {
-  /// Creates a [BoardOwnLabel] from [left] to [right].
+  /// Creates a [BoardOwnLabel] round [centre], [width] wide.
   const new({
     required this.text,
-    required this.left,
-    required this.right,
+    required this.centre,
+    required this.top,
+    required this.width,
     super.key,
   });
 
   /// The words.
   final String text;
 
-  /// The left edge.
-  final double left;
+  /// Its middle.
+  final double centre;
 
-  /// The right edge.
-  final double right;
+  /// Its top.
+  final double top;
+
+  /// The most room it has.
+  final double width;
 
   @override
   Widget build(BuildContext context) => Positioned(
-    left: left,
-    top: 112,
-    width: right - left,
+    left: centre - width / 2,
+    top: top,
+    width: width,
     height: 34,
     child: IgnorePointer(
       child: AnimatedSwitcher(
@@ -1316,7 +1399,7 @@ class BoardLoomLabel extends StatelessWidget {
   const new({
     required this.text,
     required this.motion,
-    required this.junction,
+    required this.cables,
     super.key,
   });
 
@@ -1326,15 +1409,23 @@ class BoardLoomLabel extends StatelessWidget {
   /// What moves the cable.
   final BoardMotion motion;
 
-  /// Where the cable ends, once everything stands still.
-  final double junction;
+  /// Where the cable is.
+  final BoardCables cables;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: motion,
     builder: (context, child) {
-      final at = loomLabel(motion, motion.value('junction', or: junction));
-      return Positioned(left: at.dx, top: at.dy, child: child!);
+      final at = cables.loomLabel;
+      return Positioned(
+        left: at.dx,
+        top: at.dy,
+        // Its cable is under the deck.
+        child: Opacity(
+          opacity: 1 - motion.deckShown(BoardDeck.own),
+          child: child,
+        ),
+      );
     },
     child: IgnorePointer(
       child: FractionalTranslation(

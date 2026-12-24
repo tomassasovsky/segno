@@ -14,6 +14,9 @@ enum BoardShape {
   /// they share.
   pair,
 
+  /// Two inputs with a row of a deck each, and one for the pedals they share.
+  rows,
+
   /// A box of inputs down the left, the pedals of the open one, and the
   /// pedals they all share.
   box,
@@ -25,36 +28,26 @@ class BoardPlan {
   /// [open] is the input whose pedals show in a [BoardShape.box], and
   /// [sharedOpen] whether they are folded there and the shared ones stand.
   /// With no runs the cable goes straight through. [keep] is the shape the
-  /// board already has while a pedal is carried over it. [near] is the pedal
-  /// whose row is large when there are too many for every row to be.
+  /// board already has while a pedal is carried over it.
   factory(
     List<List<BoardPedalSize>> runs, {
     int open = 0,
     bool sharedOpen = false,
     BoardShape? keep,
-    String? near,
   }) {
     if (runs.isEmpty) {
       return const BoardPlan._(BoardShape.line, [], [], 0);
     }
     if (runs.length < 2) {
-      final line = runs.first;
-      return BoardPlan._(
-        BoardShape.line,
-        [
-          BoardSection.lay(
-            line,
-            left: line.length > 5 ? 325 : 310,
-            right: 1540,
-            centre: middle,
-            largest: 0.68,
-            wrapAfter: 5,
-            near: near,
-          ),
-        ],
-        const [0],
-        0,
+      final (section, deck) = _stand(
+        runs.first,
+        deck: BoardDeck.whole,
+        left: 310,
+        right: 1540,
+        largest: 0.68,
+        gap: 84,
       );
+      return BoardPlan._(BoardShape.line, [section], const [0], 0, deck: deck);
     }
     final own = runs.sublist(0, runs.length - 1);
     final shared = runs.last;
@@ -106,45 +99,52 @@ class BoardPlan {
         junction,
       );
     }
+    if (own.length == 2 && (keep == null || keep == BoardShape.rows)) {
+      // A row for each input, and one for what they share.
+      final rows = BoardSection.packedRows(runs, deck: BoardDeck.whole);
+      if (keep != null || rows.first.scale >= _leastOfRows) {
+        return BoardPlan._(
+          BoardShape.rows,
+          rows,
+          const [0, 1, 2],
+          0,
+          deck: BoardDeck.whole,
+        );
+      }
+    }
     final at = open.clamp(0, own.length - 1);
     // One group stands on the board and the other waits in a case on the
     // cable, so an input's pedals have most of the board however many the
     // inputs share. A group with none has nothing to fold.
-    final junction = sharedOpen ? 660.0 : 1290.0;
-    BoardSection stand(List<BoardPedalSize> run, double a, double b) =>
-        BoardSection.lay(
-          run,
-          left: a,
-          right: b,
-          centre: middle,
-          largest: 0.6,
-          wrapAfter: 5,
-          near: near,
-          // The thick cable passes under an input's own pedals.
-          floor: sharedOpen ? 824 : 772,
-          mostRows: 3,
-          gap: switch (run.length) {
-            <= 3 => 64,
-            <= 10 => 54,
-            _ => 40,
-          },
-        );
+    final junction = sharedOpen ? 470.0 : 1340.0;
     final (mine, theirs) = (own[at], shared);
+    final standing = sharedOpen ? theirs : mine;
+    final (stood, deck) = _stand(
+      standing,
+      deck: sharedOpen ? BoardDeck.shared : BoardDeck.own,
+      left: sharedOpen ? junction + 78 : 340,
+      right: sharedOpen ? 1530 : junction - 67,
+      largest: 0.6,
+      gap: standing.length > 3 ? 54 : 64,
+    );
+    BoardSection put(List<BoardPedalSize> run, Rect fold) => run.isEmpty
+        ? BoardSection.lay(
+            run,
+            left: fold.left,
+            right: fold.right,
+            centre: middle,
+            largest: 0.6,
+          )
+        : BoardSection.folded(run, fold: fold);
     return BoardPlan._(
       BoardShape.box,
-      [
-        if (sharedOpen && mine.isNotEmpty)
-          BoardSection.folded(mine, fold: ownCase)
-        else
-          stand(mine, 340, junction - 67),
-        if (!sharedOpen && theirs.isNotEmpty)
-          BoardSection.folded(theirs, fold: sharedCase)
-        else
-          stand(theirs, junction + 78, 1530),
-      ],
+      sharedOpen
+          ? [put(mine, ownCase), stood]
+          : [stood, put(theirs, sharedCase)],
       [at, own.length],
       junction,
       sharedOpen: sharedOpen,
+      deck: deck,
     );
   }
 
@@ -154,20 +154,51 @@ class BoardPlan {
     this.runs,
     this.junction, {
     this.sharedOpen = false,
+    this.deck,
   });
+
+  /// Stands [run] in one line on the floor while it is short, and in rows on
+  /// [deck] once it is not.
+  static (BoardSection, BoardDeck?) _stand(
+    List<BoardPedalSize> run, {
+    required BoardDeck deck,
+    required double left,
+    required double right,
+    required double largest,
+    required double gap,
+  }) {
+    if (run.length <= 5) {
+      final line = BoardSection.lay(
+        run,
+        left: left,
+        right: right,
+        centre: middle,
+        largest: largest,
+        gap: gap,
+      );
+      if (line.scale >= _leastOfLine) return (line, null);
+    }
+    return (BoardSection.packed(run, deck: deck), deck);
+  }
+
+  /// The smallest pedals one line on the floor is good for.
+  static const double _leastOfLine = 0.28;
+
+  /// The smallest pedals two inputs share a deck with.
+  static const double _leastOfRows = 0.28;
 
   /// The case an open input's pedals fold into.
   static final Rect ownCase = Rect.fromCenter(
-    center: const Offset(466, middle),
-    width: 200,
-    height: 270,
+    center: const Offset(340, middle),
+    width: 150,
+    height: 218,
   );
 
   /// The case the pedals every input shares fold into.
   static final Rect sharedCase = Rect.fromCenter(
-    center: const Offset(1449, middle),
-    width: 164,
-    height: 210,
+    center: const Offset(1455, middle),
+    width: 150,
+    height: 218,
   );
 
   /// The line every single row stands on.
@@ -191,8 +222,31 @@ class BoardPlan {
   /// [BoardShape.box].
   final bool sharedOpen;
 
-  /// Where the inputs meet, unless the board is one [BoardShape.line].
+  /// Where the inputs meet in a [BoardShape.pair] or a [BoardShape.box].
   final double junction;
+
+  /// The deck under the pedals, or null while they stand on the floor.
+  final BoardDeck? deck;
+
+  /// The rows of that deck.
+  List<BoardRow> get rows => [for (final section in sections) ...section.rows];
+
+  /// Whether a cable comes up through the hole at the left of [row], and
+  /// whether one goes down through the hole at its right.
+  ({bool up, bool down}) holes(int row) => shape == BoardShape.rows
+      ? (up: row == 2, down: row < 2)
+      : (up: row > 0, down: row < rows.length - 1);
+
+  /// How thick the cables are, where 1 is their own size.
+  double get weight => switch (deck) {
+    null => 1,
+    _ => (rows.first.drop / 52 * 0.6).clamp(0.38, 0.6),
+  };
+
+  /// The line input [index] of two comes in on.
+  double sourceAt(int index) => shape == BoardShape.rows
+      ? rows[index].band.center.dy - 12
+      : 286.0 + index * 350;
 }
 
 /// What stands at the two ends of a board.
@@ -204,6 +258,47 @@ typedef BoardEnds = ({
   bool recording,
 });
 
+/// Sends the deck, the junction and all that goes with them to where [plan]
+/// has them. What is [fresh] does not come from another board's place.
+void sendBoard(BoardMotion motion, BoardPlan plan, {required bool fresh}) {
+  final deck = plan.deck;
+  motion
+    ..send('thin', deck == null ? 0 : 100, jump: fresh)
+    ..send('weight', plan.weight * 100, jump: fresh);
+  for (final each in BoardDeck.values) {
+    motion.send('$each', each == deck ? 100 : 0, from: 0);
+    // One that leaves keeps its rails on the way.
+    if (each != deck) continue;
+    final rows = plan.rows;
+    final arrives = motion.value('$each') < 1;
+    for (var row = 0; row < rows.length || motion.has('$each on$row'); row++) {
+      final on = row < rows.length;
+      motion.send('$each on$row', on ? 100 : 0, from: 0, jump: arrives);
+      final (:up, :down) = plan.holes(row);
+      motion
+        ..send('$each up$row', on && up ? 100 : 0, from: 0, jump: arrives)
+        ..send('$each down$row', on && down ? 100 : 0, from: 0, jump: arrives);
+      if (!on) continue;
+      final BoardRow(:band, :hole) = rows[row];
+      motion
+        ..send('$each top$row', band.top, jump: arrives)
+        ..send('$each high$row', band.height, jump: arrives)
+        ..send('$each hole$row', hole, jump: arrives);
+    }
+  }
+  switch (plan.shape) {
+    case BoardShape.line || BoardShape.rows:
+      motion.drop('junction');
+    case BoardShape.pair || BoardShape.box:
+      motion.send('junction', plan.junction, jump: fresh);
+  }
+  if (plan.shape case BoardShape.pair || BoardShape.rows) {
+    for (final i in [0, 1]) {
+      motion.send('source$i', plan.sourceAt(i), jump: fresh);
+    }
+  }
+}
+
 /// Lays every cable of [plan] for this frame. [key] names the board, so each
 /// keeps its own swing.
 void layBoard(
@@ -214,22 +309,28 @@ void layBoard(
   required BoardEnds ends,
   required String? lifted,
   required List<double> inputs,
+  required double others,
   required int open,
 }) {
   cables.clear();
   const middle = BoardPlan.middle;
+  final thin = motion.value('thin') / 100;
+  final weight = motion.value('weight', or: 100) / 100;
   void swung(String name, CableEnd a, CableEnd b) =>
-      cables.run(a, b, motion.swing('$key$name', a.at, b.at));
-  Offset through(int index, Offset source) => laySection(
+      cables.run(a, b, motion.swing('$key$name', a.at, b.at), weight: weight);
+  Offset through(int index, Offset source, {bool up = false}) => laySection(
     cables,
     motion,
     key: key,
     index: index,
     section: plan.sections[index],
     source: source,
+    fromHole: up,
     lifted: lifted,
     firstAlone:
         plan.shape == BoardShape.line && plan.sections[index].places.isEmpty,
+    thin: thin,
+    weight: weight,
   );
   void level(String name, Offset from, Offset to) {
     final reach = ((to.dx - from.dx) * 0.5).clamp(14.0, 150.0);
@@ -245,7 +346,17 @@ void layBoard(
     final fold = plan.sections[index].fold;
     if (fold == null) return through(index, source);
     // Under the case at both ends.
-    level('c$index', source, Offset(fold.left + 8, middle));
+    final into = Offset(fold.left + 8, middle);
+    if ((source.dy - middle).abs() < 40) {
+      level('c$index', source, into);
+    } else {
+      // Down between the box of inputs and the case.
+      swung(
+        'c$index',
+        (at: source, toward: source.translate(74, 0)),
+        (at: into, toward: into.translate(-46, 0)),
+      );
+    }
     return Offset(fold.right - 8, middle);
   }
 
@@ -258,7 +369,7 @@ void layBoard(
     case BoardShape.pair:
       final x = motion.value('junction', or: plan.junction);
       for (var i = 0; i < 2; i++) {
-        final y = 286.0 + i * 350;
+        final y = motion.value('source$i', or: plan.sourceAt(i));
         cables.collar(206, y);
         final from = through(i, Offset(224, y));
         final to = Offset(x, i == 0 ? 447 : 503);
@@ -273,26 +384,90 @@ void layBoard(
       }
       cables.junction(Offset(x, middle), const Size(46, 56));
       out = through(2, Offset(x + 23, middle));
+    case BoardShape.rows:
+      for (var i = 0; i < 2; i++) {
+        final y = motion.value('source$i', or: plan.sourceAt(i));
+        cables.collar(206, y);
+        final from = through(i, Offset(224, y));
+        final hole = motion.holeAt(plan.rows[i], down: true);
+        swung(
+          'j$i',
+          (
+            at: from,
+            toward: from.translate(math.min(200, (hole.dx - from.dx) * 0.4), 6),
+          ),
+          (at: hole, toward: hole.translate(-6, 60)),
+        );
+      }
+      out = through(2, motion.holeAt(plan.rows.last, down: false), up: true);
     case BoardShape.box:
       final x = motion.value('junction', or: plan.junction);
       final y = inputs[open.clamp(0, inputs.length - 1)];
-      const from = Offset(206, 790);
-      final hang = motion.swing('${key}loom', from, Offset(x, 503));
-      cables.loom
-        ..moveTo(from.dx, from.dy)
-        ..cubicTo(
-          from.dx + (x - from.dx) * 0.36 + hang.dx,
-          850 + hang.dy * 0.3,
-          x,
-          890 + hang.dy * 0.3,
-          x,
-          516,
-        );
+      final from = Offset(206, others);
+      // Under the pedals of the open input on the floor, and under their deck
+      // once they have one: then it comes to the junction from above.
+      final under = motion.deckShown(BoardDeck.own);
+      final to = Offset(x, 516 + (447 - 516) * under);
+      final hang = motion.swing('${key}loom', from, to);
+      final shared = ((1340 - x) / 870).clamp(0.0, 1.0);
+      double on(double floor, double deck) => floor + (deck - floor) * under;
+      // From a box of few inputs it drops first, clear of the pedals or the
+      // case.
+      final short = ((790 - others) / 424).clamp(0.0, 1.0);
+      final a = Offset(
+        from.dx +
+            (x - from.dx) *
+                on(0.04 + (0.32 + 0.1 * shared) * (1 - short), 0.36) +
+            hang.dx,
+        on(
+              math.max(850 - 60 * shared + 150 * short * (1 - shared), others),
+              others + 20,
+            ) +
+            hang.dy * 0.3,
+      );
+      final b = Offset(
+        x,
+        on(890 - (150 - 60 * short) * shared, 300) + hang.dy * 0.3,
+      );
       cables
-        ..loomEnds(from, Offset(x, 516))
+        ..loomIsCable = inputs.length == 2
+        ..loom.moveTo(from.dx, from.dy)
+        ..loom.cubicTo(a.dx, a.dy, b.dx, b.dy, to.dx, to.dy)
+        ..loomLabel = _along(
+          from,
+          a,
+          b,
+          to,
+          0.6 + 0.27 * (1 - shared),
+        ).translate(110 * (1 - shared) - 40 * shared, 0)
         ..collar(203, y);
+      if (inputs.length == 2) {
+        cables.collar(203, others);
+      } else {
+        cables.loomEnds(from, to, up: under < 0.5);
+      }
+      if (under > 0) cables.over = motion.deckAt(BoardDeck.own);
       final own = past(0, Offset(221, y));
-      level('j', own, Offset(x - 22, middle));
+      final reach = ((x - 22 - own.dx) * 0.5).clamp(14.0, 150.0);
+      final sag = math.min(30, reach * 0.25).toDouble();
+      // From the side, or from below when it comes out of a deck's last row.
+      final into = Offset.lerp(
+        Offset(x - 22, middle),
+        Offset(x, middle + 26),
+        under,
+      )!;
+      swung(
+        'j',
+        (at: own, toward: own.translate(reach, sag * (1 - under))),
+        (
+          at: into,
+          toward: Offset.lerp(
+            into.translate(-reach, sag),
+            into.translate(0, math.max(60, (own.dy - into.dy) * 0.9)),
+            under,
+          )!,
+        ),
+      );
       cables.junction(Offset(x, middle), const Size(52, 56));
       out = past(1, Offset(x + 26, middle));
   }
@@ -304,7 +479,10 @@ void layBoard(
         at: out,
         toward: out.translate(((at.dx - out.dx) * 0.8).clamp(10.0, 130.0), 16),
       ),
-      (at: at, toward: at.translate(0, 50)),
+      (
+        at: at,
+        toward: at.translate(0, 50 + math.max(0, out.dy - at.dy - 60) * 0.75),
+      ),
     );
     return;
   }
@@ -325,20 +503,11 @@ void layBoard(
   cables.padPlug(const Offset(1577, 532));
 }
 
-/// Where the middle of the label on the thick cable goes: under the case of
-/// the shared pedals while an input's own stand, and in the free corner under
-/// that input's case while the shared ones do.
-Offset loomLabel(BoardMotion motion, double junction) {
-  final own = ((junction - 660) / 630).clamp(0.0, 1.0);
-  final t = 0.6 + 0.27 * own;
+/// The place [t] of the way along a curve.
+Offset _along(Offset from, Offset a, Offset b, Offset to, double t) {
   final m = 1 - t;
-  const from = Offset(206, 790);
-  final to = Offset(junction, 516);
-  final a = Offset(from.dx + (junction - from.dx) * 0.36, 850);
-  final b = Offset(junction, 890);
-  return (from * (m * m * m) +
-          a * (3 * m * m * t) +
-          b * (3 * m * t * t) +
-          to * (t * t * t))
-      .translate(110 * own, 0);
+  return from * (m * m * m) +
+      a * (3 * m * m * t) +
+      b * (3 * m * t * t) +
+      to * (t * t * t);
 }

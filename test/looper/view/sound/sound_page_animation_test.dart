@@ -5,10 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/sound/board/board_deck.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
+import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_scroll.dart';
 import 'package:segno/looper/view/sound/board/board_strip.dart';
-import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/theme/page_transitions.dart';
 
@@ -122,7 +123,7 @@ void main() {
     expect(tester.getRect(soundPedalArt(pedal)), stands);
   });
 
-  testWidgets('the add button grows as its row becomes the large one', (
+  testWidgets('the deck comes in under the sixth pedal, and goes again', (
     tester,
   ) async {
     final sound = LiveSound();
@@ -133,35 +134,45 @@ void main() {
           inputs: [
             (0, ['Compressor']),
           ],
-          shared: ['Reverb'],
+          shared: ['Reverb', 'Delay', 'Chorus', 'Amp'],
         ),
       ],
       page: const SoundPage(initial: FxDestination.recordedTrack(0)),
       moving: true,
     );
-    // The last row is six, all of them large once one is asked for.
-    sound.repository
-      ..setLaneEffects(channel: 0, lane: 0, effects: const [])
-      ..setTrackEffects(
-        channel: 0,
-        effects: [for (var i = 0; i < 60; i++) soundPedal('m$i', 'Delay')],
-      );
-    await sound.settle(tester);
-    await calm(tester);
-    final add = find.descendant(
-      of: find.byKey(const ValueKey(('board_add', 0))),
-      matching: find.byType(BoardTap),
-    );
-    double side() => tester.getRect(add).height;
-    final small = side();
-    await tester.tapAt(tester.getCenter(soundPedalArt('m59')));
-    var before = small;
-    for (var i = 0; i < 60; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(side() - before, inInclusiveRange(-0.01, 14));
-      before = side();
+    double shown() => tester
+        .widget<BoardDecks>(find.byType(BoardDecks))
+        .motion
+        .deckShown(BoardDeck.whole);
+    double wide() => tester
+        .widget<BoardDecks>(find.byType(BoardDecks))
+        .motion
+        .value('weight');
+    Future<void> goes({required bool up}) async {
+      var (deck, cable) = (shown(), wide());
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        // No step of it is a jump.
+        expect((shown() - deck).abs(), lessThan(0.25));
+        expect(up ? shown() >= deck : shown() <= deck, isTrue);
+        expect(up ? wide() <= cable : wide() >= cable, isTrue);
+        (deck, cable) = (shown(), wide());
+      }
     }
-    expect(before, greaterThan(small * 1.4));
+
+    void have(int count) => sound.repository.setTrackEffects(
+      channel: 0,
+      effects: [for (var i = 0; i < count; i++) soundPedal('m$i', 'Delay')],
+    );
+    expect((shown(), wide()), (0, 100));
+    have(5);
+    sound.poll();
+    await goes(up: true);
+    expect((shown(), wide()), (1, 60));
+    have(4);
+    sound.poll();
+    await goes(up: false);
+    expect((shown(), wide()), (0, 100));
   });
 
   testSound('the close-up slides and fades in and out', (tester) async {

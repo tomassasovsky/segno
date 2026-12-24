@@ -14,14 +14,20 @@ typedef CableGap = ({int section, int at, Rect area});
 
 /// The cables of a board and the metal on their ends, for one frame.
 class BoardCables {
-  /// The cables, end to end, by how thick they are in eighths.
+  /// The cables, end to end, by how thick they are in sixteenths.
   final Map<int, Path> paths = {};
 
-  /// The places large pedals left empty, and how clearly each is marked.
-  final List<({Rect rect, double shown})> empty = [];
-
-  /// The thick cable from the box of inputs, or empty.
+  /// The cable that carries the other inputs from their box, or empty.
   final Path loom = Path();
+
+  /// Whether [loom] carries one input, and is a cable like any other.
+  bool loomIsCable = false;
+
+  /// The middle of the label on [loom].
+  Offset loomLabel = Offset.zero;
+
+  /// The deck [loom] passes under, or null while it shows from end to end.
+  Rect? over;
 
   final List<void Function(Canvas canvas, SoundBoardPalette soundBoardPalette)>
   _metal = [];
@@ -32,8 +38,8 @@ class BoardCables {
   /// Empties it for the next frame.
   void clear() {
     paths.clear();
-    empty.clear();
     loom.reset();
+    over = null;
     _metal.clear();
     gaps.clear();
   }
@@ -41,7 +47,7 @@ class BoardCables {
   /// Where a cable [weight] thick goes: nowhere when it has gone.
   Path _of(double weight) => weight < 0.06
       ? Path()
-      : paths.putIfAbsent((weight * 8).round().clamp(1, 8), Path.new);
+      : paths.putIfAbsent((weight * 16).round().clamp(1, 16), Path.new);
 
   /// Runs a cable from [a] to [b], its middle hanging by [slack]. [weight] is
   /// how thick it is, where 1 is its own size.
@@ -51,65 +57,6 @@ class BoardCables {
     _of(weight)
       ..moveTo(a.at.dx, a.at.dy)
       ..cubicTo(from.dx, from.dy, to.dx, to.dy, b.at.dx, b.at.dy);
-  }
-
-  /// Runs a cable from the end of an upper row at [start] round to the start
-  /// of the lower one, up into the plug at [to]. It crosses at [floor], between
-  /// the two. With [past], it goes down there, clear of a row between them.
-  void wrap(
-    Offset start,
-    Offset to,
-    Offset slack, {
-    required double floor,
-    required double weight,
-    double? past,
-  }) {
-    final bend = 34.0 * weight;
-    final turn = 50.0 * weight;
-    final sag = (slack.dy * 0.3).clamp(-9.0, 9.0) * weight;
-    final path = _of(weight)..moveTo(start.dx, start.dy);
-    var from = start;
-    if (past != null && past > start.dx) {
-      from = Offset(past, start.dy + 24);
-      path.cubicTo(
-        start.dx,
-        start.dy + 18,
-        from.dx,
-        start.dy + 2,
-        from.dx,
-        from.dy,
-      );
-    }
-    final fall = floor - from.dy;
-    path
-      ..cubicTo(
-        from.dx,
-        from.dy + math.min(60, fall * 0.25),
-        from.dx + slack.dx.clamp(-4.0, 30.0),
-        floor - math.min(130, fall * 0.55),
-        from.dx,
-        floor - turn + sag,
-      )
-      ..quadraticBezierTo(from.dx, floor + sag, from.dx - turn, floor + sag)
-      ..lineTo(to.dx + bend + 20 * weight, floor + sag)
-      ..quadraticBezierTo(to.dx, floor + sag, to.dx, to.dy);
-  }
-
-  /// Runs a cable from the top of a plug at [from], in the large row, up to
-  /// [to], in the small row over it, along the line [floor] between them.
-  void climb(
-    Offset from,
-    Offset to, {
-    required double floor,
-    required double weight,
-  }) {
-    final way = to.dx < from.dx ? -1.0 : 1.0;
-    final turn = math.min(26, (to.dx - from.dx).abs() / 2) * way;
-    _of(weight)
-      ..moveTo(from.dx, from.dy)
-      ..quadraticBezierTo(from.dx, floor, from.dx + turn, floor)
-      ..lineTo(to.dx - turn, floor)
-      ..quadraticBezierTo(to.dx, floor, to.dx, to.dy);
   }
 
   /// Puts a plug into the side of something at [at], and answers where its
@@ -232,8 +179,8 @@ class BoardCables {
   });
 
   /// The ends of the thick cable: out of the box of inputs at [from] and up
-  /// into the junction over [to].
-  void loomEnds(Offset from, Offset to) => _metal.add((
+  /// into the junction over [to], or down into it when not [up].
+  void loomEnds(Offset from, Offset to, {required bool up}) => _metal.add((
     canvas,
     soundBoardPalette,
   ) {
@@ -256,7 +203,7 @@ class BoardCables {
     );
     _metalBox(
       canvas,
-      Rect.fromLTWH(to.dx - 17, to.dy - 18, 34, 16),
+      Rect.fromLTWH(to.dx - 17, to.dy - (up ? 18 : -2), 34, 16),
       4,
       soundBoardPalette.plug,
       _plugStops,
@@ -264,7 +211,7 @@ class BoardCables {
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(to.dx - 14, to.dy - 4, 28, 18),
+        Rect.fromLTWH(to.dx - 14, to.dy - (up ? 4 : 14), 28, 18),
         const Radius.circular(5),
       ),
       boot,
@@ -394,15 +341,17 @@ class BoardSocketPainter extends CustomPainter {
       oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
-/// Draws the cables under the light that travels along them.
-class BoardCablePainter extends CustomPainter {
-  /// Creates a [BoardCablePainter] that redraws with [motion].
+/// Draws the thick cable of [cables], or the thin one there is instead when it
+/// carries a single input.
+class BoardLoomPainter extends CustomPainter {
+  /// Creates a [BoardLoomPainter] that redraws with [motion].
   new({
     required this.cables,
     required this.motion,
     required this.soundBoardPalette,
   }) : super(repaint: motion);
 
+  /// The colours.
   final SoundBoardPalette soundBoardPalette;
 
   /// What to draw.
@@ -413,39 +362,86 @@ class BoardCablePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    void stroke(Path path, Color color, double width, [Offset at = .zero]) =>
-        canvas.drawPath(
-          at == Offset.zero ? path : path.shift(at),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = width
-            ..color = color,
-        );
-    for (final (:rect, :shown) in cables.empty) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(14)),
-        Paint()
-          ..color = soundBoardPalette.rim.withValues(
-            alpha: soundBoardPalette.rim.a * shown,
-          ),
+    if (cables.loomIsCable) {
+      _drawCable(
+        canvas,
+        cables.loom,
+        motion.value('weight', or: 100) / 100,
+        soundBoardPalette,
       );
+      return;
     }
-    const under = Offset(0, 12);
-    stroke(cables.loom, soundBoardPalette.cableShadow, 32, under);
-    stroke(cables.loom, soundBoardPalette.cableEdge, 30);
-    stroke(cables.loom, soundBoardPalette.loom, 25);
-    for (final MapEntry(key: eighths, value: path) in cables.paths.entries) {
-      final weight = eighths / 8;
-      stroke(path, soundBoardPalette.cableShadow, 20 * weight, under * weight);
-      stroke(path, soundBoardPalette.cableEdge, 17 * weight);
-      stroke(path, soundBoardPalette.cable, 13 * weight);
-      stroke(
-        path,
-        soundBoardPalette.cableShine,
-        3 * weight,
-        const Offset(0, -2.5) * weight,
-      );
+    _stroke(
+      canvas,
+      cables.loom.shift(const Offset(0, 12)),
+      soundBoardPalette.cableShadow,
+      32,
+    );
+    _stroke(canvas, cables.loom, soundBoardPalette.cableEdge, 30);
+    _stroke(canvas, cables.loom, soundBoardPalette.loom, 25);
+  }
+
+  @override
+  bool shouldRepaint(BoardLoomPainter oldDelegate) =>
+      oldDelegate.cables != cables ||
+      oldDelegate.motion != motion ||
+      oldDelegate.soundBoardPalette != soundBoardPalette;
+}
+
+void _stroke(Canvas canvas, Path path, Color color, double width) =>
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = width
+        ..color = color,
+    );
+
+void _drawCable(
+  Canvas canvas,
+  Path path,
+  double weight,
+  SoundBoardPalette palette,
+) {
+  _stroke(
+    canvas,
+    path.shift(const Offset(0, 12) * weight),
+    palette.cableShadow,
+    20 * weight,
+  );
+  _stroke(canvas, path, palette.cableEdge, 17 * weight);
+  _stroke(canvas, path, palette.cable, 13 * weight);
+  _stroke(
+    canvas,
+    path.shift(const Offset(0, -2.5) * weight),
+    palette.cableShine,
+    3 * weight,
+  );
+}
+
+/// Draws the cables under the light that travels along them.
+class BoardCablePainter extends CustomPainter {
+  /// Creates a [BoardCablePainter] that redraws with [motion].
+  new({
+    required this.cables,
+    required this.motion,
+    required this.soundBoardPalette,
+  }) : super(repaint: motion);
+
+  /// The colours.
+  final SoundBoardPalette soundBoardPalette;
+
+  /// What to draw.
+  final BoardCables cables;
+
+  /// What moves it.
+  final BoardMotion motion;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final MapEntry(key: sixteenths, value: path) in cables.paths.entries) {
+      _drawCable(canvas, path, sixteenths / 16, soundBoardPalette);
     }
   }
 
@@ -484,16 +480,19 @@ class BoardSignalPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    void light(Path path, Color color, double width) {
+    void light(Path path, Color color, double width, [double weight = 1]) {
+      // Shorter and closer on a thin cable.
+      final dash = _dash * weight;
+      final period = _period * weight;
       final dashes = Path();
       for (final metric in path.computeMetrics()) {
         for (
-          var at = phase.value * _period - _dash;
+          var at = phase.value * period - dash;
           at < metric.length;
-          at += _period
+          at += period
         ) {
           dashes.addPath(
-            metric.extractPath(math.max(0, at), at + _dash),
+            metric.extractPath(math.max(0, at), at + dash),
             Offset.zero,
           );
         }
@@ -508,9 +507,22 @@ class BoardSignalPainter extends CustomPainter {
       );
     }
 
-    light(cables.loom, soundBoardPalette.signal.withValues(alpha: 0.45), 4);
-    for (final MapEntry(key: eighths, value: path) in cables.paths.entries) {
-      light(path, soundBoardPalette.signal.withValues(alpha: 0.8), eighths / 2);
+    final signal = soundBoardPalette.signal.withValues(alpha: 0.8);
+    double wide(double weight) => math.max(4 * weight, 2.8);
+    canvas.save();
+    if (cables.over case final deck?) {
+      canvas.clipRect(deck, clipOp: ui.ClipOp.difference);
+    }
+    if (cables.loomIsCable) {
+      final weight = motion.value('weight', or: 100) / 100;
+      light(cables.loom, signal, wide(weight), weight);
+    } else {
+      light(cables.loom, signal.withValues(alpha: 0.45), 4);
+    }
+    canvas.restore();
+    for (final MapEntry(key: sixteenths, value: path) in cables.paths.entries) {
+      final weight = sixteenths / 16;
+      light(path, signal, wide(weight), weight);
     }
   }
 
@@ -558,6 +570,8 @@ class BoardMetalPainter extends CustomPainter {
 /// button.
 ///
 /// [key] names the board and the section, so each cable keeps its own swing.
+/// With [fromHole], [source] is a hole of the deck. [thin] is how far the board
+/// is on its way to a deck, and [weight] how thick its cables are.
 Offset laySection(
   BoardCables cables,
   BoardMotion motion, {
@@ -565,111 +579,110 @@ Offset laySection(
   required int index,
   required BoardSection section,
   required Offset source,
+  required bool fromHole,
   required String? lifted,
   required bool firstAlone,
+  required double thin,
+  required double weight,
 }) {
   CableEnd down(Offset at, double by) => (at: at, toward: at.translate(0, by));
-  // The cable of a row is as thick as its pedals are large, also on the way.
-  // Between small pedals it is thin and straight, with no plugs.
-  double grow(BoardMote mote) =>
-      section.grown(mote.scale / boardFaceScale(mote.kind));
-  final open = section.open;
-  if (open != null) cables.empty.add(motion.emptyAt(index));
-  final here = [
-    for (final (i, place) in section.places.indexed)
-      if (motion.motes[place.id] case final mote?
-          when !mote.leaving && place.id != lifted)
-        (i: i, place: place, mote: mote),
-  ];
+  double mix(double floor, double deck) => floor + (deck - floor) * thin;
+  final id = '$key:$index';
   var out = source;
   BoardMote? before;
-  var grown = 1.0;
-  var weight = 1.0;
   var row = 0;
-  for (final (n, (:i, :place, :mote)) in here.indexed) {
-    final into = mote.jackIn;
-    final from = mote.jackOut;
-    final above = weight;
-    grown = grow(mote);
-    weight = 0.4 + 0.6 * grown;
-    // The cable between two pedals that go separate ways is gone until they
-    // are there: it would cross all that is between them.
-    final joined = open == null || before == null
-        ? 1.0
-        : 1 - ((mote.astray - before.astray).distance / 150).clamp(0.0, 1.0);
-    final k =
-        (place.scale / boardFaceScale(place.kind) / 0.52).clamp(0.72, 1.1) *
-        grown;
-    final id = '$key:$index';
-    if (before != null && place.row < row) {
-      cables.climb(
-        out,
-        cables.plug(into, right: false, scale: k),
-        floor: section.turns[place.row],
-        weight: math.min(above, weight) * joined,
+  // How large plugs, and the bends beside them, are here.
+  var bend = 1.0;
+  for (final (i, place) in section.places.indexed) {
+    final mote = motion.motes[place.id];
+    if (mote == null || mote.leaving || place.id == lifted) continue;
+    final into = mote.jack(right: false, thin: thin);
+    // A pedal on the way grows from its own size.
+    final size =
+        mote.scale / boardFaceScale(place.kind, deck: section.rows.isNotEmpty);
+    final k = mix((size / 0.52).clamp(0.72, 1.1), boardPlugScale(size));
+    bend = mix(1, k / 0.5);
+    final at = cables.plug(into, right: false, scale: k);
+    // The cable at a hole is gone while its pedal is elsewhere: it would cross
+    // all that is between them.
+    double near(BoardMote mote) =>
+        weight * (1 - (mote.astray / 150).clamp(0.0, 1.0));
+    void rise(Offset hole, String name) => cables.run(
+      (at: hole, toward: hole.translate(10 * bend, 6 * bend)),
+      down(at, 26 * bend),
+      motion.swing('$id:$name', hole, at),
+      weight: near(mote),
+    );
+    if (before == null && fromHole) {
+      rise(source, 's');
+    } else if (before == null) {
+      cables.run(
+        (
+          at: out,
+          toward: Offset(
+            out.dx + math.max(30, (at.dx - out.dx) * 0.75),
+            out.dy + 8,
+          ),
+        ),
+        down(at, math.max(40, (out.dy - at.dy) * 0.62)),
+        motion.swing('$id:s', out, at),
+        weight: weight,
       );
-    } else if (before != null && place.row != row) {
-      final at = cables.plug(into, right: false, scale: k, up: true);
-      final over = open != null && row < open && place.row > open;
-      cables.wrap(
-        out,
-        at,
-        // One swing for each turn: three rows have two.
-        motion.swing('$id:w${place.row}', out, at),
-        floor: over || open == null
-            ? section.crossing(place.row)
-            : section.turns[row],
-        weight: math.min(above, weight) * joined,
-        past: over ? section.addX + 6 : null,
+    } else if (place.row != row) {
+      final into = motion.holeAt(section.rows[row], down: true);
+      cables.run(
+        down(out, 26 * bend),
+        (at: into, toward: into.translate(-10 * bend, 6 * bend)),
+        motion.swing('$id:d$row', out, into),
+        weight: near(before),
+      );
+      rise(
+        motion.holeAt(section.rows[place.row], down: false),
+        'u${place.row}',
       );
     } else {
-      final at = cables.plug(into, right: false, scale: k);
-      if (before == null) {
-        cables.run(
-          (
-            at: out,
-            toward: Offset(
-              out.dx + math.max(30, (at.dx - out.dx) * 0.75),
-              out.dy + 8,
-            ),
-          ),
-          down(at, math.max(40, (out.dy - at.dy) * 0.62)),
-          motion.swing('$id:s', out, at),
-          weight: weight,
-        );
-      } else {
-        final hang = math.min(110, 40 + (at.dx - out.dx).abs() * 0.42) * grown;
-        cables.run(
-          down(out, hang),
-          down(at, hang),
-          motion.swing('$id:p$i', out, at) * grown,
-          weight: weight * joined,
-        );
-        if (!section.isSmall(place)) {
-          cables.gaps.add((
-            section: index,
-            at: i,
-            area: Rect.fromLTWH(
-              (out.dx + at.dx) / 2 - 46,
-              into.dy - 40,
-              92,
-              170,
-            ),
-          ));
-        }
-      }
+      final far = (at.dx - out.dx).abs();
+      final hang = mix(
+        math.min(110, 40 + far * 0.42),
+        math.min(90, 24 + far * 0.3) * bend,
+      );
+      cables.run(
+        down(out, hang),
+        down(at, hang),
+        motion.swing('$id:p$i', out, at),
+        weight: weight,
+      );
+      final touch = mix(1, k / 0.5);
+      cables.gaps.add((
+        section: index,
+        at: i,
+        area: Rect.fromLTWH(
+          (out.dx + at.dx) / 2 - 46 * touch,
+          into.dy - 40 * touch,
+          92 * touch,
+          170 * touch,
+        ),
+      ));
     }
     out = cables.plug(
-      from,
+      mote.jack(right: true, thin: thin),
       right: true,
       scale: k,
-      // To the small row over it, or the button there.
-      up: n + 1 < here.length
-          ? here[n + 1].place.row < place.row
-          : place.row == open && section.addY < mote.target.y,
     );
     before = mote;
     row = place.row;
+  }
+  // The button is alone in the last row.
+  if (before != null && section.rows.length - 1 > row) {
+    final into = motion.holeAt(section.rows[row], down: true);
+    cables.run(
+      down(out, 26 * bend),
+      (at: into, toward: into.translate(-10 * bend, 6 * bend)),
+      motion.swing('$id:d$row', out, into),
+      weight: weight,
+    );
+    out = motion.holeAt(section.rows.last, down: false);
+    before = null;
   }
   final width = firstAlone ? 300.0 : motion.addSizeAt(index, section);
   final add = motion.addAt(index, section);
@@ -677,18 +690,16 @@ Offset laySection(
       ? (section.left + section.right) / 2 - width / 2
       : add.dx;
   final into = Offset(left + 4, add.dy);
-  final swing = motion.swing('$key:$index:e', out, into);
+  final swing = motion.swing('$id:e', out, into);
   if (before != null) {
     cables.run(
-      down(
-        out,
-        into.dy < out.dy && row == open && section.empty != null
-            ? (into.dy - out.dy) * 0.8
-            : math.max(30, (into.dy - out.dy) * 0.8) * grown,
-      ),
+      down(out, math.max(30 * bend, (into.dy - out.dy) * 0.8)),
       (
         at: into,
-        toward: Offset(left - math.max(26, (left - out.dx) * 0.6), into.dy + 6),
+        toward: Offset(
+          left - math.max(26 * bend, (left - out.dx) * 0.6),
+          into.dy + 6,
+        ),
       ),
       swing,
       weight: weight,
@@ -699,6 +710,7 @@ Offset laySection(
       (at: out, toward: out.translate(reach.toDouble(), 26)),
       (at: into, toward: Offset(left - reach, into.dy + 26)),
       swing,
+      weight: weight,
     );
   }
   return Offset(left + width - 4, add.dy);

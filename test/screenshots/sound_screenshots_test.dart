@@ -99,6 +99,36 @@ void main() {
       then: (tester) =>
           tester.tap(find.byKey(const ValueKey(('board_case', true)))),
     );
+    void crowded(
+      String name, {
+      int track = 0,
+      int first = 9,
+      Future<void> Function(WidgetTester tester)? then,
+    }) => scene(
+      '$name$suffix',
+      page: SoundPage(initial: FxDestination.recordedTrack(track)),
+      rig: () => soundCrowdedRig(first: first),
+      locale: locale,
+      largeText: large,
+      then: then,
+    );
+
+    crowded('sound_deck');
+    crowded('sound_deck_20', first: 20);
+    crowded('sound_deck_64', first: 64);
+    crowded('sound_deck_two_inputs', track: 1);
+    crowded('sound_deck_long_input', track: 2);
+    crowded(
+      'sound_deck_short_input',
+      track: 2,
+      then: (tester) => tapOn(tester, 'board_input_1'),
+    );
+    crowded(
+      'sound_deck_shared',
+      track: 3,
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_case', true)))),
+    );
     page('sound_track_empty', on: const FxDestination.recordedTrack(4));
     page('sound_input', on: const FxDestination.liveInput(0));
     page('sound_output', on: const FxDestination.output(0));

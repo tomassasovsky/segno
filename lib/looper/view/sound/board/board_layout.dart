@@ -17,13 +17,15 @@ double boardBodyInset(FxStompFaceKind kind) => switch (kind) {
 /// reach past the picture.
 double boardEdge(FxStompFaceKind kind) => boardBodyInset(kind) - 0.058;
 
-/// A tall face is drawn smaller, so a row of pedals looks even.
-double boardFaceScale(FxStompFaceKind kind) => switch (kind) {
-  FxStompFaceKind.module => 0.82,
-  FxStompFaceKind.rocker => 0.92,
-  FxStompFaceKind.window => 0.94,
-  FxStompFaceKind.treadle || FxStompFaceKind.box => 1,
-};
+/// A tall face is drawn smaller, so a row of pedals looks even. On a [deck]
+/// the tallest is smaller still, or it would hold back all the others.
+double boardFaceScale(FxStompFaceKind kind, {bool deck = false}) =>
+    switch (kind) {
+      FxStompFaceKind.module => deck ? 0.7 : 0.82,
+      FxStompFaceKind.rocker => 0.92,
+      FxStompFaceKind.window => 0.94,
+      FxStompFaceKind.treadle || FxStompFaceKind.box => 1,
+    };
 
 /// Where the sockets are, down from the top of the face: on one line for
 /// every pedal of a row, whatever its face.
@@ -73,6 +75,60 @@ class BoardPlace {
   double get width => kind.size.width * scale;
 }
 
+/// The board that slides in under pedals too many for one line: where it lies.
+enum BoardDeck {
+  /// Under everything on one cable, or under two inputs and what they share.
+  whole(Rect.fromLTRB(284, 128, 1508, 852)),
+
+  /// Under the pedals of the input that is open.
+  own(Rect.fromLTRB(276, 164, 1286, 852)),
+
+  /// Under the pedals every input shares.
+  shared(Rect.fromLTRB(530, 164, 1508, 852));
+
+  new(this.rect);
+
+  /// Where it lies.
+  final Rect rect;
+
+  /// The band of row [row] of [rows].
+  Rect band(int row, int rows) {
+    final high = (rect.height - 12) / rows;
+    return Rect.fromLTWH(
+      rect.left,
+      rect.top + 6 + row * high,
+      rect.width,
+      high,
+    );
+  }
+}
+
+/// One row of pedals on a [BoardDeck]: its band, the line its sockets are on,
+/// and the holes a cable comes up through at its left and goes down through at
+/// its right.
+class const BoardRow({
+  /// The deck, and which of its rows this is.
+  required final BoardDeck deck,
+
+  /// See [deck].
+  required final int index,
+
+  /// The stretch of the deck it has.
+  required final Rect band,
+
+  /// The line its sockets are on.
+  required final double jack,
+
+  /// How far under that line its holes are.
+  required final double drop,
+}) {
+  /// The line its holes are on.
+  double get hole => jack + drop;
+}
+
+/// How large a plug is on a deck whose pedals are at [scale].
+double boardPlugScale(double scale) => (scale * 1.55).clamp(0.26, 0.5);
+
 /// A run of pedals on one cable, laid out between two edges.
 class BoardSection {
   const new _({
@@ -82,236 +138,159 @@ class BoardSection {
     required this.places,
     required this.addX,
     required this.addY,
-    required this.addSize,
-    required this.turns,
-    this.open,
-    this.zoom,
-    this.empty,
+    required this.scale,
+    this.addSize = 104,
+    this.rows = const [],
     this.fold,
   });
 
-  /// Lays [pedals] out from [left] to [right] round the line [centre], as
-  /// large as fits up to [largest]. However many there are, all are on show.
-  ///
-  /// More than [wrapAfter] of them stand in rows of about that many, up to
-  /// [mostRows], and in more rows when that makes them larger. [gap] is the
-  /// most cable there is between two pedals. In three rows it is shorter when
-  /// they would be smaller with it. Of more than three rows can show well, only
-  /// the few with the pedal [near] are large, and none is under [floor].
+  /// Lays [pedals] out in one line from [left] to [right] round the line
+  /// [centre], as large as fits up to [largest]. [gap] is the cable between
+  /// two pedals.
   factory lay(
     List<BoardPedalSize> pedals, {
     required double left,
     required double right,
     required double centre,
     required double largest,
-    int? wrapAfter,
-    int mostRows = 2,
     double gap = 84,
-    double floor = 824,
-    String? near,
   }) {
-    final wraps = wrapAfter != null && pedals.length > wrapAfter;
-    final few = wraps
-        ? math.min(mostRows, (pedals.length / wrapAfter).ceil())
-        : 1;
+    const addSize = 104.0;
     double body(BoardPedalSize pedal) => 1 - 2 * boardEdge(pedal.kind);
-    double unit(List<BoardPedalSize> line) => line.fold(
+    final unit = pedals.fold<double>(
       0,
       (sum, pedal) => sum + 450 * boardFaceScale(pedal.kind) * body(pedal),
     );
-    ({List<List<BoardPedalSize>> lines, double scale, double gap}) fit(
-      int count,
-    ) {
-      final cut = (pedals.length / count).ceil();
-      final lines = [
-        for (var i = 0; i < count; i++)
-          pedals.sublist(
-            math.min(i * cut, pedals.length),
-            math.min((i + 1) * cut, pedals.length),
-          ),
-      ];
-      double room(int row) => right - left - (row == count - 1 ? addMost : 0);
-      var scale = wraps ? math.min(largest, _rowsOf(count).$1) : largest;
-      for (final (i, line) in lines.indexed) {
-        if (line.isEmpty) continue;
-        scale = math.min(
-          scale,
-          count > 2
-              ? room(i) / (unit(line) + _leastGap * line.length)
-              : (room(i) - gap * line.length) / unit(line),
-        );
-      }
-      var between = gap;
-      for (final (i, line) in lines.indexed) {
-        if (line.isEmpty) continue;
-        between = math.min(
-          between,
-          (room(i) - unit(line) * scale) / line.length,
-        );
-      }
-      return (lines: lines, scale: scale, gap: between);
+    final cables = gap * pedals.length;
+    final scale = pedals.isEmpty
+        ? largest
+        : math.min(largest, (right - left - addSize - cables) / unit);
+    final wide = unit * scale + (pedals.isEmpty ? 0 : cables + addSize);
+    final places = <BoardPlace>[];
+    var x = left + (right - left - wide) / 2;
+    for (final pedal in pedals) {
+      final own = scale * boardFaceScale(pedal.kind);
+      final width = pedal.kind.size.width * own;
+      places.add(
+        BoardPlace(
+          id: pedal.id,
+          kind: pedal.kind,
+          x: x - width * boardEdge(pedal.kind),
+          y: centre - pedal.kind.size.height * own / 2,
+          scale: own,
+          row: 0,
+        ),
+      );
+      x += width * body(pedal) + gap;
+    }
+    return BoardSection._(
+      left: left,
+      right: right,
+      centre: centre,
+      places: places,
+      addX: pedals.isEmpty ? left + (right - left) / 2 - addSize / 2 : x,
+      addY: centre,
+      scale: scale,
+    );
+  }
+
+  /// Packs [pedals] in [count] rows of the [of] rows of [deck], from [first],
+  /// read like a page, each pedal as wide as it needs, as large as fits up to
+  /// [largest].
+  factory _packed(
+    List<BoardPedalSize> pedals, {
+    required BoardDeck deck,
+    required int of,
+    int first = 0,
+    int count = 1,
+    double largest = double.infinity,
+  }) {
+    final bands = [
+      for (var row = 0; row < count; row++) deck.band(first + row, of),
+    ];
+    final fit = _Fit(pedals, width: bands.first.width - 2 * _side);
+    final high = bands.first.height;
+    final addSize = _addOn(high);
+    final scale = math.min(
+      largest,
+      fit.largest(rows: bands.length, high: high),
+    );
+    final lines = fit.lines(scale, rows: bands.length, addSize: addSize);
+    final least = _gap(scale);
+    var gap = _loosest;
+    double loose(List<BoardPedalSize> line, {required bool last}) {
+      final gaps = line.length - (last ? 0 : 1);
+      if (gaps < 1) return least;
+      final used = line.fold<double>(
+        last ? addSize : 0,
+        (sum, pedal) => sum + _bodyOn(pedal.kind) * scale,
+      );
+      return math.max(least, (fit.width - used) / gaps);
     }
 
-    var best = fit(few);
-    if (wraps && few < 3) {
-      final more = fit(3);
-      // Another row has to be worth it.
-      if (more.scale > best.scale * 1.1) best = more;
-    }
-    if (wraps && best.scale < _leastScale) {
-      return BoardSection._zoomed(
-        pedals,
-        left: left,
-        right: right,
-        centre: centre,
-        floor: floor,
-        near: near,
-      );
-    }
-    final (:lines, :scale, gap: between) = best;
-    final (_, stands) = _rowsOf(lines.length);
     final places = <BoardPlace>[];
+    final rows = <BoardRow>[];
     var addX = 0.0;
-    var addY = centre;
-    for (final (row, line) in lines.indexed) {
-      final last = row == lines.length - 1;
-      final wide =
-          unit(line) * scale +
-          between * (line.length - (last ? 0 : 1)) +
-          (last && pedals.isNotEmpty ? addMost : 0);
-      final y = wraps ? stands[row] : centre;
-      var x = wraps ? left : left + (right - left - wide) / 2;
+    for (final (row, band) in bands.indexed) {
+      final line = row < lines.length ? lines[row] : const <BoardPedalSize>[];
+      final last = row == bands.length - 1;
+      final jack = band.top + (high - fit.tall * scale) / 2 + fit.above * scale;
+      rows.add(
+        BoardRow(
+          deck: deck,
+          index: first + row,
+          band: band,
+          jack: jack,
+          drop: 104 * boardPlugScale(scale),
+        ),
+      );
+      final own = loose(line, last: last);
+      // Every full row goes from edge to edge, and the last one is no looser.
+      final apart = last ? math.min(gap, own) : own;
+      gap = math.min(gap, own);
+      var x = band.left + _side;
       for (final pedal in line) {
-        final own = scale * boardFaceScale(pedal.kind);
-        final width = pedal.kind.size.width * own;
+        final size = scale * boardFaceScale(pedal.kind, deck: true);
+        final width = pedal.kind.size.width * size;
         places.add(
           BoardPlace(
             id: pedal.id,
             kind: pedal.kind,
-            x: x - width * boardEdge(pedal.kind),
-            y: y - pedal.kind.size.height * own / 2,
-            scale: own,
+            x: x - width * boardBodyInset(pedal.kind),
+            y: jack - boardJackY(pedal.kind) * size,
+            scale: size,
             row: row,
           ),
         );
-        x += width * body(pedal) + between;
+        x += _bodyOn(pedal.kind) * scale + apart;
       }
       addX = x;
-      addY = y;
     }
     return BoardSection._(
-      left: left,
-      right: right,
-      centre: centre,
+      left: bands.first.left,
+      right: bands.first.right,
+      centre: (bands.first.top + bands.last.bottom) / 2,
       places: places,
-      addX: pedals.isEmpty ? left + (right - left) / 2 - addMost / 2 : addX,
-      addY: addY,
-      addSize: addMost,
-      turns: [
-        for (var i = 1; i < lines.length; i++) (stands[i - 1] + stands[i]) / 2,
-      ],
+      addX: addX,
+      addY: bands.last.center.dy,
+      addSize: addSize,
+      scale: scale,
+      rows: rows,
     );
   }
 
-  /// Lays [pedals] out in small rows, a few of one of them large in a row of
-  /// their own under it: the few with [near], or the first.
-  factory _zoomed(
-    List<BoardPedalSize> pedals, {
-    required double left,
-    required double right,
-    required double centre,
-    required double floor,
-    required String? near,
-  }) {
-    const top = 150.0;
-    final count = pedals.length;
-    final high = floor - top;
-    final room = right - left - addMost;
-    final few = room ~/ 185;
-    var widest = 0.0;
-    var tallest = 0.0;
-    for (final (id: _, :kind) in pedals) {
-      widest = math.max(widest, kind.size.width * boardFaceScale(kind));
-      tallest = math.max(tallest, kind.size.height * boardFaceScale(kind));
+  /// Packs [pedals] on [deck], in as many rows as show them largest.
+  factory packed(List<BoardPedalSize> pedals, {required BoardDeck deck}) {
+    final fit = _Fit(pedals, width: deck.rect.width - 2 * _side);
+    var rows = 1;
+    var best = 0.0;
+    for (var tried = 1; tried <= pedals.length; tried++) {
+      final high = deck.band(0, tried).height;
+      if (high < _leastRow) break;
+      final scale = fit.largest(rows: tried, high: high);
+      if (scale > best) (rows, best) = (tried, scale);
     }
-    final large = math.min(_twoRows.$1, room / few / (widest + _leastGap));
-    final tall = tallest * large + 34;
-    // As many in a small row as shows them largest.
-    var many = few;
-    var low = 0.0;
-    var small = 0.0;
-    for (var each = few; each < count + few; each += few) {
-      final height = math.min(
-        _highestSmall,
-        (high - tall) / (count / each).ceil(),
-      );
-      final scale = math.min(
-        (height - 14) / tallest,
-        room / each / (widest + _smallGap),
-      );
-      if (scale > small) (many, low, small) = (each, height, scale);
-    }
-    final at = math.max(0, pedals.indexWhere((each) => each.id == near));
-    final home = at ~/ many;
-    final end = math.min((home + 1) * many, count);
-    // The last few of a row are as many as the others, if it has them.
-    final from = math.max(home * many, math.min(at ~/ few * few, end - few));
-    final to = math.min(from + few, end);
-    // Every pedal keeps its place in its row. The large ones leave theirs
-    // empty, unless they are all their row has.
-    final whole = from == home * many && to == end;
-    final lines = (count / many).ceil();
-    final open = home + (whole ? 0 : 1);
-    final rows = lines + (whole ? 0 : 1);
-    var y = top + (high - tall - low * (rows - 1)) / 2;
-    final tops = <double>[];
-    for (var row = 0; row < rows; row++) {
-      tops.add(y);
-      y += row == open ? tall : low;
-    }
-    int rowOf(int line) => line + (line > home && !whole ? 1 : 0);
-    final column = room / many;
-    final places = <BoardPlace>[];
-    for (final (i, (:id, :kind)) in pedals.indexed) {
-      final isLarge = i >= from && i < to;
-      final row = isLarge ? open : rowOf(i ~/ many);
-      final own = (isLarge ? large : small) * boardFaceScale(kind);
-      final middle = isLarge
-          ? room / few * (i - from + 0.5)
-          : column * (i % many + 0.5);
-      places.add(
-        BoardPlace(
-          id: id,
-          kind: kind,
-          x: left + middle - kind.size.width * own / 2,
-          y: tops[row] + ((isLarge ? tall : low) - kind.size.height * own) / 2,
-          scale: own,
-          row: row,
-        ),
-      );
-    }
-    final last = rowOf(lines - 1);
-    return BoardSection._(
-      left: left,
-      right: right,
-      centre: centre,
-      places: places,
-      // In the same place whichever pedals are large.
-      addX: left + room + 8,
-      addY: tops[last] + (last == open ? tall : low) / 2,
-      addSize: last == open ? addMost : low.clamp(44, 64),
-      turns: tops.sublist(1),
-      open: open,
-      zoom: (from: from, to: to, many: many, column: column),
-      empty: whole
-          ? null
-          : Rect.fromLTWH(
-              left + column * (from % many) + 2,
-              tops[home] + 5,
-              column * (to - from) - 4,
-              low - 10,
-            ),
-    );
+    return BoardSection._packed(pedals, deck: deck, of: rows, count: rows);
   }
 
   /// Folds [pedals] into a case that fills [fold]: small pictures of all of
@@ -370,68 +349,52 @@ class BoardSection {
       right: fold.right,
       centre: fold.center.dy,
       places: places,
-      addX: fold.center.dx - addMost / 2,
+      addX: fold.center.dx - 52,
       addY: fold.center.dy,
-      addSize: addMost,
-      turns: const [],
+      scale: high / 662,
       fold: fold,
     );
   }
 
-  /// The side of the button that adds a pedal, where there is room for it.
-  static const double addMost = 104;
-
-  /// The largest scale of a pedal in two rows, and the line each stands on.
-  static const _twoRows = (0.42, [296.0, 668.0]);
-
-  /// The same for three rows.
-  static const _threeRows = (0.26, [262.0, 487.0, 712.0]);
-
-  /// The smallest a pedal is while every row is as large as the others.
-  static const double _leastScale = 0.25;
-
-  /// The least cable between two pedals of three rows, against their size.
-  static const double _leastGap = 150;
-
-  /// The highest a small row is beside the open one.
-  static const double _highestSmall = 120;
-
-  /// The least cable between two pedals of a small row, against their size.
-  static const double _smallGap = 50;
-
-  static (double, List<double>) _rowsOf(int count) =>
-      count == 3 ? _threeRows : _twoRows;
-
-  /// The line a cable crosses on to reach [row] from the one above.
-  double crossing(int row) => turns[row - 1] + (open == null ? 5 : 0);
-
-  /// The row at the height [y].
-  int rowAt(double y) => turns.where((turn) => y > turn).length;
-
-  /// The pedal of a small row nearest to [x], [y], or null off those rows.
-  BoardPlace? smallAt(double x, double y) {
-    if (open == null || x < left - 20 || x > right) return null;
-    final row = rowAt(y);
-    if (row == open || y < 150 || y > 824) return null;
-    if (empty?.contains(Offset(x, y)) ?? false) return null;
-    double away(BoardPlace place) => (place.x + place.width / 2 - x).abs();
-    return places
-        .where((place) => place.row == row)
-        .reduce((a, b) => away(b) < away(a) ? b : a);
+  /// Puts each of [runs] in a row of its own on [deck], all at one size.
+  static List<BoardSection> packedRows(
+    List<List<BoardPedalSize>> runs, {
+    required BoardDeck deck,
+  }) {
+    List<BoardSection> at(double largest) => [
+      for (final (row, run) in runs.indexed)
+        BoardSection._packed(
+          run,
+          deck: deck,
+          of: runs.length,
+          first: row,
+          largest: largest,
+        ),
+    ];
+    return at(
+      at(double.infinity).map((section) => section.scale).reduce(math.min),
+    );
   }
 
-  /// How far a pedal at [scale] is from the size of the small rows, at 0, to
-  /// that of the large one, at 1.
-  double grown(double scale) {
-    if (open == null) return 1;
-    double size(BoardPlace place) => place.scale / boardFaceScale(place.kind);
-    final small = size(places.firstWhere(isSmall));
-    final large = size(places.firstWhere((place) => !isSmall(place)));
-    return ((scale - small) / (large - small)).clamp(0, 1);
-  }
+  /// From the edge of a deck to its pedals, where the holes are.
+  static const double _side = 50;
 
-  /// Whether [place] is in a small row, which opens before its pedals do.
-  bool isSmall(BoardPlace place) => open != null && place.row != open;
+  /// The lowest a row is worth having.
+  static const double _leastRow = 84;
+
+  /// The longest cable between two pedals of a row that is not full.
+  static const double _loosest = 96;
+
+  /// The cable two pedals need between them.
+  static double _gap(double scale) => 66 * boardPlugScale(scale);
+
+  /// The button that adds, in a row [high].
+  static double _addOn(double high) => math.min(88, high - 24);
+
+  static double _bodyOn(FxStompFaceKind kind) =>
+      kind.size.width *
+      boardFaceScale(kind, deck: true) *
+      (1 - 2 * boardBodyInset(kind));
 
   /// The highest a small picture in a case is.
   static const double _largestSmall = 80;
@@ -457,22 +420,11 @@ class BoardSection {
   /// The side of that button.
   final double addSize;
 
-  /// Where one row ends and the next begins, from the top.
-  final List<double> turns;
+  /// How large its pedals are, before each face's own share.
+  final double scale;
 
-  /// The row that is large while the others are small, or null when all are
-  /// alike.
-  final int? open;
-
-  /// Which pedals are large, from one up to another, how many places a small
-  /// row has and how wide each is. Null when all are alike.
-  final ({int from, int to, int many, double column})? zoom;
-
-  /// The places the large pedals left empty in their small row, if any.
-  final Rect? empty;
-
-  /// How many rows it has.
-  int get rows => turns.length + 1;
+  /// Its rows on a deck, or none while it is one line on the floor.
+  final List<BoardRow> rows;
 
   /// The case its pedals are folded into, or null while they stand on the
   /// board.
@@ -480,12 +432,11 @@ class BoardSection {
 
   /// How far [x], [y] is outside the section.
   double distance(double x, double y) {
-    final dx = x < left
-        ? left - x
-        : x > right
-        ? x - right
-        : 0.0;
-    return math.sqrt(dx * dx + (y - centre) * (y - centre));
+    double outside(double at, double from, double to) =>
+        math.max(0, math.max(from - at, at - to));
+    final top = rows.firstOrNull?.band.top ?? centre;
+    final bottom = rows.lastOrNull?.band.bottom ?? centre;
+    return Offset(outside(x, left, right), outside(y, top, bottom)).distance;
   }
 
   /// Where in the order a pedal let go at [x], [y] would stand, not counting
@@ -493,27 +444,9 @@ class BoardSection {
   int indexAt(double x, double y, {required String lifted}) {
     // Into a case it goes behind the others.
     if (fold != null) return places.where((each) => each.id != lifted).length;
-    final row = rowAt(y);
-    if ((zoom, open)
-        case ((from: _, to: _, :final many, :final column), final open?)
-        when row != open) {
-      // Among the places of the small row, the empty ones too.
-      final line = row > open && empty != null ? row - 1 : row;
-      var before = 0;
-      for (final (i, place) in places.indexed) {
-        if (place.id == lifted) continue;
-        final middle = left + column * (i % many + 0.5);
-        if (i ~/ many < line || (i ~/ many == line && middle < x)) before++;
-      }
-      return before;
-    } else if (zoom case (:final from, :final to, many: _, column: _)) {
-      var before = 0;
-      for (final (i, place) in places.indexed) {
-        if (place.id == lifted) continue;
-        if (i < from || (i < to && place.x + place.width / 2 < x)) before++;
-      }
-      return before;
-    }
+    final row = rows.isEmpty
+        ? 0
+        : math.max(0, rows.lastIndexWhere((each) => y >= each.band.top));
     return places
         .where((place) => place.id != lifted)
         .where(
@@ -522,5 +455,88 @@ class BoardSection {
               (place.row == row && place.x + place.width / 2 < x),
         )
         .length;
+  }
+}
+
+/// How pedals fill rows [width] wide.
+class _Fit {
+  new(this.pedals, {required this.width});
+
+  final List<BoardPedalSize> pedals;
+  final double width;
+
+  double _most(double Function(FxStompFaceKind kind) of) => pedals.isEmpty
+      ? of(FxStompFaceKind.treadle)
+      : pedals.map((pedal) => of(pedal.kind)).reduce(math.max);
+
+  /// How far the pedals reach over the line of their sockets, at full size.
+  late final double above = _most(
+    (kind) => boardJackY(kind) * boardFaceScale(kind, deck: true),
+  );
+
+  /// How high a row of them is, at full size.
+  late final double tall =
+      above +
+      _most(
+        (kind) =>
+            (kind.size.height - boardJackY(kind)) *
+            boardFaceScale(kind, deck: true),
+      );
+
+  /// The rows the pedals fill at [scale], each up to [wide], with a last thing
+  /// [addSize] wide after them.
+  List<List<BoardPedalSize>> _fill(double scale, double wide, double addSize) {
+    final gap = BoardSection._gap(scale);
+    final lines = <List<BoardPedalSize>>[[]];
+    var at = 0.0;
+    for (final pedal in pedals) {
+      final own = BoardSection._bodyOn(pedal.kind) * scale;
+      if (lines.last.isNotEmpty && at + own > wide) {
+        lines.add([]);
+        at = 0;
+      }
+      lines.last.add(pedal);
+      at += own + gap;
+    }
+    if (lines.last.isNotEmpty && at + addSize > wide) lines.add([]);
+    return lines;
+  }
+
+  /// The largest scale at which [rows] rows, each [high], hold them all.
+  double largest({required int rows, required double high}) {
+    final addSize = BoardSection._addOn(high);
+    bool holds(double scale) =>
+        _fill(scale, width, addSize).length <= rows &&
+        pedals.every(
+          (pedal) => BoardSection._bodyOn(pedal.kind) * scale <= width,
+        );
+    final most = (high - 14) / tall;
+    if (holds(most)) return most;
+    var (low, over) = (0.0, most);
+    for (var i = 0; i < 16; i++) {
+      final middle = (low + over) / 2;
+      holds(middle) ? low = middle : over = middle;
+    }
+    return low;
+  }
+
+  /// The rows the pedals stand in at [scale]: about as many in each, the last
+  /// with room for the button that adds.
+  List<List<BoardPedalSize>> lines(
+    double scale, {
+    required int rows,
+    required double addSize,
+  }) {
+    // The button counts as a pedal here, so its row is not the longest.
+    final as = math.max(addSize, 402 * scale);
+    if (_fill(scale, width, as).length > rows) {
+      return _fill(scale, width, addSize);
+    }
+    var (low, over) = (0.0, width);
+    for (var i = 0; i < 16; i++) {
+      final middle = (low + over) / 2;
+      _fill(scale, middle, as).length <= rows ? over = middle : low = middle;
+    }
+    return _fill(scale, over, as);
   }
 }
