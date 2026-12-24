@@ -14,6 +14,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -53,6 +54,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  late NoticesCubit notices;
 
   setUpAll(() async {
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
@@ -111,6 +113,8 @@ void main() {
   });
 
   Future<void> openLibrary(WidgetTester tester) async {
+    notices = NoticesCubit();
+    addTearDown(notices.close);
     final looper = _MockLooperBloc();
     whenListen(
       looper,
@@ -148,6 +152,7 @@ void main() {
           child: const LibraryPage(),
         ),
       ),
+      notices: notices,
     );
     await tester.pumpAndSettle();
   }
@@ -331,5 +336,101 @@ void main() {
 
     expect(find.text(l10n.libraryRestoreFailed), findsOneWidget);
     expect(find.byKey(const Key('library_backups')), findsOneWidget);
+  });
+
+  /// Starts a restore of `Acoustic set` that waits for [hold].
+  Future<void> startRestore(WidgetTester tester, Completer<String> hold) async {
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_s-other')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    await tester.pump();
+  }
+
+  testWidgets('while a restore runs, Restoring and the bar stand in place of '
+      'the button; the page then closes', (tester) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+
+    expect(find.text(l10n.libraryRestoring('Acoustic set')), findsOneWidget);
+    expect(find.byKey(const Key('library_restore_bar')), findsOneWidget);
+    expect(find.byKey(const Key('library_restore')), findsNothing);
+    expect(find.byKey(const Key('library_restore_line')), findsNothing);
+
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_backups_page')), findsNothing);
+    expect(find.byKey(const Key('library_page')), findsOneWidget);
+  });
+
+  testWidgets('a restore that lands under a question leaves both open', (
+    tester,
+  ) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+    final page = tester.element(find.byKey(const Key('library_backups_page')));
+    showDialog<void>(
+      context: page,
+      useRootNavigator: false,
+      builder: (_) => const Text('question'),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+    expect(find.text('question'), findsOneWidget);
+    expect(
+      find.byKey(const Key('library_backups_page'), skipOffstage: false),
+      findsOneWidget,
+    );
+    verify(session.refreshSessions).called(greaterThan(1));
+  });
+
+  testWidgets('a restore that lands while the page is closing closes nothing '
+      'else', (tester) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+    await tester.tap(find.byKey(const Key('library_backups_back')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.byKey(const Key('library_backups_page')), findsOneWidget);
+
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library_backups_page')), findsNothing);
+    expect(find.byKey(const Key('library_page')), findsOneWidget);
+  });
+
+  testWidgets('a drive pulled during a restore says so on the page', (
+    tester,
+  ) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+    hold.completeError(const FileSystemException('gone'));
+    await tester.pumpAndSettle();
+    drive
+      ..present = false
+      ..announce();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('library_connect_usb')), findsOneWidget);
+    expect(find.text(l10n.libraryRestoreFailed), findsOneWidget);
+  });
+
+  testWidgets('a restore that fails after the page closed says so in the '
+      'band', (tester) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+    await tester.tap(find.byKey(const Key('library_backups_back')));
+    await tester.pump(const Duration(seconds: 1));
+
+    hold.completeError(const FileSystemException('disk full'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(l10n.libraryRestoreFailed), findsOneWidget);
+    // The message goes by itself.
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 }
