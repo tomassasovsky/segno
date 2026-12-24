@@ -328,6 +328,8 @@ class _ThisVersion extends StatelessWidget {
         state.phase == UpdatePhase.checking ||
         state.phase == UpdatePhase.downloading ||
         installing;
+    // Past the download RAUC is writing the slot, which cannot be stopped.
+    final preparing = state.progress >= kUpdateInstallStartsAt;
     // The check is the state's action whenever the state has none of its own.
     final checkIsNext = switch (state.phase) {
       UpdatePhase.idle || UpdatePhase.upToDate || UpdatePhase.checking => true,
@@ -352,7 +354,7 @@ class _ThisVersion extends StatelessWidget {
         : state.raucInstalling
         ? (
             _Mark.download,
-            l10n.updatesPanelInstalling,
+            l10n.updatesPanelPreparing,
             _meta(l10n, state.interrupted?.toString(), null),
             l10n.updatesPageRaucInstalling,
             <Widget>[],
@@ -396,12 +398,13 @@ class _ThisVersion extends StatelessWidget {
             ),
             UpdatePhase.downloading => (
               _Mark.download,
-              l10n.updatesPanelDownloading,
+              preparing
+                  ? l10n.updatesPanelPreparing
+                  : l10n.updatesPanelDownloading,
               _meta(l10n, offeredVersion, megabytes),
-              null,
+              preparing ? l10n.updatesPagePreparing : null,
               [
-                // Only while downloading: RAUC's slot write cannot be stopped.
-                if (state.progress < kUpdateInstallStartsAt)
+                if (!preparing)
                   SetupButton(
                     key: const Key('updates_cancel'),
                     focusNode: next,
@@ -599,7 +602,7 @@ class _ThisVersion extends StatelessWidget {
                   if (state.supported &&
                       state.phase == UpdatePhase.downloading) ...[
                     const SizedBox(height: 24),
-                    _ProgressBar(progress: state.progress),
+                    _ProgressBar(label: title ?? '', progress: state.progress),
                   ],
                   _Collapse(
                     axis: Axis.vertical,
@@ -796,17 +799,19 @@ class _Track extends StatelessWidget {
   );
 }
 
-/// The download's real progress: a track, its fill, and the percentage.
+/// The update's real progress: a track, its fill, and the percentage.
+/// [label] says which stage it measures.
 class _ProgressBar extends StatelessWidget {
-  const new({required this.progress});
+  const new({required this.label, required this.progress});
 
+  final String label;
   final double progress;
 
   @override
   Widget build(BuildContext context) {
     final percent = context.l10n.updatesPagePercent((progress * 100).round());
     return Semantics(
-      label: context.l10n.updatesPanelDownloading,
+      label: label,
       value: percent,
       excludeSemantics: true,
       child: Row(

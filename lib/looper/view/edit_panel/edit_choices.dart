@@ -110,6 +110,7 @@ class EditChoiceGrid extends StatelessWidget {
     required this.choices,
     required this.columns,
     required this.rows,
+    this.controller,
     super.key,
   });
 
@@ -122,6 +123,9 @@ class EditChoiceGrid extends StatelessWidget {
   /// The most rows.
   final int rows;
 
+  /// Scrolls the cells when they do not all fit.
+  final ScrollController? controller;
+
   /// A cell's height.
   static const double cellHeight = 76;
 
@@ -129,13 +133,13 @@ class EditChoiceGrid extends StatelessWidget {
   static const double gap = 10;
 
   /// The least width a cell's word and tick take.
-  static const double _leastWidth = 190;
+  static const double leastWidth = 190;
 
   /// How many go across and down in [width].
   ({int across, int down}) _fit(double width) {
     for (var down = 1; down <= rows; down++) {
       final across = math.max(columns, (choices.length / down).ceil());
-      if ((width - (across - 1) * gap) / across >= _leastWidth) {
+      if ((width - (across - 1) * gap) / across >= leastWidth) {
         return (across: across, down: down);
       }
     }
@@ -150,12 +154,13 @@ class EditChoiceGrid extends StatelessWidget {
     builder: (context, constraints) {
       final room = constraints.maxWidth;
       final (:across, :down) = _fit(room);
-      final width = math.max((room - (across - 1) * gap) / across, _leastWidth);
+      final width = math.max((room - (across - 1) * gap) / across, leastWidth);
       final height = down * (cellHeight + gap) - gap;
       return SizedBox(
         height: height,
         child: ScrollEdgeFade(
           child: SingleChildScrollView(
+            controller: controller,
             scrollDirection: Axis.horizontal,
             child: SizedBox(
               width: across * (width + gap) - gap,

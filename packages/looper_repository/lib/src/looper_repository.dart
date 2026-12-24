@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
@@ -218,6 +219,9 @@ class LooperRepository {
   /// Whether the Bounce holding [_bounceTracks] is with the engine.
   bool _bounceSent = false;
 
+  /// The render whose result is on its way in, for its owner to cancel.
+  RenderJob? _bounceJob;
+
   /// What the player did to those tracks meanwhile, for when it has ended.
   final List<void Function()> _afterBounce = [];
 
@@ -234,6 +238,17 @@ class LooperRepository {
   /// held before their Undos: the part the engine does not give back.
   final Map<int, List<_BounceSide>> _bounceUndo = {};
   final Map<int, List<_BounceSide>> _bounceRedo = {};
+
+  /// The Bounces in place and the undone ones, each newest last.
+  final List<BounceRecord> _bouncesIn = [];
+  final List<BounceRecord> _bouncesOut = [];
+
+  void _forgetBounces() {
+    _bounceUndo.clear();
+    _bounceRedo.clear();
+    _bouncesIn.clear();
+    _bouncesOut.clear();
+  }
 
   /// Counts the tracks Bounces, and Bounce Redos, have cleared as sources.
   int get bounceRevision => _bounceRevision;
@@ -1331,8 +1346,7 @@ class LooperRepository {
     _restoreFxStaged.clear();
     _pendingClearUndo.clear();
     _pendingClearGroupUndo = const {};
-    _bounceUndo.clear();
-    _bounceRedo.clear();
+    _forgetBounces();
     return keys;
   }
 
@@ -1359,6 +1373,8 @@ class LooperRepository {
     for (final channel in channels) {
       _bounceUndo.remove(channel);
       _bounceRedo.remove(channel);
+      _bouncesIn.removeWhere((bounce) => bounce.destination == channel);
+      _bouncesOut.removeWhere((bounce) => bounce.destination == channel);
       _restoreFxStaged.remove(channel);
       _pendingClearUndo.remove(channel);
       if (_pendingClearGroupUndo.contains(channel)) {
@@ -2801,6 +2817,7 @@ class LooperRepository {
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
     _intactClearGroup();
+    _dropLostBounces(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Settlement also reaches persistence when the visible state is unchanged.
@@ -2966,6 +2983,13 @@ class LooperRepository {
     mixGeneration: _mixGeneration,
     // As last settled: [undo] and the poll settle the group just before
     // they project.
+    undoableClearTracks: {..._clearGroup, ..._clearGroupPending},
+    redoableClearAll:
+        _clearRedoGroup.every(
+          (channel) => _engine.redoReclears(channel: channel),
+        )
+        ? _clearRedoGroup
+        : const {},
     undoableClear: _clearGroup.isEmpty && _clearGroupPending.isEmpty
         ? UndoableClear.none
         : _clearGroupIsAll
@@ -3058,6 +3082,7 @@ class LooperRepository {
               clearRestore: s.tracks[i].clearRestore,
               redoDepth: s.tracks[i].redoDepth,
               peelDepth: s.tracks[i].peelDepth,
+              historySeq: s.tracks[i].historySeq,
               layerInFlight: s.tracks[i].layerInFlight,
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
@@ -5064,7 +5089,10 @@ class LooperRepository {
   /// restore point of the track's own does not stop it: the later clear
   /// replaced that one as the last clear, so it is older, and the next Undo
   /// reaches it.
-  EngineResult undo({int channel = 0}) {
+  ///
+  /// With [restoresClear] false the undo stays on [channel]'s own history
+  /// whatever was cleared since.
+  EngineResult undo({int channel = 0, bool restoresClear = true}) {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
@@ -5076,11 +5104,13 @@ class LooperRepository {
     final group = _intactClearGroup();
     final bounce = _engine.bounceGroup(channel: channel, redo: false);
     // A Bounce made since the clear is undone before it.
-    final clearNewest = bounce == null
-        ? group.isNotEmpty && state.undoRestoresClear(channel)
-        : group.isNotEmpty &&
-              !_editedSinceClear(_engine.snapshot())
-                  .contains(bounce.destination);
+    final clearNewest =
+        restoresClear &&
+        group.isNotEmpty &&
+        (bounce == null
+            ? state.undoRestoresClear(channel)
+            : !_editedSinceClear(_engine.snapshot())
+                  .contains(bounce.destination));
     if (group.contains(channel) || clearNewest) return _undoClearGroup(group);
     if (bounce != null) return _startBounceRecovery(bounce, redo: false);
     return _undoTrack(channel);
@@ -5275,7 +5305,7 @@ class LooperRepository {
   /// stereo pair at unity with no effects of its own, and keeps its recording
   /// inputs and outputs. All tracks effects are never included.
   ///
-  /// Refused, with no run, by [measureRender]'s refusals, by
+  /// Refused, with no run, by [measureBounce]'s refusals, by
   /// [EngineResult.alreadyRunning] while a render runs, and by
   /// [EngineResult.notReady] while another Bounce goes in. Later refusals
   /// come in the run's outcome: [EngineResult.tracksChanged] (a track was
@@ -5296,7 +5326,15 @@ class LooperRepository {
       return (result: EngineResult.invalid, run: null);
     }
     final recipe = render.copyWith(mixFx: false);
-    final begun = _beginRender(_renderRequest(recipe, RenderTarget.memory));
+    final record = BounceRecord(
+      render: recipe,
+      destination: destination,
+      keepSources: keepSources,
+      plan: measureBounce(recipe).plan,
+    );
+    final begun = _beginRender(
+      _renderRequest(recipe, RenderTarget.memory, maxFrames: _loopLimitFrames),
+    );
     final job = begun.job;
     if (job == null) return (result: begun.result, run: null);
     var cancelled = false;
@@ -5304,32 +5342,48 @@ class LooperRepository {
       result: EngineResult.ok,
       run: BounceRun(
         progress: job.progress,
-        outcome: _finishBounce(
-          job,
-          render: recipe,
-          destination: destination,
-          keepSources: keepSources,
-          cancelled: () => cancelled,
-        ),
+        outcome: _finishBounce(job, record: record, cancelled: () => cancelled),
         cancel: () {
           cancelled = true;
           job.cancel();
+          // The result may still wait in the engine for a tail to end.
+          if (_bounceSent && identical(_bounceJob, job)) {
+            _engine.withdrawBounce(channel: destination);
+          }
         },
       ),
     );
   }
 
-  /// The Bounce that is track [channel]'s next Undo step, or its next Redo
-  /// step with [redo]; `null` when that step is an ordinary one.
-  BounceStep? bounceStep({required int channel, required bool redo}) {
-    final group = _engine.bounceGroup(channel: channel, redo: redo);
-    return group == null
-        ? null
-        : BounceStep(
-            destination: group.destination,
-            sources: group.sources,
-            ready: group.whole,
-          );
+  /// The newest Bounce in place, for Undo, or with [redo] the one undone
+  /// last; `null` when there is none. It is `ready` unless a newer edit on one
+  /// of its tracks has to be undone first.
+  ({BounceRecord bounce, bool ready})? latestBounce({required bool redo}) {
+    for (final bounce in (redo ? _bouncesOut : _bouncesIn).reversed) {
+      final group = _engine.bounceGroup(
+        channel: bounce.destination,
+        redo: redo,
+      );
+      if (group?.destination == bounce.destination) {
+        return (bounce: bounce, ready: group!.whole);
+      }
+      // A newer edit on one of its tracks ended this Redo.
+      if (!redo) return (bounce: bounce, ready: false);
+    }
+    return null;
+  }
+
+  /// Whether a Bounce can be undone or redone now: a saved session does not
+  /// keep that.
+  bool get holdsBounce =>
+      latestBounce(redo: false) != null || latestBounce(redo: true) != null;
+
+  /// Whether [bounce], from [latestBounce], is in place (true) or undone
+  /// (false); null once neither Undo nor Redo knows it.
+  bool? bounceInPlace(BounceRecord bounce) {
+    bool same(BounceRecord other) => identical(bounce, other);
+    if (_bouncesIn.any(same)) return true;
+    return _bouncesOut.any(same) ? false : null;
   }
 
   /// Undoes the Bounce that is track [channel]'s next Undo step. Completes
@@ -5346,9 +5400,13 @@ class LooperRepository {
 
   Future<EngineResult> _recoverBounceOf(int channel, {required bool redo}) {
     final group = _engine.bounceGroup(channel: channel, redo: redo);
-    return group == null
-        ? Future.syncValue(EngineResult.invalid)
-        : _recoverBounce(group, redo: redo);
+    if (group != null) return _recoverBounce(group, redo: redo);
+    // One in place under a newer edit of its own track.
+    return Future.syncValue(
+      !redo && _bouncesIn.any((bounce) => bounce.destination == channel)
+          ? _reportBounceRecovery(EngineResult.tracksChanged, redo: redo)
+          : EngineResult.invalid,
+    );
   }
 
   /// Starts a Bounce's Undo or Redo for a press on one of its tracks. What
@@ -5389,6 +5447,21 @@ class LooperRepository {
         beatsPerBar: snapshot.tsNum,
       ),
     );
+  }
+
+  /// [measureRender] for a Bounce of [render]: [EngineResult.capacity] when
+  /// the result is longer than a track can be.
+  SelectedRenderMeasurement measureBounce(SelectedRender render) =>
+      measureRender(render.copyWith(mixFx: false), maxFrames: _loopLimitFrames);
+
+  /// The longest a track can be, in frames; null before a device ran. The
+  /// engine's own rule for [EngineConfig.maxLoopFrames]: a minute when it was
+  /// left open, and never more than [kMaxLoopSeconds].
+  int? get _loopLimitFrames {
+    final rate = _engine.snapshot().sampleRate;
+    if (rate <= 0) return null;
+    final asked = _lastEngineConfig?.maxLoopFrames ?? 0;
+    return math.min(asked > 0 ? asked : rate * 60, rate * kMaxLoopSeconds);
   }
 
   /// Renders [render] into a stereo float WAV published at [path]. The
@@ -5616,8 +5689,7 @@ class LooperRepository {
     // A Bounce already sent lands or is refused first; none starts meanwhile.
     if (_bounceDone != null) await settleBounce();
     _retireEngineLifetime();
-    _bounceUndo.clear();
-    _bounceRedo.clear();
+    _forgetBounces();
     final generation = _mixGeneration;
     void requireCurrent() {
       if (revision != _sessionRevision ||
