@@ -69,8 +69,8 @@ class PowerCubit({
 
   OperationGuard? _guard;
 
-  /// When the panel last turned into another with a button that switches off
-  /// in the place of one that did not.
+  /// When Power options last opened, or the panel last turned into another
+  /// with a button that switches off in the place of one that did not.
   DateTime? _turnedAt;
 
   /// Marks the save in progress as slow once [slowSave] has passed.
@@ -84,9 +84,9 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
-  /// How long the panel ignores its commits after it turned from the update
-  /// refusal into Power options, or from those into the question. A tap
-  /// already on its way, or the second of two, must not switch Segno off.
+  /// How long the panel ignores its commits after Power options opened, or
+  /// it turned into the question. Shut down has the first focus: a tap already
+  /// on its way, or the second of two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
@@ -95,6 +95,7 @@ class PowerCubit({
   void press(PowerSnapshot snapshot) {
     if (state.isUiUp) return;
     if (_refused(snapshot)) return;
+    _turnedAt = clock.now();
     _set(PowerPhase.options);
   }
 
