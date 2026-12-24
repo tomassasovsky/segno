@@ -9,6 +9,7 @@ import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/ffi_strings.dart';
@@ -905,63 +906,67 @@ class NativeAudioEngine implements AudioEngine {
     if (!settings.isValid) return EngineResult.invalid;
     final ptr = calloc<le_mix_settings>();
     try {
-      final native = ptr.ref..revision = settings.revision;
-      for (final entry in settings.trackLevels.entries) {
-        native.track_gain_mask |= 1 << entry.key;
-        native.track_gain[entry.key] = entry.value;
-      }
-      for (final entry in settings.lanes.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.lane_mask |= 1 << i;
-        native.lane_gain[i] = entry.value.gain;
-        native.lane_pan[i] = entry.value.pan;
-      }
-      for (final entry in settings.images.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.image_mask |= 1 << i;
-        native.image_gain[i] = entry.value.gain;
-        native.image_pan[i] = entry.value.pan;
-      }
-      for (final entry in settings.monitors.entries) {
-        native.monitor_mask |= 1 << entry.key;
-        native.monitor_gain[entry.key] = entry.value.gain;
-        native.monitor_pan[entry.key] = entry.value.pan;
-      }
-      for (final entry in settings.trims.entries) {
-        native.trim_mask |= 1 << entry.key;
-        native.input_trim[entry.key] = entry.value;
-      }
-      for (final entry in settings.solos.entries) {
-        native.solo_mask |= 1 << entry.key;
-        if (entry.value) native.solo_values |= 1 << entry.key;
-      }
-      for (final entry in settings.outputs.entries) {
-        native.output_mask |= 1 << entry.key;
-        native.output_level[entry.key] = entry.value.level;
-        native.output_balance[entry.key] = entry.value.balance;
-        if (entry.value.muted) native.output_muted |= 1 << entry.key;
-        if (entry.value.mono) native.output_mono |= 1 << entry.key;
-      }
-      for (final entry in settings.laneInputs.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.routing_input_mask |= 1 << i;
-        native.lane_input[i] = entry.value;
-      }
-      for (final entry in settings.laneOutputs.entries) {
-        final i = entry.key.$1 * kMaxLanes + entry.key.$2;
-        native.routing_output_mask |= 1 << i;
-        native.lane_output[i] = entry.value;
-      }
-      for (final entry in settings.laneCounts.entries) {
-        native.lane_count_mask |= 1 << entry.key;
-        native.lane_count[entry.key] = entry.value;
-      }
-      for (final channel in settings.sourceTracks) {
-        native.source_track_mask |= 1 << channel;
-      }
+      _writeMix(ptr.ref, settings);
       return EngineResult.fromCode(le_engine_set_mix(_engine, ptr));
     } finally {
       calloc.free(ptr);
+    }
+  }
+
+  void _writeMix(le_mix_settings target, EngineMixSettings settings) {
+    final native = target..revision = settings.revision;
+    for (final entry in settings.trackLevels.entries) {
+      native.track_gain_mask |= 1 << entry.key;
+      native.track_gain[entry.key] = entry.value;
+    }
+    for (final entry in settings.lanes.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.lane_mask |= 1 << i;
+      native.lane_gain[i] = entry.value.gain;
+      native.lane_pan[i] = entry.value.pan;
+    }
+    for (final entry in settings.images.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.image_mask |= 1 << i;
+      native.image_gain[i] = entry.value.gain;
+      native.image_pan[i] = entry.value.pan;
+    }
+    for (final entry in settings.monitors.entries) {
+      native.monitor_mask |= 1 << entry.key;
+      native.monitor_gain[entry.key] = entry.value.gain;
+      native.monitor_pan[entry.key] = entry.value.pan;
+    }
+    for (final entry in settings.trims.entries) {
+      native.trim_mask |= 1 << entry.key;
+      native.input_trim[entry.key] = entry.value;
+    }
+    for (final entry in settings.solos.entries) {
+      native.solo_mask |= 1 << entry.key;
+      if (entry.value) native.solo_values |= 1 << entry.key;
+    }
+    for (final entry in settings.outputs.entries) {
+      native.output_mask |= 1 << entry.key;
+      native.output_level[entry.key] = entry.value.level;
+      native.output_balance[entry.key] = entry.value.balance;
+      if (entry.value.muted) native.output_muted |= 1 << entry.key;
+      if (entry.value.mono) native.output_mono |= 1 << entry.key;
+    }
+    for (final entry in settings.laneInputs.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.routing_input_mask |= 1 << i;
+      native.lane_input[i] = entry.value;
+    }
+    for (final entry in settings.laneOutputs.entries) {
+      final i = entry.key.$1 * kMaxLanes + entry.key.$2;
+      native.routing_output_mask |= 1 << i;
+      native.lane_output[i] = entry.value;
+    }
+    for (final entry in settings.laneCounts.entries) {
+      native.lane_count_mask |= 1 << entry.key;
+      native.lane_count[entry.key] = entry.value;
+    }
+    for (final channel in settings.sourceTracks) {
+      native.source_track_mask |= 1 << channel;
     }
   }
 
@@ -2954,6 +2959,125 @@ class NativeAudioEngine implements AudioEngine {
   EngineResult cancelRender(int job) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_render_cancel(_engine, job));
+  }
+
+  @override
+  RequestAdmission bounce(BounceRequest request) {
+    _checkAlive();
+    final native = calloc<le_bounce_request>();
+    try {
+      return _admitBounce(
+        topology: request.topology,
+        laneFx: request.laneFx,
+        trackFx: request.trackFx,
+        send: (topology, laneFx, trackFx, receipt) {
+          native.ref
+            ..job = request.job
+            ..destination = request.destination
+            ..keep_sources = request.keepSources ? 1 : 0
+            ..topology = topology
+            ..lane_fx = laneFx
+            ..lane_fx_count = request.laneFx.length
+            ..track_fx = trackFx;
+          return le_engine_bounce(_engine, native, receipt);
+        },
+      );
+    } finally {
+      calloc.free(native);
+    }
+  }
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) {
+    _checkAlive();
+    final native = calloc<le_bounce_recover_request>();
+    try {
+      return _admitBounce(
+        topology: request.topology,
+        laneFx: request.laneFx,
+        trackFx: request.trackFx,
+        send: (topology, laneFx, trackFx, receipt) {
+          native.ref
+            ..destination = request.destination
+            ..redo = request.redo ? 1 : 0
+            ..topology = topology
+            ..lane_fx = laneFx
+            ..lane_fx_count = request.laneFx.length
+            ..track_fx = trackFx;
+          return le_engine_bounce_recover(_engine, native, receipt);
+        },
+      );
+    } finally {
+      calloc.free(native);
+    }
+  }
+
+  /// Marshals what a Bounce and its recovery share, then sends it.
+  RequestAdmission _admitBounce({
+    required EngineMixSettings? topology,
+    required List<FxRecipe> laneFx,
+    required FxRecipe? trackFx,
+    required int Function(
+      Pointer<le_mix_settings> topology,
+      Pointer<le_fx_recipe> laneFx,
+      Pointer<le_fx_recipe> trackFx,
+      Pointer<Uint64> receipt,
+    )
+    send,
+  }) {
+    const refused = (result: EngineResult.invalid, request: 0);
+    if (!(topology?.isValid ?? true) || laneFx.length > LE_MAX_LANES) {
+      return refused;
+    }
+    final mix = topology == null
+        ? nullptr.cast<le_mix_settings>()
+        : calloc<le_mix_settings>();
+    final lanes = laneFx.isEmpty
+        ? nullptr.cast<le_fx_recipe>()
+        : calloc<le_fx_recipe>(laneFx.length);
+    final track = trackFx == null
+        ? nullptr.cast<le_fx_recipe>()
+        : calloc<le_fx_recipe>();
+    final receipt = calloc<Uint64>();
+    try {
+      if (topology != null) _writeMix(mix.ref, topology);
+      for (final (lane, recipe) in laneFx.indexed) {
+        if (!_writeFxRecipe(lanes[lane], recipe)) return refused;
+      }
+      if (trackFx != null && !_writeFxRecipe(track.ref, trackFx)) {
+        return refused;
+      }
+      final result = EngineResult.fromCode(send(mix, lanes, track, receipt));
+      return (result: result, request: result.isOk ? receipt.value : 0);
+    } finally {
+      if (mix != nullptr) calloc.free(mix);
+      if (lanes != nullptr) calloc.free(lanes);
+      if (track != nullptr) calloc.free(track);
+      calloc.free(receipt);
+    }
+  }
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) {
+    _checkAlive();
+    final out = calloc<le_bounce_group>();
+    try {
+      final rc = le_engine_bounce_group(_engine, channel, redo ? 1 : 0, out);
+      if (rc != 0) return null;
+      return BounceGroup(
+        destination: out.ref.destination,
+        sources: renderTracksOfMask(out.ref.source_mask),
+        whole: out.ref.whole != 0,
+      );
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_bounce_withdraw(_engine, channel));
   }
 
   // ---- InstrumentHost (#1197) ----

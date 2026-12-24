@@ -428,7 +428,8 @@ class SessionRepository {
   /// for queued commands and in-flight overdub layers to settle before
   /// capturing. Tests can shrink
   /// these. [syncDirectory] flushes the parent directory after a swap, and
-  /// each repository keeps the function it was given.
+  /// each repository keeps the function it was given. [_storageIo] makes the
+  /// engine's digest, without an engine.
   new({
     required this._engine,
     required this._guards,
@@ -437,6 +438,7 @@ class SessionRepository {
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
+    this._storageIo = const NativeStorageIo(),
   }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
@@ -454,6 +456,7 @@ class SessionRepository {
   final DateTime Function() _now;
   final Duration _clearPollInterval;
   final int _clearPollAttempts;
+  final StorageIo _storageIo;
 
   /// The app's one guard table (accepted behaviour 6.12). A save holds a
   /// `sessionWrite` guard on its bundle while it writes, so a second write
@@ -1762,35 +1765,49 @@ class SessionRepository {
     String? name,
   ) async {
     final written = <String>{};
+    final rate = captured.snapshot.sampleRate;
+    final tracks = <SessionTrack>[];
     for (final track in captured.tracks) {
+      final lanes = <SessionLane>[];
       for (final lane in track.lanes) {
         final layerPcm = captured.laneStems[(track.channel, lane.lane)]!;
         final heardPcm = captured.heardStems[(track.channel, lane.lane)];
+        final layers = <SessionLayer>[];
         for (var o = 0; o < lane.layers.length; o++) {
           final layer = lane.layers[o];
-          await _writeLayer(
-            path,
-            layer.file,
-            layerPcm[o],
-            captured.snapshot.sampleRate,
-            channels: 1,
-          );
-          written.add(layer.file);
           final heard = layer.heard;
-          if (heard == null) continue;
-          await _writeLayer(
-            path,
-            heard,
-            heardPcm![o],
-            captured.snapshot.sampleRate,
-            channels: 2,
+          layers.add(
+            SessionLayer(
+              file: layer.file,
+              identity: await _writeLayer(
+                path,
+                layer.file,
+                layerPcm[o],
+                rate,
+                channels: 1,
+              ),
+              heard: heard,
+              heardIdentity: heard == null
+                  ? null
+                  : await _writeLayer(
+                      path,
+                      heard,
+                      heardPcm![o],
+                      rate,
+                      channels: 2,
+                    ),
+            ),
           );
-          written.add(heard);
+          written
+            ..add(layer.file)
+            ..addAll([?heard]);
         }
+        lanes.add(lane.withLayers(layers));
       }
+      tracks.add(track.withLanes(lanes));
     }
 
-    final session = _sessionFrom(captured, chains, settings, name);
+    final session = _sessionFrom(captured, tracks, chains, settings, name);
     await File('$path/${Session.manifestName}').writeAsString(
       const JsonEncoder.withIndent('  ').convert(session.toJson()),
       flush: true,
@@ -1823,23 +1840,29 @@ class SessionRepository {
   }
 
   /// Writes one layer image [samples] ([channels] interleaved) as [file] in
-  /// the directory [path], flushed to the device.
-  Future<void> _writeLayer(
+  /// the directory [path], flushed to the device, and returns what it holds.
+  Future<SessionAudioIdentity> _writeLayer(
     String path,
     String file,
     Float32List samples,
     int sampleRate, {
     required int channels,
   }) async {
-    await File('$path/$file').writeAsBytes(
-      WavCodec.encodeFloat32(
-        samples: samples,
-        sampleRate: sampleRate,
-        channels: channels,
-      ),
-      flush: true,
+    final wav = WavCodec.encodeFloat32(
+      samples: samples,
+      sampleRate: sampleRate,
+      channels: channels,
     );
+    final payload = Uint8List.sublistView(wav, WavCodec.headerBytes);
+    final digest = await _storageIo.digestBytesInSteps(payload);
+    await File('$path/$file').writeAsBytes(wav, flush: true);
     debugOnSaveWrite?.call('$path/$file');
+    return SessionAudioIdentity(
+      audioId: 'sha256:$digest',
+      frames: samples.length ~/ channels,
+      sampleRate: sampleRate,
+      channels: channels,
+    );
   }
 
   /// Copies into the staged bundle [to] every file of the previous bundle
@@ -2142,6 +2165,7 @@ class SessionRepository {
         tracks: tracks,
         trackLevels: const {},
       ),
+      tracks,
       chains,
       SessionSettings._detached(settings),
       null,
@@ -2163,6 +2187,7 @@ class SessionRepository {
       tracks: const [],
       trackLevels: const {},
     ),
+    const [],
     chains,
     SessionSettings._detached(settings),
     null,
@@ -2642,8 +2667,10 @@ class SessionRepository {
         captured.tracks.any((track) => track.spanFrames > 0);
   }
 
+  /// The manifest of [captured] with [tracks], its tracks as they are saved.
   Session _sessionFrom(
     _Capture captured,
+    List<SessionTrack> tracks,
     SessionChains chains,
     SessionSettings settings,
     String? name,
@@ -2660,7 +2687,7 @@ class SessionRepository {
       baseLengthFrames: captured.tracks.isEmpty
           ? 0
           : snapshot.masterLengthFrames,
-      tracks: captured.tracks,
+      tracks: tracks,
       laneChains: chains.laneChains,
       monitors: chains.monitors,
       // The two BUS stages (schema v5): like the chains above, these are the
@@ -2672,9 +2699,14 @@ class SessionRepository {
       // Running captures own the tempo and exact grid as one settled report.
       // Stopped saves retain the app's intended settings instead.
       tempoBpm: snapshot.isRunning ? snapshot.tempoBpm : settings.tempoBpm,
-      tempoSource: snapshot.isRunning
+      // The external clock is the appliance's, not the Session's: the tempo it
+      // set is saved as a manual one, as selecting the internal clock keeps it.
+      tempoSource: switch (snapshot.isRunning
           ? snapshot.tempoSource.toRepo
-          : settings.tempoSource,
+          : settings.tempoSource) {
+        TempoSource.external => TempoSource.manual,
+        final source => source,
+      },
       tsNum: snapshot.isRunning ? snapshot.tsNum : settings.tsNum,
       tsDen: snapshot.isRunning ? snapshot.tsDen : settings.tsDen,
       syncTempo: settings.syncTempo,

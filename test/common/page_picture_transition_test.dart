@@ -92,6 +92,50 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('grows a sheet from its corner as it comes down, with its '
+        'shadow in the picture', (tester) async {
+      const room = EdgeInsets.fromLTRB(10, 20, 30, 40);
+      route = AnimationController(
+        vsync: tester,
+        duration: const Duration(milliseconds: 100),
+      );
+      addTearDown(route.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: PagePictureTransition(
+              animation: route,
+              curve: Curves.linear,
+              scale: 0.88,
+              towards: Alignment.topRight,
+              drop: 24,
+              room: room,
+              child: CustomPaint(painter: page, size: const Size(200, 100)),
+            ),
+          ),
+        ),
+      );
+      route.forward().ignore();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        shown(tester),
+        paints
+          ..transform(
+            matrix4: equals(
+              (Matrix4.translationValues(210, 20 - 12, 0)
+                    ..scaleByDouble(0.94, 0.94, 1, 1)
+                    ..translateByDouble(-210, -20, 0, 1))
+                  .storage,
+            ),
+          )
+          ..drawImageRect(destination: const Rect.fromLTWH(0, 0, 240, 160)),
+      );
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('only fades with reduced motion', (tester) async {
       await pump(tester, reduced: true);
       route.forward().ignore();

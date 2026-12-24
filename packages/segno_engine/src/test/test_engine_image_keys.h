@@ -325,6 +325,35 @@ static void test_image_keys_survive_length_and_bounce(void) {
   le_engine_destroy(e);
 }
 
+/* A Bounce with Clear sources puts its sources aside, and its Undo brings each
+ * back under its own key. */
+static void test_image_keys_survive_a_bounce_with_clear_sources(void) {
+  printf("test_image_keys_survive_a_bounce_with_clear_sources\n");
+  uint32_t k[IK_MAX];
+  le_engine* e = bg_fixture();
+  CHECK(ik_read(e, 0, k) == 1);
+  const uint32_t a = k[0];
+  CHECK(ik_read(e, 1, k) == 1);
+  const uint32_t c = k[0];
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  CHECK(ik_read(e, 2, k) >= 1);
+  const uint32_t result = k[0];
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  bg_takes_intact(e);
+  CHECK(ik_has(e, 0, a));
+  CHECK(ik_has(e, 1, c));
+  CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
+  CHECK(ik_has(e, 2, result));
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(ik_has(e, 0, a));
+  CHECK(ik_has(e, 1, c));
+  le_engine_destroy(e);
+}
+
 /* Imported layers are named too, and no key of the take that stood in their
  * slots before is left on them. */
 static void test_image_keys_of_an_import_are_new(void) {
