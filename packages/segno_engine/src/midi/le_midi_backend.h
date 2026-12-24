@@ -50,6 +50,9 @@ typedef struct le_midi_backend {
   /* Stops capture and releases the OS state stored on `m`; idempotent (a no-op
    * when no state is set). Returns LE_OK or an le_result error. */
   int32_t (*close)(le_midi* m);
+  /* 1 while the open port still receives from its device. NULL for a port that
+   * cannot be unplugged. */
+  int32_t (*connected)(le_midi* m);
 } le_midi_backend;
 
 /* ---- core services a backend calls (defined in midi.c) ---- */

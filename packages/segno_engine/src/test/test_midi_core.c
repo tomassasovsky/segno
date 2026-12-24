@@ -492,6 +492,7 @@ static void test_create_destroy_and_null_safety(void) {
   le_midi_destroy(NULL);              /* safe */
   CHECK(le_midi_close(NULL) == LE_ERR_INVALID);
   CHECK(le_midi_open(NULL, "x", cap_cb) == LE_ERR_INVALID);
+  CHECK(le_midi_connected(NULL) == 0);
 }
 
 static void test_open_rejects_null_callback(void) {
@@ -500,6 +501,7 @@ static void test_open_rejects_null_callback(void) {
   CHECK(le_midi_open(m, "nonexistent", NULL) == LE_ERR_INVALID);
   /* A non-existent device id fails as a device error, not a crash. */
   CHECK(le_midi_open(m, "no-such-device-xyz", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_connected(m) == 0);
   le_midi_destroy(m);
 }
 

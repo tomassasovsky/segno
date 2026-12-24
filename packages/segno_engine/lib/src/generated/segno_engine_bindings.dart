@@ -3892,6 +3892,12 @@ external int le_interface_inputs_read(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
 external int le_midi_close(ffi.Pointer<le_midi> m);
 
+/// 1 while the open port still receives from its device, else 0. A device
+/// unplugged and plugged back in is a new one: enumerate lists its id again,
+/// and a capture opened before must be opened again.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_midi>)>()
+external int le_midi_connected(ffi.Pointer<le_midi> m);
+
 /// Allocates a MIDI capture handle bound to the compiled-in per-OS backend.
 /// Returns NULL on allocation failure or when no backend is available for the
 /// platform.

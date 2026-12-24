@@ -32,6 +32,14 @@ class FakeMidiCapture implements MidiControllerSource {
   /// How many times [close] ran.
   int closes = 0;
 
+  /// Cuts the open capture off, as unplugging its device does.
+  void disconnect() => _connected = false;
+
+  var _connected = false;
+
+  @override
+  bool get isConnected => session != null && _connected;
+
   @override
   MidiInputSession? session;
 
@@ -51,7 +59,10 @@ class FakeMidiCapture implements MidiControllerSource {
     close();
     opened.add(id);
     final result = openResult(id);
-    if (result == 0) session = MidiInputSession(id, ++_epoch);
+    if (result == 0) {
+      session = MidiInputSession(id, ++_epoch);
+      _connected = true;
+    }
     return result;
   }
 
