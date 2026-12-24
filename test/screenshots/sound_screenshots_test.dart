@@ -8,7 +8,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../helpers/helpers.dart';
@@ -80,11 +79,10 @@ void main() {
     void page(
       String name, {
       FxDestination on = const FxDestination.recordedTrack(0),
-      SoundPlayer? player,
       Future<void> Function(WidgetTester tester)? then,
     }) => scene(
       '$name$suffix',
-      page: SoundPage(initial: on, player: player),
+      page: SoundPage(initial: on),
       rig: soundPedalRig,
       locale: locale,
       largeText: large,
@@ -95,11 +93,16 @@ void main() {
     page('sound_track_many', on: const FxDestination.recordedTrack(1));
     page('sound_track_pair', on: const FxDestination.recordedTrack(2));
     page('sound_track_box', on: const FxDestination.recordedTrack(3));
+    page(
+      'sound_track_box_shared',
+      on: const FxDestination.recordedTrack(3),
+      then: (tester) =>
+          tester.tap(find.byKey(const ValueKey(('board_case', true)))),
+    );
     page('sound_track_empty', on: const FxDestination.recordedTrack(4));
     page('sound_input', on: const FxDestination.liveInput(0));
     page('sound_output', on: const FxDestination.output(0));
     page('sound_all', on: const FxDestination.allTracks());
-    page('sound_backing', player: SoundPlayer.backing);
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
     page(
       'sound_closeup',

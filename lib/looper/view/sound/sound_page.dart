@@ -55,15 +55,11 @@ import 'package:settings_repository/settings_repository.dart';
 /// Sound (SEG-248): one board of pedals for every input, track and output,
 /// with every board along the bottom.
 class SoundPage extends StatelessWidget {
-  /// Creates a [SoundPage] open on `initial` or `player`; on the selected
-  /// track when neither is given.
-  const new({this.initial, this.player, super.key});
+  /// Creates a [SoundPage] open on `initial`, or on the selected track.
+  const new({this.initial, super.key});
 
   /// Whose board it opens on.
   final FxDestination? initial;
-
-  /// The backing or the click, to open on it instead.
-  final SoundPlayer? player;
 
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -76,7 +72,7 @@ class SoundPage extends StatelessWidget {
     // typeface.
     child: Material(
       color: context.soundBoardPalette.ground,
-      child: SoundView(initial: initial, player: player),
+      child: SoundView(initial: initial),
     ),
   );
 }
@@ -127,13 +123,10 @@ class _Press {
 @visibleForTesting
 class SoundView extends StatefulWidget {
   /// Creates a [SoundView].
-  const new({this.initial, this.player, super.key});
+  const new({this.initial, super.key});
 
   /// See [SoundPage.initial].
   final FxDestination? initial;
-
-  /// See [SoundPage.player].
-  final SoundPlayer? player;
 
   @override
   State<SoundView> createState() => _SoundViewState();
@@ -166,8 +159,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   Duration _last = Duration.zero;
 
   // What is on show.
-  late SoundSpot _spot;
+  late ChainSpot _spot;
   int _open = 0;
+
+  /// Whether the player opened the pedals every input shares (true) or the
+  /// input's own (false). Null until they choose: the input's own then, unless
+  /// it has none and there are shared ones.
+  bool? _shared;
   double _scroll = 0;
   bool _levels = false;
   String? _zoomed;
@@ -183,7 +181,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   bool _onMenu = false;
   _ShelfFor? _shelf;
   bool _shelfOpen = false;
-  SoundSpot? _got;
+  ChainSpot? _got;
   Timer? _gotTimer;
 
   // A finger on the board.
@@ -197,7 +195,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   /// The pedal just let go, until its move has landed.
   String? _landing;
-  SoundSpot? _overTile;
+  ChainSpot? _overTile;
   int? _overInput;
   bool _overRemove = false;
 
@@ -215,7 +213,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   BoardPlan _plan = BoardPlan(const []);
   InputsBoxPlan _box = InputsBoxPlan(0);
   BoardEnds _ends = (pad: false, recording: false);
-  List<List<SoundSpot>> _groups = const [];
+  List<List<ChainSpot>> _groups = const [];
   final Map<String, BoardPedal> _seen = {};
   BoardPedal? _closeUp;
 
@@ -245,19 +243,17 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final initial =
         widget.initial ??
         FxDestination.recordedTrack(context.read<ControlCubit>().state.cursor);
-    _spot = switch (widget.player) {
-      final player? => PlayerSpot(player),
-      null => ChainSpot(_shownFor(initial)),
-    };
+    _spot = ChainSpot(_shownFor(initial));
     if (initial.part case FxRecordedPart()) {
       final inputs = boardInputs(_track(initial.index));
       _open = math.max(
         0,
         inputs.indexWhere((each) => each.destination == initial),
       );
+      _shared = false;
     }
     _edits
-      ..here = (spot: _spot, open: _open)
+      ..here = _here
       ..addListener(_edited);
   }
 
@@ -285,6 +281,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       ..dispose();
     super.dispose();
   }
+
+  BoardPlaceShown get _here => (spot: _spot, open: _open, shared: _shared);
 
   void _edited() {
     if (mounted) setState(() {});
@@ -446,6 +444,14 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     } else {
       _motion.drop('inputs');
     }
+    for (final i in [0, 1]) {
+      // The buttons go with the pedals as one group folds and the other opens.
+      _motion.sendAdd(
+        i,
+        _plan.shape == BoardShape.box ? _plan.sections[i] : null,
+        jump: _fresh,
+      );
+    }
     _fresh = false;
     _seen.removeWhere((id, _) => !_motion.motes.containsKey(id));
     if (_opening) {
@@ -459,10 +465,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   // ---------- what is on show ----------
 
-  int _orderOf(SoundSpot spot) =>
+  int _orderOf(ChainSpot spot) =>
       [for (final group in _groups) ...group].indexOf(spot);
 
-  void _pick(SoundSpot spot, {int open = 0}) {
+  void _pick(ChainSpot spot, {int open = 0}) {
     if (spot == _spot) return _openInput(open);
     final way = _orderOf(spot) > _orderOf(_spot) ? 1.0 : -1.0;
     _endTurn();
@@ -471,49 +477,74 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _exit = Offset(-90 * way, 0);
       _spot = spot;
       _open = open;
+      _shared = null;
       _scroll = 0;
       _board++;
       _fresh = true;
       _zoomed = null;
       _copying = false;
       _menuOpen = false;
-      _edits.here = (spot: spot, open: open);
+      _edits.here = _here;
     });
     _lightUp();
   }
 
   void _openInput(int open) {
-    if (open == _open) return;
+    if (open == _open) return _openGroup(shared: false);
     if (_plan.shape != BoardShape.box) return _openNext(open);
     final way = open > _open ? 1.0 : -1.0;
     setState(() {
       _enter = (_) => Offset(0, 150 * way);
       _exit = Offset(0, -150 * way);
       _open = open;
+      _shared = null;
       // A pedal of the input that was open left with it.
       _zoomed = null;
       _copying = false;
       _menuOpen = false;
-      _edits.here = (spot: _spot, open: open);
+      _edits.here = _here;
+    });
+    _lightUp();
+  }
+
+  /// Stands the pedals every input shares on the board and folds the open
+  /// input's into their case, or the other way round.
+  void _openGroup({required bool shared}) {
+    if (_plan.shape != BoardShape.box || _plan.sharedOpen == shared) return;
+    _endTurn();
+    setState(() {
+      _shared = shared;
+      _zoomed = null;
+      _copying = false;
+      _menuOpen = false;
+      _edits.here = _here;
     });
     _lightUp();
   }
 
   /// Makes input [open] the one a box would open: while two inputs show side
   /// by side, the one changed last.
-  void _openNext(int open) {
+  void _openNext(int open, {bool? shared}) {
     _open = open;
-    _edits.here = (spot: _spot, open: open);
+    _shared = shared;
+    _edits.here = _here;
   }
 
-  /// Keeps the input of [home] on show if what is done to it turns two inputs
+  /// Keeps the pedals of [home] on show if what is done to it turns two inputs
   /// side by side into a box.
   void _touched(FxDestination home) {
     if (_plan.shape != BoardShape.pair) return;
-    final run = _runs.indexWhere(
-      (run) => run.input != null && run.chains.contains(home),
-    );
-    if (run >= 0) _openNext(run);
+    final run = _runs.indexWhere((run) => run.chains.contains(home));
+    if (run < 0) return;
+    final shared = _runs[run].input == null;
+    _openNext(shared ? _open : run, shared: shared);
+  }
+
+  /// Has the pedals of [home] on the board when the next ones come: what the
+  /// player adds is not put away in the case.
+  void _shows(FxDestination home) {
+    if (_plan.shape != BoardShape.box) return _touched(home);
+    _openNext(_open, shared: _runs.last.chains.contains(home));
   }
 
   void _zoom(String id) {
@@ -582,13 +613,17 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (at == null) return;
     if (at.spot != _spot) {
       _pick(at.spot, open: at.open);
-    } else {
+    } else if (at.open != _open) {
       _openInput(at.open);
     }
+    setState(() {
+      _shared = at.shared;
+      _edits.here = _here;
+    });
     unawaited(_edits.undo());
   }
 
-  void _flash(SoundSpot spot) {
+  void _flash(ChainSpot spot) {
     _gotTimer?.cancel();
     setState(() => _got = spot);
     _gotTimer = Timer(const Duration(milliseconds: 700), () {
@@ -596,15 +631,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     });
   }
 
-  void _tapTile(SoundSpot spot) {
+  void _tapTile(ChainSpot spot) {
     if (_levels) return;
     if (!_copying) return _pick(spot);
     final pedal = _find(_zoomed);
     if (pedal != null) _copy(pedal, spot);
   }
 
-  void _copy(BoardPedal pedal, SoundSpot spot) {
-    if (spot == _spot || spot is! ChainSpot) return;
+  void _copy(BoardPedal pedal, ChainSpot spot) {
+    if (spot == _spot) return;
     unawaited(() async {
       final result = await _edits.copy(spot.destination, pedal.fx);
       if (result.committed && mounted) _flash(spot);
@@ -670,7 +705,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       unawaited(_swap(old, choice));
       return;
     }
-    _touched(shelf.slot.destination);
+    _shows(shelf.slot.destination);
     _enter = (_) => const Offset(140, 0);
     _toEnd =
         shelf.slot.at >=
@@ -711,6 +746,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _load(FxDestination home, FxLibraryChoice choice, {int way = 1}) {
+    _shows(home);
     _enter = (i) => Offset((160.0 + 60 * i) * way, 0);
     unawaited(_arrives(_edits.load(home, choice)));
   }
@@ -723,7 +759,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (result.committed || !mounted) return;
     if (_enter == enter) _enter = null;
     if (_exit == exit) _exit = null;
-    _toEnd = false;
+    setState(() => _toEnd = false);
   }
 
   Future<void> _save(FxDestination home, String suggested) async {
@@ -902,7 +938,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   void _over(_Press press) {
     final at = press.now;
     final id = press.pedal!.id;
-    SoundSpot? tile;
+    ChainSpot? tile;
     int? input;
     var preview = _preview;
     final remove = at.dy < 118;
@@ -915,7 +951,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     } else if (at.dy > 870) {
       final box = context.findRenderObject()! as RenderBox;
       final spot = _strip.currentState?.spotAt(box.localToGlobal(at));
-      if (spot is ChainSpot && spot != _spot) tile = spot;
+      if (spot != null && spot != _spot) tile = spot;
     } else if (!remove) {
       var near = 0;
       for (final (i, section) in _plan.sections.indexed) {
@@ -1091,10 +1127,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       // What it showed went with the interface.
       _spot = _groups[1].firstOrNull ?? _groups[2].first;
       _open = 0;
+      _shared = null;
       _board++;
       _fresh = true;
       _zoomed = null;
-      _edits.here = (spot: _spot, open: 0);
+      _edits.here = _here;
     }
     final spot = _spot;
     final (track, input) = switch (spot) {
@@ -1142,6 +1179,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         for (final run in laid) [for (final pedal in run) pedal.size],
       ],
       open: _open,
+      sharedOpen: held != null
+          ? _plan.sharedOpen
+          : _shared ??
+                (_pedals.length > 1 &&
+                    _pedals[_open].isEmpty &&
+                    _pedals.last.isNotEmpty),
       keep: held == null ? null : _plan.shape,
     );
     if (_box.count != inputs.length) _box = InputsBoxPlan(inputs.length);
@@ -1157,8 +1200,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           ),
     );
     final onShow = _plan.sections.any(
-      (section) => section.places.any((place) => place.id == _zoomed),
+      (section) =>
+          section.fold == null &&
+          section.places.any((place) => place.id == _zoomed),
     );
+    final folded = {
+      for (final section in _plan.sections)
+        if (section.fold != null)
+          for (final place in section.places) place.id,
+    };
     final zoomed = onShow ? _find(_zoomed) : null;
     if (zoomed != null) {
       _closeUp = zoomed;
@@ -1265,11 +1315,27 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         for (final (i, section) in _plan.sections.indexed)
           BoardAddButton(
             key: ValueKey(('board_add', _plan.runs[i])),
+            index: i,
             section: section,
             motion: _motion,
             alone: _runs.length < 2 && section.places.isEmpty,
             onTap: () => _addAt(i),
           ),
+        if (_plan.shape == BoardShape.box)
+          for (final (i, shared) in [(0, false), (1, true)])
+            BoardCase(
+              key: ValueKey(('board_case', shared)),
+              place: shared ? BoardPlan.sharedCase : BoardPlan.ownCase,
+              count: laid[_plan.runs[i]].length,
+              whose: shared
+                  ? boardSharedName(l10n, inputs.length)
+                  : l10n.boardOnly(
+                      watchInputName(context, inputs[_open].input),
+                    ),
+              folded: _plan.sections[i].fold != null,
+              target: held != null && _preview?.run == _plan.runs[i],
+              onTap: () => _openGroup(shared: shared),
+            ),
         Positioned.fill(
           child: BoardAround(
             spot: spot,
@@ -1299,6 +1365,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                 key: ValueKey(('board_pedal', pedal.id)),
                 pedal: pedal,
                 hand: hand,
+                folded: folded.contains(pedal.id),
               ),
       ],
     );
@@ -1338,13 +1405,14 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                       child: BoardAhead(
                         pedals: [
                           for (final section in _plan.sections)
-                            for (final run in _pedals)
-                              if (run.any(
-                                (pedal) => section.places.any(
-                                  (place) => place.id == pedal.id,
-                                ),
-                              ))
-                                run,
+                            if (section.fold == null)
+                              for (final run in _pedals)
+                                if (run.any(
+                                  (pedal) => section.places.any(
+                                    (place) => place.id == pedal.id,
+                                  ),
+                                ))
+                                  run,
                         ],
                         resting:
                             !behind &&
@@ -1716,6 +1784,7 @@ class _HandledPedal extends StatelessWidget {
     required this.hand,
     this.close = false,
     this.lifted = false,
+    this.folded = false,
     super.key,
   });
 
@@ -1723,6 +1792,7 @@ class _HandledPedal extends StatelessWidget {
   final _Hand hand;
   final bool close;
   final bool lifted;
+  final bool folded;
 
   @override
   Widget build(BuildContext context) => BoardPedalView(
@@ -1737,6 +1807,7 @@ class _HandledPedal extends StatelessWidget {
     close: close,
     lifted: lifted,
     slides: hand.slides,
+    folded: folded,
   );
 }
 

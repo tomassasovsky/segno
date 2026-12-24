@@ -40,12 +40,27 @@ does not need the XIAO reflashed.
 The XIAO has no SWD path, so the Pi updates it through this board (#1342).
 `segno-ring-flash` runs after the console flash and before the app, and sends
 `RING_BRIDGE` (pedal-link type `0x12`, payload `'R' 'B'`); the app never sends
-it. The board then darkens the pills, stops its own HELLO and ring state, and
+it. The board then darkens the pills (the startup lights run on), stops its own HELLO and ring state, and
 copies every byte between the Pi's UART and the ring's in both directions. It
 leaves the bridge on the Pi's `BRIDGE_END` update frame, which it spots in the
 Pi's stream (the ring ignores it), or after 5 s without a byte from the Pi,
 and carries on as before. The update itself is the ring's; see
 [its README](../ring_board/README.md#updates-over-the-console).
+
+### Startup lights (firmware 2.11)
+
+From power-up until the app's first `STATE`, a dim white wave crosses the
+pedals from left to right every 2.4 s, and the ring runs a dim white comet
+(ring firmware 1.3), so a console that is starting says so (SEG-270). The first
+frame mixes into the app's colours over 400 ms. An app that never comes leaves
+everything dark after 2 minutes. Clear and Bank light with Undo and Mode, which
+they stand behind.
+
+A board that stays powered through a restart has had the app's goodbye and is
+dark, so the Pi tells it with `STARTING` (`0x15`): `segno-link-starting` sends
+it as the Pi goes down for a restart (`system-shutdown/segno-starting`) and
+again from `segno-console-flash` early in the boot. A shutdown sends nothing. An
+app that merely goes quiet leaves the panel dark, as before.
 
 ### Dimming with the screens (firmware 2.2)
 
@@ -73,7 +88,7 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-- **Then, at 20 V, it takes the rest of the offer** (firmware 2.11, SEG-136).
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.12, SEG-136).
   The chip reads its NVM only at power-up, so a contract from before the
   profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
   loses power. `pd_trigger_renegotiate` does not wait for that: when the
@@ -89,7 +104,7 @@ console's and reports what was negotiated:
   PDOs from NVM at every power-up, so a soft reset on every boot could
   restart the console in a loop behind a source that answers with a hard
   reset. A mismatch contract is left alone. A board provisioned by firmware
-  2.3 to 2.10 with a short contract still needs one power cycle.
+  2.3 to 2.11 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the
@@ -262,6 +277,7 @@ compete with the ten-button mask for physical output.
 | `0x10 STATE` | segno → board | 53 bytes: flags, mode, looper mode, global colour, bank, selected track, 8 track LEDs, loop length µs (LE32), master gain, ten RGB triples, active mask (LE16), queued switch, queue progress — see `pedal_link.h` |
 | `0x13 CLEAR_HOLD` | segno → board | `button + 1 (0 none), progress 0..255` — every 20 ms while a clear-track hold runs (0..254), 255 once when it fires (the board flashes the pill); optional, firmware 2.6 (#1534) |
 | `0x14 LED_LEVEL` | segno → board | `level 1..255` of full brightness, for the pills and the ring — when it changes and, once the app has set one, before the `STATE` that answers each `HELLO`; optional, firmware 2.7 (#1564) |
+| `0x15 STARTING` | Pi → board | `'S' 'T'` — the Pi is starting: show the startup lights until the first `STATE`; optional, firmware 2.11 (SEG-270) |
 
 segno answers every compatible `HELLO` with its current `STATE`, so a board that just
 (re)connected is current within a second; the board goes dark if no `STATE`
@@ -373,7 +389,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0b 05 (HELLO, protocol 12, fw 2.11), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0c 02 (HELLO, protocol 12, fw 2.12), once a second
 ```
 
 ## Bring-up record

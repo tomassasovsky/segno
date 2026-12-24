@@ -6069,6 +6069,15 @@
     "@updatesPageInstallRestart": {
         "description": "Updates page button that restarts into the staged build through the power flow."
     },
+    "updatesRestartCountdown": "Restarting in {seconds} s",
+    "@updatesRestartCountdown": {
+        "description": "Updates page title after a download: the console installs the update and restarts by itself when the seconds run out, unless Cancel is pressed.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "updatesPageRestart": "Restart",
     "@updatesPageRestart": {
         "description": "Updates page button that restarts the console through the power flow, so the boot-time check repairs a read-only boot partition."
@@ -10048,7 +10057,7 @@
     "@setupCheckForUpdates": {
         "description": "Setup > Updates: block title for the automatic check."
     },
-    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "setupCheckForUpdatesHelp": "Never downloads by itself. It asks first.",
     "@setupCheckForUpdatesHelp": {
         "description": "Setup > Updates: help under Check for updates."
     },
@@ -11192,19 +11201,6 @@
     "@stageBackingNext": {
         "description": "Backing panel At the end choice: play the next file in the list."
     },
-    "stageBackingRoute": "Plays on {outputs} · Routing ›",
-    "@stageBackingRoute": {
-        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
-        "placeholders": {
-            "outputs": {
-                "type": "String"
-            }
-        }
-    },
-    "stageBackingRouteNone": "Plays on no output · Routing ›",
-    "@stageBackingRouteNone": {
-        "description": "Backing panel foot when the backing is routed nowhere."
-    },
     "a11yStageBackingRow": "{name}, {state}",
     "@a11yStageBackingRow": {
         "description": "Screen reader name of a backing panel row.",
@@ -12232,5 +12228,9 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "stagePanelPlaysOn": "Plays on",
+    "@stagePanelPlaysOn": {
+        "description": "Heading over the outputs the backing or the click plays on, in their panels."
     }
 }

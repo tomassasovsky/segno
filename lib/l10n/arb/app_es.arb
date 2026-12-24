@@ -1783,6 +1783,7 @@
     "updatesPagePercent": "{percent} %",
     "updatesPageDownload": "Descargar e instalar",
     "updatesPageInstallRestart": "Instalar y reiniciar",
+    "updatesRestartCountdown": "Reinicio en {seconds} s",
     "updatesPageRestart": "Reiniciar",
     "updatesPageRetry": "Reintentar",
     "updatesPageCancel": "Cancelar",
@@ -2548,7 +2549,7 @@
     "setupCheckNow": "Buscar ahora",
     "setupInstallFromUsb": "Instalar desde USB",
     "setupCheckForUpdates": "Buscar actualizaciones",
-    "setupCheckForUpdatesHelp": "Nunca descarga ni instala sola. Primero pregunta.",
+    "setupCheckForUpdatesHelp": "Nunca descarga por su cuenta. Primero pregunta.",
     "setupAutomatically": "Automáticamente",
     "setupOnlyWhenIAsk": "Solo cuando lo pido",
     "setupUpdateChannel": "Canal de actualizaciones",
@@ -2765,8 +2766,6 @@
     "stageBackingEnd": "Al final",
     "stageBackingRepeat": "Repetir",
     "stageBackingNext": "Siguiente",
-    "stageBackingRoute": "Suena en {outputs} · Ruteo ›",
-    "stageBackingRouteNone": "No suena en ninguna salida · Ruteo ›",
     "a11yStageBackingRow": "{name}, {state}",
     "a11yStageBackingPlaying": "sonando",
     "a11yStageBackingLoaded": "cargado, toca para reproducir",
@@ -2958,5 +2957,6 @@
     "boardTone": "Timbre",
     "boardControl": "Control",
     "boardTileBacking": "Base",
-    "boardTileAll": "Todas"
+    "boardTileAll": "Todas",
+    "stagePanelPlaysOn": "Suena en"
 }

@@ -461,6 +461,18 @@ static void check_physical_state(void) {
 
 /* CLEAR_HOLD (#1534): a button past the last and a progress without a button
  * are refused by the decoder and the encoder; the full run (255) is not. */
+/* segno-link-starting writes these very bytes from a shell script. */
+static void check_starting(void) {
+  uint8_t frame[PEDAL_LINK_MAX_FRAME];
+  const size_t n = pedal_link_encode_starting(frame);
+  const uint8_t want[6] = {0xA5, 0x15, 0x02, 'S', 'T', 0x10};
+  CHECK(n == 6 && memcmp(frame, want, 6) == 0, "starting frame drifted");
+  uint8_t type, len, payload[PEDAL_LINK_MAX_PAYLOAD];
+  CHECK(parse_all(frame, n, &type, payload, &len, NULL) == 1 && type == PEDAL_LINK_TYPE_STARTING &&
+            len == 2 && payload[0] == 'S' && payload[1] == 'T',
+        "starting frame does not parse");
+}
+
 static void check_clear_hold(void) {
   const uint8_t bad[][2] = {{PEDAL_BTN_COUNT + 1, 0}, {0, 1}};
   uint8_t frame[PEDAL_LINK_MAX_FRAME];
@@ -566,6 +578,7 @@ int main(int argc, char **argv) {
   check_rejections();
   check_physical_state();
   check_ring_bridge();
+  check_starting();
   check_clear_hold();
   check_ambient_and_led_level();
   if (g_failures) {

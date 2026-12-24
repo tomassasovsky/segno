@@ -1819,8 +1819,9 @@ void main() {
             deviceName: 'Segno',
             sampleRate: 48000,
             inputChannels: 2,
-            outputChannels: 2,
+            outputChannels: 4,
           ),
+          outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
               : const TransportState(
@@ -1946,8 +1947,9 @@ void main() {
       deviceName: 'Segno',
       sampleRate: 48000,
       inputChannels: 2,
-      outputChannels: 2,
+      outputChannels: 4,
     ),
+    outputBusCount: 2,
     transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
     tracks: [
       Track(state: TrackState.playing, lengthFrames: 96000),

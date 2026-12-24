@@ -44,18 +44,19 @@ class BoardCables {
   }
 
   /// Runs a cable from the end of an upper row at [from] round to the start
-  /// of the lower one, up into the plug at [to].
-  void wrap(Offset from, Offset to, Offset slack) {
-    const floor = 487.0;
+  /// of the lower one, up into the plug at [to]. It crosses at [floor], between
+  /// the two.
+  void wrap(Offset from, Offset to, Offset slack, {required double floor}) {
     const bend = 34.0;
+    final fall = floor - from.dy;
     final sag = (slack.dy * 0.3).clamp(-9.0, 9.0);
     path
       ..moveTo(from.dx, from.dy)
       ..cubicTo(
         from.dx,
-        from.dy + 60,
+        from.dy + math.min(60, fall * 0.25),
         from.dx + slack.dx.clamp(-4.0, 30.0),
-        floor - 130,
+        floor - math.min(130, fall * 0.55),
         from.dx,
         floor - 50 + sag,
       )
@@ -520,7 +521,13 @@ Offset laySection(
     final id = '$key:$index';
     if (before != null && place.row != row) {
       final at = cables.plug(into, right: false, scale: k, up: true);
-      cables.wrap(out, at, motion.swing('$id:w', out, at));
+      cables.wrap(
+        out,
+        at,
+        // One swing for each turn: three rows have two.
+        motion.swing('$id:w${place.row}', out, at),
+        floor: section.crossing(place.row),
+      );
     } else {
       final at = cables.plug(into, right: false, scale: k);
       if (before == null) {
@@ -560,11 +567,12 @@ Offset laySection(
     row = place.row;
   }
   final width = firstAlone ? 300.0 : BoardSection.addSize;
+  final add = motion.addAt(index, section);
   final left = firstAlone
       ? (section.left + section.right) / 2 - width / 2
-      : section.addX - motion.slide;
+      : add.dx;
   if (left > 1500) return out;
-  final into = Offset(left + 4, section.addY);
+  final into = Offset(left + 4, add.dy);
   final swing = motion.swing('$key:$index:e', out, into);
   if (before != null) {
     cables.run(down(out, math.max(30, (into.dy - out.dy) * 0.8)), (
@@ -579,5 +587,5 @@ Offset laySection(
       swing,
     );
   }
-  return Offset(left + width - 4, section.addY);
+  return Offset(left + width - 4, add.dy);
 }

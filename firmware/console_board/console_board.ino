@@ -69,12 +69,13 @@ struct Rgb { uint8_t r, g, b; };
 // still protocol 12). 2.8: the pills have no current limit, so a press no
 // longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
 // again, where the built v3 board wires SW_MODE. 2.10: the light sensor is a
-// VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: a
-// contract that takes less than the source offers is renegotiated by a PD
-// soft reset, so the console takes the charger's full current without a power
-// cycle (SEG-136; still protocol 12).
+// VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: the
+// startup lights, from power-up or a STARTING until the app's first frame
+// (SEG-270; still protocol 12). 2.12: a contract that takes less than the
+// source offers is renegotiated by a PD soft reset, so the console takes the
+// charger's full current without a power cycle (SEG-136; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 11;
+static const uint8_t FW_MINOR = 12;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -196,6 +197,37 @@ static void resetLedLevel() {
   g_ledLevel = PEDAL_LINK_LED_LEVEL_FULL;
 }
 
+// ---- startup lights (SEG-270) ----------------------------------------------
+// The board is up within milliseconds, the app seconds later. From power-up,
+// or from a STARTING the Pi sends as it restarts, a slow dim white wave
+// crosses the pedals until the app's first frame takes over. An app that never
+// comes leaves the panel dark after STARTING_MAX_MS. A goodbye and an app that
+// went quiet stay dark: the Pi says when it is starting again.
+static const unsigned long STARTING_MAX_MS = 120000;
+static bool g_starting = true;
+static unsigned long g_startingSinceMs = 0;  // the wave's own clock
+static unsigned long g_startingHeardMs = 0;  // power-up, or the last STARTING
+// The mix from the wave to what follows it.
+static bool g_startingFades = false;
+static unsigned long g_startingFadeMs = 0;
+static RgbColor g_startingLast[IND_N];
+
+static void beginStarting() {
+  const unsigned long now = millis();
+  if (!g_starting) g_startingSinceMs = now;
+  g_starting = true;
+  g_startingFades = false;
+  g_startingHeardMs = now;
+}
+
+static void endStarting() {
+  if (!g_starting) return;
+  g_starting = false;
+  g_startingFades = true;
+  g_startingFadeMs = millis();
+  for (uint8_t pixel = 0; pixel < IND_N; ++pixel) g_startingLast[pixel] = ind.GetPixelColor(pixel);
+}
+
 static void endClearFlashes() {
   for (bool &flashing : g_clearFlashing) flashing = false;
 }
@@ -285,6 +317,7 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
           g_clearHold = {0, 0};
           endClearFlashes();
         }
+        endStarting();
         g_frame = decoded;
         g_haveFrame = true;
         g_lastFrameMs = millis();
@@ -326,6 +359,16 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
       }
       break;
     }
+    case PEDAL_LINK_TYPE_STARTING:
+      if (len == 2 && payload[0] == PEDAL_LINK_STARTING_MAGIC0 && payload[1] == PEDAL_LINK_STARTING_MAGIC1) {
+        g_haveFrame = false;
+        g_clearHold = {0, 0};
+        endClearFlashes();
+        resetLedLevel();
+        beginStarting();
+        sendRingState();
+      }
+      break;
     case PEDAL_LINK_TYPE_RING_BRIDGE:
       if (len == 2 && payload[0] == PEDAL_LINK_RING_BRIDGE_MAGIC0 && payload[1] == PEDAL_LINK_RING_BRIDGE_MAGIC1)
         startBridge();
@@ -381,6 +424,7 @@ static Rgb globalColor(uint8_t color);
 
 static ring_link::RingState ringStateFromFrame() {
   ring_link::RingState state;
+  if (g_starting) state.flags = ring_link::FLAG_STARTING;
   if (!g_haveFrame || g_frame.goodbye) return state;
   const Rgb activity = globalColor(g_frame.global_color);
   state.r = activity.r;
@@ -441,7 +485,8 @@ static void pollRing() {
 // ---- ring-update bridge ---------------------------------------------------------
 // segno-ring-flash runs before the app. It sends RING_BRIDGE, then talks to the
 // XIAO through this board: every byte is copied between the Pi's UART and the
-// ring's, at the same 115200 baud, and nothing else runs. The Pi ends it with
+// ring's, at the same 115200 baud, and nothing else runs but the startup
+// lights. The Pi ends it with
 // a BRIDGE_END update frame, which this board spots in the Pi's stream (the
 // ring ignores it); if the Pi goes quiet instead, the bridge ends on its own.
 static const unsigned long BRIDGE_IDLE_MS = 5000;
@@ -453,6 +498,7 @@ static void startBridge() {
   g_bridging = true;
   g_bridgeLastMs = millis();
   ring_frame_parser_init(&g_bridgeParser, g_bridgeBody, sizeof(g_bridgeBody));
+  if (g_starting) return;  // the wave runs on through the bridge
   ind.ClearTo(RgbColor(0));
   ind.Show();
 }
@@ -858,6 +904,26 @@ static bool g_pillWasQueued[PEDAL_BTN_COUNT];
 static bool g_pillSettling[PEDAL_BTN_COUNT];
 static unsigned long g_pillSettleAt[PEDAL_BTN_COUNT];
 
+// The pedal column each pill sits over, by chain position: the front row runs
+// REC/PLAY, STOP, UNDO, MODE, TRACK1-4, and CLEAR and BANK stand behind UNDO
+// and MODE.
+static const uint8_t PILL_COLUMN[PEDAL_BTN_COUNT] = {7, 6, 5, 4, 3, 2, 1, 0, 2, 3};
+static const float STARTING_COLUMNS = 8.0f;
+static const float STARTING_REACH = 2.5f;  // columns the wave spreads to each side
+static const float STARTING_FLOOR = 0.3f;  // of the peak, before gamma: never quite dark
+
+static RgbColor startingColor(uint8_t group, uint8_t pixel, unsigned long now) {
+  const unsigned long age = now - g_startingSinceMs;
+  const float phase = (float)(age % ring_link::STARTING_PERIOD_MS) / ring_link::STARTING_PERIOD_MS;
+  const float head = phase * (STARTING_COLUMNS + 2 * STARTING_REACH) - STARTING_REACH;
+  const float away = fabsf(PILL_COLUMN[group] + (pixel + 0.5f) / PILL_PIXELS - head) / STARTING_REACH;
+  const float crest = away < 1.0f ? 0.5f + 0.5f * cosf(away * (float)M_PI) : 0.0f;
+  const float rise = age < ring_link::STARTING_RISE_MS ? (float)age / ring_link::STARTING_RISE_MS : 1.0f;
+  const uint8_t bright =
+      Adafruit_NeoPixel::gamma8((uint8_t)(255 * rise * (STARTING_FLOOR + (1 - STARTING_FLOOR) * crest) + 0.5f));
+  return RgbColor((uint8_t)((uint32_t)bright * PILL_WEIGHTS[pixel] * ring_link::STARTING_PEAK / (255 * 255)));
+}
+
 // The app owns both activation and hue for every physical button. The MCU
 // only maps that snapshot to the fitted harness and applies optical limits.
 static bool renderIndicators() {
@@ -963,12 +1029,20 @@ static bool renderIndicators() {
     }
   }
   const uint8_t output = ring_link::outputLevel(g_ledLevel, g_haveFrame && g_frame.dimmed);
+  const unsigned long fading = now - g_startingFadeMs;
+  if (fading >= ring_link::STARTING_FADE_MS) g_startingFades = false;
   bool changed = false;
   for (uint8_t pixel = 0; pixel < IND_N; ++pixel) {
     RgbColor value = desired[pixel];
     // The app's LED level (#1564), and then the idle dim with the screens
     // (#1349).
     ring_link::scalePixel(value.R, value.G, value.B, output);
+    if (g_startingFades) {
+      const RgbColor from = g_startingLast[pixel];
+      value = RgbColor(ring_link::startingMix(from.R, value.R, fading),
+                       ring_link::startingMix(from.G, value.G, fading),
+                       ring_link::startingMix(from.B, value.B, fading));
+    }
     if (ind.GetPixelColor(pixel) != value) {
       ind.SetPixelColor(pixel, value);
       changed = true;
@@ -983,6 +1057,18 @@ static const unsigned long RENDER_MS = 20;
 static const unsigned long REFRESH_MS = 250;
 static unsigned long g_lastRenderMs = 0;
 static unsigned long g_lastRefreshMs = 0;
+
+static void renderStarting() {
+  const unsigned long now = millis();
+  if (now - g_lastRenderMs < RENDER_MS) return;
+  g_lastRenderMs = now;
+  for (uint8_t group = 0; group < PEDAL_BTN_COUNT; ++group) {
+    for (uint8_t pixel = 0; pixel < PILL_PIXELS; ++pixel) {
+      ind.SetPixelColor(pillPixelIndex(group, pixel), startingColor(group, pixel, now));
+    }
+  }
+  ind.Show();
+}
 
 // ---- lifecycle ------------------------------------------------------------------------
 void setup() {
@@ -1039,7 +1125,9 @@ void setup() {
   ind.Begin();
   ind.ClearTo(RgbColor(0));
   ind.Show();
-  sendRingState();  // dark until segno's first frame
+  g_startingSinceMs = millis();
+  g_startingHeardMs = millis();
+  sendRingState();  // starting, until segno's first frame
 
   sendHello();
   g_lastHelloMs = millis();
@@ -1049,6 +1137,7 @@ void loop() {
   pollLink();
   if (g_bridging) {
     pumpBridge();
+    if (g_starting) renderStarting();
     return;
   }
   pollButtons();
@@ -1071,7 +1160,15 @@ void loop() {
     resetLedLevel();
     sendRingState();
   }
+  if (g_starting && now - g_startingHeardMs >= STARTING_MAX_MS) {
+    endStarting();
+    sendRingState();
+  }
   if (now - g_lastRingStateMs >= ring_link::STATE_MS) sendRingState();
+  if (g_starting) {
+    renderStarting();
+    return;
+  }
   if (now - g_lastRenderMs >= RENDER_MS) {
     g_lastRenderMs = now;
     if (g_ledLevel != g_ledTarget) {
