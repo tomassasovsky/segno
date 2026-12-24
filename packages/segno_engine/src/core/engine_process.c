@@ -3174,9 +3174,11 @@ static int32_t le_dub_run_copy(le_engine* e, le_track* t, int32_t base,
 }
 
 /* The base loop the dub trajectory of [t] walks: the shared loop, the track's
- * own clock in Free and Song. */
+ * own clock in Free and Song, and the track's own length for a Sync half, whose
+ * positions run over its shorter cycle (sync_division_positions_frame). */
 static int32_t le_dub_walk_base(le_engine* e, le_track* t, int free_mode) {
-  return free_mode ? t->free_clock.length : e->clock.length;
+  if (free_mode) return t->free_clock.length;
+  return load_i32(&t->a_sync_divisor) > 1 ? t->dub_len : e->clock.length;
 }
 
 /* Puts the first [left] frames the running pass wrote back to the image its

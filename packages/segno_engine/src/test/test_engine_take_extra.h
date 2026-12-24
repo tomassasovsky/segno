@@ -260,6 +260,44 @@ static void test_take_full_overdub_is_its_own_layer(void) {
   le_engine_destroy(e);
 }
 
+/* An overdub on a half loop, stopped part way: its undo layer is the loop
+ * before it, over the half's own length. */
+static void test_half_loop_overdub_layer(void) {
+  printf("test_half_loop_overdub_layer\n");
+  const tx_take c = {TX_BASE, TX_CAP, 0, 0, 2000, 0, 0};
+  le_engine* e = tx_record(&c);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  int64_t at = c.played;
+  tx_feed(e, &at, 900);
+  settle_layers(e);
+  float before[2000], after[2000];
+  CHECK(tx_track(e).length_frames == 2000);
+  CHECK(le_engine_export_track(e, 1, before, 2000) == 2000);
+  for (int slot = 0; slot < LE_POOL_SLOTS; ++slot) {
+    float* b = e->tracks[1].lanes[0].pool[slot];
+    if (b == NULL || slot == load_i32(&e->tracks[1].lanes[0].a_live)) continue;
+    for (int32_t i = 0; i < 4000; ++i) b[i] = 9.0f;
+  }
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  tx_feed(e, &at, 300);
+  const int32_t shadow = e->tracks[1].dub_slot;
+  CHECK(shadow >= 0);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  tx_feed(e, &at, 64);
+  settle_layers(e);
+  CHECK(tx_track(e).undo_depth == 1);
+  for (int32_t i = 2000; i < 4000; ++i) {
+    if (e->tracks[1].lanes[0].pool[shadow][i] == 9.0f) continue;
+    CHECK(0 && "the drain wrote past the half's layer");
+    break;
+  }
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_export_track(e, 1, after, 2000) == 2000);
+  CHECK(memcmp(before, after, sizeof(before)) == 0);
+  le_engine_destroy(e);
+}
+
 /* SEG-267: a Clear while the take records, and one while the fold still runs,
  * then its Undo: the whole take, stopped, with the overdub on its own layer.
  * The loops are longer than one block's share of the fold. */
@@ -565,6 +603,7 @@ static void run_take_extra_tests(void) {
   test_take_extra_without_a_layer();
   test_take_extra_goes_on_as_a_dub();
   test_take_full_overdub_is_its_own_layer();
+  test_half_loop_overdub_layer();
   test_take_clear_undo_keeps_all();
   test_take_cancel_redo_keeps_all();
   test_primary_again_clear_undo_keeps_all();
