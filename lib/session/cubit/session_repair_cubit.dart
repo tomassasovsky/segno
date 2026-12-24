@@ -50,6 +50,7 @@ class SessionRepairCubit({
       state.copyWith(
         finding: () => recording,
         found: searched ? null : ({...state.found}..remove(recording)),
+        without: searched ? null : () => null,
       ),
     );
     if (!searched) await _look();
@@ -95,6 +96,22 @@ class SessionRepairCubit({
     );
   }
 
+  /// The sheet closed to open [SessionRepairState.toOpen], so what becomes of
+  /// it is no longer up to this cubit.
+  void handOver() => _handedOver = true;
+
+  bool _handedOver = false;
+
+  /// Deletes [made] when it is a new session that nobody is left to open.
+  Future<void> _discard(SessionCopy? made) async {
+    if (made == null || made.id == _id || _handedOver) return;
+    try {
+      await _sessions.deleteSession(made.id);
+    } on Object {
+      // It stays in the Library.
+    }
+  }
+
   /// Runs [write], which answers what to open, holding the drives the
   /// chosen copies are on.
   Future<void> _write(
@@ -126,14 +143,7 @@ class SessionRepairCubit({
       failure = SessionRepairFailure.failed;
     }
     if (isClosed) {
-      // The page went while it was made: nobody is left to open it.
-      if (toOpen != null && toOpen.id != _id) {
-        try {
-          await _sessions.deleteSession(toOpen.id);
-        } on Object {
-          // It stays in the Library.
-        }
-      }
+      await _discard(toOpen);
       return;
     }
     if (failure == null) {
@@ -172,6 +182,8 @@ class SessionRepairCubit({
       emit(
         state.copyWith(
           found: {...state.found, recording: copies},
+          // Worked out again below, from all that is lost.
+          without: () => null,
           failure: state.failure,
         ),
       );
@@ -306,7 +318,10 @@ class SessionRepairCubit({
 
   @override
   Future<void> close() async {
-    await _volumes.cancel();
-    await super.close();
+    unawaited(_volumes.cancel());
+    // Closed at once: a copy that ends from here on is deleted by [_write].
+    final closed = super.close();
+    await _discard(state.toOpen);
+    await closed;
   }
 }

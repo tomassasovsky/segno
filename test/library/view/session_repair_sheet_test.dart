@@ -238,6 +238,34 @@ void main() {
       );
     });
 
+    testWidgets('a new session made while the sheet is being closed from '
+        'outside is deleted', (tester) async {
+      findNone(
+        left: const SessionWithoutAudio(empty: [1], less: []),
+      );
+      final made = Completer<SessionCopy>();
+      when(
+        () => sessions.copyWithoutAudio(
+          any(),
+          recordings: any(named: 'recordings'),
+          copies: any(named: 'copies'),
+          liveSettings: any(named: 'liveSettings'),
+          stopped: any(named: 'stopped'),
+        ),
+      ).thenAnswer((_) => made.future);
+      when(() => sessions.deleteSession(any())).thenAnswer((_) async {});
+      await openSheet(tester);
+      await tap(tester, 'session_repair_open');
+      Navigator.of(tester.element(find.byType(SessionRepairSheet)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump(const Duration(milliseconds: 20));
+      made.complete((id: 's-new', conversion: null));
+      await tester.pumpAndSettle();
+      expect(find.byType(SessionRepairSheet), findsNothing);
+      expect(toOpen, isNull);
+      verify(() => sessions.deleteSession('s-new')).called(1);
+    });
+
     testWidgets('a failure leaves what the button does in place', (
       tester,
     ) async {

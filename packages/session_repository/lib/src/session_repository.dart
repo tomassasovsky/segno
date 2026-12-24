@@ -1401,6 +1401,7 @@ class SessionRepository {
             if (!copies.containsKey(recording)) ...recording.files,
         };
         Directory('${stage.path}/$audioFolder').createSync(recursive: true);
+        final renamed = <String, String>{};
         final tracks = <SessionTrack>[];
         for (final track in session.tracks) {
           final left = TrackWithoutAudio.of(track, lost);
@@ -1409,6 +1410,7 @@ class SessionRepository {
             await _trackWithout(
               left,
               lost,
+              renamed: renamed,
               source: source,
               stage: stage.path,
               sampleRate: session.sampleRate,
@@ -1421,13 +1423,14 @@ class SessionRepository {
             for (final lane in track.lanes)
               for (final layer in lane.layers) ...[layer.file, ?layer.heard],
         };
-        for (final file in files) {
+        for (final written in files) {
+          final file = renamed[written] ?? written;
           // The names come from the manifest, which can be anyone's.
           if (!_audioFilePattern.hasMatch(file) &&
               !_plainWavPattern.hasMatch(file)) {
             throw StateError('"$file" is not the name of a recording');
           }
-          final path = '${stage.path}/$file';
+          final path = '${stage.path}/$written';
           // A silent lane's, written already.
           if (File(path).existsSync()) continue;
           if (found[file] case final recording?) {
@@ -1453,10 +1456,13 @@ class SessionRepository {
   /// The track [left] describes, for a bundle being written at [stage]: its
   /// own files less those [lost], and silence, written here, for its silent
   /// lanes. A lost heard image is left out: the lane then plays its clean take
-  /// through its effects.
+  /// through its effects. A file with a name of its own (schemas 1 and 2) is
+  /// named by its place, as a save knows a recording to replace, and its old
+  /// name goes in [renamed].
   Future<SessionTrack> _trackWithout(
     TrackWithoutAudio left,
     Set<String> lost, {
+    required Map<String, String> renamed,
     required String source,
     required String stage,
     required int sampleRate,
@@ -1470,7 +1476,18 @@ class SessionRepository {
     for (final lane in track.lanes) {
       final layers = <SessionLayer>[];
       for (var image = left.first; image < end; image++) {
-        final layer = lane.layers[image];
+        var layer = lane.layers[image];
+        if (!_audioFilePattern.hasMatch(layer.file) &&
+            !_layerFilePattern.hasMatch(layer.file)) {
+          final file = 'track${track.channel}_lane${lane.lane}_L$image.wav';
+          renamed[file] = layer.file;
+          layer = SessionLayer(
+            file: file,
+            identity: layer.identity,
+            heard: layer.heard,
+            heardIdentity: layer.heardIdentity,
+          );
+        }
         if (left.silent.contains(lane.lane)) {
           // As long as the lane beside it: the lanes loop together.
           final beside = playing.layers[image];

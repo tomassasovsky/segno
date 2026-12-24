@@ -51,8 +51,11 @@ class SessionRepairSheet extends StatelessWidget {
   final String name;
 
   /// Closes this sheet to open [session], whatever opened over it meanwhile.
+  /// One that was closed from outside, as a footswitch does, opens nothing.
   static void _close(BuildContext context, SessionCopy session) {
     final route = ModalRoute.of(context)!;
+    if (!route.isActive) return;
+    context.read<SessionRepairCubit>().handOver();
     final navigator = Navigator.of(context);
     route.isCurrent
         ? navigator.pop(session)

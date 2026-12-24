@@ -316,6 +316,46 @@ void main() {
       expect(cubit.state.failure, isNull);
     });
 
+    test('one made that the sheet did not hand over is deleted as it '
+        'goes', () async {
+      for (final handedOver in [true, false]) {
+        final cubit = build();
+        await chooseTheOther(cubit);
+        await cubit.openWithout();
+        verifyNever(() => sessions.deleteSession(any()));
+        if (handedOver) cubit.handOver();
+        await cubit.close();
+        if (handedOver) verifyNever(() => sessions.deleteSession(any()));
+      }
+      verify(() => sessions.deleteSession('s-new')).called(1);
+    });
+
+    test('a search tried again withdraws what was worked out without '
+        'it', () async {
+      searchFinds(
+        (r) => r == missing
+            ? throw const FileSystemException('gone')
+            : const <AudioCopy>[],
+      );
+      final cubit = build();
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(cubit.state.without, without);
+      expect(cubit.state.offered, isNull);
+
+      final both = Completer<SessionWithoutAudio?>();
+      when(() => sessions.withoutAudio(any(), any()))
+          .thenAnswer((_) => both.future);
+      searchFinds((_) => const []);
+      final again = cubit.find(missing);
+      await pumpEventQueue();
+      expect(cubit.state.isLost(missing), isTrue);
+      expect(cubit.state.offered, isNull);
+      both.complete(const SessionWithoutAudio(empty: [1, 2], less: []));
+      await again;
+      expect(cubit.state.offered?.empty, [1, 2]);
+    });
+
     test('one made after the sheet went is deleted', () async {
       final made = Completer<SessionCopy>();
       when(

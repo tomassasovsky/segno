@@ -478,6 +478,38 @@ void main() {
       expect(original(), before);
     });
 
+    test('a recording with a name of its own takes one a save '
+        'replaces', () async {
+      await saved();
+      dropIdentities(bundle());
+      final manifest = File('${bundle()}/session.json');
+      final name = file(1, 1).uri.pathSegments.last;
+      file(1, 1).renameSync('${bundle()}/track2.wav');
+      manifest.writeAsStringSync(
+        manifest.readAsStringSync().replaceAll('audio/$name', 'track2.wav'),
+      );
+      file(0, 0).deleteSync();
+      final before = original();
+      final recordings = await refused();
+
+      final (:id, conversion: _) = await repo.copyWithoutAudio(
+        's-a',
+        recordings: recordings,
+      );
+
+      final copied = File(layerPath(bundle(id), track: 1, layer: 1)!);
+      expect(copied.uri.pathSegments.last, 'track1_lane0_L1.wav');
+      expect(copied.readAsBytesSync(), file(1, 1).readAsBytesSync());
+      await repo.open(bundle(id));
+      await repo.save(
+        bundle(id),
+        settings: const SessionSettings(),
+        name: 'Evening (2)',
+      );
+      expect(copied.existsSync(), isFalse);
+      expect(original(), before);
+    });
+
     test('offers nothing when no track is left, and makes nothing', () async {
       engine.seedTrack(0, pcm(1));
       await repo.save(bundle(), settings: const SessionSettings());
