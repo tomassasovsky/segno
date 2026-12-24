@@ -105,6 +105,7 @@ class BoardPopoverRow extends StatelessWidget {
     required this.label,
     required this.on,
     required this.onTap,
+    this.note,
     super.key,
   });
 
@@ -113,6 +114,9 @@ class BoardPopoverRow extends StatelessWidget {
 
   /// Its words.
   final String label;
+
+  /// Smaller words under them, or null.
+  final String? note;
 
   /// Whether it is on.
   final bool on;
@@ -125,9 +129,10 @@ class BoardPopoverRow extends StatelessWidget {
     final ink = onTap == null
         ? context.soundBoardPalette.faint
         : context.soundBoardPalette.ink;
+    final note = this.note;
     return BoardTap(
       selected: on,
-      semanticLabel: label,
+      semanticLabel: [label, ?note].join(', '),
       borderRadius: 18,
       pressedColor: context.soundBoardPalette.rim,
       back: Duration.zero,
@@ -141,13 +146,29 @@ class BoardPopoverRow extends StatelessWidget {
             children: [
               BoardGlyphView(glyph: glyph, color: ink, size: 40),
               Expanded(
-                child: FitText(
-                  label,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FitText(
+                      label,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 28,
+                        height: note == null ? null : 1.15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (note != null)
+                      FitText(
+                        note,
+                        style: TextStyle(
+                          color: context.soundBoardPalette.muted,
+                          fontSize: 24,
+                          height: 1.15,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               AnimatedOpacity(
@@ -180,8 +201,10 @@ class BoardOutputsMenu extends StatelessWidget {
     super.key,
   });
 
-  /// Each output, by number and name, with its picture and whether it plays.
-  final List<({int bus, String name, BoardGlyph glyph, bool on})> outputs;
+  /// Each output, by number and name, with its picture, whether it plays and
+  /// whether the interface has it.
+  final List<({int bus, String name, BoardGlyph glyph, bool on, bool here})>
+  outputs;
 
   /// Told which was tapped.
   final ValueChanged<int> onOutput;
@@ -215,6 +238,7 @@ class BoardOutputsMenu extends StatelessWidget {
                       key: Key('board_output_${each.bus}'),
                       glyph: each.glyph,
                       label: each.name,
+                      note: each.here ? null : l10n.boardNotOnInterface,
                       on: each.on,
                       onTap: () => onOutput(each.bus),
                     ),

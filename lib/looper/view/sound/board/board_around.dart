@@ -152,6 +152,9 @@ class BoardAround extends StatelessWidget {
     final glyphs = [
       for (final each in inputs) watchInputGlyph(context, each.input),
     ];
+    final notes = [
+      for (final each in inputs) watchInputNote(context, each.input),
+    ];
     final others = [
       for (final (i, name) in names.indexed)
         if (i != open) name,
@@ -162,6 +165,7 @@ class BoardAround extends StatelessWidget {
           BoardShape.line when inputs.isNotEmpty => BoardSource(
             glyphs: [watchInputGlyph(context, inputs.first.input)],
             label: names.first,
+            note: watchInputNote(context, inputs.first.input),
             top: 400,
           ),
           BoardShape.line => _Source(spot: spot, empty: empty, onTap: onSource),
@@ -173,6 +177,7 @@ class BoardAround extends StatelessWidget {
                   BoardSource(
                     glyphs: [glyphs[i]],
                     label: name,
+                    note: notes[i],
                     top: motion.value('source$i', or: plan.sourceAt(i)) - 56,
                     small: true,
                   ),

@@ -171,6 +171,15 @@ final class LibraryBackupRunning extends LibraryBackup {
   List<Object?> get props => [id, name, fraction];
 }
 
+/// Two or more drives can take it: which one is being asked.
+final class LibraryBackupChoosingDrive extends LibraryBackup {
+  /// Creates the question for [id].
+  const new({required super.id, required super.name});
+
+  @override
+  List<Object?> get props => [id, name];
+}
+
 /// The drive already holds a backup of this session: `Keep both` or
 /// `Replace`.
 final class LibraryBackupConflict extends LibraryBackup {
@@ -248,6 +257,7 @@ class LibraryState extends Equatable {
     this.restoreBlockedBy,
     this.restoredId,
     this.driveFreeBytes,
+    this.backupsDrive,
   });
 
   /// The section on screen.
@@ -317,6 +327,23 @@ class LibraryState extends Equatable {
   /// it cannot be measured.
   final int? driveFreeBytes;
 
+  /// The drive whose backups the player looks at, by its
+  /// [RemovableVolume.generation]: the one chosen, or the one the last backup
+  /// went to; null before either.
+  final int? backupsDrive;
+
+  /// The drives whose backups can be read.
+  List<RemovableVolume> get readableVolumes => [
+    for (final v in volumes)
+      if (v.readable) v,
+  ];
+
+  /// The drive whose backups show: [backupsDrive], else the first; null when
+  /// none is readable.
+  RemovableVolume? get backupsVolume =>
+      readableVolumes.where((v) => v.generation == backupsDrive).firstOrNull ??
+      readableVolumes.firstOrNull;
+
   /// Whether a drive is mounted and readable.
   bool get hasReadableVolume => volumes.any((v) => v.readable);
 
@@ -366,6 +393,7 @@ class LibraryState extends Equatable {
     GuardKind? restoreBlockedBy,
     SessionId? restoredId,
     int? driveFreeBytes,
+    int? backupsDrive,
     bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
@@ -405,6 +433,7 @@ class LibraryState extends Equatable {
     driveFreeBytes: clearDriveFreeBytes
         ? null
         : (driveFreeBytes ?? this.driveFreeBytes),
+    backupsDrive: backupsDrive ?? this.backupsDrive,
   );
 
   @override
@@ -429,5 +458,6 @@ class LibraryState extends Equatable {
     restoreBlockedBy,
     restoredId,
     driveFreeBytes,
+    backupsDrive,
   ];
 }

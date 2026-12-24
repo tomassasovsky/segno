@@ -191,12 +191,13 @@ class _LibraryViewState extends State<LibraryView> {
               current.status == SessionStatus.success,
           listener: _reselect,
         ),
-        // Pen 34's questions: a backup already on the drive, an
-        // interruption, no drive.
+        // A backup's questions: which drive; and pen 34's: a backup already
+        // on the drive, an interruption, no drive.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>
               previous.backup != current.backup &&
-              (current.backup is LibraryBackupConflict ||
+              (current.backup is LibraryBackupChoosingDrive ||
+                  current.backup is LibraryBackupConflict ||
                   current.backup is LibraryBackupInterrupted),
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),
@@ -450,6 +451,9 @@ enum LibraryFailure {
   /// A New session with Ed's setup no longer fit the effects budget.
   templateDoesNotFit,
 
+  /// An input a New session with Ed's setup records has gone.
+  templateInputsChanged,
+
   /// A session was to be given a name another one has.
   nameTaken,
 
@@ -492,6 +496,7 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.captureInProgress => LibraryFailure.captureInProgress,
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
+    SessionError.templateInputsChanged => LibraryFailure.templateInputsChanged,
     SessionError.nameCollision => LibraryFailure.nameTaken,
     SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
@@ -531,6 +536,7 @@ class LibraryFailureLine extends StatelessWidget {
         context.read<SessionCubit>().state.currentSessionName ?? '',
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
+      LibraryFailure.templateInputsChanged => l10n.sessionTemplateInputsChanged,
       LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
         context.read<SessionCubit>().state.takenName ?? '',
       ),

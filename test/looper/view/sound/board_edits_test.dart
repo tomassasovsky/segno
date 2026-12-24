@@ -88,6 +88,24 @@ void main() {
     expect(edits.canUndo, isFalse);
   });
 
+  test('an input the interface lacks cannot be put back until it is there '
+      'again', () async {
+    LooperState rig(int inputs) => soundPedalRig(inputChannels: inputs);
+    when(() => looper.state).thenReturn(rig(1));
+    edits.setRecords(4, 1, on: false);
+    await edits.undo();
+    expect(said, [FxEditStatus.refused]);
+    expect(edits.canUndo, isTrue);
+    when(() => looper.state).thenReturn(rig(2));
+    await edits.undo();
+    expect(edits.canUndo, isFalse);
+    verifyInOrder([
+      () =>
+          looper.add(const LooperRecordingInputChanged(4, 1, selected: false)),
+      () => looper.add(const LooperRecordingInputChanged(4, 1, selected: true)),
+    ]);
+  });
+
   test('an undo refused twice makes way for the one before it', () async {
     await remove();
     restores(FxEditStatus.refused);
