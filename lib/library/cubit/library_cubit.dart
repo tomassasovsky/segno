@@ -630,7 +630,11 @@ class LibraryCubit({
     _backupCancelRequested = false;
     emit(
       state.copyWith(
-        backup: LibraryBackupRunning(id: id, name: name),
+        backup: LibraryBackupRunning(
+          id: id,
+          name: name,
+          generation: drive.generation,
+        ),
       ),
     );
     OperationGuard? guard;
@@ -673,6 +677,7 @@ class LibraryCubit({
               backup: LibraryBackupRunning(
                 id: id,
                 name: name,
+                generation: drive.generation,
                 fraction: fraction,
               ),
             ),
@@ -682,7 +687,11 @@ class LibraryCubit({
       if (isClosed) return;
       emit(
         state.copyWith(
-          backup: LibraryBackupDone(id: id, name: name),
+          backup: LibraryBackupDone(
+            id: id,
+            name: name,
+            generation: drive.generation,
+          ),
           // A list being read is not swapped for another drive's.
           backupsDrive: state.location == LibraryLocation.usb
               ? null

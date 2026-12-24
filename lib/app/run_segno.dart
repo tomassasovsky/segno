@@ -188,7 +188,11 @@ Future<void> runSegno(
   // without MIDI. The readout screen already returned above, so it never
   // opens MIDI.
   final midiCaptures = nativeMidiCaptures(
-    client: () => openNativeMidiClient(captures: openMidiCaptures),
+    client: () => openNativeMidiClient(
+      captures: openMidiCaptures,
+      // UART0, behind the console's DIN sockets.
+      serialPort: appliance ? '/dev/ttyAMA0' : null,
+    ),
     onFailure: (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(

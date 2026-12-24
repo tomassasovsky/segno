@@ -1,6 +1,6 @@
 # MIDI clock: receive, Follow Play/Stop, clock loss, per-output send and the MIDI Sync page
 
-<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM -->
+<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM TIOCSSERIAL TIOCGICOUNT -->
 
 Tracking: #1228 (gap inventory E8-1 to E8-5), `autonomy:merge-gate` on every
 build part.
@@ -884,6 +884,8 @@ plain switch (`le_engine_set_clock_send`, code 48 renamed
 an external source, so the engine's C1 send tests keep running until Part 6
 replaces the switch and the ring with the per-output table and retires
 code 48.
+Built in Part 6: the switch, the ring and `le_snapshot.clock_send` are gone,
+and code 48 is not used again.
 
 ## 2. Native model
 
@@ -1365,6 +1367,10 @@ As built (SEG-66, stacked on #2246):
   Sound start and the count-in. It is prepared as a Sound start is. A second
   press takes it back; a press on another empty track takes its place, since
   one track records at a time.
+- A press that starts an overdub on another track, at once, on the grid or
+  behind a count-in, takes its place too (added with Part 6): the Start would
+  otherwise end that overdub. A press that ends a take or an overdub, or one
+  that is refused, leaves the wait.
 - With Follow Play/Stop on it also begins on a Continue's downbeat: a master
   that continues sends no Start, and the take would never begin. A press while
   a Start's pulses are already being counted begins at once.
@@ -1423,7 +1429,58 @@ slew, relay rings inside the sink bracket, echo exclusion, the late-tick
 counter; the generator's first tick moved to the Start frame; removal of
 `midi_clock_ring` and the block push.
 
-Tests (`src/test/test_clock_send.h`, scheduler driven through
+As built (SEG-66, stacked on #2251):
+
+- Files: `midi/le_clock_send.{h,c}` says when an output is due its next byte
+  (pure), `midi/le_midi_out_port.h` is what the engine sees of an output
+  handle, `core/engine_clock_send.{h,c}` is the audio thread's anchor, the
+  scheduler thread and the API: `le_engine_attach_midi_out`,
+  `le_engine_detach_midi_out` and `le_engine_set_clock_output`, over 8 slots.
+- The anchor says where the music is at the END of the block, and carries an
+  epoch. A new epoch is a new count: Stop, then Start.
+- The thread sleeps until a word in memory changes or a set time comes, with
+  the same operating system calls as the effects workers, and not on `eventfd`,
+  `timerfd` and `ppoll`, so both hosts have one path and the producers one
+  wake. The audio thread wakes it only when the clock starts, stops, changes
+  its tempo or jumps; between those the thread reads on along the line it has.
+- The thread runs only while an output is attached, at `SCHED_FIFO` 70 where
+  the audio callback has real-time priority itself, else as an ordinary thread.
+- Control and scheduler share a priority-inheriting mutex; the audio thread and
+  the MIDI readers never take it. A detach waits for a send in progress.
+- One relay ring per input port, filled by the source port only, not one per
+  output: the scheduler copies each message to the outputs.
+- **Identity.** A CoreMIDI source and destination of one device have different
+  ids, so the endpoint id of D6 cannot tell that they are one. Each handle
+  names its device instead (`le_midi_sink.device`,
+  `le_midi_out_port.device`): the CoreMIDI device's id, or an endpoint's
+  display name where there is no device; on ALSA the id, as D6 has it. While
+  the source's device is not known nothing is relayed. As D6 says, all ports of
+  one interface count as one device.
+- A loop's ticks divide the loop: 24 to the quarter note of its bars, whatever
+  its length in frames. A first take with a tempo is counted at that tempo; at
+  its end the count goes over to the loop's. Up to 6 ticks (a sixteenth) of
+  difference are caught up or held back, a larger one starts a new count.
+- A first take that sets the tempo itself has no tempo to send, nor while the
+  beat analysis may still correct the tempo of its loop (up to a second). Then
+  the ticks begin at once and Start comes at the next bar line.
+- A loop that is doubled or halved while it plays keeps its count. A loop with no
+  bar grid is counted at the session's tempo from its start.
+- An output that joins while the music runs gets ticks at once and Start at the
+  next bar line.
+- Stop goes out when the stop is heard, after the ticks before it. It also goes
+  out when an output's Clock is turned off, when the output is detached or
+  closed, when the source changes, and 250 ms after the audio stopped without
+  a word. Turning only Play/Stop off sends nothing.
+  An output whose device is picked as the source gets no Stop either: it could
+  stop the start the player just gave it.
+- Relay passes Timing Clock, Start, Continue, Stop and Song Position, in every
+  looper mode. When the source is lost nothing is added.
+- `clock_send_late_ticks` counts ticks sent over 1 ms late and messages a full
+  relay ring dropped. An output a beat behind joins again.
+- No event and no `events.log` version was needed.
+
+Tests (`src/test/test_clock_send.h` and, through the engine,
+`test_engine_clock_send.h`; scheduler driven through
 `le_clock_send_due` with a fake clock; a fake output records `(t_ns,
 bytes)`): 120 BPM 4/4, sr 48000 (1000 frames per tick, `P = 20_833_333.3`
 ns), `L_out = 128/48000 s` (2_666_667 ns), anchor `t_block = 1_000_000_000`
@@ -1455,7 +1512,7 @@ NON-GOALS:
 VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh && EXTRA_CFLAGS='-fsanitize=address -g' bash packages/segno_engine/src/test/run_native_tests.sh && NATIVE_TESTS_ONLY=races EXTRA_CFLAGS='-fsanitize=thread -g' bash packages/segno_engine/src/test/run_native_tests.sh
 ```
 
-### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; closes #1069)
+### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; #1069, now SEG-42)
 
 D8: `midi_backend_serial.c` (termios2 31250 8N1 raw, running-status parser,
 SysEx skip, real-time interleave, reader at `SCHED_FIFO` 70, timestamps,
@@ -1464,6 +1521,49 @@ output writes through the Part 6 scheduler), the Thru ring and wake inside
 the sink bracket, Thru suspending generated and relayed sync on DIN Out;
 Yocto `dtoverlay=uart0-pi5` at `kas-segno-rpi5.yml:137`, `serial-getty@ttyAMA0`
 masked, the firmware serial alias kept off UART0.
+
+As built (SEG-66, stacked on #2256):
+
+- `midi_backend_serial.c` is compiled on every host, so its tests run on a
+  pseudo-terminal on macOS too; there it leaves the speed alone. No port is
+  listed until `le_midi_set_serial_port` names one that exists. Then "MIDI In"
+  and "MIDI Out" come first in the lists, both as `din:<path>`.
+- A serial port has one stream of bytes, so only one input handle at a time can
+  have it open; a second open is refused.
+- The path goes in through `openNativeMidiClient(serialPort:)`, which
+  `run_segno.dart` gives `/dev/ttyAMA0` on the appliance, not through
+  `MidiDeviceRepository`: the client is what enumerates and opens.
+- `le_engine_set_midi_thru(engine, slot, enabled)` belongs to the output slot,
+  as the clock settings do. It has an effect only on a serial port. The bytes
+  come only while that port's input is attached to an engine port, so **Part 8
+  attaches the DIN input whenever Thru is on**. Without it the output is silent:
+  it does not go back to the clock.
+- The Thru ring is in the input port (1024 bytes, a third of a second of a full
+  cable). Thru switched on in mid-stream begins with a whole message, with its
+  status byte added when that one was running. A read that finds the ring full
+  is dropped whole and Thru begins again the same way.
+- Turning Thru on sends the Stop the output is owed. After that it gets neither
+  Segno's clock nor another source's.
+- A write never waits: what the port has no room for is dropped. Thru cannot
+  fill it, as its input is no faster than its output.
+- The debug console stays on `ttyAMA10`. UART0 is kept clear by leaving
+  `ENABLE_UART`, `uart0_console`, `earlycon` and a serial `console=` unset, which
+  `deploy/yocto/test/run_kernel_cmdline_tests.sh` checks, and by the masked getty.
+- When Thru ends, by its switch or because its input or output is closed, the
+  output gets pedal up and All Notes Off on the channels it repeated notes or
+  controls of: the Note Offs of held keys no longer reach it.
+- A byte the UART loses or garbles is left out by the kernel without a word. The
+  reader looks at the port's error counts (`TIOCGICOUNT`) after each read, and
+  marks a gap on the engine port, so instruments let go of their notes.
+- Opening the input drops what came in while it was closed.
+- **The UART holds bytes back.** Its Linux driver hands them over 16 at a time
+  or after a pause of 32 bit times: about 1 ms for a lone message, up to 5 ms on
+  a busy cable. Each byte's time is dated back by the 320 us of every byte after
+  it, so the clock follower sees at most the 1 ms. Thru cannot be dated back, so
+  its added delay is likely above the 1 ms asked for below; measure it. Turning
+  the UART's FIFO off (`TIOCSSERIAL`) gives a byte at a time but loses one
+  whenever an interrupt is 320 us late. A kernel patch for a lower trigger level
+  keeps the FIFO.
 
 Tests (`test_midi_core.c`, against a pseudo-terminal pair): `90 3C 64 3C 00`
 (running status) yields Note On 60/100 then Note Off 60; `90 F8 3C 64` yields

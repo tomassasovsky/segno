@@ -17,15 +17,22 @@
  *   bash src/test/run_native_tests.sh
  * It expects "ALL PASSED".
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* posix_openpt, for le_test_pty.h */
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdatomic.h>
+#include <time.h>
+
 #include "le_midi_backend.h"
-#include "le_midi_clock.h" /* le_midi_clock_advance (C1, D15) */
 #include "le_midi_internal.h"
+#include "le_midi_out_port.h"
 #include "le_midi_port.h" /* the engine sink (#1228 Part 1) */
+#include "le_test_pty.h"
 #include "segno_engine_api.h"
 
 static int g_failures = 0;
@@ -569,311 +576,410 @@ static void test_midi_out_send_and_open_guards(void) {
   le_midi_out_destroy(m);
 }
 
-/* ---- MIDI clock send (C1, D15) -------------------------------------------
- *
- * Pure logic tests for le_midi_clock_advance -- no engine, no OS MIDI, fully
- * deterministic (mirrors how tempo_grid.c's pure math is unit-tested in
- * test_engine_core.c). Engine-level wiring (the looper-mode gate, the
- * real count-in path, the published atomics) is covered separately in
- * test_engine_core.c.
- */
-
-/* Counts bytes of `value` in out[0..n). */
-static int count_byte(const uint8_t* out, int32_t n, uint8_t value) {
-  int c = 0;
-  for (int32_t i = 0; i < n; ++i) {
-    if (out[i] == value) c++;
-  }
-  return c;
-}
-
-static void test_clock_silent_when_gate_closed(void) {
-  printf("test_clock_silent_when_gate_closed\n");
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[32];
-  /* Transport active but the gate is closed (clock send off, or Song/Free
-   * mode) for many blocks in a row: nothing is ever emitted, not even a
-   * Start for the already-active transport. */
-  for (int i = 0; i < 200; ++i) {
-    const int32_t n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000,
-                                            /*transport_active=*/1,
-                                            /*gate_open=*/0, out, 32);
-    CHECK(n == 0);
-  }
-}
-
-static void test_clock_silent_when_transport_idle(void) {
-  printf("test_clock_silent_when_transport_idle\n");
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[32];
-  /* Gate open but the transport never becomes active (idle looper, or
-   * mid count-in): nothing is emitted. The manual-verified correction (see
-   * le_midi_clock.h) is exactly this -- no free-run while idle. */
-  for (int i = 0; i < 200; ++i) {
-    const int32_t n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000,
-                                            /*transport_active=*/0,
-                                            /*gate_open=*/1, out, 32);
-    CHECK(n == 0);
-  }
-}
-
-static void test_clock_start_fires_once_on_activation(void) {
-  printf("test_clock_start_fires_once_on_activation\n");
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[32];
-
-  /* Idle for a few blocks: nothing (in particular, no premature Start --
-   * this stands in for "Start never lands at count-in start", which the
-   * engine level test proves with a real count-in; here transport_active=0
-   * IS the count-in's transport state). */
-  for (int i = 0; i < 5; ++i) {
-    CHECK(le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 0, 1, out, 32) ==
-          0);
-  }
-
-  /* Downbeat: transport becomes active. Exactly one Start, as the first
-   * byte. */
-  int32_t n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 1, 1, out,
-                                    32);
-  CHECK(n >= 1);
-  CHECK(out[0] == LE_MIDI_CLOCK_START);
-  CHECK(count_byte(out, n, LE_MIDI_CLOCK_START) == 1);
-
-  /* Staying active never re-fires Start. */
-  for (int i = 0; i < 50; ++i) {
-    n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 1, 1, out, 32);
-    CHECK(count_byte(out, n, LE_MIDI_CLOCK_START) == 0);
-  }
-}
-
-static void test_clock_stop_fires_once_on_deactivation(void) {
-  printf("test_clock_stop_fires_once_on_deactivation\n");
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[32];
-
-  le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 1, 1, out, 32); /* Start */
-  for (int i = 0; i < 10; ++i) {
-    le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 1, 1, out, 32);
-  }
-
-  int32_t n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 0, 1, out,
-                                    32);
-  CHECK(n == 1);
-  CHECK(out[0] == LE_MIDI_CLOCK_STOP);
-
-  /* Staying idle never re-fires Stop, and emits no ticks. */
-  for (int i = 0; i < 50; ++i) {
-    n = le_midi_clock_advance(&g, 512, 120.0f, 4, 4, 48000, 0, 1, out, 32);
-    CHECK(n == 0);
-  }
-}
-
-static void test_clock_gate_close_mid_run_stops_then_reopen_is_fresh_start(
-    void) {
-  printf("test_clock_gate_close_mid_run_stops_then_reopen_is_fresh_start\n");
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[32];
-
-  int32_t n =
-      le_midi_clock_advance(&g, 100, 120.0f, 4, 4, 48000, 1, 1, out, 32);
-  CHECK(n >= 1 && out[0] == LE_MIDI_CLOCK_START);
-
-  /* The gate closes while the transport is still running (e.g. the user
-   * turns clock send off, or switches into Song/Free) -- a Stop fires
-   * immediately, not deferred until the gate reopens. */
-  n = le_midi_clock_advance(&g, 100, 120.0f, 4, 4, 48000, 1, 0, out, 32);
-  CHECK(n == 1 && out[0] == LE_MIDI_CLOCK_STOP);
-
-  /* Gated closed: silence regardless of the (still-active) transport. */
-  for (int i = 0; i < 20; ++i) {
-    CHECK(le_midi_clock_advance(&g, 100, 120.0f, 4, 4, 48000, 1, 0, out, 32) ==
-          0);
-  }
-
-  /* Reopening against an already-running transport is a FRESH Start -- no
-   * phantom Stop was left waiting, and the tick epoch restarts at 0 (proven
-   * by the next tick landing a full interval later, not immediately). */
-  n = le_midi_clock_advance(&g, 100, 120.0f, 4, 4, 48000, 1, 1, out, 32);
-  CHECK(n == 1 && out[0] == LE_MIDI_CLOCK_START);
-}
-
-/* frames_per_tick at 120 BPM, 4/4, sr 48000: frames_per_beat = 24000,
- * frames_per_quarter == frames_per_beat (ts_den 4), /24 = 1000. Round numbers
- * make the exact-count assertions below unambiguous. */
-#define TICK_BPM 120.0f
-#define TICK_SR 48000
-#define TICK_FRAMES_PER_TICK 1000
-
-static void test_clock_ppqn_between_two_starts(void) {
-  printf("test_clock_ppqn_between_two_starts\n");
-  /* Exactly 24*beats ticks between a Start and the Stop/next-Start boundary:
-   * run the transport active for precisely `beats` quarter notes' worth of
-   * frames, then deactivate. */
-  const int beats = 4;
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[8192];
-
-  int32_t n = le_midi_clock_advance(&g, 1, TICK_BPM, 4, 4, TICK_SR, 1, 1, out,
-                                    8192);
-  CHECK(n == 1 && out[0] == LE_MIDI_CLOCK_START);
-  int ticks = 0;
-
-  /* Run comfortably past the 96th tick's boundary (beats*PPQN = 96 ticks,
-   * at frame 96*1000 = 96000) but well short of the 97th (at 97000), so the
-   * count is unambiguous regardless of exactly which block a boundary falls
-   * in. `remaining` accounts for the 1 frame the Start call above already
-   * consumed. */
-  const int32_t target_active_frames =
-      beats * TICK_FRAMES_PER_TICK * LE_MIDI_CLOCK_PPQN + 500;
-  int32_t remaining = target_active_frames - 1;
-  while (remaining > 0) {
-    const int32_t chunk = remaining > 37 ? 37 : remaining; /* odd block size
-                                                             * on purpose: see
-                                                             * the no-double-
-                                                             * count test
-                                                             * below for why */
-    n = le_midi_clock_advance(&g, chunk, TICK_BPM, 4, 4, TICK_SR, 1, 1, out,
-                              8192);
-    ticks += count_byte(out, n, LE_MIDI_CLOCK_TICK);
-    CHECK(count_byte(out, n, LE_MIDI_CLOCK_START) == 0);
-    CHECK(count_byte(out, n, LE_MIDI_CLOCK_STOP) == 0);
-    remaining -= chunk;
-  }
-
-  /* Exactly 24*beats ticks fired in the active run, no more (the 97th
-   * boundary was never reached) and no fewer. */
-  CHECK(ticks == beats * LE_MIDI_CLOCK_PPQN);
-
-  n = le_midi_clock_advance(&g, 100, TICK_BPM, 4, 4, TICK_SR, 0, 1, out, 8192);
-  CHECK(n == 1 && out[0] == LE_MIDI_CLOCK_STOP);
-}
-
-static void test_clock_no_double_count_across_block_boundary(void) {
-  printf("test_clock_no_double_count_across_block_boundary\n");
-  /* Drives many blocks of a size that does NOT evenly divide
-   * TICK_FRAMES_PER_TICK (37 has no common factor with 1000), so ticks land
-   * mid-block as often as not -- the classic off-by-one/double-count
-   * scenario. The final total must exactly match the ideal floor-division
-   * count: any drift or double count would show up as a mismatch here. */
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[64];
-
-  le_midi_clock_advance(&g, 1, TICK_BPM, 4, 4, TICK_SR, 1, 1, out, 64); /* Start */
-  uint64_t total_frames = 1;
-  int64_t ticks = 0;
-  const int32_t block = 37;
-  const int blocks = 5000; /* 185000 frames ~ 185 ticks */
-  for (int i = 0; i < blocks; ++i) {
-    const int32_t n =
-        le_midi_clock_advance(&g, block, TICK_BPM, 4, 4, TICK_SR, 1, 1, out,
-                              64);
-    ticks += count_byte(out, n, LE_MIDI_CLOCK_TICK);
-    total_frames += (uint64_t)block;
-  }
-  const int64_t expected = (int64_t)(total_frames / TICK_FRAMES_PER_TICK);
-  CHECK(ticks == expected);
-}
-
-static void test_clock_tick_spacing_jitter_bound(void) {
-  printf("test_clock_tick_spacing_jitter_bound\n");
-  /* Reconstructs the frame position of every emitted tick (from the running
-   * total of frames processed) and checks consecutive ticks never land more
-   * than one block's worth of frames away from the ideal spacing -- the
-   * jitter bound a block-granular (not per-sample) emitter can promise. */
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  uint8_t out[64];
-  const int32_t block = 23; /* another size that doesn't divide 1000 evenly */
-
-  le_midi_clock_advance(&g, 1, TICK_BPM, 4, 4, TICK_SR, 1, 1, out, 64);
-  uint64_t frame = 1;
-  int64_t last_tick_frame = -1;
-  int max_abs_jitter = 0;
-  for (int i = 0; i < 3000; ++i) {
-    const int32_t n =
-        le_midi_clock_advance(&g, block, TICK_BPM, 4, 4, TICK_SR, 1, 1, out,
-                              64);
-    for (int32_t b = 0; b < n; ++b) {
-      if (out[b] != LE_MIDI_CLOCK_TICK) continue;
-      /* This tick was detected somewhere within [frame, frame+block) --
-       * frame+block (the call's END position) is the tightest available
-       * upper bound without per-sample instrumentation. */
-      const int64_t detected_at = (int64_t)frame + block;
-      if (last_tick_frame >= 0) {
-        const int64_t spacing = detected_at - last_tick_frame;
-        const int jitter = (int)(spacing - TICK_FRAMES_PER_TICK);
-        const int abs_jitter = jitter < 0 ? -jitter : jitter;
-        if (abs_jitter > max_abs_jitter) max_abs_jitter = abs_jitter;
-      }
-      last_tick_frame = detected_at;
-    }
-    frame += (uint64_t)block;
-  }
-  CHECK(last_tick_frame > 0); /* sanity: ticks actually fired */
-  /* Detection latency is bounded by one block, so spacing between two
-   * DETECTED ticks is within one block of the true interval either way. */
-  CHECK(max_abs_jitter <= block);
-}
-
-static void test_clock_beat_unit_is_quarter_note_absolute(void) {
-  printf("test_clock_beat_unit_is_quarter_note_absolute\n");
-  /* D15/PPQN: ticks are 24-per-QUARTER-note regardless of the session's beat
-   * unit (tempo_grid's BPM counts denominator-note beats). At the SAME BPM,
-   * an 8-beat-unit signature's quarter note is twice as long as a
-   * 4-beat-unit signature's -- so it takes half as many ticks to cover the
-   * same wall-clock span. */
-  le_midi_clock_gen g4, g8;
-  le_midi_clock_reset(&g4);
-  le_midi_clock_reset(&g8);
-  uint8_t out[64];
-
-  le_midi_clock_advance(&g4, 1, 120.0f, 4, 4, 48000, 1, 1, out, 64);
-  le_midi_clock_advance(&g8, 1, 120.0f, 4, 8, 48000, 1, 1, out, 64);
-
-  const int32_t span = 48000; /* 1 second */
-  int ticks4 = 0, ticks8 = 0;
-  int32_t n = le_midi_clock_advance(&g4, span - 1, 120.0f, 4, 4, 48000, 1, 1,
-                                    out, 64);
-  ticks4 = count_byte(out, n, LE_MIDI_CLOCK_TICK);
-  n = le_midi_clock_advance(&g8, span - 1, 120.0f, 4, 8, 48000, 1, 1, out, 64);
-  ticks8 = count_byte(out, n, LE_MIDI_CLOCK_TICK);
-
-  CHECK(ticks4 == 2 * ticks8);
-}
-
-static void test_clock_null_and_degenerate_args_are_safe(void) {
-  printf("test_clock_null_and_degenerate_args_are_safe\n");
-  uint8_t out[8];
-  le_midi_clock_gen g;
-  le_midi_clock_reset(&g);
-  le_midi_clock_reset(NULL); /* safe */
-  CHECK(le_midi_clock_advance(NULL, 64, 120.0f, 4, 4, 48000, 1, 1, out, 8) ==
-        0);
-  CHECK(le_midi_clock_advance(&g, 64, 120.0f, 4, 4, 48000, 1, 1, NULL, 8) ==
-        0);
-  CHECK(le_midi_clock_advance(&g, 64, 120.0f, 4, 4, 48000, 1, 1, out, 0) == 0);
-  CHECK(le_midi_clock_advance(&g, -1, 120.0f, 4, 4, 48000, 1, 1, out, 8) == 0);
-  /* No tempo set (bpm 0, the grid-off default): Start/Stop still fire on
-   * transport edges, but no ticks (a degenerate grid yields 0 frames-per-
-   * quarter, per tempo_grid.c). */
-  le_midi_clock_reset(&g);
-  int32_t n = le_midi_clock_advance(&g, 64, 0.0f, 4, 4, 48000, 1, 1, out, 8);
-  CHECK(n == 1 && out[0] == LE_MIDI_CLOCK_START);
-  n = le_midi_clock_advance(&g, 64, 0.0f, 4, 4, 48000, 1, 1, out, 8);
-  CHECK(n == 0);
-}
-
 #include "test_clock_follow.h"
+#include "test_clock_send.h"
+
+/* ---- the serial port (#1228 Part 7), on a pseudo-terminal ---------------- */
+
+static void din_wake(void* ctx) { atomic_fetch_add((_Atomic int*)ctx, 1); }
+
+static _Atomic int g_din_wakes;
+
+typedef struct din_rig {
+  test_pty pty;
+  char id[256];
+  le_midi* in;
+  le_midi_port* port;
+} din_rig;
+
+/* The serial port on a pty, open as an input and bound to a port. */
+static void din_open(din_rig* r) {
+  CHECK(test_pty_open(&r->pty));
+  CHECK(le_midi_set_serial_port(r->pty.path) == LE_OK);
+  snprintf(r->id, sizeof(r->id), "din:%s", r->pty.path);
+  r->port = sink_port_new();
+  r->port->relay_wake = din_wake;
+  r->port->relay_ctx = &g_din_wakes;
+  r->in = le_midi_create();
+  CHECK(le_midi_open(r->in, r->id, cap_cb) == LE_OK);
+  le_midi_sink_bind(le_midi_sink_of(r->in), r->port);
+}
+
+static void din_close(din_rig* r) {
+  le_midi_destroy(r->in);
+  free(r->port);
+  CHECK(le_midi_set_serial_port(NULL) == LE_OK);
+  test_pty_close(&r->pty);
+}
+
+static void din_write(din_rig* r, const uint8_t* b, size_t n) {
+  CHECK(write(r->pty.far, b, n) == (ssize_t)n);
+}
+#define DIN_WRITE(r, ...)                       \
+  do {                                          \
+    const uint8_t bytes_[] = {__VA_ARGS__};     \
+    din_write((r), bytes_, sizeof(bytes_));     \
+  } while (0)
+
+static void din_sleep(void) {
+  const struct timespec ms = {0, 1000000};
+  nanosleep(&ms, NULL);
+}
+
+/* The next message that reaches the engine's port, within two seconds. */
+static le_midi_port_event din_next(din_rig* r) {
+  le_midi_port_event ev;
+  memset(&ev, 0, sizeof(ev));
+  for (int i = 0; i < 2000; ++i) {
+    if (le_midi_port_pop(r->port, &ev, NULL)) return ev;
+    din_sleep();
+  }
+  return ev;
+}
+
+static int din_is(le_midi_port_event ev, uint8_t s, uint8_t a, uint8_t b) {
+  const int ok = ev.status == s && ev.data1 == a && ev.data2 == b;
+  if (!ok) printf("  got %02X %d %d\n", ev.status, ev.data1, ev.data2);
+  return ok;
+}
+
+static uint64_t din_now(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+static int din_listed(int32_t (*list)(le_midi_info*, int32_t, int32_t*),
+                      le_midi_info* first) {
+  le_midi_info info[32];
+  int32_t n = 0;
+  int found = 0;
+  CHECK(list(info, 32, &n) == LE_OK);
+  for (int i = 0; i < n; ++i) found += strncmp(info[i].id, "din:", 4) == 0;
+  if (n > 0) *first = info[0];
+  return found;
+}
+
+static void test_din_enumerate_and_open(void) {
+  printf("test_din_enumerate_and_open\n");
+  le_midi_info info;
+  memset(&info, 0, sizeof(info));
+  le_midi* m = le_midi_create();
+  le_midi_out* o = le_midi_out_create();
+  /* No port named: none listed, none opened. */
+  CHECK(din_listed(le_midi_enumerate, &info) == 0);
+  CHECK(din_listed(le_midi_out_enumerate, &info) == 0);
+  CHECK(le_midi_open(m, "din:", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_open(m, "din:/dev/null", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, "din:/dev/null") == LE_ERR_DEVICE);
+  /* One that is not there. */
+  CHECK(le_midi_set_serial_port("/dev/no-such-port") == LE_OK);
+  CHECK(din_listed(le_midi_enumerate, &info) == 0);
+  CHECK(le_midi_open(m, "din:/dev/no-such-port", cap_cb) == LE_ERR_DEVICE);
+  /* One that is no serial port. */
+  CHECK(le_midi_set_serial_port("/dev/null") == LE_OK);
+  CHECK(le_midi_open(m, "din:/dev/null", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, "din:/dev/null") == LE_ERR_DEVICE);
+  char path[400];
+  memset(path, 'x', sizeof(path));
+  path[399] = '\0';
+  CHECK(le_midi_set_serial_port(path) == LE_ERR_INVALID);
+
+  din_rig r;
+  din_open(&r);
+  CHECK(din_listed(le_midi_enumerate, &info) == 1);
+  CHECK(strcmp(info.id, r.id) == 0 && strcmp(info.name, "MIDI In") == 0);
+  CHECK(din_listed(le_midi_out_enumerate, &info) == 1);
+  CHECK(strcmp(info.id, r.id) == 0 && strcmp(info.name, "MIDI Out") == 0);
+  int32_t n = 0;
+  CHECK(le_midi_enumerate(&info, 1, &n) == LE_OK && n == 1);
+  /* A second reader would take half of the bytes. */
+  CHECK(le_midi_open(m, r.id, cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, r.id) == LE_OK);
+  CHECK(strcmp(((le_midi_out_port*)(void*)o)->device,
+               le_midi_sink_of(r.in)->device) == 0);
+  /* Opened again in place, and by another once closed. */
+  CHECK(le_midi_open(r.in, r.id, cap_cb) == LE_OK);
+  CHECK(le_midi_close(r.in) == LE_OK);
+  CHECK(le_midi_open(m, r.id, cap_cb) == LE_OK);
+  le_midi_destroy(m);
+  le_midi_out_destroy(o);
+  din_close(&r);
+}
+
+static void test_din_input(void) {
+  printf("test_din_input\n");
+  din_rig r;
+  din_open(&r);
+  /* Data with no status before it: dropped. */
+  DIN_WRITE(&r, 0x3C, 0x64);
+  /* Running status, and a Note On of no velocity. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_is(din_next(&r), 0x90, 60, 0));
+  /* A clock inside a message. */
+  const uint64_t before = din_now();
+  DIN_WRITE(&r, 0x90, 0xF8, 0x3C, 0x64);
+  const le_midi_port_event clock = din_next(&r);
+  CHECK(din_is(clock, 0xF8, 0, 0));
+  /* Dated back by the two bytes after it, at most. */
+  CHECK(clock.t_ns + 640000u >= before && clock.t_ns <= din_now());
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  /* SysEx, a clock in it, and one that another status cuts off. */
+  DIN_WRITE(&r, 0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xB0, 0x07, 0x7F);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0));
+  CHECK(din_is(din_next(&r), 0xB0, 7, 127));
+  DIN_WRITE(&r, 0xF0, 0x7E, 0x01, 0xE1, 0x05, 0x40);
+  CHECK(din_is(din_next(&r), 0xE1, 5, 64));
+  /* One data byte, running. */
+  DIN_WRITE(&r, 0xD0, 0x11, 0x12);
+  CHECK(din_is(din_next(&r), 0xD0, 0x11, 0));
+  CHECK(din_is(din_next(&r), 0xD0, 0x12, 0));
+  /* Song Position ends the running status; so do Tune Request and the end of
+   * a SysEx. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0xF2, 0x05, 0x01, 0x3D, 0x64);
+  DIN_WRITE(&r, 0x90, 0x3E, 0x64, 0xF6, 0x3F, 0x64);
+  DIN_WRITE(&r, 0x90, 0x40, 0x64, 0xF7, 0x41, 0x64, 0xFA);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_is(din_next(&r), 0xF2, 5, 1));
+  CHECK(din_is(din_next(&r), 0x90, 62, 100));
+  CHECK(din_is(din_next(&r), 0x90, 64, 100));
+  CHECK(din_is(din_next(&r), 0xFA, 0, 0));
+  /* A new status in the middle of a message drops it; Reset drops all. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x80, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x80, 60, 0));
+  DIN_WRITE(&r, 0x90, 0x3C, 0xFF, 0x64, 0x3C, 0x64, 0xFC);
+  CHECK(din_is(din_next(&r), 0xFC, 0, 0));
+  /* A message in two pieces. */
+  DIN_WRITE(&r, 0xB0, 0x07);
+  for (int i = 0; i < 20; ++i) din_sleep();
+  DIN_WRITE(&r, 0x01);
+  CHECK(din_is(din_next(&r), 0xB0, 7, 1));
+  CHECK(sink_port_count(r.port) == 0);
+  din_close(&r);
+}
+
+/* Bytes read together are 320 us apart, and never before an earlier read's.
+ * The same read may come in pieces, so only the order is sure of a burst; the
+ * whole of a small one comes at once. */
+static void test_din_times(void) {
+  printf("test_din_times\n");
+  din_rig r;
+  din_open(&r);
+  int spaced = 0;
+  uint64_t last = 0;
+  for (int i = 0; i < 20; ++i) {
+    DIN_WRITE(&r, 0xF8, 0xF8, 0x90, 0x3C, 0x64);
+    const uint64_t a = din_next(&r).t_ns, b = din_next(&r).t_ns;
+    const uint64_t c = din_next(&r).t_ns;
+    spaced += b - a == 320000u && c - b == 960000u;
+    CHECK(a >= last && b >= a && c >= b && c <= din_now());
+    last = c;
+    for (int k = 0; k < 3; ++k) din_sleep();
+  }
+  CHECK(spaced > 0);
+  din_close(&r);
+}
+
+/* What came in while the input was closed is not played when it opens. */
+static void test_din_open_forgets(void) {
+  printf("test_din_open_forgets\n");
+  din_rig r;
+  din_open(&r);
+  CHECK(le_midi_close(r.in) == LE_OK);
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_open(r.in, r.id, cap_cb) == LE_OK);
+  le_midi_sink_bind(le_midi_sink_of(r.in), r.port);
+  DIN_WRITE(&r, 0xFA);
+  CHECK(din_is(din_next(&r), 0xFA, 0, 0));
+  din_close(&r);
+}
+
+static _Atomic uint32_t g_din_error_count;
+static uint32_t din_errors(void) { return atomic_load(&g_din_error_count); }
+
+/* A byte the port lost: the engine is told, so that no note stays held, and
+ * the parser waits for a status. */
+static void test_din_lost_byte(void) {
+  printf("test_din_lost_byte\n");
+  atomic_store(&g_din_error_count, 7u); /* from before it opened */
+  le_midi_set_serial_errors_for_test(din_errors);
+  din_rig r;
+  din_open(&r);
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0x80, 0x3C);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_port_gap(r.port) == 0u);
+  atomic_store(&g_din_error_count, 8u);
+  DIN_WRITE(&r, 0x3E, 0x64, 0xF8);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_port_gap(r.port) != 0u);
+  /* The next read may have the hole; from the one after all is well. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  const size_t gap = le_midi_port_gap(r.port);
+  DIN_WRITE(&r, 0x90, 0x3E, 0x64);
+  DIN_WRITE(&r, 0x3E, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 62, 100));
+  CHECK(din_is(din_next(&r), 0x90, 62, 0));
+  CHECK(le_midi_port_gap(r.port) == gap);
+  din_close(&r);
+  le_midi_set_serial_errors_for_test(NULL);
+}
+
+/* A burst of short messages reaches the Dart callback whole: more than its
+ * ring holds, drained as it comes. */
+static void test_din_burst_to_dart(void) {
+  printf("test_din_burst_to_dart\n");
+  din_rig r;
+  din_open(&r);
+  cap_reset();
+  uint8_t b[401];
+  b[0] = 0xC0;
+  for (int i = 0; i < 400; ++i) b[1 + i] = (uint8_t)(i & 0x7F);
+  din_write(&r, b, sizeof(b));
+  DIN_WRITE(&r, 0xF8);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0)); /* the Programs came before it */
+  CHECK(le_midi_close(r.in) == LE_OK);
+  CHECK(g_cap_count == 400);
+  int bad = 0;
+  for (int i = 0; i < g_cap_count; ++i) {
+    bad += g_cap[i].status != 0xC0 || g_cap[i].data1 != (i & 0x7F);
+  }
+  CHECK(bad == 0);
+  din_close(&r);
+}
+
+static void test_din_output(void) {
+  printf("test_din_output\n");
+  din_rig r;
+  din_open(&r);
+  le_midi_out* o = le_midi_out_create();
+  CHECK(le_midi_out_open(o, r.id) == LE_OK);
+  const uint8_t sent[] = {0xF0, 0x0A, 0x0D, 0x11, 0x13, 0x03, 0x7F, 0xF7};
+  CHECK(le_midi_out_send(o, sent, sizeof(sent)) == LE_OK);
+  uint8_t got[16];
+  CHECK(test_pty_read(&r.pty, got, 8, 1000) == 8);
+  CHECK(memcmp(got, sent, 8) == 0);
+  CHECK(test_pty_read(&r.pty, got, 16, 30) == 0);
+  /* A port that takes no more: the send comes back, with an error. */
+  uint8_t block[512];
+  memset(block, 0x55, sizeof(block));
+  int32_t rc = LE_OK;
+  for (int i = 0; i < 4096 && rc == LE_OK; ++i) {
+    rc = le_midi_out_send(o, block, sizeof(block));
+  }
+  CHECK(rc == LE_ERR_DEVICE);
+  le_midi_out_destroy(o);
+  din_close(&r);
+}
+
+/* What is in the port's Thru ring once `want` bytes, or none in 50 ms, came. */
+static int din_thru(din_rig* r, uint8_t* out, int want) {
+  int n = 0;
+  for (int i = 0; i < (want > 0 ? 2000 : 50) && (n < want || want == 0); ++i) {
+    n += (int)le_midi_port_thru_pop(r->port, out + n, (size_t)(64 - n));
+    din_sleep();
+  }
+  return n;
+}
+
+static void test_din_thru(void) {
+  printf("test_din_thru\n");
+  din_rig r;
+  din_open(&r);
+  uint8_t got[64];
+  /* Off: nothing. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_thru(&r, got, 0) == 0);
+  /* On in the middle of a running status: it begins with that status. */
+  atomic_store(&r.port->a_thru, 1u);
+  DIN_WRITE(&r, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 60, 0));
+  CHECK(din_thru(&r, got, 3) == 3 && memcmp(got, "\x90\x3C\x00", 3) == 0);
+  /* From there every byte once and as it came, whatever it is. */
+  const int wakes = atomic_load(&g_din_wakes);
+  const uint8_t in[] = {0x3C, 0x64, 0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xA0,
+                        0x01, 0x02, 0xFE, 0xF6, 0xF3, 0x01, 0xFD, 0xFA};
+  din_write(&r, in, sizeof(in));
+  CHECK(din_thru(&r, got, 16) == 16 && memcmp(got, in, 16) == 0);
+  CHECK(din_thru(&r, got, 0) == 0);
+  CHECK(atomic_load(&g_din_wakes) > wakes);
+  while (le_midi_port_pop(r.port, &(le_midi_port_event){0}, NULL)) {
+  }
+  /* Off with a message half through, on again under another number: the
+   * other half is not sent, nor is the rest of a SysEx. */
+  DIN_WRITE(&r, 0x90, 0x3C);
+  CHECK(din_thru(&r, got, 2) == 2);
+  atomic_store(&r.port->a_thru, 2u);
+  DIN_WRITE(&r, 0x64, 0x3D, 0x64);
+  CHECK(din_thru(&r, got, 3) == 3 && memcmp(got, "\x90\x3D\x64", 3) == 0);
+  DIN_WRITE(&r, 0xF0, 0x01);
+  CHECK(din_thru(&r, got, 2) == 2);
+  atomic_store(&r.port->a_thru, 3u);
+  DIN_WRITE(&r, 0x02, 0xF8, 0xF7, 0x03, 0xB0, 0x07, 0x7F);
+  CHECK(din_thru(&r, got, 4) == 4 && memcmp(got, "\xF8\xB0\x07\x7F", 4) == 0);
+  /* A full ring loses whole reads, and goes on with a whole message. */
+  uint8_t cc[600];
+  for (int i = 0; i < 600; i += 2) cc[i] = 0x07, cc[i + 1] = (uint8_t)(i / 6);
+  le_midi_port_event ev;
+  for (int i = 0; i < 4; ++i) {
+    din_write(&r, cc, sizeof(cc));
+    for (int quiet = 0; quiet < 50; ++quiet) {
+      while (le_midi_port_pop(r.port, &ev, NULL)) quiet = 0;
+      din_sleep();
+    }
+  }
+  int total = 0, bad = 0, data = 0;
+  uint8_t b;
+  for (; le_midi_port_thru_pop(r.port, &b, 1) == 1; ++total) {
+    if (b == 0xB0) {
+      bad += data % 2; /* never in the middle of a message */
+    } else {
+      bad += data++ % 2 ? b > 99 : b != 0x07;
+    }
+  }
+  CHECK(total > 900 && total <= (int)LE_MIDI_THRU_CAP);
+  CHECK(bad == 0 && data % 2 == 0);
+  DIN_WRITE(&r, 0xE0, 0x01, 0x02);
+  CHECK(din_is(din_next(&r), 0xE0, 1, 2));
+  CHECK(din_thru(&r, got, 3) == 3);
+  DIN_WRITE(&r, 0x03, 0x04);
+  CHECK(din_thru(&r, got, 2) == 2 && memcmp(got, "\x03\x04", 2) == 0);
+  din_close(&r);
+}
+
+/* A port that goes away (a hang-up) reads as lost, and closes cleanly. */
+static void test_din_lost(void) {
+  printf("test_din_lost\n");
+  din_rig r;
+  din_open(&r);
+  test_pty_close(&r.pty);
+  int lost = 0;
+  for (int i = 0; i < 2000 && !lost; ++i) {
+    lost = atomic_load(&r.port->a_lost) != 0;
+    din_sleep();
+  }
+  CHECK(lost);
+  din_close(&r);
+}
 
 int main(void) {
   run_clock_follow_tests();
+  run_clock_send_tests();
+  test_din_enumerate_and_open();
+  test_din_input();
+  test_din_times();
+  test_din_open_forgets();
+  test_din_lost_byte();
+  test_din_burst_to_dart();
+  test_din_output();
+  test_din_thru();
+  test_din_lost();
   test_parse_control_change();
   test_parse_note_on_and_off();
   test_parse_program_change();
@@ -898,17 +1004,6 @@ int main(void) {
   test_midi_out_create_destroy_and_null_safety();
   test_midi_out_enumerate_arg_validation();
   test_midi_out_send_and_open_guards();
-
-  test_clock_silent_when_gate_closed();
-  test_clock_silent_when_transport_idle();
-  test_clock_start_fires_once_on_activation();
-  test_clock_stop_fires_once_on_deactivation();
-  test_clock_gate_close_mid_run_stops_then_reopen_is_fresh_start();
-  test_clock_ppqn_between_two_starts();
-  test_clock_no_double_count_across_block_boundary();
-  test_clock_tick_spacing_jitter_bound();
-  test_clock_beat_unit_is_quarter_note_absolute();
-  test_clock_null_and_degenerate_args_are_safe();
 
   if (g_failures == 0) {
     printf("ALL PASSED\n");
