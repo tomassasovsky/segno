@@ -920,6 +920,20 @@ void le_platform_fx_wait(_Atomic uint32_t* word, uint32_t seen) {
                 NULL, 0);
 }
 
+void le_platform_wait_until(_Atomic uint32_t* word, uint32_t seen,
+                            uint64_t until_ns) {
+  if (until_ns == UINT64_MAX) {
+    le_platform_fx_wait(word, seen);
+    return;
+  }
+  /* FUTEX_WAIT_BITSET takes an absolute CLOCK_MONOTONIC time, so a late
+   * start of the wait does not move its end. */
+  const struct timespec ts = {(time_t)(until_ns / 1000000000ull),
+                              (long)(until_ns % 1000000000ull)};
+  (void)syscall(SYS_futex, (uint32_t*)word, FUTEX_WAIT_BITSET_PRIVATE, seen,
+                &ts, NULL, FUTEX_BITSET_MATCH_ANY);
+}
+
 void le_platform_fx_wake(_Atomic uint32_t* word, int n) {
   if (n <= 0) return;
   (void)syscall(SYS_futex, (uint32_t*)word, FUTEX_WAKE_PRIVATE, n, NULL, NULL,

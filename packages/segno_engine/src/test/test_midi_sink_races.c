@@ -20,8 +20,15 @@
  *      for any push in flight, so no push ever writes a freed engine.
  *   3. Deterministic: a producer is parked inside the bracket; a detach on
  *      another thread must not return until the producer is released.
+ *   4. Clock send (#1228 Part 6): the MIDI-out thread sends Segno's own clock
+ *      and relays the producer's, while the control thread attaches, moves,
+ *      sets, detaches and frees outputs and changes the source, 3 000 times.
+ *   5. Deterministic: the MIDI-out thread is parked inside a send; a detach
+ *      must not return until it is released.
+ *   6. The MIDI-out thread keeps time: a clock of 120 ticks a second against
+ *      audio blocks at their real pace.
  *
- * Both run in the plain suite (the accounting is a functional property) and
+ * All run in the plain suite (the accounting is a functional property) and
  * in the native-tests-tsan job (NATIVE_TESTS_ONLY=races
  * EXTRA_CFLAGS="-fsanitize=thread -g"), where TSAN checks that every
  * cross-thread access is the atomic the header claims. The ASAN job runs the
@@ -32,6 +39,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -41,6 +49,7 @@ static void race_park(void);
 #define LE_MIDI_SINK_TEST_PARK(sink) race_park()
 
 #include "engine_private.h" /* le_engine (the ports, for the final check) */
+#include "le_midi_out_port.h"
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
 
@@ -220,10 +229,196 @@ static void test_detach_waits_for_parked_producer(void) {
   le_engine_destroy(c.engine);
 }
 
+/* ---- 4: outputs against the MIDI-out thread ---- */
+
+typedef struct fake_out {
+  le_midi_out_port port; /* first, like struct le_midi_out */
+  /* Written by the MIDI-out thread alone while attached, read by the control
+   * thread after the detach: a plain int, so TSAN sees a send that comes
+   * after it. */
+  int bytes;
+  uint8_t last_transport;
+} fake_out;
+
+static int32_t fake_send(le_midi_out_port* p, const uint8_t* data,
+                         int32_t len) {
+  fake_out* o = (fake_out*)(void*)p;
+  o->bytes += len;
+  if (data[0] == 0xFA || data[0] == 0xFC) o->last_transport = data[0];
+  return LE_OK;
+}
+
+static fake_out* fake_out_open(const char* device) {
+  fake_out* o = (fake_out*)calloc(1, sizeof(*o));
+  o->port.send = fake_send;
+  strcpy(o->port.device, device);
+  return o;
+}
+
+/* An engine with a loop of a beat at 300 BPM that plays. */
+static le_engine* clock_engine(void) {
+  static float pcm[9600];
+  le_engine* e = le_engine_create();
+  le_engine_configure(e, 48000, 1, 1, 48000);
+  CHECK(le_engine_restore_tempo(e, 300.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  CHECK(le_engine_import_track(e, 0, pcm, 9600) == LE_OK);
+  CHECK(le_engine_commit_session(e, 9600, 1) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  return e;
+}
+
+static void* clock_producer_main(void* arg) {
+  race_ctx* c = (race_ctx*)arg;
+  static const uint8_t kinds[] = {0xFA, 0xF8, 0xF8, 0xF8, 0xF2, 0xF8, 0xFC};
+  for (uint64_t i = 0;
+       !atomic_load_explicit(&c->stop, memory_order_acquire); ++i) {
+    (void)le_midi_sink_push(&c->capture.sink, kinds[i % 7], 0, 0, i);
+    atomic_fetch_add(&c->pushed, 1);
+    sched_yield();
+  }
+  return NULL;
+}
+
+static void test_outputs_against_the_scheduler(void) {
+  printf("test_outputs_against_the_scheduler\n");
+  static race_ctx c;
+  memset(&c, 0, sizeof(c));
+  c.engine = clock_engine();
+  strcpy(c.capture.sink.device, "source");
+  CHECK(le_engine_attach_midi_input(
+            c.engine, (le_midi*)(void*)&c.capture, 1) == LE_OK);
+  pthread_t producer, audio;
+  pthread_create(&producer, NULL, clock_producer_main, &c);
+  pthread_create(&audio, NULL, audio_main, &c);
+  fake_out* o[3] = {NULL, NULL, NULL};
+  long bytes = 0;
+  int owed = 0;
+  for (int i = 0; i < 3000; ++i) {
+    const int s = i % 3;
+    if (o[s] != NULL) {
+      CHECK(le_engine_detach_midi_out(c.engine, s) == LE_OK);
+      bytes += o[s]->bytes;
+      owed += o[s]->last_transport == 0xFA; /* never left started */
+      free(o[s]);
+    }
+    o[s] = fake_out_open(s == 0 ? "source" : "other");
+    CHECK(le_engine_set_clock_output(c.engine, s, i % 5 != 0, i % 4 != 0,
+                                     i % 21 - 10) == LE_OK);
+    CHECK(le_engine_attach_midi_out(c.engine, s, (le_midi_out*)(void*)o[s]) ==
+          LE_OK);
+    /* Clock off and on again under it; Play/Stop stays as it was. */
+    CHECK(le_engine_set_clock_output(c.engine, (s + 1) % 3, i % 7 != 0,
+                                     (i + 2) % 4 != 0 && i > 2, 0) == LE_OK);
+    if (i % 50 == 0) {
+      CHECK(le_engine_set_clock_sync(c.engine, i % 100 ? 1 : -1, 0, 0) ==
+            LE_OK);
+    }
+    if (i % 10 == 0) {
+      wait_for_push(&c);
+    }
+    if (i % 300 == 0) { /* the last one off ends the thread */
+      for (int k = 0; k < 3; ++k) {
+        CHECK(le_engine_detach_midi_out(c.engine, k) == LE_OK);
+        free(o[k]);
+        o[k] = NULL;
+      }
+    }
+  }
+  CHECK(bytes > 0);
+  CHECK(owed == 0);
+  /* Destroyed with outputs and the capture still attached. */
+  atomic_store(&c.stop, 1);
+  pthread_join(audio, NULL);
+  pthread_join(producer, NULL);
+  le_engine_destroy(c.engine);
+  for (int k = 0; k < 3; ++k) {
+    CHECK(o[k] == NULL || o[k]->port.detach == NULL);
+    free(o[k]);
+  }
+}
+
+/* ---- 5: a detach waits for the send in progress ---- */
+
+static _Atomic int g_send_parked, g_send_release;
+
+static int32_t parked_send(le_midi_out_port* p, const uint8_t* data,
+                           int32_t len) {
+  if (!atomic_exchange(&g_send_parked, 1)) {
+    while (!atomic_load(&g_send_release)) sched_yield();
+  }
+  return fake_send(p, data, len);
+}
+
+static void* out_detacher(void* arg) {
+  park_ctx* c = (park_ctx*)arg;
+  le_engine_detach_midi_out(c->engine, 0);
+  atomic_store(&c->detached, 1);
+  return NULL;
+}
+
+static void test_detach_waits_for_a_send(void) {
+  printf("test_detach_waits_for_a_send\n");
+  static park_ctx c;
+  memset(&c, 0, sizeof(c));
+  c.engine = clock_engine();
+  fake_out* o = fake_out_open("other");
+  o->port.send = parked_send;
+  CHECK(le_engine_set_clock_output(c.engine, 0, 1, 1, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(c.engine, 0, (le_midi_out*)(void*)o) ==
+        LE_OK);
+  float in[32] = {0}, out[32];
+  while (!atomic_load(&g_send_parked)) {
+    le_engine_process(c.engine, out, in, 32);
+    sched_yield();
+  }
+  pthread_t detacher;
+  pthread_create(&detacher, NULL, out_detacher, &c);
+  const struct timespec ms20 = {0, 20000000};
+  nanosleep(&ms20, NULL);
+  CHECK(!atomic_load(&c.detached));
+  atomic_store(&g_send_release, 1);
+  pthread_join(detacher, NULL);
+  CHECK(atomic_load(&c.detached));
+  free(o);
+  le_engine_destroy(c.engine);
+}
+
+/* ---- 6: the real clock ---- */
+
+static void test_scheduler_keeps_time(void) {
+  printf("test_scheduler_keeps_time\n");
+  le_engine* e = clock_engine();
+  fake_out* o = fake_out_open("other");
+  CHECK(le_engine_set_clock_output(e, 0, 1, 0, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(e, 0, (le_midi_out*)(void*)o) == LE_OK);
+  float in[480] = {0}, out[480];
+  struct timespec a, b;
+  clock_gettime(CLOCK_MONOTONIC, &a);
+  const struct timespec ms10 = {0, 10000000};
+  for (int i = 0; i < 50; ++i) { /* blocks of 10 ms */
+    le_engine_process(e, out, in, 480);
+    nanosleep(&ms10, NULL);
+  }
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  CHECK(le_engine_detach_midi_out(e, 0) == LE_OK);
+  const double s = (double)(b.tv_sec - a.tv_sec) +
+                   (double)(b.tv_nsec - a.tv_nsec) / 1e9;
+  printf("  %d ticks in %.3f s\n", o->bytes, s);
+  /* A busy machine stretches the sleeps, and the loop with them: the ticks
+   * are the loop's, 60 in the 0.5 s that it plays, never one for every time
+   * the thread looks. */
+  CHECK(o->bytes >= 40 && o->bytes <= (int)(s * 120.0) + 2);
+  free(o);
+  le_engine_destroy(e);
+}
+
 int main(void) {
   test_attach_detach_against_producer_and_audio();
   test_destroy_against_producer();
   test_detach_waits_for_parked_producer();
+  test_outputs_against_the_scheduler();
+  test_detach_waits_for_a_send();
+  test_scheduler_keeps_time();
   if (g_failures == 0) {
     printf("ALL PASSED\n");
     return 0;
