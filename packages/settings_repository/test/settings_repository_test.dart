@@ -1550,10 +1550,31 @@ void main() {
   });
 
   group('pedal timing', () {
-    test('long-press defaults to 800 ms and round-trips', () async {
-      expect(await repository.loadPedalLongPressMs(), 800);
-      await repository.savePedalLongPressMs(750);
-      expect(await repository.loadPedalLongPressMs(), 750);
+    test('a Hold takes 0.8 s by default, and a chosen time is kept', () async {
+      expect(await repository.loadPedalHoldTime(), PedalHoldTime.medium);
+      for (final time in PedalHoldTime.values) {
+        await repository.savePedalHoldTime(time);
+        expect(await repository.loadPedalHoldTime(), time);
+      }
+    });
+
+    test('a stored time that is not offered loads as the nearest', () async {
+      for (final (stored, time) in [
+        (0, PedalHoldTime.short),
+        (600, PedalHoldTime.short),
+        (650, PedalHoldTime.medium),
+        (750, PedalHoldTime.medium),
+        (1000, PedalHoldTime.medium),
+        (1001, PedalHoldTime.long),
+        (1500, PedalHoldTime.long),
+      ]) {
+        await store.setInt('pedal.long_press_ms', stored);
+        expect(
+          await repository.loadPedalHoldTime(),
+          time,
+          reason: '$stored ms',
+        );
+      }
     });
 
     test(

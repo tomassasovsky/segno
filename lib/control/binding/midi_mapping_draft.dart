@@ -167,15 +167,21 @@ class MidiMappingDraft extends Equatable {
       controls: [
         for (final control in controls)
           if (control is MidiParameterControl && control.key == key)
-            MidiParameterControl(
-              key: replacement,
-              low: control.low,
-              high: control.high,
-            )
+            _repointed(control, replacement)
           else
             control,
       ],
     );
+  }
+
+  static MidiParameterControl _repointed(
+    MidiParameterControl control,
+    String key,
+  ) {
+    final ends = (control.low, control.high);
+    final (low, high) =
+        ControlValueTarget.tryParse(key)?.keepRange(ends.$1, ends.$2) ?? ends;
+    return MidiParameterControl(key: key, low: low, high: high);
   }
 
   /// Repoints an unavailable action in place, preserving its edge.

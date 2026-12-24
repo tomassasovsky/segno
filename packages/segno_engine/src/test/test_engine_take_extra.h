@@ -432,6 +432,80 @@ static void test_take_extra_layer_keeps_the_tempo(void) {
   }
 }
 
+/* The content keys of track 1's images, oldest first. A Clear that was undone
+ * lists the image it took off a second time, for its Redo. */
+static int32_t tx_keys(le_engine* e, uint32_t* keys) {
+  le_engine_drain_events(e);
+  return le_engine_export_image_keys(e, 1, keys, 4);
+}
+
+/* A save tells by the content keys which recordings it still holds (SEG-138):
+ * the take alone and the take with its overdub have a key each, which Undo,
+ * Redo and a Clear leave with them, and what is dubbed later has another. */
+static void test_take_extra_images_keep_their_keys(void) {
+  printf("test_take_extra_images_keep_their_keys\n");
+  enum { AS_PLAYED, CLEARED_IN_THE_FOLD, REOPENED, REOPENED_IN_A_DUB, WAYS };
+  for (int way = 0; way < WAYS; ++way) {
+    const tx_take c = {100000, 500000, 0, 0, 150000, 0,
+                       way == REOPENED_IN_A_DUB};
+    le_engine* e = tx_record(&c);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    float z = 0.0f;
+    le_engine_process(e, &z, &z, 0);
+    CHECK(e->tracks[1].fold.left > 0);
+    if (way == AS_PLAYED) {
+      int64_t at = c.played;
+      tx_feed(e, &at, 1000);
+    }
+    if (way == CLEARED_IN_THE_FOLD) {
+      CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+      drain(e);
+      CHECK(le_engine_undo(e, 1) == LE_OK);
+      drain(e);
+    }
+    if (way == REOPENED || way == REOPENED_IN_A_DUB) {
+      int64_t at = c.played;
+      if (way == REOPENED_IN_A_DUB) tx_feed(e, &at, 500);
+      int32_t outcome = -99, mask = -99;
+      CHECK(le_engine_reopen_configured(e, 1000, 1, 1, 500000, &outcome,
+                                        &mask) == LE_OK);
+      CHECK(mask == 0);
+      CHECK(le_engine_play(e, 1) == LE_OK);
+      drain(e);
+    }
+    uint32_t was[4] = {0}, now[4] = {0};
+    CHECK(tx_keys(e, was) >= 2);
+    CHECK(was[2] == 0u || was[2] == was[1]);
+    CHECK(was[0] != 0u && was[1] != 0u && was[0] != was[1]);
+    CHECK(tx_wrong(e, &c, 100000, 0, 0, 0) == 0);
+    CHECK(tx_wrong(e, &c, 100000, 1, 1, 1) == 0);
+    for (int k = 0; k < 3; ++k) {
+      CHECK((k == 0   ? le_engine_undo(e, 1)
+             : k == 1 ? le_engine_redo(e, 1)
+                      : le_engine_clear_undoable(e, 1)) == LE_OK);
+      drain(e);
+      le_engine_drain_events(e);
+      if (k == 2) {
+        CHECK(le_engine_undo(e, 1) == LE_OK);
+        drain(e);
+      }
+      CHECK(tx_keys(e, now) >= 2);
+      CHECK(now[0] == was[0] && now[1] == was[1]);
+    }
+    CHECK(tx_wrong(e, &c, 100000, 0, 0, 0) == 0);
+    CHECK(tx_wrong(e, &c, 100000, 1, 1, 1) == 0);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    int64_t at = 0;
+    tx_feed(e, &at, 2000);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    tx_feed(e, &at, 5000);
+    CHECK(tx_keys(e, now) == 3);
+    CHECK(now[0] == was[0] && now[1] == was[1]);
+    CHECK(now[2] != 0u && now[2] != was[0] && now[2] != was[1]);
+    le_engine_destroy(e);
+  }
+}
+
 /* A quantized finish that rounds back to the grid with record/dub on: the dub
  * goes on from the press, not from the take's end, and the overdub's layer
  * still holds the take alone. With eight lanes the first chunk of the fold is
@@ -845,6 +919,7 @@ static void run_take_extra_tests(void) {
   test_half_loop_overdub_layer();
   test_take_clear_undo_keeps_all();
   test_take_extra_layer_keeps_the_tempo();
+  test_take_extra_images_keep_their_keys();
   test_take_extra_quantized_round_back();
   test_take_extra_boundary_waits_for_the_fold();
   test_take_fold_waits_for_a_clear();

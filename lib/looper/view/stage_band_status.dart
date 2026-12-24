@@ -9,6 +9,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/notices/notices.dart';
@@ -18,7 +19,8 @@ import 'package:segno/theme/theme.dart';
 
 /// What the band says left of the tempo (SEG-232): the bar's beats while a
 /// count-in runs (`Tempo: counting in`), the REC timer while a performance
-/// records and is saved (`Performance recording`), and the backing pill
+/// records and is saved (`Performance recording`), what is wrong with that
+/// recording, and the backing pill
 /// while a backing file is loaded (`Backing: playing on the stage`). Each
 /// comes and goes with [StageMorph]; with none of them the band has
 /// nothing here.
@@ -36,6 +38,7 @@ class StageBandStatus extends StatelessWidget {
     children: [
       StageCountInBeats(),
       StageRecTimer(),
+      StageRecWarnings(),
       Flexible(child: StageBackingPill()),
     ],
   );
@@ -156,7 +159,11 @@ enum _RecFace {
 /// ends them at once. Nothing here delays the save.
 class StageRecTimer extends StatefulWidget {
   /// Creates a [StageRecTimer].
-  const new({super.key});
+  const new({this.short = false, super.key});
+
+  /// Whether a message needs the room: while the take has a warning the pill
+  /// leaves out `REC`, so the warning's mark takes little from the message.
+  final bool short;
 
   /// The least time from the first `SAVING` to a full pill.
   static const Duration leastSaving = Duration(milliseconds: 1200);
@@ -373,6 +380,7 @@ class _StageRecTimerState extends State<StageRecTimer>
     final l10n = context.l10n;
     // `SAVING` shows the time the take ran, which the recorder keeps.
     final time = StageRecTimer.clock(Duration(seconds: _seconds));
+    final warned = StageRecWarnings._of(context) != StageRecWarnings._none;
     return BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
       listener: (_, state) => _onState(state),
       child: StageMorph(
@@ -382,6 +390,7 @@ class _StageRecTimerState extends State<StageRecTimer>
           final face => _TimerPill(
             key: const ValueKey('timer'),
             face: face,
+            short: widget.short && warned && face == _RecFace.recording,
             time: time,
             shown: _shown,
             semanticLabel: switch (face) {
@@ -473,6 +482,7 @@ class _TimerWord extends StatelessWidget {
 class _TimerPill extends StatelessWidget {
   const new({
     required this.face,
+    required this.short,
     required this.time,
     required this.shown,
     required this.semanticLabel,
@@ -481,6 +491,9 @@ class _TimerPill extends StatelessWidget {
   });
 
   final _RecFace face;
+
+  /// Without its word: the dot and the time.
+  final bool short;
   final String time;
 
   /// How full it is while it saves, `0..1`.
@@ -524,7 +537,7 @@ class _TimerPill extends StatelessWidget {
             ],
           )
         : Row(
-            key: ValueKey(face),
+            key: ValueKey((face, short)),
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
@@ -537,12 +550,13 @@ class _TimerPill extends StatelessWidget {
                   ),
                 ),
               ),
-              _TimerWord(
-                face == _RecFace.recording
-                    ? l10n.stageRecLabel
-                    : l10n.stageSavingLabel,
-                color: context.stagePalette.record,
-              ),
+              if (!short)
+                _TimerWord(
+                  face == _RecFace.recording
+                      ? l10n.stageRecLabel
+                      : l10n.stageSavingLabel,
+                  color: context.stagePalette.record,
+                ),
               AppText(
                 time,
                 key: const Key('stage_rec_time'),
@@ -613,6 +627,170 @@ class _TimerPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the running performance recording warns of, beside its timer
+/// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
+/// audio was lost, one over the other when both hold. They go with the take.
+///
+/// [short], or with less room than the words need, they are one triangle, a
+/// little larger than a message's own mark, with the band's gap on each side.
+class StageRecWarnings extends StatelessWidget {
+  /// Creates a [StageRecWarnings].
+  const new({this.short = false, super.key});
+
+  /// Whether the words give way.
+  final bool short;
+
+  /// The room the triangle alone takes, its gap included.
+  static const double markRoom = _RecWarningMark._size + StageBandStatus.gap;
+
+  static const ({bool dropouts, bool lowSpace}) _none = (
+    lowSpace: false,
+    dropouts: false,
+  );
+
+  /// What the running take warns of; [_none] with no take.
+  static ({bool lowSpace, bool dropouts}) _of(BuildContext context) => context
+      .select<PerformanceRecorderCubit, ({bool lowSpace, bool dropouts})>(
+        (cubit) => switch (cubit.state) {
+          PerformanceRecorderArmed(:final lowDiskWarning, :final overrun) => (
+            lowSpace: lowDiskWarning,
+            dropouts: overrun,
+          ),
+          _ => _none,
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final (:lowSpace, :dropouts) = _of(context);
+    final l10n = context.l10n;
+    final words = [
+      if (lowSpace) l10n.stageRecLowSpace,
+      if (dropouts) l10n.stageRecDropouts,
+    ];
+    // The words are cut to their own box as they go, so they never cross the
+    // timer.
+    final style = _RecWarning._style(context);
+    final wordsWidth = words.fold<double>(
+      0,
+      (width, word) => math.max(
+        width,
+        _RecWarning._mark +
+            _RecWarning._spacing +
+            noticeTextWidth(context, word, style).ceilToDouble() +
+            StageBandStatus.gap,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final short = this.short || box.maxWidth < wordsWidth;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StageMorph(
+              gap: StageBandStatus.gap,
+              child: short && words.isNotEmpty
+                  ? _RecWarningMark(
+                      key: const ValueKey('stage_rec_warning_mark'),
+                      label: words.join(', '),
+                    )
+                  : StageMorph.nothing,
+            ),
+            Flexible(
+              child: ClipRect(
+                child: StageMorph(
+                  gap: StageBandStatus.gap,
+                  child: short || words.isEmpty
+                      ? StageMorph.nothing
+                      : Column(
+                          key: ValueKey((lowSpace, dropouts)),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            if (lowSpace)
+                              _RecWarning(
+                                key: const Key('stage_rec_low_space'),
+                                word: l10n.stageRecLowSpace,
+                              ),
+                            if (dropouts)
+                              _RecWarning(
+                                key: const Key('stage_rec_dropouts'),
+                                word: l10n.stageRecDropouts,
+                              ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The warnings with no room for their words: the triangle alone, large
+/// enough to read from the stage.
+class _RecWarningMark extends StatelessWidget {
+  const new({required this.label, super.key});
+
+  final String label;
+
+  static const double _size = 36;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: label,
+    child: StageGlyphView(
+      glyph: StageGlyph.warn,
+      color: context.stagePalette.amber,
+      size: _size,
+    ),
+  );
+}
+
+/// One warning: the notices' warning triangle and its word, in amber.
+class _RecWarning extends StatelessWidget {
+  const new({required this.word, super.key});
+
+  final String word;
+
+  static const double _mark = 24;
+  static const double _spacing = 10;
+
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.stagePalette.amber,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  );
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: word,
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: _spacing,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: _mark,
+          ),
+          AppText(word, maxLines: 1, style: _style(context)),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A 60-high pill with a 2 px `#3A3A44` edge, filled from the left up to

@@ -146,7 +146,7 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   options (the same card as Settings' Power row): "Playback will stop and your
   session will be saved", the session name, and Cancel / Restart / Shut down.
   Both actions run one path: stop the transport, flush settings, save the
-  session (Save As first if it has no name), wait for storage leases, then
+  session (under the next automatic name if it has none), wait for storage leases, then
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
   this image has no logind), showing "Restarting" or "Safe to switch off" and
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":

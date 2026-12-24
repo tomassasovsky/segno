@@ -3059,6 +3059,18 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
  * envelope has decayed the uncovered remainder is bulk-copied live -> shadow in
  * bounded chunks (le_dub_block_update) and the completed layer retires. */
 
+/* Gives the take its key back when the dub session it entered wrote nothing:
+ * a shadow stood ready and no frame reached it, so live is the content
+ * [pass_key] names. */
+static void le_dub_unwritten(le_track* t) {
+  if (t->pass_key == 0u || t->dub_slot < 0 || t->dub_count > 0 ||
+      t->dub_phase > 0) {
+    return;
+  }
+  le_audio_rev_bump_keyed(t, t->pass_key);
+  t->pass_key = 0;
+}
+
 /* Begins (or continues) a dub capture session when a track enters OVERDUBBING.
  * A session already in flight (re-punch-in during the fade tail or the drain)
  * keeps its capture state untouched — the coverage stays coherent and the
@@ -3113,6 +3125,7 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
       t->dub_draining = 0;
       t->dub_count = -1;
       t->dub_phase = 0;
+      t->pass_key = 0; /* nor is that image the content before the session */
       /* The restarted capture's image includes the earlier partial dub after
        * the take's end, so its tail is continued, not followed by silence. */
       t->dub_tail_end = 0;
@@ -3134,19 +3147,6 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   }
   t->dub_count = -1;
   atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
-}
-
-/* Files the retiring shadow's content key (#1179, a_src_key): the first
- * pass of a session holds the pre-session content, whose key is known; a
- * later pass holds content that never sounded settled, so its slot is
- * given none and comes back live under a fresh key. */
-static void le_file_pass_key(le_track* t) {
-  const int32_t s = t->dub_retire_slot;
-  if (s < 0 || s >= LE_POOL_SLOTS) return;
-  atomic_store_explicit(&t->a_slot_key[s], t->pass_key, memory_order_relaxed);
-  t->pass_key = 0;
-  /* ...and whether that content used the tempo (SEG-278). */
-  store_i32(&t->a_slot_timed[s], t->pass_timed);
 }
 
 /* Tries to push a parked retired layer into the evt_ring (audio thread).
@@ -3185,6 +3185,7 @@ static void le_dub_drop_armed(le_track* t) {
   t->dub_phase = 0;
   t->dub_draining = 0;
   t->dub_fold = 0;
+  t->pass_key = 0;
   t->dub_tail_end = 0; /* #730: its image is gone with the slots */
   /* An in-flight seam overlap is indexed off the OLD length and lives in the
    * OLD live slot, so it is stale for exactly the same reasons (#728); the
@@ -3218,7 +3219,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
     t->dub_slot = -1;
     t->dub_fold = 0;
     le_dub_fade_image_tail(e, t, t->dub_retire_slot); /* #730 */
-    le_file_pass_key(t);
+    le_file_pass_key(t, t->dub_retire_slot);
     le_audio_rev_bump(t); /* [R1] a completed overdub pass retired */
 #ifdef LE_MIX_HEARD_TU
     /* A layer with heard images (#1713) gets its last writes from this
@@ -3234,6 +3235,9 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
 #endif
     le_dub_try_retire(e, t, frame);
   }
+  /* A pass that ran with no shadow is in live now: the next pass's pre-image
+   * is not the content before the session. */
+  if (t->dub_slot < 0) t->pass_key = 0;
   /* A pass that starts here backs up what the live slot holds now, the
    * passes since the last retire included (SEG-278). */
   if (t->dub_slot < 0) t->pass_timed = le_track_timed(t);
@@ -3295,12 +3299,13 @@ static int32_t le_dub_walk_base(le_engine* e, le_track* t, int free_mode) {
 }
 
 /* Puts the first [left] frames the running pass wrote back to the image its
- * shadow holds (a reopen; device closed). */
-static void le_dub_revert(le_engine* e, le_track* t, int32_t left) {
+ * shadow holds (a reopen; device closed). Returns 0 when there is no loop to
+ * walk and live stays as it was. */
+static int le_dub_revert(le_engine* e, le_track* t, int32_t left) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   const int32_t base = le_dub_walk_base(
       e, t, mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG);
-  if (base <= 0) return;
+  if (base <= 0) return 0;
   int32_t k = load_i32(&t->a_multiple);
   if (k < 1) k = 1;
   const int32_t off = t->dub_offset > 0 ? t->dub_offset % base : 0;
@@ -3309,6 +3314,7 @@ static void le_dub_revert(le_engine* e, le_track* t, int32_t left) {
   while (left > 0) {
     left -= le_dub_run_copy(e, t, base, k, off, &vpos, &vseg, left, 1);
   }
+  return 1;
 }
 
 /* Once-per-block dub maintenance for every track (audio thread; also runs for
@@ -3427,12 +3433,14 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
       t->dub_retire_slot = t->dub_slot;
       t->dub_slot = -1;
       le_dub_fade_image_tail(e, t, t->dub_retire_slot); /* #730 */
-      le_file_pass_key(t);
+      le_file_pass_key(t, t->dub_retire_slot);
       le_audio_rev_bump(t); /* [R1] the punch-out pass retired (post-drain) */
       le_dub_try_retire(e, t, frame);
     }
     /* Session fully wound down: every layer retired and collected-able. */
     if (t->dub_retire_slot < 0 && (t->dub_slot < 0 || t->dub_count <= 0)) {
+      le_dub_unwritten(t);
+      t->pass_key = 0; /* it names nothing outside a session */
       atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_release);
     }
   }
@@ -3556,8 +3564,15 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
      * and stays merged — the same coherent result it has today. */
     if (!drop && t->dub_slot >= 0 && t->dub_len > 0 && t->dub_count > 0 &&
         t->dub_count < t->dub_len) {
-      le_dub_revert(e, t, t->dub_count);
-      le_audio_rev_bump(t); /* [R1] reopen: the partial pass is reverted */
+      if (le_dub_revert(e, t, t->dub_count)) {
+        /* [R1] reopen: the partial pass is reverted. Of a session's first
+         * pass, the image back in live is the one before the session. */
+        le_audio_rev_bump_keyed(t, t->pass_key);
+        t->pass_key = 0;
+      }
+    }
+    if (!drop && load_i32(&t->a_layer_in_flight) && !t->fold_owns_flight) {
+      le_dub_unwritten(t);
     }
     /* Live is what the pass found, reverted or never written: it used the
      * tempo only if that did (SEG-278). */
@@ -3871,11 +3886,13 @@ static int le_cancel_count_in(le_engine* e, uint64_t frame) {
  * because redo needs it. The caller acks the state command. */
 static void apply_undo_to_empty(le_engine* e, int32_t ch, uint64_t frame) {
   le_track* t = &e->tracks[ch];
+  const uint32_t key = le_track_settled_key(t); /* the slot keeps its audio */
   if (load_i32(&t->a_state) != LE_TRACK_EMPTY) {
     store_i32(&t->a_back_lap, le_track_lap(e, t)); /* for its redo (SEG-211) */
   }
   le_reset_track_playback(t);
-  le_audio_rev_bump(t); /* [R1] undo to empty: content-less from here */
+  le_audio_rev_bump_keyed(t, key); /* [R1] undo to empty: content-less from
+                                    * here */
   t->record_pos = 0;
   t->start_iter = 0;
   t->pending_record = 0;
@@ -4955,6 +4972,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   store_i32(&e->tracks[ch].a_launch_grace, 0);
   le_track* t = &e->tracks[ch];
   const float fade_amount = t->fade.amount;
+  const uint32_t key = le_track_settled_key(t); /* the slot keeps its audio */
   int32_t frozen_len = 0;
   le_reset_track_playback(t);
   /* A user clear on a capturing track (accepted design, slice 2): freeze the
@@ -4991,7 +5009,8 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   le_fold_hold(t); /* an undoable clear's way back finishes it (SEG-267) */
   const int32_t span = le_track_lap(e, t); /* for the restore (SEG-211) */
   if (load_i32(&t->a_state) != LE_TRACK_EMPTY) store_i32(&t->a_back_lap, span);
-  le_audio_rev_bump(t); /* [R1] clear: the track's content is gone */
+  le_audio_rev_bump_keyed(t, key); /* [R1] clear: the track's content is
+                                    * gone */
   const int32_t anchor = le_track_anchor(t); /* for the restore (#854) */
   t->record_pos = 0;
   t->start_iter = 0;
@@ -5042,6 +5061,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   t->dub_count = -1;
   t->dub_phase = 0;
   t->dub_draining = 0;
+  t->pass_key = 0;
   t->dub_gen_audio++;
   t->fold_owns_flight = 0;
   atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_release);
@@ -5466,6 +5486,16 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
       le_length_map((int64_t)whole, start, len) + (old_index - whole);
   const int32_t pos = le_length_map(old_pos, start, len);
   le_dub_drop_armed(t); /* idle shadows sized for the old length */
+  /* Each image keeps its key, as at a publish (le_track_publish_live). */
+  const int32_t old = load_i32(&t->lanes[0].a_live);
+  if (old >= 0 && old < LE_POOL_SLOTS) {
+    atomic_store_explicit(
+        &t->a_slot_key[old],
+        atomic_load_explicit(&t->a_src_key, memory_order_relaxed),
+        memory_order_relaxed);
+  }
+  const uint32_t key = atomic_load_explicit(
+      &t->a_slot_key[cmd->length.pool_slot], memory_order_relaxed);
   /* The same material at another length (SEG-278). */
   if (cmd->length.pool_slot >= 0 && cmd->length.pool_slot < LE_POOL_SLOTS) {
     store_i32(&t->a_slot_timed[cmd->length.pool_slot], le_track_timed(t));
@@ -5543,7 +5573,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
   e->trk_play_pos[ch] =
       le_length_map(e->trk_play_pos[ch] % old_len, start, len);
   reset_track_viz(e, ch);
-  le_audio_rev_bump(t); /* [R1] length edit: other audio */
+  le_audio_rev_bump_keyed(t, key); /* [R1] length edit: other audio */
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_LENGTH,
       .length_log = {ch, cmd->length.pool_slot, len, cmd->length.image_id}});
   if (was_bridged) le_source_len_log(e, t, frame);
@@ -6147,7 +6177,7 @@ static void le_bounce_restore_sources(le_engine* e, le_bounce_bundle* b,
     le_dub_drop_armed(t); /* control reclaims them when it files the result */
     if (exact_laps) store_i32(&t->a_back_lap, m->span);
     le_restore_track_clock(e, t, m->len, m->span, frame);
-    le_track_publish_live(t, m->slot, 0);
+    le_track_publish_live(t, m->slot, 1);
     le_track_set_len(t, m->len);
     le_track_anchor_set(t, m->anchor);
     le_bounce_set_transforms(e, t, m, frame);
@@ -6281,7 +6311,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
               gives ? le_lap_move(now, loop_was, loop) : now);
     b->prev.lap = now;
     le_dub_drop_armed(t); /* control reclaims them when it files the result */
-    if (g->slot >= 0) le_track_publish_live(t, g->slot, 0);
+    if (g->slot >= 0) le_track_publish_live(t, g->slot, 1);
     for (int32_t c = 0; sounding && c < e->track_count; ++c) {
       if (g->members & (1u << c)) le_bounce_gates_settle(e, &e->tracks[c]);
     }
@@ -6293,7 +6323,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   le_transform_reset(e, t, frame); /* provenance first: the image is named
                                     * by the staged id at its first mix */
   le_reset_track_playback(t);
-  le_track_publish_live(t, g->slot, 0);
+  le_track_publish_live(t, g->slot, 1);
   le_track_set_len(t, g->len);
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) {
@@ -12352,7 +12382,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
        * the un-crossfaded head as current — a copy spanning the fold would
        * publish torn content, and one completing just before it would replay
        * exactly the click this fold removes. */
-      le_audio_rev_bump(tr);
+      le_audio_rev_bump_finished(tr);
     }
   }
 

@@ -189,17 +189,11 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) {
-      /* Handed out for new PCM: no key names it any more (a_src_key). */
-      atomic_store_explicit(&t->a_slot_key[i], 0u, memory_order_relaxed);
-      return i;
-    }
+    if (!used) return i;
   }
   for (int e = 0; e < undo_count; ++e) {
     if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
     *evict = e;
-    atomic_store_explicit(&t->a_slot_key[t->undo_stack[e].slot], 0u,
-                          memory_order_relaxed);
     return t->undo_stack[e].slot;
   }
   return -1;
@@ -220,6 +214,10 @@ static int track_acquire_slot(le_track* t) {
     }
     t->undo_count--;
     le_publish_undo_depth(t);
+  }
+  /* Handed out for new PCM: no key names it any more (a_src_key). */
+  if (slot >= 0) {
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
   }
   return slot;
 }
@@ -1719,7 +1717,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
-      store_i32(&t->a_slot_timed[t->dub_slot], t->pass_timed); /* SEG-278 */
+      le_file_pass_key(t, t->dub_slot);
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -2153,6 +2151,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
     t->outstanding_slots[t->outstanding_count++] = slot;
+    /* Handed out for new PCM: no key names it any more (a_src_key). */
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
                                     .lanei = {channel, 0, slot}});
   }
@@ -2470,6 +2470,8 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
       t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
+                            memory_order_relaxed);
     }
     e->commands_posted += (uint32_t)count;
     /* The batched CLEAR was marked before it was counted: ticket the batch. */
@@ -3471,7 +3473,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   t->undo_count--;
   /* Cannot fail: one entry off the undo stack for the one added here. */
   (void)le_redo_push(t, e);
-  le_publish_live_image(engine, t, e.slot, image_id, 0); /* [R1] clear-restore */
+  le_publish_live_image(engine, t, e.slot, image_id, 1); /* [R1] clear-restore */
   /* Leftover armed shadows may be sized for a different loop; the audio thread
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
@@ -3742,7 +3744,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
       return LE_ERR_INVALID;
     }
     t->redo_count--;
-    le_publish_live_image(engine, t, next, image_id, 0); /* [R1] redo-from-empty */
+    le_publish_live_image(engine, t, next, image_id, 1); /* [R1] redo-from-empty */
     t->empty_len = 0;
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument

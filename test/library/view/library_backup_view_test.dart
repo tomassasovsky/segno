@@ -14,6 +14,7 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
@@ -26,6 +27,8 @@ import '../../helpers/helpers.dart';
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
+
+class _MockLooperRepository extends Mock implements LooperRepository;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -54,6 +57,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  late LooperRepository looperRepository;
   late NoticesCubit notices;
 
   setUpAll(() async {
@@ -82,7 +86,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
-    when(session.save).thenAnswer((_) async {});
+    when(session.saveKeepingAudio).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -102,6 +106,8 @@ void main() {
       const SessionSummary(id: 's-other', name: 'Acoustic set'),
     ]);
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
+    looperRepository = _MockLooperRepository();
+    when(() => looperRepository.holdsBounce).thenReturn(false);
     pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
   });
@@ -135,6 +141,7 @@ void main() {
         providers: [
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
+          RepositoryProvider<LooperRepository>.value(value: looperRepository),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
           RepositoryProvider<StorageRepository>.value(value: drive),
         ],
@@ -142,6 +149,7 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider(create: (_) => NoticesCubit()),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider(
               create: (_) => FxPresetsCubit(
@@ -149,7 +157,11 @@ void main() {
               ),
             ),
           ],
-          child: const LibraryPage(),
+          // The stage under the Library says a session action's outcome.
+          child: const BlocListener<SessionCubit, SessionState>(
+            listener: showSessionOutcome,
+            child: LibraryPage(),
+          ),
         ),
       ),
       notices: notices,
@@ -180,13 +192,89 @@ void main() {
 
     await backUp(tester);
 
-    verify(session.save).called(1);
+    verify(session.saveKeepingAudio).called(1);
+    verifyNever(session.save);
     expect(drive.files, [
       'Segno/Sessions/$_id/session.json',
       'Segno/Sessions/$_id/track0_lane0_L0.wav',
     ]);
     expect(drive.leasePurposes, [WritePurpose.backup]);
     expect(find.text(l10n.libraryBackedUp), findsOneWidget);
+  });
+
+  testWidgets('Back up to USB of a rig that no longer holds the open '
+      "session's audio: the drive gets the session asked for, which stays "
+      'selected, and the header says where the changes went (SEG-138)', (
+    tester,
+  ) async {
+    when(session.saveKeepingAudio).thenAnswer((_) async {
+      sessionStates.add(
+        SessionState(
+          status: SessionStatus.success,
+          outcome: SessionOutcome.savedAs,
+          currentSessionId: 's-new',
+          currentSessionName: 'New session 5',
+          savedApart: (session: 'Evening loop', changes: 'New session 5'),
+          sessions: [
+            const SessionSummary(id: 's-new', name: 'New session 5'),
+            _current,
+          ],
+        ),
+      );
+    });
+    await openLibrary(tester);
+    await more(tester, 'backUp');
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(drive.files, [
+      'Segno/Sessions/$_id/session.json',
+      'Segno/Sessions/$_id/track0_lane0_L0.wav',
+    ]);
+    // Done, said on the session that was asked for.
+    expect(find.text(l10n.libraryBackedUp), findsOneWidget);
+    // `Saved as` goes by first, then where the changes went.
+    final kept = find.textContaining(
+      l10n.sessionKeptApart('Evening loop', 'New session 5'),
+      findRichText: true,
+    );
+    for (var i = 0; i < 100 && kept.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(kept, findsOneWidget);
+    // On two lines, not cut before the new session's name, its last words.
+    expect(
+      find.ancestor(
+        of: kept,
+        matching: find.byKey(const Key('notice_sentence_wrapped')),
+        matchRoot: true,
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('A save that fails backs nothing up', (tester) async {
+    when(session.saveKeepingAudio).thenAnswer((_) async {
+      sessionStates.add(
+        SessionState(
+          status: SessionStatus.failure,
+          failureCount: 1,
+          error: SessionError.unknown,
+          currentSessionId: _id,
+          currentSessionName: 'Evening loop',
+          sessions: [_current],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+    });
+    await openLibrary(tester);
+    await backUp(tester);
+
+    expect(drive.files, isEmpty);
+    expect(find.text(l10n.libraryBackedUp), findsNothing);
   });
 
   testWidgets('Inline copy progress: Backing up with Cancel, which leaves '

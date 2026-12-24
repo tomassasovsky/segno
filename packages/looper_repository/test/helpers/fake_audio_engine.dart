@@ -1891,6 +1891,9 @@ class FakeAudioEngine
   }
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   TrackHistory exportHistory(int channel) {
     calls.add('exportHistory');
     return TrackHistory.none;
