@@ -3666,10 +3666,7 @@ void main() {
     expect(control.state.mode, isNot(InteractionMode.fx));
     control.toggleTrackChain(1);
     await tester.pump();
-    expect(
-      said.titles,
-      contains('Not enough processing left to turn this on.'),
-    );
+    expect(said.titles, contains('No processing left to turn this on'));
     notices.clear(AppNoticeId.footFxFailure);
     await tester.pump(const Duration(seconds: 10));
   });
