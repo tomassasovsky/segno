@@ -90,7 +90,6 @@ void main() {
         (PedalLedState.pressed, PedalLight.pressed),
         (PedalLedState.lit, null),
         (PedalLedState.laterBank, null),
-        (PedalLedState.idle, null),
       ]) {
         expect(PedalLight.of(mode, state), light, reason: '$mode $state');
       }

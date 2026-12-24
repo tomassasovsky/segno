@@ -29,7 +29,6 @@ final LooperState _empty = _looper(const [], masterLengthFrames: 0);
 Map<PedalButton, PedalLedState?> _lights(
   LooperState looper,
   ControlState overlay, {
-  bool performanceArmed = false,
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
@@ -42,7 +41,6 @@ Map<PedalButton, PedalLedState?> _lights(
     overlay,
     frame.trackLeds,
     global: frame.globalColor,
-    performanceArmed: performanceArmed,
     physicalCustomStates: physicalCustomStates,
     tunerStates: tunerStates,
     sessionStates: sessionStates,
@@ -134,7 +132,7 @@ void main() {
       expect(edited.colorFor(PedalButton.mode), ledRed);
     });
 
-    test('Rec/Play: recording, playing, idle while armed, dark idle', () {
+    test('Rec/Play: recording, playing, dark with nothing recorded', () {
       expect(
         _lights(looper, overlay)[PedalButton.recPlay],
         PedalLedState.recording,
@@ -151,10 +149,44 @@ void main() {
         ledGreen,
       );
       expect(_lights(_empty, overlay)[PedalButton.recPlay], isNull);
+      // A performance recording is not the loop: it lights nothing here.
       expect(
-        _lights(_empty, overlay, performanceArmed: true)[PedalButton.recPlay],
-        PedalLedState.idle,
+        projectFrame(
+          _empty,
+          overlay,
+          performanceArmed: true,
+        ).isLit(PedalButton.recPlay),
+        isFalse,
       );
+    });
+
+    test('Rec/Play stays green while the loop is stopped or muted', () {
+      const stopped = Track(state: TrackState.stopped, lengthFrames: 48000);
+      const muted = Track(
+        state: TrackState.playing,
+        lengthFrames: 48000,
+        muted: true,
+      );
+      for (final mode in [
+        InteractionMode.record,
+        InteractionMode.mute,
+        InteractionMode.fx,
+      ]) {
+        for (final track in [stopped, muted]) {
+          for (final armed in [false, true]) {
+            final frame = projectFrame(
+              _looper([track]),
+              ControlState(mode: mode),
+              performanceArmed: armed,
+            );
+            expect(
+              frame.colorFor(PedalButton.recPlay),
+              ledGreen,
+              reason: '${mode.name} ${track.state.name} $armed',
+            );
+          }
+        }
+      }
     });
 
     test('Stop, Undo and Clear light only while held', () {
