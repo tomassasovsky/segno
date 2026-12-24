@@ -7,6 +7,7 @@ import 'package:segno/common/board_parts.dart';
 import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -72,6 +73,19 @@ Future<void> editExpressionValue(
   if (!context.mounted) return;
   switch (request) {
     case PedalControlRequest.change:
+      if (controlEffectRemoved(
+        context.read<ControlCubit>().state.rig,
+        mapping.target,
+      )) {
+        await chooseAnotherControl(
+          context,
+          current: current,
+          button: 0,
+          control: control,
+          onChanged: onChanged,
+        );
+        return;
+      }
       final target = await pickExpressionValue(
         context,
         title: context.l10n.extAddValue,
@@ -102,6 +116,34 @@ Future<void> editExpressionValue(
       onChanged(control.removedFrom(current(), button: 0));
     case null:
   }
+}
+
+/// Asks what [control], whose effect was removed, drives instead on the
+/// switch [button] of the jack in [current], or on its expression pedal. Its
+/// range, or its values and when they apply, stay as they were.
+Future<void> chooseAnotherControl(
+  BuildContext context, {
+  required ExternalJackSetup Function() current,
+  required int button,
+  required PedalControl control,
+  required ValueChanged<ExternalJackSetup> onChanged,
+}) async {
+  final target = await pickReplacement(
+    context,
+    replacing: control.target,
+    taken: {
+      for (final other in PedalControl.of(current(), button: button))
+        if (other.target != control.target) other.target,
+    },
+  );
+  if (target == null || !context.mounted) return;
+  final jack = current();
+  final kept = PedalControl.of(
+    jack,
+    button: button,
+  ).any((other) => other.target == control.target);
+  if (!kept) return;
+  onChanged(control.repointedIn(jack, target, button: button));
 }
 
 /// Asks for one more value for the expression pedal in [current].

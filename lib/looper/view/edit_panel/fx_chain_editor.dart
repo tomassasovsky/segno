@@ -24,6 +24,7 @@ import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/fx/fx_thumb.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The Effects tab of the edit panel (SEG-233, `PanelFx`, `FxInput`,
@@ -228,10 +229,18 @@ class _FxChainEditorState extends State<FxChainEditor> {
     _focused = index;
   });
 
-  void _switchChain({required bool on}) => notifyFxEditResult(
-    context,
-    context.read<FxCubit>().setChainEnabled(_address, enabled: !on),
-  );
+  void _switchChain({required bool on}) {
+    final result = context.read<FxCubit>().setChainEnabled(
+      _address,
+      enabled: !on,
+    );
+    // The panel already says there is no room for it.
+    if (result.status == FxEditStatus.overBudget &&
+        readFxChainShortOfRoom(context, _address)) {
+      return;
+    }
+    notifyFxEditResult(context, result);
+  }
 
   // ---- the encoder --------------------------------------------------------
 
@@ -267,7 +276,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
   void _push() {
     final fx = context.read<FxCubit>();
     if (!readFxChainOn(context, _address)) {
-      notifyFxEditResult(context, fx.setChainEnabled(_address, enabled: true));
+      _switchChain(on: false);
       return;
     }
     if (_rack case final rack?) {
@@ -426,6 +435,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final groups = fxChainGroups(chain);
     final entry = _entryIn(chain);
     final chainOn = watchFxChainOn(context, _address);
+    final shortOfRoom = watchFxChainShortOfRoom(context, _address);
     final destination = widget.destination;
     final panelName = watchFxPanelName(context, destination);
     final partName = watchFxPartName(context, destination);
@@ -499,7 +509,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final (String label, String hint, double? fraction) = move != null
         ? (l10n.fxMoving(name), moveHint(), null)
         : !chainOn
-        ? (l10n.soundEffects, l10n.fxPushChainOn, 0)
+        ? (l10n.soundEffects, shortOfRoom ? '' : l10n.fxPushChainOn, 0)
         : rackGroup != null && rackHead != null
         ? (
             rackHead.name,
@@ -728,7 +738,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                                   .read<StageEditCubit>()
                                                   .startAdding(),
                                             )
-                                          else
+                                          else if (!shortOfRoom)
                                             _ChainOffNote(name: panelName),
                                         ],
                                       ),
@@ -736,6 +746,12 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                   ),
                                 ),
                               ),
+                              // Outside the blocks that scroll, so a long
+                              // chain neither crowds it nor hides it.
+                              if (shortOfRoom) ...[
+                                const SizedBox(width: 40),
+                                const _NoRoomNote(),
+                              ],
                             ],
                           ),
                         ),
@@ -1059,6 +1075,57 @@ class _ChainSwitch extends StatelessWidget {
           child: EditToggle(on: on),
         ),
       ],
+    );
+  }
+}
+
+/// At the end of the chain's row when there is no processing left for the
+/// chain: that, and what to do under it.
+class _NoRoomNote extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SizedBox(
+      height: _FxChainEditorState._blockHeight,
+      child: Row(
+        key: const Key('fx_chain_no_room'),
+        mainAxisSize: MainAxisSize.min,
+        spacing: 20,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: 40,
+          ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              AppText(
+                l10n.fxChainHeldNote,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.amber,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              AppText(
+                l10n.fxChainHeldAdvice,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
