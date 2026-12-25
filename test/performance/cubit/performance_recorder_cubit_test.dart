@@ -2778,12 +2778,14 @@ void main() {
       expect(states.whereType<PerformanceRecorderIdle>(), isEmpty);
     });
 
-    for (final (name, delivered) in [
-      ('its drive was pulled under', false),
-      ('was delivered', true),
+    for (final (name, length) in [
+      ('its drive was pulled under', null),
+      ('was delivered', const Duration(seconds: 5)),
+      ('was too short to keep', const Duration(milliseconds: 1500)),
     ]) {
       test('a drive that comes back after a take that $name shows that its '
-          'take is being recovered (SEG-289)', () async {
+          'take is being recovered, and a shutdown asked for during the last '
+          'take still goes on (SEG-289)', () async {
         final cubit = buildUsb();
         addTearDown(cubit.close);
         await cubit.load();
@@ -2805,15 +2807,21 @@ void main() {
             'take_id': takeId,
           }),
         );
-        if (delivered) {
+        if (length != null) {
           destination = const StorageDestination.internal();
           clock = clock.add(const Duration(minutes: 1));
           await cubit.toggleArm();
           await pumpEventQueue();
-          seedLog(performance.armedDirectory!);
-          clock = clock.add(const Duration(seconds: 5));
-          await finishTake(cubit);
+          if (length >= const Duration(seconds: 2)) {
+            seedLog(performance.armedDirectory!);
+          }
+          clock = clock.add(length);
+          await performance.disarmAndFinalize();
+          final completed = await completedWithin(cubit);
+          expect(completed.discarded, length < const Duration(seconds: 2));
         }
+        // What Power was opened on, before the drive comes back.
+        final asked = performance.lastTake;
         final states = <PerformanceRecorderState>[];
         final sub = cubit.stream.listen(states.add);
         addTearDown(sub.cancel);
@@ -2827,6 +2835,7 @@ void main() {
           const PerformanceRecorderIdle(),
         ]);
         expect(performance.readManifest(dir)?.finalized, isTrue);
+        if (length != null) await cubit.finishTake(asked);
       });
     }
 

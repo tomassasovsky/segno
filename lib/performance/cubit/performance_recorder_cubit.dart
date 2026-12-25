@@ -181,6 +181,10 @@ class PerformanceRecorderCubit({
   String? _takeDir;
   HeldLease? _takeLease;
 
+  /// The last take discarded as too short: [finishTake] has nothing to save
+  /// there, whatever the state shows since.
+  String? _discardedDir;
+
   /// The takes [finishTake] was asked for and has not seen saved, by folder.
   final Map<String, _TakeEnd> _ends = {};
 
@@ -558,21 +562,15 @@ class PerformanceRecorderCubit({
   }
 
   /// Ends the take in [dir] and completes once it is whole on its drive, for
-  /// a restart or a shutdown (SEG-275); at once when [dir] is null. Unlike
-  /// [toggleArm] it has no double-press guard, and a short take is kept too. A
-  /// take that is already ending is waited for, and one that another was
-  /// recorded after is only looked at: the other is left alone. Throws when the
-  /// take could not be stopped or saved, with every file of it kept; calling
-  /// it again then tries again. Its stems may still be rendering:
-  /// [takeDelivered].
+  /// a restart or a shutdown (SEG-275); at once when [dir] is null or its take
+  /// was discarded as too short. Unlike [toggleArm] it has no double-press
+  /// guard, and a short take is kept too. A take that is already ending is
+  /// waited for, and one that another was recorded after is only looked at: the
+  /// other is left alone. Throws when the take could not be stopped or saved,
+  /// with every file of it kept; calling it again then tries again. Its stems
+  /// may still be rendering: [takeDelivered].
   Future<void> finishTake(String? dir) {
-    final current = state;
-    if (dir == null ||
-        (dir == _takeDir &&
-            current is PerformanceRecorderCompleted &&
-            current.discarded)) {
-      return Future.value();
-    }
+    if (dir == null || dir == _discardedDir) return Future.value();
     final end = _ends[dir] ??= _TakeEnd(
       lease: dir == _takeDir ? _takeLease : null,
       id: _takeId(dir),
@@ -802,6 +800,7 @@ class PerformanceRecorderCubit({
         _releaseDeliveryHold();
         _captureDir = _performance.armedDirectory;
         _takeDir = _captureDir;
+        if (_discardedDir == _takeDir) _discardedDir = null;
         _takeLease = _lease;
         _ends.remove(_takeDir);
         _keepTake = false;
@@ -1061,6 +1060,7 @@ class PerformanceRecorderCubit({
       // The offline render already started in the background (disarm's own
       // fire-and-forget); the discard cancels it, so the render slot is free
       // for the next take (#1638).
+      _discardedDir = dir;
       await _performance.discardUnfinalized(dir);
       _captureDir = null;
       _releaseDeliveryHold();
