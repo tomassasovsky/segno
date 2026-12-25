@@ -407,8 +407,8 @@ class ControlCubit({
     // and a session load replaces the rig without saying which inputs
     // changed. A parameter write changes nothing the rig's readers use.
     _rigSubs = [
-      _looper.monitorChanges.listen((_) => _refreshRig()),
-      _looper.rigReplaced.listen((_) => _refreshRig()),
+      _looper.monitorChanges.listen((_) => _onRigChange()),
+      _looper.rigReplaced.listen((_) => _onRigChange()),
       // An instrument added, renamed or removed, its button notes or its
       // sound. A parameter moving is none of these.
       ?_instruments?.states
@@ -419,9 +419,13 @@ class ControlCubit({
             ].join(),
           )
           .distinct()
-          .listen((_) => _refreshRig()),
+          .listen((_) => _onRigChange()),
       // A latch lights its switch, whoever ended it.
       ?_instruments?.holdChanges.listen((_) {
+        if (!isClosed) _pushProjected();
+      }),
+      // Fade's Undo and Clear glow only while its times can be used.
+      fadeSettings.changes.listen((_) {
         if (!isClosed) _pushProjected();
       }),
     ];
@@ -3032,7 +3036,7 @@ class ControlCubit({
     var restorable = false;
     final cleared = <int>[];
     for (final track in _tracks) {
-      if (!track.hasContent && !track.canRedo) continue;
+      if (!clearable(track)) continue;
       if (track.hasContent) restorable = true;
       cleared.add(track.channel);
     }
@@ -5386,6 +5390,13 @@ class ControlCubit({
     if (isClosed) return;
     final rig = readControlRig(_looper, instruments: _instruments);
     if (rig != state.rig) super.emit(state.copyWith(rig: rig));
+  }
+
+  /// The rig changed on its own: what each pedal can reach may have too.
+  void _onRigChange() {
+    if (isClosed) return;
+    _refreshRig();
+    _pushProjected();
   }
 
   void _onLinkStatus(PedalLinkStatus status) {

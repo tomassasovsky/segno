@@ -165,6 +165,14 @@ void main() {
     expect(frame.colorFor(PedalButton.track2), const PedalColor(100, 20, 0));
   });
 
+  test('Record: Clear is dark for a track only armed, and glows for one '
+      'undone to empty', () {
+    PedalStateFrame frame(Track track) =>
+        _frame(LooperState(tracks: [track]), const ControlState());
+    expect(frame(const Track(pending: true)).isLit(PedalButton.clear), isFalse);
+    expect(frame(const Track(redoDepth: 1)).isDim(PedalButton.clear), isTrue);
+  });
+
   test('Record: Undo glows for a layer to bring back too', () {
     final frame = _frame(
       const LooperState(

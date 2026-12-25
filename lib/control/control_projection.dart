@@ -669,6 +669,10 @@ PedalLedState _wouldShow(ControlState overlay, PedalButton button) {
   };
 }
 
+/// Whether Clear all clears [track]: it holds a loop, or one undone to empty
+/// that Redo would bring back.
+bool clearable(Track track) => track.hasContent || track.canRedo;
+
 /// Whether Custom puts Record / Play on [button]'s press.
 bool _recordsInCustom(ControlState overlay, PedalButton button) =>
     overlay.pedalSetup.customFor(button, bank: overlay.activeBank).press ==
@@ -700,9 +704,7 @@ Set<PedalButton> usablePedals(
     PedalButton.undo =>
       looper.canUndo(overlay.cursor) ||
           (looper.tracks.elementAtOrNull(overlay.cursor)?.canRedo ?? false),
-    PedalButton.clear => looper.tracks.any(
-      (track) => track.hasContent || track.isCapturing || track.pending,
-    ),
+    PedalButton.clear => looper.tracks.any(clearable),
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
