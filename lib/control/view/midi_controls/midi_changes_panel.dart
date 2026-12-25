@@ -5,6 +5,7 @@ import 'package:segno/control/binding/midi_mapping_draft.dart';
 import 'package:segno/control/view/midi_controls/midi_destination.dart';
 import 'package:segno/control/view/midi_controls/midi_incoming_panel.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -342,6 +343,7 @@ class _RangeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final top = destination.top;
+    final fadeUnit = watchFadeUnit(context);
     final from = captions.low == null ? 0.0 : low / top;
     final to = high / top;
     final along = this.along;
@@ -351,7 +353,10 @@ class _RangeRow extends StatelessWidget {
     return Row(
       children: [
         if (captions.low case final caption?) ...[
-          _End(caption: caption, value: destination.readout(l10n, low)),
+          _End(
+            caption: caption,
+            value: destination.readout(l10n, low, fadeUnit: fadeUnit),
+          ),
           const SizedBox(width: 16),
         ],
         Expanded(
@@ -380,7 +385,10 @@ class _RangeRow extends StatelessWidget {
                 ),
         ),
         const SizedBox(width: 16),
-        _End(caption: captions.high, value: destination.readout(l10n, high)),
+        _End(
+          caption: captions.high,
+          value: destination.readout(l10n, high, fadeUnit: fadeUnit),
+        ),
       ],
     );
   }

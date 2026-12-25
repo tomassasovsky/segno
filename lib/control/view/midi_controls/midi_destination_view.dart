@@ -6,7 +6,9 @@ import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/control/view/midi_controls/midi_destination.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/looper/view/tempo_labels.dart' show countInLabels;
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -189,11 +191,7 @@ class _Endpoint extends StatelessWidget {
         ],
         final CountInValueTarget target => [
           for (final bars in kCountInBarOptions)
-            (
-              '$bars',
-              controlValueReadout(l10n, target, target.fromDomain(bars)),
-              target.fromDomain(bars),
-            ),
+            ('$bars', countInLabels(l10n)[bars]!, target.fromDomain(bars)),
         ],
         OneShotValueTarget() => [
           ('loop', l10n.loopPlaybackLoop, 0),
@@ -213,7 +211,8 @@ class _Endpoint extends StatelessWidget {
     final target = destination.target;
     final enabled = destination.available && destination.disabledReason == null;
     final choices = _choices(l10n);
-    final readout = destination.readout(l10n, value);
+    final fadeUnit = watchFadeUnit(context);
+    final readout = destination.readout(l10n, value, fadeUnit: fadeUnit);
     return Column(
       key: Key('midi_range_${end}_$key'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -250,7 +249,8 @@ class _Endpoint extends StatelessWidget {
               value: value,
               width: box.maxWidth,
               semanticLabel: '${destination.label} $caption',
-              semanticValueBuilder: (value) => destination.readout(l10n, value),
+              semanticValueBuilder: (value) =>
+                  destination.readout(l10n, value, fadeUnit: fadeUnit),
               enabled: enabled,
               max: destination.top,
               keyboardStep: switch (target) {

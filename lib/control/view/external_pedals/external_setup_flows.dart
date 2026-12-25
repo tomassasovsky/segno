@@ -19,6 +19,7 @@ import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -1067,6 +1068,7 @@ class _ExpressionSetRow extends StatelessWidget {
     final l10n = context.l10n;
     final labels = PedalControlLabels.watch(context, PedalSweep(mapping));
     final target = mapping.target;
+    final fadeUnit = watchFadeUnit(context);
     return BoardTappable(
       semanticLabel: labels.full,
       onTap: onTap,
@@ -1101,11 +1103,25 @@ class _ExpressionSetRow extends StatelessWidget {
             ),
             BoardCapsTag(l10n.extHeelTag, size: 20),
             const SizedBox(width: 22),
-            _SetValue(controlValueReadout(l10n, target, mapping.heel)),
+            _SetValue(
+              controlValueReadout(
+                l10n,
+                target,
+                mapping.heel,
+                fadeUnit: fadeUnit,
+              ),
+            ),
             const SizedBox(width: 22),
             BoardCapsTag(l10n.extToeTag, size: 20),
             const SizedBox(width: 22),
-            _SetValue(controlValueReadout(l10n, target, mapping.toe)),
+            _SetValue(
+              controlValueReadout(
+                l10n,
+                target,
+                mapping.toe,
+                fadeUnit: fadeUnit,
+              ),
+            ),
             const SizedBox(width: 22),
             BoardGlyphView(
               glyph: BoardGlyph.chevron,

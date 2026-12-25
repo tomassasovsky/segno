@@ -810,6 +810,8 @@ class SessionCubit({
               fade: FadeDurations(
                 defaultMs: bundle.session.defaultFadeDurationMs,
                 overrides: bundle.session.trackFadeDurationOverrides,
+                defaultPasses: bundle.session.defaultFadePasses,
+                passOverrides: bundle.session.trackFadePassOverrides,
               ),
               backing: (
                 backing: bundle.session.backing,
@@ -939,6 +941,8 @@ class SessionCubit({
             fade: FadeDurations(
               defaultMs: live.defaultFadeDurationMs,
               overrides: live.trackFadeDurationOverrides,
+              defaultPasses: live.defaultFadePasses,
+              passOverrides: live.trackFadePassOverrides,
             ),
           );
           applied = true;

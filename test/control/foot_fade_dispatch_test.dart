@@ -49,17 +49,19 @@ class _Engine extends FakeAudioEngine {
 
 const _holdThreshold = Duration(milliseconds: 820);
 
-TrackSnapshot _recorded({le.FadeImage fade = const le.FadeImage()}) =>
-    TrackSnapshot(
-      state: le.TrackState.playing,
-      volume: 1,
-      muted: false,
-      lengthFrames: 48000,
-      undoDepth: 0,
-      rms: 0,
-      peak: 0,
-      fade: fade,
-    );
+TrackSnapshot _recorded({
+  le.FadeImage fade = const le.FadeImage(),
+  int lengthFrames = 48000,
+}) => TrackSnapshot(
+  state: le.TrackState.playing,
+  volume: 1,
+  muted: false,
+  lengthFrames: lengthFrames,
+  undoDepth: 0,
+  rms: 0,
+  peak: 0,
+  fade: fade,
+);
 
 /// Publishes recorded tracks [recorded], with [faded] ones at zero.
 void _publish(
@@ -83,6 +85,7 @@ void _publish(
 class _Rig {
   new({Set<int> recorded = const {0, 1, 4}}) {
     engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      sampleRate: 48000,
       tracks: [
         for (var channel = 0; channel < 8; channel++)
           if (recorded.contains(channel))
@@ -192,9 +195,13 @@ Future<void> _pump([Duration duration = Duration.zero]) =>
     Future<void>.delayed(duration);
 
 void main() {
-  Future<_Rig> enter({Set<int> recorded = const {0, 1, 4}}) async {
+  Future<_Rig> enter({
+    Set<int> recorded = const {0, 1, 4},
+    FadeUnit unit = FadeUnit.seconds,
+  }) async {
     final rig = _Rig(recorded: recorded);
     await rig.fade.load();
+    await rig.fade.setUnit(unit);
     rig.control.setMode(InteractionMode.fade);
     await _pump();
     return rig;
@@ -294,13 +301,20 @@ void main() {
     try {
       await tap(rig, PedalButton.undo); // Default 4.0 -> 3.5
       await _pump();
-      expect(await rig.stored(), FadeDurations(defaultMs: 3500));
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 3500),
+      );
       await hold(rig, PedalButton.track1); // select track 1's time
       await tap(rig, PedalButton.clear); // inherited 3.5 -> override 4.0
       await _pump();
       expect(
         await rig.stored(),
-        FadeDurations(defaultMs: 3500, overrides: const {0: 4000}),
+        FadeDurations(
+          unit: FadeUnit.seconds,
+          defaultMs: 3500,
+          overrides: const {0: 4000},
+        ),
       );
       await tap(rig, PedalButton.track1);
       expect(rig.engine.toggles.last, (0, 4.0));
@@ -319,10 +333,13 @@ void main() {
       await hold(rig, PedalButton.track1);
       await tap(rig, PedalButton.clear);
       await _pump();
-      expect(await rig.stored(), FadeDurations(overrides: const {0: 4500}));
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, overrides: const {0: 4500}),
+      );
       await hold(rig, PedalButton.undo);
       await _pump();
-      expect(await rig.stored(), FadeDurations());
+      expect(await rig.stored(), FadeDurations(unit: FadeUnit.seconds));
       expect(
         rig.control.state.footFade,
         const FootFadeSelection(timeChannel: 0),
@@ -332,16 +349,16 @@ void main() {
     }
   });
 
-  test('holding Bank selects Default and holding Clear resets it', () async {
+  test('holding Bank selects Default and holding Undo resets it', () async {
     final rig = await enter();
     try {
       await hold(rig, PedalButton.track1);
       await hold(rig, PedalButton.bank);
       expect(rig.control.state.footFade, const FootFadeSelection());
       await rig.fade.setDefault(6000);
-      await hold(rig, PedalButton.clear);
+      await hold(rig, PedalButton.undo);
       await _pump();
-      expect(await rig.stored(), FadeDurations());
+      expect(await rig.stored(), FadeDurations(unit: FadeUnit.seconds));
     } finally {
       await rig.close();
     }
@@ -354,11 +371,72 @@ void main() {
         rig.control.stepFootFadeTime(1),
         rig.control.stepFootFadeTime(1),
       ]);
-      expect(await rig.stored(), FadeDurations(defaultMs: 5000));
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 5000),
+      );
     } finally {
       await rig.close();
     }
   });
+
+  test('in Loops the pedals step the passes, and a fade lasts them', () async {
+    final rig = await enter(unit: FadeUnit.loops);
+    try {
+      await tap(rig, PedalButton.track1); // one second long
+      expect(rig.engine.toggles.last, (0, 1.0));
+      await tap(rig, PedalButton.undo);
+      await tap(rig, PedalButton.track1);
+      expect(rig.engine.toggles.last, (0, 0.5));
+      await hold(rig, PedalButton.undo);
+      await _pump();
+      expect((await rig.stored())!.valueOf(null), 1);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('holding Clear switches between Loops and Seconds, and each keeps its '
+      'times', () async {
+    final rig = await enter(unit: FadeUnit.loops);
+    try {
+      await tap(rig, PedalButton.undo); // half a pass
+      await hold(rig, PedalButton.track1);
+      await hold(rig, PedalButton.clear);
+      await _pump();
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultPasses: 0.5),
+        reason: 'and the hold does not lengthen the time',
+      );
+      expect(
+        rig.control.state.footFade,
+        const FootFadeSelection(timeChannel: 0),
+      );
+      await tap(rig, PedalButton.track1);
+      expect(rig.engine.toggles.last, (0, 4.0));
+      await hold(rig, PedalButton.clear);
+      await _pump();
+      expect(await rig.stored(), FadeDurations(defaultPasses: 0.5));
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test(
+    'holding Clear does nothing while the saved times cannot be used',
+    () async {
+      final rig = _Rig();
+      try {
+        rig.control.setMode(InteractionMode.fade);
+        await _pump();
+        await hold(rig, PedalButton.clear);
+        expect(await rig.stored(), isNull);
+      } finally {
+        await rig.close();
+      }
+    },
+  );
 
   test('Fade mode lights faded track switches only', () async {
     final rig = await enter();
@@ -377,10 +455,13 @@ void main() {
   test('an edge step changes nothing', () async {
     final rig = await enter();
     try {
-      await rig.fade.setDefault(FootFadeProjection.minimumMs);
+      await rig.fade.setDefault(500);
       await tap(rig, PedalButton.undo);
       await _pump();
-      expect(await rig.stored(), FadeDurations(defaultMs: 500));
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 500),
+      );
     } finally {
       await rig.close();
     }
@@ -486,6 +567,12 @@ void main() {
     final rig = _Rig();
     try {
       await rig.fade.load();
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        tracks: [
+          for (final (channel, track) in rig.engine.nextSnapshot.tracks.indexed)
+            if (channel == 1) _recorded(lengthFrames: 96000) else track,
+        ],
+      );
       await rig.control.setPedalSetup(
         const PedalSetup().withCustom(
           PedalButton.clear,
@@ -503,7 +590,8 @@ void main() {
       await _pump(const Duration(milliseconds: 50));
       rig.link.press(PedalButton.clear, down: false);
       await _pump();
-      expect(rig.engine.toggles.map((toggle) => toggle.$1).toSet(), {0, 1, 4});
+      // Each over a pass of its own loop.
+      expect(rig.engine.toggles.toSet(), {(0, 1.0), (1, 2.0), (4, 1.0)});
       // The assignment reports active once every RECORDED track is faded;
       // empty tracks 2, 3, 5, 6 and 7 cannot fade and must not block it.
       _publish(rig.engine, recorded: {0, 1, 4}, faded: {0, 1, 4});
