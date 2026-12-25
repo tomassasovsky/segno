@@ -3084,9 +3084,6 @@ class ControlCubit({
     return false;
   }
 
-  static bool _clearable(Track track) =>
-      track.hasContent || track.isCapturing || track.canRedo;
-
   /// Whether the rig is clear: it was cleared, or held nothing.
   bool _clearAllNow() {
     // Whether any track we cleared held content: only a content clear leaves a
@@ -3098,7 +3095,7 @@ class ControlCubit({
     // began since.
     final tracks = _looper.state.tracks;
     for (final track in tracks) {
-      if (!_clearable(track)) continue;
+      if (!clearable(track)) continue;
       if (track.hasContent || track.isCapturing) restorable = true;
       cleared.add(track.channel);
     }
@@ -4641,7 +4638,7 @@ class ControlCubit({
   }
 
   void _onClear() {
-    final clears = _looper.state.tracks.any(_clearable);
+    final clears = _looper.state.tracks.any(clearable);
     // A press that waits for the audio is accepted: only a refusal is dark.
     if (!_clearAllAndReport() || !clears) return;
     _clearHeld = true;
