@@ -3499,6 +3499,39 @@ void main() {
       expect(pushed, isEmpty);
     });
 
+    testWidgets('a push or Escape with a ? bubble open closes only the bubble '
+        '(SEG-290)', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      final l10n = tester.element(key('stage_tempo_panel')).l10n;
+      Future<void> push() async => Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const StageEncoderPressIntent(),
+      );
+
+      for (final close in [
+        push,
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      ]) {
+        await tester.tap(key('explain_${l10n.loopTempoHearClick}'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(key('explain_bubble'), findsOneWidget);
+        await close();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+        expect(key('explain_bubble'), findsNothing);
+        expect(key('stage_tempo_panel'), findsOneWidget);
+      }
+      // The next push is the panel's again: nothing is chosen, so it closes.
+      await push();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(key('stage_tempo_panel'), findsNothing);
+    });
+
     testWidgets('Escape closes it', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));
       await pump(tester);

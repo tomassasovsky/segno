@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
@@ -161,6 +163,62 @@ void main() {
       verify(() => control.encoderTurned(2)).called(1);
       await finish(tester);
     });
+  });
+
+  testWidgets('a push, a turn or Escape closes a ? bubble opened by touch and '
+      'reaches nothing on the page (SEG-290)', (tester) async {
+    await pump(tester);
+    var pressed = 0;
+    final control = FocusNode();
+    addTearDown(control.dispose);
+    await openPage(
+      tester,
+      SetupFrame(
+        title: 'Loop',
+        body: Align(
+          alignment: Alignment.bottomLeft,
+          child: SizedBox(
+            width: 600,
+            child: SetupBlock(
+              title: 'Hear the click',
+              explain: 'When you hear it.',
+              children: [
+                FocusableActionDetector(
+                  focusNode: control,
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) => pressed++,
+                    ),
+                  },
+                  child: const SizedBox(height: 60),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    control.requestFocus();
+    await tester.pump();
+    final bubble = find.byKey(const Key('explain_bubble'));
+    for (final close in <Future<void> Function()>[
+      () => press(tester),
+      () => turn(tester, 1),
+      () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+    ]) {
+      await tester.tap(find.byKey(const Key('explain_Hear the click')));
+      await tester.pumpAndSettle();
+      expect(bubble, findsOneWidget);
+      await close();
+      await tester.pumpAndSettle();
+      expect(bubble, findsNothing);
+      expect(pressed, 0);
+      expect(control.hasPrimaryFocus, isTrue);
+      expect(find.byType(SetupFrame), findsOneWidget);
+    }
+    await press(tester);
+    expect(pressed, 1);
+    await finish(tester);
   });
 
   group('a layer over the stage that holds focus', () {

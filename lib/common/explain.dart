@@ -4,14 +4,19 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A setting with a small round `?` after its title: a tap or an encoder
 /// push on it opens a bubble with [title] and [text], over or under the
-/// setting, which stays in view. A tap anywhere closes it, and so does a
-/// turn of the encoder.
+/// setting, which stays in view.
+///
+/// The open bubble holds the focus, so the next tap, turn, push or Escape
+/// closes it and reaches nothing behind it. The focus then returns to where
+/// it was. A bubble that loses the focus closes, as when its menu closes or
+/// a sheet opens over it.
 ///
 /// The mark stands where [ExplainMark] is in [child]. It answers a finger in
 /// more room than it draws in, and that room moves nothing.
@@ -48,34 +53,55 @@ class _ExplainedState extends State<Explained>
     reverseDuration: const Duration(milliseconds: 120),
   );
 
+  /// Holds the focus while the bubble is open.
+  final FocusNode _bubble = FocusNode(
+    debugLabel: 'explain bubble',
+    skipTraversal: true,
+  );
+
+  /// What had the focus before.
+  FocusNode? _before;
+
   bool _open = false;
 
   @override
   void didUpdateWidget(Explained oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text == null && _portal.isShowing) {
-      _stopWatching();
-      _portal = OverlayPortalController();
       _open = false;
+      _returnFocus();
+      _portal = OverlayPortalController();
       _motion.value = 0;
     }
   }
 
   @override
   void dispose() {
-    _stopWatching();
+    _bubble.dispose();
     _motion.dispose();
     super.dispose();
   }
 
-  void _stopWatching() => FocusManager.instance.removeListener(_close);
+  /// Puts the focus back, unless something else has taken it.
+  void _returnFocus() {
+    final before = _before;
+    _before = null;
+    if (!_bubble.hasFocus) return;
+    // A scope with nothing chosen in it gets the focus back that way.
+    if (before == null || before is FocusScopeNode || before.context == null) {
+      _bubble.unfocus();
+    } else {
+      before.requestFocus();
+    }
+  }
 
   void _toggle() => _open ? _close() : _show();
 
   void _show() {
     setState(() => _open = true);
     _portal.show();
-    FocusManager.instance.addListener(_close);
+    _before = FocusManager.instance.primaryFocus;
+    _bubble.requestFocus();
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion.value = 1;
     } else {
@@ -87,8 +113,8 @@ class _ExplainedState extends State<Explained>
 
   Future<void> _shrink() async {
     if (!_open || !mounted) return;
-    _stopWatching();
     setState(() => _open = false);
+    _returnFocus();
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion.value = 0;
     } else {
@@ -108,6 +134,7 @@ class _ExplainedState extends State<Explained>
         info: info,
         motion: _motion,
         open: _open,
+        focus: _bubble,
         onClose: _close,
         title: widget.title,
         text: text,
@@ -128,7 +155,6 @@ class _ExplainedState extends State<Explained>
                 title: widget.title,
                 open: _open,
                 onPressed: _toggle,
-                onClose: _close,
               ),
             ),
           ),
@@ -214,14 +240,12 @@ class _Mark extends StatefulWidget {
     required this.title,
     required this.open,
     required this.onPressed,
-    required this.onClose,
     super.key,
   });
 
   final String title;
   final bool open;
   final VoidCallback onPressed;
-  final VoidCallback onClose;
 
   @override
   State<_Mark> createState() => _MarkState();
@@ -235,16 +259,6 @@ class _MarkState extends State<_Mark> {
   bool _pressed = false;
 
   void _press(bool pressed) => setState(() => _pressed = pressed);
-
-  KeyEventResult _key(FocusNode _, KeyEvent event) {
-    if (!widget.open ||
-        event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
-      return KeyEventResult.ignored;
-    }
-    widget.onClose();
-    return KeyEventResult.handled;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +283,6 @@ class _MarkState extends State<_Mark> {
             ),
           },
           child: Focus(
-            onKeyEvent: _key,
             onFocusChange: (focused) => setState(() => _focused = focused),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -342,6 +355,7 @@ class _BubbleLayer extends StatelessWidget {
     required this.info,
     required this.motion,
     required this.open,
+    required this.focus,
     required this.onClose,
     required this.title,
     required this.text,
@@ -350,9 +364,24 @@ class _BubbleLayer extends StatelessWidget {
   final OverlayChildLayoutInfo info;
   final Animation<double> motion;
   final bool open;
+  final FocusNode focus;
   final VoidCallback onClose;
   final String title;
   final String text;
+
+  /// Escape, Enter and Space close the bubble. Any other key goes on.
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    final closes = switch (event.logicalKey) {
+      LogicalKeyboardKey.escape ||
+      LogicalKeyboardKey.enter ||
+      LogicalKeyboardKey.numpadEnter ||
+      LogicalKeyboardKey.space => true,
+      _ => false,
+    };
+    if (!closes) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) onClose();
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -372,76 +401,93 @@ class _BubbleLayer extends StatelessWidget {
       ),
       info.overlaySize / scale,
     );
-    return IgnorePointer(
-      ignoring: !open,
-      child: Listener(
-        key: const Key('explain_scrim'),
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (_) => onClose(),
-        child: FittedBox(
-          alignment: Alignment.topLeft,
-          child: SizedBox.fromSize(
-            size: place.room,
-            child: CustomSingleChildLayout(
-              delegate: place,
-              child: AnimatedBuilder(
-                animation: motion,
-                builder: (context, child) {
-                  final t = Curves.easeOut.transform(motion.value);
-                  return Opacity(
-                    opacity: t,
-                    child: Transform.scale(
-                      scale: lerpDouble(0.94, 1, t),
-                      alignment: place.above
-                          ? Alignment.bottomCenter
-                          : Alignment.topCenter,
-                      child: child,
-                    ),
-                  );
-                },
-                child: Semantics(
-                  container: true,
-                  liveRegion: true,
-                  child: Container(
-                    key: const Key('explain_bubble'),
-                    width: _BubblePlace.width,
-                    padding: const EdgeInsets.fromLTRB(30, 26, 30, 28),
-                    decoration: BoxDecoration(
-                      color: board.popover,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: board.popoverShadow,
-                          blurRadius: 40,
-                          // Away from the setting, so it never darkens it.
-                          offset: Offset(0, place.above ? -14 : 14),
+    return Actions(
+      actions: {
+        StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+          onInvoke: (_) => onClose(),
+        ),
+        StageEncoderPressIntent: CallbackAction<StageEncoderPressIntent>(
+          onInvoke: (_) => onClose(),
+        ),
+      },
+      child: Focus(
+        focusNode: focus,
+        onKeyEvent: _key,
+        onFocusChange: (focused) {
+          if (!focused) onClose();
+        },
+        child: IgnorePointer(
+          ignoring: !open,
+          child: Listener(
+            key: const Key('explain_scrim'),
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => onClose(),
+            child: FittedBox(
+              alignment: Alignment.topLeft,
+              child: SizedBox.fromSize(
+                size: place.room,
+                child: CustomSingleChildLayout(
+                  delegate: place,
+                  child: AnimatedBuilder(
+                    animation: motion,
+                    builder: (context, child) {
+                      final t = Curves.easeOut.transform(motion.value);
+                      return Opacity(
+                        opacity: t,
+                        child: Transform.scale(
+                          scale: lerpDouble(0.94, 1, t),
+                          alignment: place.above
+                              ? Alignment.bottomCenter
+                              : Alignment.topCenter,
+                          child: child,
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        AppText(
-                          title,
-                          style: TextStyle(
-                            color: palette.ink,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                          ),
+                      );
+                    },
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Container(
+                        key: const Key('explain_bubble'),
+                        width: _BubblePlace.width,
+                        padding: const EdgeInsets.fromLTRB(30, 26, 30, 28),
+                        decoration: BoxDecoration(
+                          color: board.popover,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: board.popoverShadow,
+                              blurRadius: 40,
+                              // Away from the setting, so it never darkens it.
+                              offset: Offset(0, place.above ? -14 : 14),
+                            ),
+                          ],
                         ),
-                        AppText(
-                          text,
-                          style: TextStyle(
-                            color: palette.buttonText,
-                            fontSize: 23,
-                            fontWeight: FontWeight.w400,
-                            height: 1.4,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 8,
+                          children: [
+                            AppText(
+                              title,
+                              style: TextStyle(
+                                color: palette.ink,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                height: 1.25,
+                              ),
+                            ),
+                            AppText(
+                              text,
+                              style: TextStyle(
+                                color: palette.buttonText,
+                                fontSize: 23,
+                                fontWeight: FontWeight.w400,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

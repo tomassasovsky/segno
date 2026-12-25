@@ -718,6 +718,30 @@ void main() {
       expect(find.byType(SoundPage), findsOneWidget);
     });
 
+    testSound('Escape closes a ? bubble, then the menu it is in (SEG-290)', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(),
+        page: const SoundPage(initial: FxDestination.liveInput(0)),
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      await tap(tester, key('board_outputs'));
+      await tap(tester, key('explain_${l10n.soundHearLive}'));
+      expect(key('explain_bubble'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('explain_bubble'), findsNothing);
+      expect(find.text(l10n.soundHearLive).hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.soundHearLive).hitTestable(), findsNothing);
+      expect(key('explain_scrim'), findsNothing);
+      expect(find.byType(SoundPage), findsOneWidget);
+    });
+
     testSound('it falls back to a track when the output shown goes away', (
       tester,
       sound,

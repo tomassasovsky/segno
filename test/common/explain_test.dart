@@ -1,7 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 
 import '../helpers/helpers.dart';
@@ -120,24 +123,56 @@ void main() {
     await tester.pump();
     void push() => Actions.invoke(node.context!, const ActivateIntent());
 
-    push();
-    await tester.pumpAndSettle();
-    expect(bubble, findsOneWidget);
-    push();
-    await tester.pumpAndSettle();
-    expect(bubble, findsNothing);
+    for (final intent in const [
+      StageEncoderPressIntent(),
+      StageEncoderTurnIntent(1),
+    ]) {
+      push();
+      await tester.pumpAndSettle();
+      expect(bubble, findsOneWidget);
+      Actions.invoke(FocusManager.instance.primaryFocus!.context!, intent);
+      await tester.pumpAndSettle();
+      expect(bubble, findsNothing);
+      expect(node.hasPrimaryFocus, isTrue);
+    }
 
     push();
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(bubble, findsNothing);
+    expect(node.hasPrimaryFocus, isTrue);
 
     push();
     await tester.pumpAndSettle();
-    node.nextFocus();
+    FocusManager.instance.primaryFocus!.nextFocus();
     await tester.pumpAndSettle();
     expect(bubble, findsNothing);
+  });
+
+  testWidgets('a bubble opened by touch closes with the menu it is in', (
+    tester,
+  ) async {
+    Future<void> menu({required bool open}) => tester.pumpApp(
+      Scaffold(
+        body: Center(
+          child: BoardPopover(
+            open: open,
+            origin: Alignment.topCenter,
+            child: const BoardPopoverTitle(title, explain: text),
+          ),
+        ),
+      ),
+    );
+    await menu(open: true);
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    expect(bubble, findsOneWidget);
+    await menu(open: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(Explained), findsOneWidget);
+    expect(bubble, findsNothing);
+    expect(find.byKey(const Key('explain_scrim')), findsNothing);
   });
 
   testWidgets('a setting that stops being explained closes its bubble', (
