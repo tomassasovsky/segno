@@ -345,17 +345,16 @@ class _AppearanceHeader extends StatelessWidget {
     final l10n = context.l10n;
     return Container(
       height: AppearancePage.headerHeight,
-      // The board pulls the 64 px back button 12 px into the margin; the
-      // tap target's 2 px focus ring sits outside it, so the button starts
-      // at 10 and the title 12 px after the button.
-      padding: const EdgeInsetsDirectional.only(start: 10, end: 24),
+      // The board pulls the 64 px back button 12 px into the margin, and
+      // puts the title 12 px after it, as SetupFrame does.
+      padding: const EdgeInsetsDirectional.only(start: 12, end: 24),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: context.stagePalette.sectionEdge, width: 2),
         ),
       ),
       child: Row(
-        spacing: 10,
+        spacing: 12,
         children: [
           PressDim(
             child: FocusableTapTarget(
@@ -722,9 +721,9 @@ class AppearanceOption extends StatelessWidget {
                   ],
                 ),
               ),
-              Positioned(
-                top: roomy ? 10 : 12,
-                right: roomy ? 10 : 12,
+              SetupTickPlace(
+                inset: roomy ? 10 : 12,
+                labelAlone: preview == null,
                 child: AnimatedOpacity(
                   opacity: chosen ? 1 : 0,
                   duration: change,
@@ -843,6 +842,9 @@ class _TextSample extends StatelessWidget {
   Widget build(BuildContext context) => AppText(
     context.l10n.appearanceTextSample,
     maxLines: 1,
+    // The line height counts in full, so the large sample takes the board's
+    // 40 and its label stays near the one beside it.
+    textHeightBehavior: const TextHeightBehavior(),
     style: TextStyle(
       fontFamily: SurfaceTheme.displayFont,
       color: context.stagePalette.ink,
