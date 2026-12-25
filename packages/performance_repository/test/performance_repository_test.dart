@@ -1556,6 +1556,18 @@ void main() {
       await repo.disarmAndFinalize();
       expect(repo.readManifest(dir)?.finalized ?? false, isFalse);
 
+      // Still nothing: the second try is not a finished take.
+      final again = <PerformanceCaptureStatus>[];
+      final failed = repo.captureStatus.skip(1).listen(again.add);
+      await pumpEventQueue();
+      await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      await failed.cancel();
+      expect(again, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.idle,
+      ]);
+
       // As on a USB drive: one of the two frames is in the checkpoint.
       sidecar.writeAsStringSync(kept);
       writeCheckpointSlot(
@@ -1583,7 +1595,16 @@ void main() {
         ],
       );
 
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
       await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
       final manifest = repo.readManifest(dir)!;
       expect(manifest.finalized, isTrue);
       expect(manifest.disarmSnapshot, isNotNull);

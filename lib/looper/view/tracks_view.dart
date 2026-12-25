@@ -329,6 +329,16 @@ class _TracksBody extends StatelessWidget {
           listener: onPerformanceRecorderState,
         ),
         BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // A take that could not be saved is being saved again: what was
+          // said of it may no longer be true. A failure says it again.
+          listenWhen: (previous, current) =>
+              previous is PerformanceRecorderIdle &&
+              previous.takeFailed != null &&
+              current is PerformanceRecorderFinalizing,
+          listener: (context, _) =>
+              context.read<NoticesCubit>().clear(AppNoticeId.performance),
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
           // Finalizing back to Armed is a stop that failed before the
           // engine stopped: the take goes on, and the player is told
           // (#1639).

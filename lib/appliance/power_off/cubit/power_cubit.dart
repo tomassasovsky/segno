@@ -389,6 +389,22 @@ class PowerCubit({
     if (state.phase == PowerPhase.saving) _session = name;
   }
 
+  /// Forgets a slow [recording] once [finishing] has saved it, so no later
+  /// shutdown asks its drive or folder about it again. One that fails stays
+  /// for the next commit to say.
+  Future<void> _confirmLate(
+    PowerRecording recording,
+    Future<Duration?> finishing,
+  ) async {
+    try {
+      await finishing;
+    } on Object catch (error, stack) {
+      _log.error('power: slow recording failed', error: error, stack: stack);
+      return;
+    }
+    if (identical(_unconfirmed, recording)) _unconfirmed = null;
+  }
+
   Future<void> _run(PowerAction action, {required bool retry}) async {
     final watch = clock.stopwatch()..start();
     var slow = false;
@@ -419,12 +435,17 @@ class PowerCubit({
       reach(PowerStep.finishRecording);
       final Duration? stoppedAt;
       // Before the transport stops, so the recording ends as it was playing.
+      final finishing = recording.finish();
       try {
-        stoppedAt = await recording.finish().timeout(recordingLimit);
+        stoppedAt = await finishing.timeout(recordingLimit);
         _recordingSaved = true;
         _unconfirmed = null;
       } on Object catch (error, stack) {
-        _unconfirmed = error is TimeoutException ? recording : null;
+        _unconfirmed = null;
+        if (error is TimeoutException) {
+          _unconfirmed = recording;
+          unawaited(_confirmLate(recording, finishing));
+        }
         _log.error('power: recording failed', error: error, stack: stack);
         if (isClosed) return;
         _set(

@@ -1498,6 +1498,63 @@ void main() {
       await cubit.takeDelivered();
     });
 
+    test('a take saved by a second try is delivered as one saved at the '
+        'first: its stems are waited for, its DAW project is written and it '
+        'reads as saved; one that fails again says so again', () async {
+      engine
+        ..nextSnapshot = _settledLaneSnapshot
+        ..laneExports[(0, 0)] = Float32List.fromList([0.1, 0.2, 0.3]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      final dir = await armWithLog(performance);
+      await pumpEventQueue();
+      final sidecar = File('$dir/performance.json');
+      final kept = sidecar.readAsStringSync();
+      // The manifest cannot be written: a folder has its name.
+      sidecar.deleteSync();
+      Directory(sidecar.path).createSync();
+      final failed = throwsA(isA<Object>());
+      const notSaved = PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      );
+
+      await expectLater(cubit.finishTake(), failed);
+      await pumpEventQueue();
+      final states = <PerformanceRecorderState>[];
+      final sub = cubit.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      await expectLater(cubit.finishTake(), failed);
+      await pumpEventQueue();
+      expect(states, [isA<PerformanceRecorderFinalizing>(), notSaved]);
+      expect(performance.armBusy, isNull);
+
+      Directory(sidecar.path).deleteSync();
+      sidecar.writeAsStringSync(kept);
+      engine
+        ..renderStatuses = const [
+          PerformanceRenderTrackStatus(channel: 0, succeeded: true),
+        ]
+        ..renderProgress = const PerformanceRenderProgress(
+          progressPercent: 40,
+          done: false,
+        );
+      await cubit.finishTake();
+      expect(cubit.state, isA<PerformanceRecorderRendering>());
+
+      engine.renderProgress = PerformanceRenderProgress.empty;
+      await cubit.takeDelivered();
+      await pumpEventQueue();
+      final completed = cubit.state as PerformanceRecorderCompleted;
+      expect(completed.result, PerformanceRecordDone(dir));
+      expect(
+        Directory(dir)
+            .listSync(recursive: true)
+            .where((f) => f.path.endsWith('.als')),
+        isNotEmpty,
+      );
+      expect(performance.armBusy, isNull);
+    });
+
     for (final (field, length) in const [
       ('reserve_reached', Duration(milliseconds: 100)),
       ('disk_full', Duration(milliseconds: 100)),

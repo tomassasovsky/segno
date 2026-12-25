@@ -592,6 +592,8 @@ class PerformanceRecorderCubit({
       } else if (!(_performance.readManifest(dir)?.finalized ?? false)) {
         // An earlier try stopped the engine but could not finalize the take.
         if (driveLost()) throw PerformanceTakeNotSaved(dir);
+        // Delivered from the capture status, as after a stop.
+        _captureDir = dir;
         await _performance.finalizeStopped(dir);
       }
       await _performance.confirmTake(dir);

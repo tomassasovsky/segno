@@ -1112,6 +1112,48 @@ void main() {
         });
       });
 
+      for (final (outcome, stoppedAt) in const [
+        ('is saved', null),
+        ('is saved and had stopped by itself', Duration(minutes: 3)),
+        ('fails', null),
+      ]) {
+        test('one still being saved at Stay on that then $outcome is asked '
+            'about again only when it failed', () {
+          fakeAsync((async) {
+            final finish = Completer<Duration?>();
+            final cubit = asked()
+              ..saveRecording(
+                recording,
+                save: save,
+                recording: performance(finish: () => finish.future),
+              );
+            async.elapse(PowerCubit.recordingLimit);
+            expect(cubit.state.failure, PowerFailure.recordingSlow);
+            cubit.dismiss();
+            final fails = outcome == 'fails';
+            if (fails) {
+              finish.completeError(const PerformanceTakeNotSaved('/take'));
+            } else {
+              finish.complete(stoppedAt);
+            }
+            async.flushMicrotasks();
+
+            log.clear();
+            cubit
+              ..open(named)
+              ..shutDown(named, save: save);
+            async.elapse(const Duration(seconds: 1));
+            expect(log.contains('finish'), fails);
+            expect(
+              cubit.state.phase,
+              fails ? PowerPhase.saveFailed : PowerPhase.goodbye,
+            );
+            unawaited(cubit.close());
+            async.flushMicrotasks();
+          });
+        });
+      }
+
       test('one that is only starting, its USB drive held, refuses', () async {
         final storage = PowerStorage(recording: true);
         final cubit = build(storage: storage)..open(named);

@@ -950,15 +950,29 @@ class PerformanceRepository {
   /// its drive counts, with the loops and the tempo of its end.
   /// [recoverCapture] would trust a USB drive's files only as far as the last
   /// checkpoint and cut the rest.
+  ///
+  /// [captureStatus] goes through finalizing to done, as after a stop, so the
+  /// take is delivered; to idle when it is still not finalized.
   Future<void> finalizeStopped(String dir) async {
     final stopped = _stopped;
     if (stopped == null || stopped.dir != dir) return await recoverCapture(dir);
-    await _finalize(
-      dir,
-      armSnapshot: stopped.arm,
-      disarmSnapshot: stopped.disarm,
-      live: true,
-    );
+    _setStatus(PerformanceCaptureStatus.finalizing);
+    var finalized = false;
+    try {
+      await _finalize(
+        dir,
+        armSnapshot: stopped.arm,
+        disarmSnapshot: stopped.disarm,
+        live: true,
+      );
+      finalized = readManifest(dir)?.finalized ?? false;
+    } finally {
+      _setStatus(
+        finalized
+            ? PerformanceCaptureStatus.done
+            : PerformanceCaptureStatus.idle,
+      );
+    }
   }
 
   /// The takes a sync failed on. The system reports a failed write-back once
