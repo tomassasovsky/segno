@@ -22,15 +22,27 @@ class FadeDurationsCubit({required FadeSettings settings})
       settings.needsRecovery ? null : settings.live;
 
   /// Counts fade times in [unit] from now on.
-  void setUnit(FadeUnit unit) => unawaited(_settings.setUnit(unit));
+  void setUnit(FadeUnit unit) => _edit(() => _settings.setUnit(unit));
 
   /// Moves [channel]'s fade time by [steps] of the unit in use, within the
   /// range the fade settings keep.
   void step(int channel, int steps) =>
-      unawaited(_settings.step(steps: steps, channel: channel));
+      _edit(() => _settings.step(steps: steps, channel: channel));
 
   /// Puts [channel]'s fade time back to the time every track starts with.
-  void reset(int channel) => unawaited(_settings.setOverride(channel, null));
+  void reset(int channel) => _edit(() => _settings.setOverride(channel, null));
+
+  /// Runs [edit], or nothing while the times cannot be changed. Storage
+  /// failures already reach the Fade settings notice; this only keeps a
+  /// refused edit from escaping as an unhandled error.
+  void _edit(Future<void> Function() edit) {
+    if (!_settings.editable) return;
+    unawaited(
+      edit().catchError((Object error, StackTrace stack) {
+        if (!isClosed) addError(error, stack);
+      }),
+    );
+  }
 
   @override
   Future<void> close() async {

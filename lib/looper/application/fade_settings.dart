@@ -43,6 +43,10 @@ class FadeSettings {
   /// Whether Retry is needed before the durations can be read or edited.
   bool get needsRecovery => !owner.ready;
 
+  /// Whether an edit is taken now: not while takes are locked or a Session is
+  /// being saved or loaded.
+  bool get editable => !_closing && !_blocked() && !_sessionBlocked();
+
   /// The durable durations: what is stored and what Session Save captures.
   FadeDurations get confirmed => owner.durable;
 
@@ -148,10 +152,11 @@ class FadeSettings {
       throw StateError('Fade duration edit is unavailable');
     }
     // An invalid duration or track is refused before it is queued.
-    final change = edit(owner.live);
-    if (owner.ready && change == null) return;
+    // Whether it changes anything is known only when it runs: an edit still
+    // waiting may change what it finds.
+    edit(owner.live);
     final outcome = await owner.update(
-      (live) => edit(live) ?? live,
+      edit,
       address: address,
       edit: relative ? Object() : null,
     );

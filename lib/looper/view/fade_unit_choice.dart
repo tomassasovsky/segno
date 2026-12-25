@@ -10,7 +10,7 @@ class FadeUnitChoice extends StatelessWidget {
   /// Creates a [FadeUnitChoice].
   const new({
     required this.unit,
-    this.height = 42,
+    this.height = 44,
     this.fontSize = 19,
     this.padding = 12,
     super.key,
@@ -39,5 +39,6 @@ class FadeUnitChoice extends StatelessWidget {
     height: height,
     fontSize: fontSize,
     padding: padding,
+    minWidth: 96,
   );
 }

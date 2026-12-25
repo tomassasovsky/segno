@@ -450,6 +450,88 @@ void main() {
       expect(r.stored.passOverrides, {5: 0.5});
     });
 
+    // A change of unit reports every track's time, a track's on Default too.
+    // It must not come back as that track's own when a control lets go.
+    void afterSwitch(_Rig r) {
+      unawaited(r.fade.setUnit(FadeUnit.loops));
+      r.pump();
+      unawaited(r.fade.setDefault(4));
+      r.pump();
+      expect(r.live.valueOf(0), 4);
+    }
+
+    check('after a change of unit and of Default, a momentary MIDI control '
+        'on a track lets go to its own Released', (r) {
+      r.bind(const TrackFadeTarget(0), low: 0, high: 1);
+      afterSwitch(r);
+      r.cc(127);
+      expect((r.live.valueOf(0), r.stored.valueOf(0)), (8, 0.25));
+      r.cc(0);
+      expect((r.live.valueOf(0), r.stored.valueOf(0)), (0.25, 0.25));
+    });
+
+    check(
+      'after a change of unit and of Default, an External held button on a '
+      'track lets go to its own Released',
+      jack: _heldButton(const TrackFadeTarget(0)),
+      (r) {
+        afterSwitch(r);
+        r.ctrl(255);
+        expect((r.live.valueOf(0), r.stored.valueOf(0)), (1, 0.25));
+        r.ctrl(0);
+        expect((r.live.valueOf(0), r.stored.valueOf(0)), (0.25, 0.25));
+      },
+    );
+
+    check(
+      'a control held through a change of unit and of Default leaves its '
+      'track on Default when it lets go',
+      jack: _heldButton(const TrackFadeTarget(0)),
+      (r) {
+        r.ctrl(255);
+        afterSwitch(r);
+        r.ctrl(0);
+        expect(r.live.valueOf(0), 4);
+        expect(r.live.passOverrides, isEmpty);
+        expect(r.stored.passOverrides, isEmpty);
+      },
+    );
+
+    for (final midi in [true, false]) {
+      check(
+        '${midi ? 'a MIDI' : 'an External'} press refused by a change of unit '
+        'leaves its track on Default when it lets go',
+        jack: midi ? null : _heldButton(const TrackFadeTarget(0)),
+        (r) {
+          if (midi) r.bind(const TrackFadeTarget(0));
+          // The unit changes while the press waits behind it.
+          unawaited(r.fade.setUnit(FadeUnit.loops));
+          if (midi) {
+            r.midi.push(127);
+          } else {
+            r.link.emit(
+              const CtrlMessage(
+                jack: PedalCtrlJack.ctrl1,
+                kind: PedalCtrlKind.switchPedal,
+                value: 255,
+              ),
+            );
+          }
+          r.pump();
+          expect(r.live.passOverrides, isEmpty);
+          unawaited(r.fade.setDefault(4));
+          r.pump();
+          if (midi) {
+            r.cc(0);
+          } else {
+            r.ctrl(0);
+          }
+          expect(r.live.passOverrides, isEmpty);
+          expect(r.stored.passOverrides, isEmpty);
+        },
+      );
+    }
+
     check('a mapping saved in Seconds moves the nearest time in Loops, and '
         'its release after a switch writes nothing', (r) {
       r

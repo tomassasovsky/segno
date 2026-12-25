@@ -87,6 +87,46 @@ void main() {
     expect(fade.live.passOverrides, {0: 0.5});
   });
 
+  testWidgets('the Fade time choice is as tall as the panel’s other choices, '
+      'and a touch beside it is the tile’s', (tester) async {
+    await pump(tester, const TrackMixTab(channel: 0));
+    final fade = tester.element(find.byType(TrackMixTab)).read<FadeSettings>();
+    final loops = tester.getRect(find.byKey(const ValueKey(FadeUnit.loops)));
+    final seconds = tester.getRect(
+      find.byKey(const ValueKey(FadeUnit.seconds)),
+    );
+    // Placement's, in a block's options.
+    for (final segment in [loops, seconds]) {
+      expect(segment.height, greaterThanOrEqualTo(44));
+      expect(segment.width, greaterThanOrEqualTo(96));
+    }
+
+    // Beside, above and below it.
+    for (final at in [
+      loops.centerLeft - const Offset(12, 0),
+      seconds.topCenter - const Offset(0, 12),
+      seconds.bottomCenter + const Offset(0, 12),
+    ]) {
+      await tester.tapAt(at);
+      await sound.settle(tester);
+      expect(fade.live.unit, FadeUnit.loops);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    // A drag from the choice turns nothing, and one from the tile does.
+    final before = fade.live;
+    await tester.dragFrom(seconds.center, const Offset(-200, 0));
+    await sound.settle(tester);
+    expect(fade.live, before);
+    await tester.dragFrom(
+      loops.centerLeft - const Offset(12, 0),
+      const Offset(200, 0),
+    );
+    await sound.settle(tester);
+    expect(fade.live.unit, FadeUnit.loops);
+    expect(fade.live.passOverrides[0], greaterThan(1));
+  });
+
   testWidgets("a double tap resets an input's pan", (tester) async {
     await pump(tester, const InputMixTab(input: 0));
     await change(tester, const LooperInputPanChanged(0, pan: 0.5));

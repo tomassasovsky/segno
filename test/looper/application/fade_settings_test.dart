@@ -513,6 +513,34 @@ void main() {
         expect(owner.live.defaultMs, 6000);
       });
 
+      test('a quick tap back to the unit before it wins', () async {
+        // Tapped back while the first is being written.
+        store.gate = Completer<void>();
+        final away = owner.setUnit(FadeUnit.loops);
+        await store.entered.future;
+        final back = owner.setUnit(FadeUnit.seconds);
+        store.gate!.complete();
+        await Future.wait([away, back]);
+        expect(owner.live.unit, FadeUnit.seconds);
+        expect(owner.confirmed.unit, FadeUnit.seconds);
+
+        // Tapped back before the first has begun.
+        await Future.wait([
+          owner.setUnit(FadeUnit.loops),
+          owner.setUnit(FadeUnit.seconds),
+        ]);
+        expect(owner.live.unit, FadeUnit.seconds);
+      });
+
+      test('the unit already in use writes nothing and lets go of '
+          'nothing', () async {
+        final revision = owner.revision(null);
+        final stored = store.values[key];
+        await owner.setUnit(FadeUnit.seconds);
+        expect(owner.revision(null), revision);
+        expect(store.values[key], stored);
+      });
+
       test('Loops steps through its six times and stops at the ends', () async {
         await owner.setUnit(FadeUnit.loops);
         final seen = <num>[];

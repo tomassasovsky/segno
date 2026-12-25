@@ -84,6 +84,7 @@ void main() {
     WidgetTester tester, {
     bool load = true,
     FadeUnit unit = FadeUnit.seconds,
+    bool Function()? blocked,
   }) => tester.runAsync(() async {
     final store = SettingsRepository(store: FakeKeyValueStore());
     await store.saveFadeDurations(
@@ -101,7 +102,7 @@ void main() {
       log: silentLog,
       repository: repository,
       settings: store,
-      blocked: () => false,
+      blocked: blocked ?? () => false,
       sessionBlocked: () => false,
     );
     if (load) await settings.load();
@@ -118,8 +119,9 @@ void main() {
     bool load = true,
     FadeUnit unit = FadeUnit.seconds,
     AppearanceCubit? appearance,
+    bool Function()? blocked,
   }) async {
-    await durations(tester, load: load, unit: unit);
+    await durations(tester, load: load, unit: unit, blocked: blocked);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -345,6 +347,18 @@ void main() {
     expect(selectedTime('1×'), findsNWidgets(2));
     // The choice is the screen's alone: no pedal was pressed.
     verifyNever(() => control.footFadePressed(any(), any()));
+  });
+
+  testWidgets('the choice does nothing while takes are locked', (tester) async {
+    given(const ControlState(mode: InteractionMode.fade));
+    await pump(tester, unit: FadeUnit.loops, blocked: () => true);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Seconds'));
+      await pumpEventQueue();
+    });
+    await tester.pumpAndSettle();
+    expect(settings.live.unit, FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
   });
 
   testWidgets('an inherited track time reads Uses default', (tester) async {

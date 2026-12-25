@@ -106,6 +106,65 @@ void main() {
     );
   });
 
+  group('an edit that is refused', () {
+    late _FailingStore store;
+    late FadeSettings refusing;
+    var locked = false;
+    var inSession = false;
+
+    setUp(() {
+      locked = inSession = false;
+      store = _FailingStore();
+      refusing = testFadeSettings(
+        settings: SettingsRepository(store: store),
+        blocked: () => locked,
+        sessionBlocked: () => inSession,
+      );
+    });
+    tearDown(() => refusing.close());
+
+    final edits = <String, void Function(FadeDurationsCubit)>{
+      'the unit': (cubit) => cubit.setUnit(FadeUnit.seconds),
+      'a step': (cubit) => cubit.step(1, 1),
+      'a reset': (cubit) => cubit.reset(1),
+    };
+    for (final MapEntry(key: name, value: edit) in edits.entries) {
+      for (final (why, lock) in [
+        ('takes are locked', () => locked = true),
+        ('a session is changing', () => inSession = true),
+      ]) {
+        blocTest<FadeDurationsCubit, FadeDurations?>(
+          '$name does nothing while $why',
+          build: () => FadeDurationsCubit(settings: refusing),
+          act: (cubit) async {
+            await refusing.load();
+            await refusing.setOverride(1, 2);
+            lock();
+            edit(cubit);
+            await pumpEventQueue();
+          },
+          verify: (_) =>
+              expect(refusing.live, FadeDurations(passOverrides: const {1: 2})),
+        );
+      }
+
+      // An error nobody catches restarts the app.
+      blocTest<FadeDurationsCubit, FadeDurations?>(
+        '$name reports a write that fails on the cubit',
+        build: () => FadeDurationsCubit(settings: refusing),
+        act: (cubit) async {
+          await refusing.load();
+          await refusing.setOverride(1, 2);
+          store.refuse = true;
+          edit(cubit);
+          await pumpEventQueue();
+          store.refuse = false;
+        },
+        errors: () => [isStateError],
+      );
+    }
+  });
+
   blocTest<FadeDurationsCubit, FadeDurations?>(
     'stops following the owner when closed',
     build: () => FadeDurationsCubit(settings: settings),

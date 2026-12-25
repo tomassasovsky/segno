@@ -288,11 +288,11 @@ class _EditTileState extends State<_EditTile> {
       children: [
         Positioned.fill(child: body),
         Positioned(
-          // Over the bar and right of the value, which stays on the other
-          // tiles' line; the middle of the tile stays its own to tap.
+          // Between the value, which stays on the other tiles' line, and the
+          // bar; the middle of the tile stays its own to tap.
+          left: 20,
           right: 20,
-          bottom: 34,
-          width: 204,
+          bottom: 26,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
