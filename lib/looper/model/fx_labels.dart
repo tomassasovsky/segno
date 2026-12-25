@@ -39,6 +39,7 @@ extension FxLabels on AppLocalizations {
     TrackEffectType.studioPitch => effectStudioPitch,
     TrackEffectType.vocalPitch => effectVocalPitch,
     TrackEffectType.harmonizer => effectHarmonizer,
+    TrackEffectType.volume => effectVolume,
   };
 
   /// The name of a built-in effect parameter, by its stable key. An unknown
@@ -96,6 +97,19 @@ extension FxLabels on AppLocalizations {
       FxParamUnit.ratio =>
         tenths >= 100 ? fxValueRatioWhole(value.round()) : fxValueRatio(tenths),
     };
+  }
+
+  /// [decibels] as the Volume pedal prints it: with its sign, to a tenth.
+  String fxPedalDbText(double decibels) {
+    final tenths = (decibels * 10).round() / 10;
+    return fxPedalDb(
+      tenths > 0
+          ? '+'
+          : tenths < 0
+          ? '-'
+          : '',
+      tenths.abs(),
+    );
   }
 
   /// A pitch interval: unison, whole octaves or semitones, or semitones with

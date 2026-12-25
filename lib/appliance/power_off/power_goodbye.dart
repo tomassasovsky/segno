@@ -29,6 +29,9 @@ ReadoutGoodbye readoutGoodbyeOf(
   PowerPhase.idle ||
   PowerPhase.refuse ||
   PowerPhase.options ||
+  PowerPhase.confirmDiscard ||
+  PowerPhase.confirmRecording ||
+  PowerPhase.recordingStopped ||
   PowerPhase.saveFailed ||
   PowerPhase.resetFailed => ReadoutGoodbye.none,
 };
@@ -40,6 +43,10 @@ String powerStepLabel(
   PowerStep step, {
   bool done = false,
 }) => switch (step) {
+  PowerStep.finishRecording =>
+    done ? l10n.powerStepFinishRecordingDone : l10n.powerStepFinishRecording,
+  PowerStep.renderStems =>
+    done ? l10n.powerStepRenderStemsDone : l10n.powerStepRenderStems,
   PowerStep.stopPlayback =>
     done ? l10n.powerStepStopPlaybackDone : l10n.powerStepStopPlayback,
   PowerStep.saveSettings =>
@@ -106,6 +113,9 @@ class PowerGoodbye extends StatelessWidget {
       case PowerPhase.idle:
       case PowerPhase.refuse:
       case PowerPhase.options:
+      case PowerPhase.confirmDiscard:
+      case PowerPhase.confirmRecording:
+      case PowerPhase.recordingStopped:
       case PowerPhase.saveFailed:
       case PowerPhase.resetFailed:
         return const SizedBox.shrink();
@@ -156,7 +166,12 @@ class _SavingFace extends StatelessWidget {
           steps: [
             for (var i = 0; i < steps.length; i++)
               (
-                label: powerStepLabel(l10n, steps[i], done: i < current),
+                label: switch (state.stemsPercent) {
+                  final percent?
+                      when i == current && steps[i] == PowerStep.renderStems =>
+                    l10n.powerStepRenderStemsPercent(percent),
+                  _ => powerStepLabel(l10n, steps[i], done: i < current),
+                },
                 progress: i < current
                     ? SystemStepProgress.done
                     : i == current

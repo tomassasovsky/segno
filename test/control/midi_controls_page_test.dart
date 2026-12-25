@@ -527,7 +527,7 @@ void main() {
     verifyNever(() => looper.setOverdubDecay(any()));
   });
 
-  testWidgets('Hear click maps named Off to Play & record without Save audio', (
+  testWidgets('Hear click maps named Off to Always without Save audio', (
     tester,
   ) async {
     await pump(
@@ -555,7 +555,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: high, matching: find.text('Play & record')),
+      find.descendant(of: high, matching: find.text('Always')),
       findsOneWidget,
     );
     await tap(tester, 'setup_leading');

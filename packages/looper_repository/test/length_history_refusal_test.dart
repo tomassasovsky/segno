@@ -51,12 +51,12 @@ void main() {
     final reported = <int>[];
     final sub = repository.lengthHistoryRefusals.listen(reported.add);
     addTearDown(sub.cancel);
-    // The poll runs while the state is observed.
-    final state = repository.looperState.listen((_) {});
-    addTearDown(state.cancel);
     // A count already standing when the repository first looks (a reopened
     // engine) is not news.
     publish([3, 0]);
+    // The poll runs while the state is observed.
+    final state = repository.looperState.listen((_) {});
+    addTearDown(state.cancel);
     expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
     await poll();
     expect(reported, isEmpty);

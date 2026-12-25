@@ -42,6 +42,9 @@ enum TrackNoticeKind {
   /// A record or punch-in while the loop plays at another Speed.
   speedRecordRefused,
 
+  /// An overdub on a transposed track.
+  transposeRecordRefused,
+
   /// A take recorded its input's Post effects into itself (#1713).
   fxTakePrinted,
 
@@ -70,6 +73,18 @@ final class TrackLooperNotice extends LooperNotice {
 
   @override
   List<Object?> get props => [serial, kind, channel];
+}
+
+/// The looper refused a tempo tap.
+final class TapTempoRefusedNotice extends LooperNotice {
+  /// Creates a [TapTempoRefusedNotice] for [result].
+  const new({required super.serial, required this.result});
+
+  /// Why it was refused.
+  final EngineResult result;
+
+  @override
+  List<Object?> get props => [serial, result];
 }
 
 /// Outputs that met a damaged signal, which the engine silenced (SEG-73).
@@ -110,6 +125,9 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
       repository.speedRecordRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.speedRecordRefused, channel),
       ),
+      repository.transposeRecordRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.transposeRecordRefused, channel),
+      ),
       repository.fxTakePrinted.listen(
         (channel) => onTrack(TrackNoticeKind.fxTakePrinted, channel),
       ),
@@ -123,6 +141,9 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
               : TrackNoticeKind.autoLoopDetectedNoUndo,
           snap.channel,
         ),
+      ),
+      repository.tapTempoRefusals.listen(
+        (result) => emit(TapTempoRefusedNotice(serial: _next, result: result)),
       ),
       repository.outputFaults.listen(_onOutputFaults),
     ];

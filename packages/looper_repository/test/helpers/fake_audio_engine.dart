@@ -1805,6 +1805,14 @@ class FakeAudioEngine
     return states;
   }
 
+  /// The Transpose render states this fake reports, keyed by channel;
+  /// anything unseeded reads as [LaneCacheState.live].
+  final Map<int, LaneCacheState> seededTransposeCacheStates = {};
+
+  @override
+  LaneCacheState transposeCacheState({required int channel}) =>
+      seededTransposeCacheStates[channel] ?? LaneCacheState.live;
+
   /// Per-output structural gate passed to [setOutputEnabled].
   final Map<int, bool> outputEnabled = {};
 
@@ -2580,6 +2588,7 @@ class _LengthSnapshot extends EngineSnapshot {
         looperMode: mode ?? source.looperMode,
         primaryTrack: source.primaryTrack,
         rhythmMask: source.rhythmMask,
+        tapTempoRefusals: source.tapTempoRefusals,
         speed: source.speed,
         transposeBypass: source.transposeBypass,
         recordedTempoBpm: source.recordedTempoBpm,

@@ -132,6 +132,51 @@ void main() {
     expect(ringOpacity(tester, 0), 0);
   });
 
+  testWidgets("a mark over the loop hides while its own track's message is up, "
+      'and stays when the message yields', (tester) async {
+    await tester.pumpApp(
+      const Scaffold(
+        body: Row(
+          children: [
+            TrackNoticeYield(
+              channel: 0,
+              yields: false,
+              child: SizedBox.square(key: Key('covered'), dimension: 40),
+            ),
+            TrackNoticeYield(
+              channel: 0,
+              yields: true,
+              child: SizedBox.square(key: Key('yielding'), dimension: 40),
+            ),
+            TrackNoticeYield(
+              channel: 1,
+              yields: false,
+              child: SizedBox.square(key: Key('other'), dimension: 40),
+            ),
+          ],
+        ),
+      ),
+      notices: notices,
+    );
+    double opacityOf(String key) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.byKey(Key(key)),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(opacityOf('covered'), 1);
+    notices.showOnTrack(0, _refused());
+    await tester.pump();
+    expect(opacityOf('covered'), 0);
+    expect(opacityOf('yielding'), 1);
+    expect(opacityOf('other'), 1);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(opacityOf('covered'), 1);
+  });
+
   testWidgets("a brief confirmation's value shows on its track's column", (
     tester,
   ) async {

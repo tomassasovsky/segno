@@ -29,6 +29,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
+import '../../helpers/open_power.dart';
 import '../../helpers/test_backing.dart';
 import '../../helpers/test_mix_settings.dart';
 
@@ -270,7 +271,7 @@ void main() {
         store.refuse = true;
         const snapshot = PowerSnapshot(currentSessionName: 'set');
         runtime.power
-          ..press(snapshot)
+          ..open(snapshot)
           ..shutDown(snapshot, save: () async {});
         await _until(
           () => runtime.power.state.phase == PowerPhase.saveFailed,

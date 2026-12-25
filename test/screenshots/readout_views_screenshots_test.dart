@@ -229,12 +229,13 @@ void main() {
     ),
     'pedals_fade': (readout(views: all, mode: 'fade'), ReadoutView.pedals),
     'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
+    'pedals_tempo': (readout(views: all, mode: 'tempo'), ReadoutView.pedals),
     'pedals_tracks': (readout(views: all), ReadoutView.pedals),
     'pedals_custom': (readout(views: all, mode: 'custom'), ReadoutView.pedals),
     'levels': (readout(views: all, levels: levels), ReadoutView.levels),
   };
 
-  for (final mode in ['mixer', 'fade', 'speed']) {
+  for (final mode in ['mixer', 'fade', 'speed', 'tempo']) {
     testWidgets('foot_mode_$mode', (tester) async {
       await pump(
         tester,

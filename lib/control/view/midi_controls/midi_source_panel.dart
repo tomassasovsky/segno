@@ -183,6 +183,7 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
         SetupLinkRow(
           key: const Key('midi_format'),
           label: l10n.midiMessageFormat,
+          explain: l10n.explainMidiFormat,
           value: midiFormatLabel(l10n, widget.protocol),
           last: true,
           onTap: widget.onFormat,

@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -41,10 +42,12 @@ void main() {
     bool highContrast = false,
     bool refuses = false,
     Map<int, InputMonitor>? monitors,
+    Map<int, InputMonitor> Function()? monitorsOf,
     Future<void> Function(WidgetTester tester)? then,
   }) => testWidgets(name, (tester) async {
     final harness = SoundHarness();
-    if (monitors != null) {
+    // Made in the test, once the catalogue is there.
+    if (monitorsOf?.call() ?? monitors case final monitors?) {
       when(harness.repository.allMonitors).thenReturn(monitors);
     }
     if (refuses) {
@@ -101,6 +104,7 @@ void main() {
       FxDestination on = const FxDestination.recordedTrack(0),
       LooperState Function() rig = soundPedalRig,
       Map<int, InputMonitor>? monitors,
+      Map<int, InputMonitor> Function()? monitorsOf,
       bool named = true,
       Future<void> Function(WidgetTester tester)? then,
     }) => scene(
@@ -108,6 +112,7 @@ void main() {
       page: SoundPage(initial: on),
       rig: rig,
       monitors: monitors,
+      monitorsOf: monitorsOf,
       named: named,
       locale: locale,
       largeText: large,
@@ -170,6 +175,38 @@ void main() {
       },
       named: false,
     );
+    // A preset that changes its level ends in a Volume pedal (SEG-285).
+    Map<int, InputMonitor> cleanRhythm() => {
+      0: InputMonitor(
+        input: 0,
+        mode: MonitorMode.on,
+        effects: [
+          for (final (i, fx) in fxFactoryRack(
+            catalogue
+                .family('Guitar Rack')!
+                .presets
+                .firstWhere((p) => p.name == 'Clean Rhythm'),
+            placement: FxPlacement.pre,
+            into: const FxRack(id: 'r', name: 'Clean Rhythm', art: 'guitar'),
+            onlyEnabled: true,
+          ).indexed)
+            fx.copyWith(slotId: 'v$i'),
+        ],
+      ),
+    };
+    page(
+      'sound_preset_volume',
+      on: const FxDestination.liveInput(0),
+      monitorsOf: cleanRhythm,
+    );
+    page(
+      'sound_preset_volume_closeup',
+      on: const FxDestination.liveInput(0),
+      monitorsOf: cleanRhythm,
+      then: (tester) => tester.tapAt(
+        tester.getRect(soundPedalArt('v3')).topCenter + const Offset(0, 60),
+      ),
+    );
     page('sound_output', on: const FxDestination.output(0));
     page('sound_all', on: const FxDestination.allTracks());
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
@@ -229,11 +266,45 @@ void main() {
       then: (tester) =>
           tester.tap(find.byKey(const ValueKey(('board_add', 0)))),
     );
+    page(
+      'sound_shelf_control',
+      then: (tester) async {
+        await tester.tap(find.byKey(const ValueKey(('board_add', 0))));
+        await tester.pumpAndSettle();
+        // Twice: the list learns its length as it goes.
+        for (var i = 0; i < 2; i++) {
+          await tester.drag(find.byType(ListView).last, const Offset(-9000, 0));
+          await tester.pumpAndSettle();
+        }
+      },
+    );
     page('sound_ready', then: (tester) => tapOn(tester, 'board_sound'));
     page(
       'sound_outputs',
       on: const FxDestination.liveInput(0),
       then: (tester) => tapOn(tester, 'board_outputs'),
+    );
+    // The ? after a setting's title (SEG-290).
+    Future<void> explain(
+      WidgetTester tester,
+      String menu,
+      String Function(AppLocalizations l10n) title,
+    ) async {
+      await tapOn(tester, menu);
+      final l10n = lookupAppLocalizations(locale ?? const Locale('en'));
+      await tapOn(tester, 'explain_${title(l10n)}');
+    }
+
+    page(
+      'sound_outputs_explain',
+      on: const FxDestination.liveInput(0),
+      then: (tester) =>
+          explain(tester, 'board_outputs', (l10n) => l10n.soundHearLive),
+    );
+    page(
+      'sound_through_explain',
+      then: (tester) =>
+          explain(tester, 'board_through', (l10n) => l10n.monitorThrough),
     );
     page(
       'sound_missing_input',

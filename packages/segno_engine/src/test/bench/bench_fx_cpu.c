@@ -415,6 +415,7 @@ static const char* kind_name(void) {
     case LE_FX_STUDIO_PITCH: return "studiopitch";
     case LE_FX_VOCAL_PITCH: return "vocalpitch";
     case LE_FX_HARMONIZER: return "harmonizer";
+    case LE_FX_VOLUME: return "volume";
     default: return "octaver";
   }
 }
@@ -571,7 +572,7 @@ static const table_kind k_table[] = {
     {"roomverb", LE_FX_ROOM_VERB, 0},  {"smarttune", LE_FX_SMART_TUNE, 0},
     {"studiopitch", LE_FX_STUDIO_PITCH, 0},
     {"vocalpitch", LE_FX_VOCAL_PITCH, 0},
-    {"harmonizer", LE_FX_HARMONIZER, 0},
+    {"harmonizer", LE_FX_HARMONIZER, 0}, {"volume", LE_FX_VOLUME, 0},
 };
 
 /* --only: a comma-separated list of the table's kind names to run (all
@@ -832,6 +833,8 @@ int main(int argc, char** argv) {
         g_kind = LE_FX_VOCAL_PITCH;
       } else if (!strcmp(kind, "harmonizer")) {
         g_kind = LE_FX_HARMONIZER;
+      } else if (!strcmp(kind, "volume")) {
+        g_kind = LE_FX_VOLUME;
       } else if (!strcmp(kind, "modedelay")) {
         g_kind = LE_FX_MODE_DELAY;
         g_mdly_own = 0;

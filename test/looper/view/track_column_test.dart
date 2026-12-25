@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -113,6 +114,31 @@ void main() {
       expect(verb(const Track(), looperMode: LooperMode.multi), isNull);
       expect(verb(const Track(), queued: true), isNull);
     });
+  });
+
+  testWidgets('the Transpose chip keeps one width, the unit giving way to an '
+      'ellipsis until the pitch is heard', (tester) async {
+    Future<List<String?>> texts(int semitones, TransposeStatus status) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Center(
+            child: TransposeChip(semitones: semitones, status: status),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(TransposeChip)), const Size(88, 44));
+      return [
+        for (final text in tester.widgetList<Text>(find.byType(Text)))
+          text.data,
+      ];
+    }
+
+    expect(await texts(2, TransposeStatus.sounding), ['+2', 'st']);
+    expect(await texts(-12, TransposeStatus.pending), ['−12', '…']);
+    expect(await texts(3, TransposeStatus.refused), ['+3', 'st']);
   });
 
   group(TrackColumnHeader, () {

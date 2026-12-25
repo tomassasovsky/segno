@@ -54,7 +54,7 @@ enum EngineResult {
 
   /// A requested allocation would exceed engine capacity (A6, D17): e.g. a
   /// track length preset that would not fit `max_loop_frames` even at the
-  /// slowest possible tempo.
+  /// slowest possible tempo, or a tempo at which the loops would not.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.
@@ -1294,6 +1294,12 @@ abstract interface class EffectsControl {
   /// Returns an empty map when the engine cannot report (e.g. not
   /// configured).
   Map<(int, int), LaneCacheState> laneCacheStates();
+
+  /// The state of track [channel]'s Transpose render (#1179):
+  /// [LaneCacheState.gaveUp] when it does not fit the render memory or kept
+  /// failing, so the track stays at its recorded pitch. The native call
+  /// drains events, so ask only about a track that waits for its render.
+  LaneCacheState transposeCacheState({required int channel});
 
   // ---- Track-stage (per-track stereo bus) chain (FX v3 part 1b) ----
   //

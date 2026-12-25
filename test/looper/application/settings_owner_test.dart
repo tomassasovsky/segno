@@ -1563,7 +1563,7 @@ void main() {
       prepare: (store) => store.modeReadGate = Completer<void>(),
     );
 
-    check('an absent preference loads First recording without a key', (r) {
+    check('an absent preference loads First loop without a key', (r) {
       expect(r.tempo.clickModeOwner.value, ClickMode.recFirst);
       expect(r.store.values.containsKey('tempo.click_mode'), isFalse);
     }, stored: const {'tempo.click_mode': null});

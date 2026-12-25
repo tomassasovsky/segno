@@ -267,6 +267,28 @@ class FootLengthProjection extends Equatable {
   /// The selected track.
   FootLengthTrack get selected => tracks[cursor];
 
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
+  bool usable(PedalButton button, InteractionMode mode) =>
+      switch (rolesFor(mode)[button]!) {
+        FootLengthPedal(
+          press: FootLengthAction.undo,
+          hold: FootLengthAction.redo,
+        ) =>
+          selected.canUndo || selected.canRedo,
+        // A busy recorded track still takes the press, which is refused with
+        // its reason; the Undo hold needs only a layer.
+        FootLengthPedal(
+          press: FootLengthAction.firstHalf,
+          hold: FootLengthAction.undo,
+        ) =>
+          selected.hasContent || selected.canUndo,
+        FootLengthPedal(:final press) when editOf(press) != null =>
+          selected.hasContent,
+        _ => true,
+      };
+
   /// Whether the visible bank holds any recording.
   bool get bankHasContent =>
       [for (var slot = 0; slot < 4; slot++) trackAt(slot)]

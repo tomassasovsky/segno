@@ -58,7 +58,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-56 | Pitch and time DSP core: Part 6a foot Speed face in review; next 6b Transpose face, Part 5 session save | build | needs-merge | `feat/foot-speed-face-p6a` |
 | SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
-| SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
+| SEG-60 | Backing player: Clear, remove and reorder, and seek by touch have no control yet | plan | needs-merge | `feat/foot-backing` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
 | SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
@@ -112,6 +112,47 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   takes through the grid and reports how far each press landed from the beat.
   Record those takes with Auto loop detection Off: with it on, the capture
   logs the trimmed length, not the press.
+
+---
+
+## December 2026 The Volume pedal (SEG-285)
+
+- A Volume pedal: a plain level of -12 to +12 dB (`LE_FX_VOLUME`, a gain that
+  glides). At 0 dB it passes the sound through to the bit.
+- A factory preset's own level (the Looper X's Master Vol) was a hidden gain
+  that applied while any of the preset's pedals was on. It is now a Volume
+  pedal after the preset's others. The 88 presets at 0 dB have none.
+- It is on the pedal shelf, under the same kind as the Compressor.
+- A hidden level in a saved chain is dropped when the chain is read. A sound
+  saved with one plays without it; the Volume pedal on the shelf brings the
+  preset's level back.
+- The kind's cost on the console is not measured yet: it charges the Drive's.
+
+---
+
+## December 2026 Backing by foot (SEG-60, Part 7)
+
+The backing player had a panel on the stage and nothing for the pedals. Part 7
+gives it a foot mode, built as Bounce and Sessions are.
+
+- **The Backing mode.** `InteractionMode.backing`, opened from a Custom pedal,
+  CTRL or MIDI (`mode:backing`). Track pedals 1 to 4 select a file, four to a
+  page, and the file that plays goes on. Rec/Play plays, pauses, or plays the
+  selected file; Stop goes back to the start; Undo and Clear select the file
+  before and after, and held they move 10 s; Bank turns the page, and held it
+  changes what happens at the end (Stop, Repeat, Next). Exit leaves the
+  backing playing.
+- **Assignable actions.** `backing:play`, `backing:stop`, `backing:previous`,
+  `backing:next`, `backing:rewind`, `backing:forward` and `backing:end` work
+  from any mode, in the Backing group.
+- **The LEDs.** Rec/Play and the file's pedal are green while it plays, the
+  selected file's pedal is lit, and Bank past the first page. The face maps to
+  the wire's custom mode, so the firmware is unchanged.
+- **A file that cannot be loaded** now says so on the stage, with the reason.
+- **The player's state after a command.** The repository read the engine right
+  after sending a command, before the engine had applied it, and stopped
+  reading when nothing played. A Play from stopped, or a move while paused,
+  could go unseen. It now reads on for 300 ms after each command.
 
 ## December 2026 Test an effect before adding it (SEG-217)
 

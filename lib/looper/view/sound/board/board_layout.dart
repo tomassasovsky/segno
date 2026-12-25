@@ -8,7 +8,9 @@ typedef BoardPedalSize = ({String id, FxStompFaceKind kind});
 
 /// The share of a face's width left of its body, where its socket stands out.
 double boardBodyInset(FxStompFaceKind kind) => switch (kind) {
-  FxStompFaceKind.treadle || FxStompFaceKind.rocker => 0.053,
+  FxStompFaceKind.treadle ||
+  FxStompFaceKind.rocker ||
+  FxStompFaceKind.dial => 0.053,
   FxStompFaceKind.module => 0.089,
   FxStompFaceKind.box || FxStompFaceKind.window => 0.067,
 };
@@ -24,7 +26,9 @@ double boardFaceScale(FxStompFaceKind kind, {bool deck = false}) =>
       FxStompFaceKind.module => deck ? 0.7 : 0.82,
       FxStompFaceKind.rocker => 0.92,
       FxStompFaceKind.window => 0.94,
-      FxStompFaceKind.treadle || FxStompFaceKind.box => 1,
+      FxStompFaceKind.treadle ||
+      FxStompFaceKind.box ||
+      FxStompFaceKind.dial => 1,
     };
 
 /// Where the sockets are, down from the top of the face: on one line for
@@ -37,7 +41,7 @@ double boardSwitchTop(FxStompFaceKind kind) => switch (kind) {
   FxStompFaceKind.module => 0.78,
   FxStompFaceKind.rocker => 0.80,
   FxStompFaceKind.window => 0.70,
-  FxStompFaceKind.box => 0.72,
+  FxStompFaceKind.box || FxStompFaceKind.dial => 0.72,
   FxStompFaceKind.treadle => 0.60,
 };
 

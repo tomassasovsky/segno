@@ -5885,39 +5885,9 @@ static void le_grid_beat_settle(le_engine* e) {
 static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
                            uint64_t frame) {
   const int32_t from = e->clock.length;
-  float ref_bpm = e->rec_bpm;
-  int32_t ref_len = e->rec_master_len;
-  if (ref_len <= 0 || !(ref_bpm > 0.0f)) {
-    ref_bpm = load_f32(&e->a_tempo_bpm_bits);
-    ref_len = from;
-  }
-  /* Plan 4.2 (4a M2): the new length is the bar count at the new tempo,
-   * round(bars x frames_per_bar), so an external clock (#1228) finds the
-   * loop on its bars. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
-   * rounded display value, a tap pair, a MIDI tempo; 4a M1) the song
-   * returns to the recorded tempo and length exactly, every take on its
-   * span again. */
-  const float off = bpm > ref_bpm ? bpm - ref_bpm : ref_bpm - bpm;
-  int64_t to;
-  if (off < LE_TEMPO_SNAP_BPM) {
-    bpm = ref_bpm;
-    to = ref_len;
-  } else {
-    int32_t num = load_i32(&e->a_ts_num);
-    if (num <= 0) num = 4;
-    const le_tempo_grid g = {bpm, num, load_i32(&e->a_ts_den),
-                             e->sample_rate > 0 ? e->sample_rate : 48000};
-    to = llround((double)load_i32(&e->a_loop_bars) * le_grid_frames_per_bar(&g));
-  }
-  int32_t whole = 1;
-  for (int c = 0; c < e->track_count; ++c) {
-    const int32_t n = load_i32(&e->tracks[c].a_sync_divisor);
-    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY && n > whole) {
-      whole = n;
-    }
-  }
-  to = (to + whole - 1) / whole * whole;
-  if (to < 1 || to > e->max_loop_frames) return 0;
+  const int32_t to =
+      le_retime_length(e, &bpm, e->rec_bpm, e->rec_master_len, from);
+  if (to == 0) return 0;
   store_f32(&e->a_tempo_bpm_bits, bpm);
   store_i32(&e->a_tempo_source, source);
   const int placed = at >= 0.0;
@@ -5946,11 +5916,11 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
                                : ((double)e->clock.position + frac) *
                                      (double)to / (double)from;
   e->clock.position = (int32_t)scaled;
-  if (e->clock.position >= (int32_t)to) e->clock.position = (int32_t)to - 1;
+  if (e->clock.position >= to) e->clock.position = to - 1;
   e->retime_frac = scaled - (double)e->clock.position;
-  e->retime_len = (int32_t)to;
-  e->clock.length = (int32_t)to;
-  store_i32(&e->a_master_len, (int32_t)to);
+  e->retime_len = to;
+  e->clock.length = to;
+  store_i32(&e->a_master_len, to);
   store_i32(&e->a_master_pos, e->clock.position);
   if (placed) le_grid_beat_settle(e);
   for (int c = 0; c < e->track_count; ++c) {
@@ -6001,7 +5971,7 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
     }
   }
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_RETIME,
-      .retime_log = {bpm, (int32_t)to, e->clock.position,
+      .retime_log = {bpm, to, e->clock.position,
                      load_i32(&e->a_loop_bars)}});
   return 1;
 }
@@ -7256,7 +7226,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       /* With content and a follower the change retimes the recorded tracks
        * (#1179 Part 4a); a length that cannot fit leaves everything as it
-       * was, as a locked change does. */
+       * was, as a locked change does. le_engine_set_tempo refuses it before
+       * it gets here. */
       if (le_tempo_locked(e)) {
         (void)le_tempo_retime(e, bpm, LE_TEMPO_SOURCE_MANUAL, -1.0, frame);
         break;
@@ -7294,7 +7265,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const float tapped = handle_tap(e);
       if (tapped <= 0.0f) break;
       if (locked) {
-        (void)le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame);
+        /* A tapped tempo is known only here, so the host reads a refused one
+         * from the count. */
+        if (!le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame)) {
+          atomic_fetch_add_explicit(&e->a_tap_tempo_refusals, 1u,
+                                    memory_order_relaxed);
+        }
       } else {
         const int32_t was = le_nominal_fpb(e);
         store_f32(&e->a_tempo_bpm_bits, tapped);

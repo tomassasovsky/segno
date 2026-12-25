@@ -24,6 +24,7 @@ void main() {
   late Map<TrackNoticeKind, StreamController<int>> tracks;
   late StreamController<TakeSnap> snaps;
   late StreamController<List<int>> faults;
+  late StreamController<EngineResult> taps;
 
   setUp(() {
     looper = _MockLooper();
@@ -32,6 +33,8 @@ void main() {
       for (final kind in trackKinds) kind: StreamController<int>.broadcast(),
     };
     faults = StreamController<List<int>>.broadcast();
+    taps = StreamController<EngineResult>.broadcast();
+    when(() => looper.tapTempoRefusals).thenAnswer((_) => taps.stream);
     when(() => looper.outputFaults).thenAnswer((_) => faults.stream);
     when(() => looper.recoveryRefusals).thenAnswer((_) => recoveries.stream);
     when(() => looper.recordingInputRequired)
@@ -42,6 +45,9 @@ void main() {
         .thenAnswer((_) => tracks[TrackNoticeKind.overdubRefused]!.stream);
     when(() => looper.speedRecordRefusals)
         .thenAnswer((_) => tracks[TrackNoticeKind.speedRecordRefused]!.stream);
+    when(
+      () => looper.transposeRecordRefusals,
+    ).thenAnswer((_) => tracks[TrackNoticeKind.transposeRecordRefused]!.stream);
     when(() => looper.fxTakePrinted)
         .thenAnswer((_) => tracks[TrackNoticeKind.fxTakePrinted]!.stream);
     when(
@@ -55,6 +61,7 @@ void main() {
     await recoveries.close();
     await snaps.close();
     await faults.close();
+    await taps.close();
     for (final controller in tracks.values) {
       await controller.close();
     }
@@ -106,6 +113,15 @@ void main() {
           kind: TrackNoticeKind.recordRefused,
           channel: 1,
         ),
+      ],
+    );
+
+    blocTest<LooperNoticesCubit, LooperNotice?>(
+      'says a refused tempo tap and why',
+      build: build,
+      act: (_) => taps.add(EngineResult.capacity),
+      expect: () => const [
+        TapTempoRefusedNotice(serial: 1, result: EngineResult.capacity),
       ],
     );
 

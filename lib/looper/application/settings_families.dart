@@ -138,7 +138,7 @@ final class HearClickFamily implements SettingsFamily<ClickMode, int?> {
     Object? address,
   ) => written;
 
-  /// An absent preference is First recording.
+  /// An absent preference is First loop.
   @override
   ClickMode restoreValue(Map<Object?, int?> checkpoints) =>
       ClickMode.fromCode(checkpoints[null] ?? ClickMode.recFirst.code);

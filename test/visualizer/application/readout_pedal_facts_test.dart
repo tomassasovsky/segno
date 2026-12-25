@@ -144,6 +144,25 @@ void main() {
       expect(pedal(speed, 'track4').job, l10n.footSpeedEightfold);
     });
 
+    test('Tempo names each pedal, and its help says the holds', () {
+      final tempo = of(InteractionMode.tempo)!;
+      expect(pedal(tempo, 'undo').job, l10n.stageTempoSlower);
+      expect(pedal(tempo, 'clear').job, l10n.stageTempoFaster);
+      expect(pedal(tempo, 'track1').job, l10n.loopTempoTap);
+      expect(pedal(tempo, 'track2').job, l10n.loopTempoHearClick);
+      expect(pedal(tempo, 'track3').job, l10n.loopTempoCountIn);
+      expect(pedal(tempo, 'track4').job, l10n.stageTempoHalf);
+      expect(pedal(tempo, 'bank').job, isEmpty);
+      expect(tempo.help, contains('hold Clear'));
+    });
+
+    test('Transpose steps the picked tracks', () {
+      final transpose = of(InteractionMode.transpose)!;
+      expect(pedal(transpose, 'undo').job, l10n.footTransposeDown);
+      expect(pedal(transpose, 'clear').job, l10n.footTransposeUp);
+      expect(pedal(transpose, 'track1').job, startsWith('Select '));
+    });
+
     test("Custom's Stop, Undo and Rec/Play name the selected track "
         '(SEG-167)', () {
       ReadoutPedals custom(int selected) => readoutPedalsOf(
@@ -201,7 +220,10 @@ void main() {
       InteractionMode.fade,
       InteractionMode.reverse,
       InteractionMode.speed,
+      InteractionMode.tempo,
+      InteractionMode.transpose,
       InteractionMode.bounce,
+      InteractionMode.backing,
       InteractionMode.peel,
       InteractionMode.tuner,
       InteractionMode.multiply,

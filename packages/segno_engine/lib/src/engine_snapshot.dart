@@ -1809,6 +1809,7 @@ class EngineSnapshot {
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.rhythmMask = 1,
+    this.tapTempoRefusals = 0,
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
     this.recordedTempoBpm = 0,
@@ -1915,6 +1916,7 @@ class EngineSnapshot {
       looperMode = LooperMode.multi,
       primaryTrack = -1,
       rhythmMask = 1,
+      tapTempoRefusals = 0,
       speed = SpeedFactor.normal,
       transposeBypass = false,
       recordedTempoBpm = 0,
@@ -2033,6 +2035,7 @@ class EngineSnapshot {
       looperMode: LooperMode.fromCode(native.looper_mode),
       primaryTrack: native.primary_track,
       rhythmMask: native.rhythm_mask,
+      tapTempoRefusals: native.tap_tempo_refusals,
       speed: SpeedFactor.fromRatio(native.speed_numer, native.speed_denom),
       transposeBypass: native.transpose_bypass != 0,
       recordedTempoBpm: native.recorded_tempo_bpm,
@@ -2149,6 +2152,7 @@ class EngineSnapshot {
     LooperMode? looperMode,
     int? primaryTrack,
     int? rhythmMask,
+    int? tapTempoRefusals,
     SpeedFactor? speed,
     bool? transposeBypass,
     double? recordedTempoBpm,
@@ -2252,6 +2256,7 @@ class EngineSnapshot {
     looperMode: looperMode ?? this.looperMode,
     primaryTrack: primaryTrack ?? this.primaryTrack,
     rhythmMask: rhythmMask ?? this.rhythmMask,
+    tapTempoRefusals: tapTempoRefusals ?? this.tapTempoRefusals,
     speed: speed ?? this.speed,
     transposeBypass: transposeBypass ?? this.transposeBypass,
     recordedTempoBpm: recordedTempoBpm ?? this.recordedTempoBpm,
@@ -2596,6 +2601,10 @@ class EngineSnapshot {
   /// other track is a section. Track 0 by default.
   final int rhythmMask;
 
+  /// How many tapped tempos the audio thread refused because the loops that
+  /// follow them would be longer than the longest loop; it only rises.
+  final int tapTempoRefusals;
+
   /// The global Speed the callback applies to every recorded track (#1179).
   /// [SpeedFactor.normal] until a request lands.
   final SpeedFactor speed;
@@ -2849,6 +2858,7 @@ class EngineSnapshot {
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
           rhythmMask == other.rhythmMask &&
+          tapTempoRefusals == other.tapTempoRefusals &&
           speed == other.speed &&
           transposeBypass == other.transposeBypass &&
           recordedTempoBpm == other.recordedTempoBpm &&
@@ -2954,6 +2964,7 @@ class EngineSnapshot {
     looperMode,
     primaryTrack,
     rhythmMask,
+    tapTempoRefusals,
     speed,
     transposeBypass,
     recordedTempoBpm,

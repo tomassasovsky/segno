@@ -19,7 +19,8 @@ enum EngineResult {
   /// insert is rejected with no partial slot created.
   unsupported,
 
-  /// A requested allocation would exceed engine capacity.
+  /// A requested allocation, or a loop at a requested tempo, would exceed
+  /// engine capacity.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.

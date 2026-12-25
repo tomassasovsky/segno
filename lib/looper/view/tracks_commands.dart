@@ -67,10 +67,13 @@ class TracksCommands {
   }
 
   /// Clears every track — the same whole-rig reset the pedal's CLEAR makes
-  /// (tracks wiped and re-armed, mode back to record, cursor home) — and
-  /// announces it.
+  /// (tracks wiped and re-armed, mode back to record) — and announces it when
+  /// it cleared a take. One that waits for the audio is said by its message.
   void clearAll() {
-    context.read<ControlCubit>().clearAll();
+    final control = context.read<ControlCubit>();
+    final before = control.state.clearAllPulse;
+    control.clearAll();
+    if (control.state.clearAllPulse == before) return;
     _announce(context.l10n.a11yAllCleared);
   }
 
@@ -143,7 +146,10 @@ class TracksCommands {
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
+      InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -297,7 +303,10 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.transpose ||
+        mode == InteractionMode.tempo ||
         mode == InteractionMode.bounce ||
+        mode == InteractionMode.backing ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -403,7 +412,10 @@ class TracksCommands {
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.transpose:
+          case InteractionMode.tempo:
           case InteractionMode.bounce:
+          case InteractionMode.backing:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -765,6 +777,7 @@ void onPerformanceRecorderState(
     NoticeText? body,
     NoticeAction? action,
     bool detailed = false,
+    bool explains = false,
     bool delivered = false,
   }) {
     // The stage can be gone by the time a held notice shows.
@@ -778,6 +791,7 @@ void onPerformanceRecorderState(
         body: body,
         action: action,
         detailed: detailed,
+        explains: explains,
       ),
     );
     // What is said about a delivered take waits until the band's pill has
@@ -828,7 +842,10 @@ void onPerformanceRecorderState(
       (l10n) => switch (takeFailed) {
         PerformanceTakeFailure.notSaved => l10n.perfTakeNotSaved,
         PerformanceTakeFailure.notFinished => l10n.perfTakeNotFinished,
+        PerformanceTakeFailure.driveLost => l10n.perfStoppedVolumeLost,
       },
+      // Said after the Power screen too, if that is up.
+      explains: true,
     );
     return;
   }

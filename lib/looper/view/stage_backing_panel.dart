@@ -249,8 +249,7 @@ class _FileRow extends StatelessWidget {
         ? state.player.length
         : state.lengths[item.digest];
     if (length == null || length == Duration.zero) return '';
-    return '${length.inMinutes}:'
-        '${(length.inSeconds % 60).toString().padLeft(2, '0')}';
+    return backingTime(length);
   }
 
   @override

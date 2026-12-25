@@ -512,6 +512,7 @@ class EditOptionRow extends StatelessWidget {
   /// Creates an [EditOptionRow].
   const new({
     required this.label,
+    this.note,
     this.trailing,
     this.onTap,
     this.last = false,
@@ -521,6 +522,9 @@ class EditOptionRow extends StatelessWidget {
 
   /// The row's words.
   final String label;
+
+  /// A line under the words, or null.
+  final String? note;
 
   /// Whether the row deletes or removes something: its words are red, in
   /// the surface's rec colour.
@@ -553,17 +557,33 @@ class EditOptionRow extends StatelessWidget {
         spacing: 16,
         children: [
           Expanded(
-            child: AppText(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: destructive
-                    ? context.surface.rec
-                    : context.stagePalette.ink,
-                fontSize: 26,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppText(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: destructive
+                        ? context.surface.rec
+                        : context.stagePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (note case final note?)
+                  AppText(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 20,
+                    ),
+                  ),
+              ],
             ),
           ),
           ?trailing,

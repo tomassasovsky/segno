@@ -72,7 +72,6 @@ class _ReverseColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final button = PedalButton.values[PedalButton.track1.index + slot];
-    final usable = track.recorded && !track.busy;
     return FootColumn(
       channel: track.channel,
       mode: InteractionMode.reverse,
@@ -82,7 +81,7 @@ class _ReverseColumn extends StatelessWidget {
         button: button,
         press: track.reversed ? l10n.footReverseForward : l10n.footReverseOn,
         kind: FootPedalKind.same,
-        enabled: usable,
+        enabled: track.usable,
       ),
       body: FootPanel(
         // A first take still recording reads Forward with why it waits.

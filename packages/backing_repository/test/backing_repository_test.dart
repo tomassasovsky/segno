@@ -271,9 +271,8 @@ void main() {
   test('transport, seek, mix and clear reach the engine', () async {
     final a = await asset('a.wav', frames: 48000);
     await repo.load(a.digest);
-    repo
-      ..seek(const Duration(milliseconds: 500))
-      ..play();
+    repo.seek(const Duration(milliseconds: 500));
+    await repo.play();
     expect(repo.state.position, 24000);
     expect(repo.state.positionTime, const Duration(milliseconds: 500));
     repo.pause();
@@ -389,6 +388,53 @@ void main() {
     expect(repo.state.position, 1000);
     repo.stop();
     inner.advanceBacking(10);
+    expect(repo.state.position, 0);
+  });
+
+  test('a command the engine applies in its next block is followed, playing '
+      'or not', () async {
+    final a = await asset('a.wav', frames: 48000);
+    engine
+      ..late = true
+      ..nextBlock();
+    await repo.load(a.digest, play: true);
+    expect(repo.state.playing, isFalse);
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect((repo.state.loaded, repo.state.playing), (a.digest, true));
+    repo.pause();
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(repo.state.transport, BackingTransport.paused);
+    repo.seek(const Duration(milliseconds: 500));
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(repo.state.position, 24000);
+  });
+
+  test('two jumps in one block add up, and a third counts from where they '
+      'landed', () async {
+    final a = await asset('a.wav', frames: 480000);
+    await repo.load(a.digest);
+    engine
+      ..late = true
+      ..nextBlock();
+    const jump = Duration(seconds: 2);
+    repo
+      ..seekBy(jump)
+      ..seekBy(jump);
+    engine.nextBlock();
+    repo.refresh();
+    expect(repo.state.position, 4 * 48000);
+    repo.seekBy(-jump);
+    engine.nextBlock();
+    repo.refresh();
+    expect(repo.state.position, 2 * 48000);
+    repo
+      ..seekBy(-jump)
+      ..seekBy(-jump);
+    engine.nextBlock();
+    repo.refresh();
     expect(repo.state.position, 0);
   });
 

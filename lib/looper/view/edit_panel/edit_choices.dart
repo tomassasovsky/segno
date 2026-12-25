@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -38,6 +39,8 @@ class EditChoiceSection extends StatelessWidget {
     required this.title,
     required this.choices,
     required this.columns,
+    this.explain,
+    this.onExplain,
     this.hint,
     this.rows = 1,
     super.key,
@@ -45,6 +48,12 @@ class EditChoiceSection extends StatelessWidget {
 
   /// What the choices decide.
   final String title;
+
+  /// What the setting does, behind a `?` after the title, or null for none.
+  final String? explain;
+
+  /// Told when the bubble behind the `?` opens and when it closes.
+  final ValueChanged<bool>? onExplain;
 
   /// How to choose, or why nothing can be chosen now.
   final String? hint;
@@ -59,44 +68,51 @@ class EditChoiceSection extends StatelessWidget {
   final int rows;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 10,
-    children: [
-      SizedBox(
-        height: 29,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          spacing: 14,
-          children: [
-            AppText(
-              title,
-              maxLines: 1,
-              style: TextStyle(
-                color: context.stagePalette.ink,
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (hint case final hint?)
-              Flexible(
-                child: AppText(
-                  hint,
+  Widget build(BuildContext context) => Explained(
+    title: title,
+    text: explain,
+    onOpen: onExplain,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        SizedBox(
+          height: 29,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 14,
+            children: [
+              ExplainMark(
+                title: AppText(
+                  title,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.stagePalette.muted,
-                    fontSize: 20,
+                    color: context.stagePalette.ink,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-          ],
+              if (hint case final hint?)
+                Flexible(
+                  child: AppText(
+                    hint,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 20,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-      EditChoiceGrid(choices: choices, columns: columns, rows: rows),
-    ],
+        EditChoiceGrid(choices: choices, columns: columns, rows: rows),
+      ],
+    ),
   );
 }
 

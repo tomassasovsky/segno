@@ -479,6 +479,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: mode,
                 id: 'mode_${ModeAction(mode).token}',
                 label: controlActionLabel(l10n, names, ModeAction(mode)),
+                detail: controlActionDetail(l10n, ModeAction(mode)),
               ),
           ],
         ),
@@ -506,6 +507,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: mode,
                 id: 'mode_${ModeAction(mode).token}',
                 label: controlActionLabel(l10n, names, ModeAction(mode)),
+                detail: controlActionDetail(l10n, ModeAction(mode)),
               ),
           ],
         ),
@@ -562,6 +564,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: hold,
                 id: 'track_hold_${hold.name}',
                 label: trackHoldLabel(l10n, hold),
+                detail: hold == TrackHold.armOverdub
+                    ? l10n.actionHelpArmOverdub
+                    : null,
               ),
           ],
         ),

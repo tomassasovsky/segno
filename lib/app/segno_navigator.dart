@@ -22,7 +22,6 @@ import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -206,25 +205,19 @@ Future<void> openFx({
 /// Opens the backing panel over the stage (SEG-232): the band's backing
 /// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
-Future<void> openBackingPanel() async {
-  await _toStageBand();
+void openBackingPanel() {
+  _toStageBand();
   StageBackingPanelHost.show();
 }
 
-/// Closes the pages above the stage, and leaves Speed, whose face replaces
-/// the band the panels hang from, for the player's Record or Mute.
-Future<void> _toStageBand() async {
-  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
-  final control = segnoNavigatorKey.currentContext?.read<ControlCubit>();
-  if (control == null || control.state.mode != InteractionMode.speed) return;
-  control.exitMode();
-  await WidgetsBinding.instance.endOfFrame;
-}
+/// Closes the pages above the stage, whose band the panels hang from.
+void _toStageBand() =>
+    segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
 
 /// Opens the tempo panel over the stage, as a tap on the band's tempo does.
 /// The pages above the stage close first.
-Future<void> openTempoPanel() async {
-  await _toStageBand();
+void openTempoPanel() {
+  _toStageBand();
   StageTempoPanelHost.show();
 }
 

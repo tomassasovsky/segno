@@ -52,9 +52,9 @@ void main() {
     final reported = <TakeSnap>[];
     final sub = repository.takeSnaps.listen(reported.add);
     addTearDown(sub.cancel);
+    publish([2, 0]);
     final state = repository.looperState.listen((_) {});
     addTearDown(state.cancel);
-    publish([2, 0]);
     expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
     await poll();
     expect(reported, isEmpty);

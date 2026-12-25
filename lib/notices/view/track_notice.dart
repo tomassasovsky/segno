@@ -174,10 +174,6 @@ class TrackNotice extends StatelessWidget {
       over = const SizedBox.shrink(key: ValueKey('none'));
     }
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    // A message hides the meter whole from its first frame to its last, so
-    // no edge of it shows round the words, even as they fade (owner change,
-    // SEG-230). The meter comes back once the words have faded out.
-    final back = stageNoticeOut + stageNoticeIn;
     return LayoutBuilder(
       builder: (context, constraints) {
         final area = constraints.biggest;
@@ -188,18 +184,7 @@ class TrackNotice extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            AnimatedOpacity(
-              opacity: covered ? 0 : 1,
-              duration: covered ? Duration.zero : back,
-              curve: covered
-                  ? Curves.linear
-                  : Interval(
-                      stageNoticeOut.inMicroseconds / back.inMicroseconds,
-                      1,
-                      curve: Curves.easeOut,
-                    ),
-              child: child,
-            ),
+            _Covered(covered: covered, child: child),
             IgnorePointer(
               child: AnimatedSwitcher(
                 duration: stageNoticeIn,
@@ -234,6 +219,64 @@ class TrackNotice extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// A mark over the loop (the Transpose chip) that steps aside while [channel]'s
+/// message is up, in every view: with a ring the message sits where it does.
+class TrackNoticeYield extends StatelessWidget {
+  /// Creates a [TrackNoticeYield] for [channel] over [child].
+  const new({
+    required this.channel,
+    required this.yields,
+    required this.child,
+    super.key,
+  });
+
+  /// The track whose message hides [child].
+  final int channel;
+
+  /// As [TrackNotice.yields]: no message shows for now.
+  final bool yields;
+
+  /// The mark.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = context.selectNotices<bool>(
+      (state) => state.trackMessage(channel) != null,
+    );
+    return _Covered(covered: message && !yields, child: child);
+  }
+}
+
+/// Hides [child] while a message covers it.
+///
+/// It hides whole from the message's first frame to its last, so no edge of it
+/// shows round the words, even as they fade (owner change, SEG-230), and comes
+/// back once the words have faded out.
+class _Covered extends StatelessWidget {
+  const new({required this.covered, required this.child});
+
+  final bool covered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final back = stageNoticeOut + stageNoticeIn;
+    return AnimatedOpacity(
+      opacity: covered ? 0 : 1,
+      duration: covered ? Duration.zero : back,
+      curve: covered
+          ? Curves.linear
+          : Interval(
+              stageNoticeOut.inMicroseconds / back.inMicroseconds,
+              1,
+              curve: Curves.easeOut,
+            ),
+      child: child,
     );
   }
 }
