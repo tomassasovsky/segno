@@ -468,12 +468,15 @@ class SessionCubit({
 
   /// Reads [SessionState.unsavedChanges] again. Writes nothing, holds no
   /// setting back, and is quiet: the last action's result stays as it was. A
-  /// rig that cannot be compared, as during another action, counts as
-  /// changed, so work that may be unsaved is never called saved.
+  /// rig that cannot be compared, as during another action or while a mix edit
+  /// is not settled, counts as changed, so work that may be unsaved is never
+  /// called saved.
   void checkUnsavedChanges() {
     if (_closing || isClosed) return;
     var changed = true;
-    if (state.status != SessionStatus.working && _savedFingerprint != null) {
+    if (state.status != SessionStatus.working &&
+        _savedFingerprint != null &&
+        _captureSettings.mixSettled) {
       try {
         final (:chains, :settings) = _captureSettings.peek();
         changed =

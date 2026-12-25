@@ -134,6 +134,9 @@ class SessionSettingsCoordinator {
     return peek();
   }
 
+  /// Whether [peek] holds every mix edit; [capture] waits for them first.
+  bool get mixSettled => _mix.settled;
+
   /// What [capture] would return if nothing were pending, read at once:
   /// nothing is settled, waited for or kept from changing.
   ({SessionChains chains, SessionSettings settings}) peek() => (

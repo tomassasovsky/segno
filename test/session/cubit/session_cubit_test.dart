@@ -1841,6 +1841,28 @@ void main() {
         expect(cubit.state.unsavedChanges, isFalse);
       });
 
+      test('a mix that is not settled, or needs recovery, counts as changed '
+          'until it is', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        await cubit.save();
+        bool changed() {
+          cubit.checkUnsavedChanges();
+          return cubit.state.unsavedChanges;
+        }
+
+        expect(changed(), isFalse);
+        when(() => looper.mixSettingsSettled).thenReturn(false);
+        expect(changed(), isTrue, reason: 'its receipt is not in');
+        when(() => looper.mixSettingsSettled).thenReturn(true);
+        expect(changed(), isFalse);
+        when(() => looper.mixRecoveryRequired).thenReturn(true);
+        expect(changed(), isTrue, reason: 'it awaits recovery');
+        when(() => looper.mixRecoveryRequired).thenReturn(false);
+        expect(changed(), isFalse);
+      });
+
       test('a rig that cannot be compared counts as changed', () async {
         stubOpen();
         final cubit = build();
