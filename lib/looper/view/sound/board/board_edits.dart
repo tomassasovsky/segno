@@ -248,34 +248,42 @@ class BoardEdits extends ChangeNotifier {
       // One that was only held off was on already: undo leaves it on.
       if (!saved) back.add(() => _fx.setChainEnabled(address, enabled: false));
     }
-    var held = false;
+    // Everything up to here stays when there is no room for the pedal.
+    final kept = back.length;
+    var refused = false;
+    void step(FxEditResult result, FxEditResult Function() undo) {
+      on(result, undo);
+      refused |= !result.committed && result.status != FxEditStatus.unchanged;
+    }
+
     if (entry.rack case FxRack(:final id, bypassed: true)) {
-      final others = [
-        for (final other in _entriesAt(address))
-          if (other.rack?.id == id && other.enabled && other.slotId != slotId)
-            ?other.slotId,
-      ];
-      for (final other in others) {
-        on(
-          _fx.setEffectEnabled(address, other, enabled: false),
-          () => _fx.setEffectEnabled(address, other, enabled: true),
+      for (final other in _entriesAt(address)) {
+        final slot = other.slotId;
+        if (other.rack?.id != id || !other.enabled) continue;
+        if (slot == null || slot == slotId) continue;
+        step(
+          _fx.setEffectEnabled(address, slot, enabled: false),
+          () => _fx.setEffectEnabled(address, slot, enabled: true),
         );
       }
-      final result = _fx.setGroupEnabled(address, id, enabled: true);
-      on(result, () => _fx.setGroupEnabled(address, id, enabled: false));
-      held = !result.committed;
-      if (held) {
-        // The rack stays off, so its pedals get their own switches back.
-        for (final _ in others) {
-          back.removeAt(0)();
-        }
+      if (!refused) {
+        step(
+          _fx.setGroupEnabled(address, id, enabled: true),
+          () => _fx.setGroupEnabled(address, id, enabled: false),
+        );
       }
     }
-    if (!held && !entry.enabled) {
-      on(
+    if (!refused && !entry.enabled) {
+      step(
         _fx.setEffectEnabled(address, slotId, enabled: true),
         () => _fx.setEffectEnabled(address, slotId, enabled: false),
       );
+    }
+    if (refused) {
+      // The pedal stays off, so the others get their own switches back.
+      while (back.length > kept) {
+        back.removeAt(0)();
+      }
     }
     if (back.isEmpty) return;
     _push(() => _all([for (final undo in back) () => _say(undo())]));

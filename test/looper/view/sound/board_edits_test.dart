@@ -161,6 +161,41 @@ void main() {
       );
     });
 
+    test('a second tap before the first is on show changes nothing', () {
+      const same = FxEditResult(FxEditStatus.unchanged);
+      when(() => fx.setEffectEnabled(home.address!, 'c', enabled: false))
+          .thenReturn(same);
+      when(() => fx.setGroupEnabled(home.address!, 'r', enabled: true))
+          .thenReturn(same);
+      edits.toggle(home, pedal('a'), shownOn: false);
+      expect(edits.canUndo, isFalse);
+      verifyNever(
+        () => fx.setEffectEnabled(home.address!, any(), enabled: true),
+      );
+    });
+
+    test('leaves the preset as it was when the pedal itself has no room', () {
+      when(
+        () => fx.setGroupEnabled(
+          home.address!,
+          'r',
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+      when(() => fx.setEffectEnabled(home.address!, 'b', enabled: true))
+          .thenReturn(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: true),
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+
     test('leaves every switch as it was when there is no room', () {
       when(() => fx.setGroupEnabled(home.address!, 'r', enabled: true))
           .thenReturn(const FxEditResult(FxEditStatus.overBudget));
