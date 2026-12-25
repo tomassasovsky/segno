@@ -11,9 +11,18 @@ status: draft, waiting on the owner's direction
 
 ## What We're Building
 
-A [playable mock-up](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows seven of
-the functions below on a tablet and a phone. It is for choosing a direction and
-is not an approved design.
+A [working demo](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows the app
+on a tablet and a phone against a pretend console. It is for choosing a
+direction and is not an approved design.
+
+The owner found some functions of the first mock-up to be gimmicks. The second
+version proposes this cut:
+
+- **Kept:** Live, Mixer with a headphone mix, Sound, Set (sessions in order,
+  with words) and Takes.
+- **Dropped:** the effects pad and filming.
+- **Added:** pairing with a code, a lost connection, track options, undo and
+  redo, screen lock, tempo and click, access for other devices, and export.
 
 An app for phones and tablets that talks to the console over the local
 network. It shows what the console is doing and changes it: mix, sounds,
