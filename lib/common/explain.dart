@@ -26,6 +26,7 @@ class Explained extends StatefulWidget {
     required this.title,
     required this.text,
     required this.child,
+    this.onOpen,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class Explained extends StatefulWidget {
 
   /// The setting, with an [ExplainMark] after its title.
   final Widget child;
+
+  /// Told when the bubble opens and when it closes, for a panel that closes
+  /// by itself.
+  final ValueChanged<bool>? onOpen;
 
   @override
   State<Explained> createState() => _ExplainedState();
@@ -68,6 +73,7 @@ class _ExplainedState extends State<Explained>
   void didUpdateWidget(Explained oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text == null && _portal.isShowing) {
+      if (_open) widget.onOpen?.call(false);
       _open = false;
       _returnFocus();
       _portal = OverlayPortalController();
@@ -77,6 +83,7 @@ class _ExplainedState extends State<Explained>
 
   @override
   void dispose() {
+    if (_open) widget.onOpen?.call(false);
     _bubble.dispose();
     _motion.dispose();
     super.dispose();
@@ -102,6 +109,7 @@ class _ExplainedState extends State<Explained>
     _portal.show();
     _before = FocusManager.instance.primaryFocus;
     _bubble.requestFocus();
+    widget.onOpen?.call(true);
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion.value = 1;
     } else {
@@ -115,6 +123,7 @@ class _ExplainedState extends State<Explained>
     if (!_open || !mounted) return;
     setState(() => _open = false);
     _returnFocus();
+    widget.onOpen?.call(false);
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion.value = 0;
     } else {

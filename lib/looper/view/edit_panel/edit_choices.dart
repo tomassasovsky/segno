@@ -40,6 +40,7 @@ class EditChoiceSection extends StatelessWidget {
     required this.choices,
     required this.columns,
     this.explain,
+    this.onExplain,
     this.hint,
     this.rows = 1,
     super.key,
@@ -50,6 +51,9 @@ class EditChoiceSection extends StatelessWidget {
 
   /// What the setting does, behind a `?` after the title, or null for none.
   final String? explain;
+
+  /// Told when the bubble behind the `?` opens and when it closes.
+  final ValueChanged<bool>? onExplain;
 
   /// How to choose, or why nothing can be chosen now.
   final String? hint;
@@ -67,6 +71,7 @@ class EditChoiceSection extends StatelessWidget {
   Widget build(BuildContext context) => Explained(
     title: title,
     text: explain,
+    onOpen: onExplain,
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

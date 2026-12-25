@@ -1064,6 +1064,53 @@ void main() {
       expect(edits.state.open, isFalse);
     });
 
+    testWidgets('the idle close waits while a ? bubble is open (SEG-290)', (
+      tester,
+    ) async {
+      final edits = await open(tester);
+      edits
+        ..open(const FxDestination.liveInput(0))
+        ..showTab(StageEditTab.mix);
+      await settle(tester);
+      await settle(tester);
+      final l10n = tester.element(find.byKey(const Key('edit_panel'))).l10n;
+      final bubble = find.byKey(const Key('explain_bubble'));
+      await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 20));
+      expect(edits.state.open, isTrue);
+      expect(bubble, findsOneWidget);
+
+      await tester.tapAt(const Offset(960, 20));
+      await settle(tester);
+      expect(bubble, findsNothing);
+      await tester.pump(const Duration(seconds: 7));
+      expect(edits.state.open, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('a ? bubble that goes with its tab gives the idle close back '
+        '(SEG-290)', (tester) async {
+      final edits = await open(tester);
+      edits
+        ..open(const FxDestination.liveInput(0))
+        ..showTab(StageEditTab.mix);
+      await settle(tester);
+      await settle(tester);
+      final l10n = tester.element(find.byKey(const Key('edit_panel'))).l10n;
+      await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+      await settle(tester);
+      expect(find.byKey(const Key('explain_bubble')), findsOneWidget);
+      edits.showTab(StageEditTab.effects);
+      await settle(tester);
+      expect(find.byKey(const Key('explain_bubble')), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
     testWidgets('the idle close waits while the add sheet is open', (
       tester,
     ) async {
