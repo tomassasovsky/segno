@@ -51,10 +51,14 @@ final class DrivePresets extends PresetPlace {
 /// The name Live shows for the device whose element in a preset is [device]
 /// (`UltraAnalog` is Analog); the element's own name when it has no other.
 String abletonDeviceName(String device) => switch (device) {
+  'AudioEffectGroupDevice' => 'Audio Effect Rack',
+  'DrumGroupDevice' => 'Drum Rack',
+  'InstrumentGroupDevice' => 'Instrument Rack',
   'InstrumentImpulse' => 'Impulse',
   'InstrumentMeld' => 'Meld',
   'InstrumentVector' => 'Wavetable',
   'LoungeLizard' => 'Electric',
+  'MidiEffectGroupDevice' => 'MIDI Effect Rack',
   'MultiSampler' => 'Sampler',
   'OriginalSimpler' => 'Simpler',
   'StringStudio' => 'Tension',
@@ -64,9 +68,13 @@ String abletonDeviceName(String device) => switch (device) {
 
 /// Why an instrument cannot play a preset.
 enum PresetUnplayable {
-  /// This build does not play its device yet, or it is a rack: "This device
-  /// is not supported yet".
+  /// This build does not play its device yet: "This device is not supported
+  /// yet".
   deviceNotSupported,
+
+  /// It is a rack holding a device this build does not play, or playing
+  /// several side by side.
+  rackNotSupported,
 
   /// Its device plays, but the preset uses a part of it this build does not
   /// have (Operator's older filters).
@@ -138,7 +146,7 @@ class AbletonPresetEntry extends Equatable {
   /// The preset's name as Live's browser shows it.
   final String name;
 
-  /// Its device's element name (`Drift`; a rack's own device for a rack).
+  /// Its device's element name (`Drift`; the rack's own for a rack).
   final String device;
 
   /// The folders between [place]'s root and the file, outermost first.
@@ -155,8 +163,8 @@ class AbletonPresetEntry extends Equatable {
   final String path;
 
   /// What an instrument plays from it, or null when this build cannot play
-  /// it (a device it does not have, a rack, or a preset missing a
-  /// parameter). An instrument keeps these values: it plays on after the
+  /// it (a device it does not have, in a rack or on its own, or a preset
+  /// missing a parameter). An instrument keeps these values: it plays on after the
   /// drive is removed.
   final AbletonSound? sound;
 
@@ -213,7 +221,8 @@ class AbletonDeviceGroup extends Equatable {
   /// show.
   final String device;
 
-  /// Whether this build plays the device.
+  /// Whether this build plays the device; for racks, whether it plays any
+  /// of these.
   final bool playable;
 
   /// Its folders, by name.
