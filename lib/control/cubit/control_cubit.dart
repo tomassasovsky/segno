@@ -1655,15 +1655,14 @@ class ControlCubit({
   // included. Every entry through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
 
-  // Whether Custom or FX was entered from Record, directly or through the
-  // other (SEG-125). The other foot modes keep it for their own way back
-  // ([_goingBack]); a mode opened from one of them starts without it.
+  // Whether Custom, FX or Sessions was entered from Record, directly or
+  // through one another (SEG-125); false in every other mode.
   // [_fxReturn] cannot say: a new pedal setup resets it.
   bool _reachedFromRecord = false;
 
-  // Whether the mode change under way leaves a mode for the one it was opened
-  // from, instead of opening another.
-  bool _goingBack = false;
+  // The same for the Custom that [_footReturn] names, kept while foot modes
+  // are open over it, however many; false while it names Record or Mute.
+  bool _customFromRecord = false;
 
   // The face's last projection and what it was made from: the LED frame
   // asks for it on every push, and ordering the catalogue is not free.
@@ -1981,35 +1980,24 @@ class ControlCubit({
   /// work (A5), which falls out of [setMode] being the single entry point.
   ///
   /// This stays independent of the pedal's own configured Press/Hold pair.
-  void toggleMode() {
-    switch (state.mode) {
-      case InteractionMode.record:
-        setMode(InteractionMode.mute);
-      case InteractionMode.mute:
-        setMode(InteractionMode.fx);
-      case InteractionMode.fx:
-        setMode(InteractionMode.custom);
-      case InteractionMode.custom:
-        setMode(InteractionMode.record);
-      case _:
-        exitMode();
-    }
-  }
+  void toggleMode() => setMode(switch (state.mode) {
+    InteractionMode.record => InteractionMode.mute,
+    InteractionMode.mute => InteractionMode.fx,
+    InteractionMode.fx => InteractionMode.custom,
+    InteractionMode.custom => InteractionMode.record,
+    _ => _footReturn,
+  });
 
   /// Leaves the current mode, as its MODE pedal does: a foot mode for the
   /// Record, Mute or Custom the player was in last (SEG-148, SEG-292), and FX
   /// for the mode it was entered from. Custom leaves to the player's Record or
   /// Mute, and Mute to Record.
-  void exitMode() {
-    _goingBack = true;
-    setMode(switch (state.mode) {
-      InteractionMode.record || InteractionMode.mute => InteractionMode.record,
-      InteractionMode.fx => _fxReturn,
-      InteractionMode.custom => _tracksMode,
-      _ => _footReturn,
-    });
-    _goingBack = false;
-  }
+  void exitMode() => setMode(switch (state.mode) {
+    InteractionMode.record || InteractionMode.mute => InteractionMode.record,
+    InteractionMode.fx => _fxReturn,
+    InteractionMode.custom => _tracksMode,
+    _ => _footReturn,
+  });
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
   /// leaves both the current gestures and the confirmed setup untouched.
@@ -5699,21 +5687,20 @@ class ControlCubit({
     final from = this.state.mode;
     super.emit(state);
     if (state.mode != from) {
-      // Custom, FX and Sessions pass it between them. From any other foot
-      // mode only the way back brings it.
-      final kept =
-          _reachedFromRecord &&
-          (_goingBack ||
-              from == InteractionMode.custom ||
-              from == InteractionMode.fx ||
-              from == InteractionMode.sessions);
-      _reachedFromRecord = switch (state.mode) {
-        InteractionMode.custom ||
-        InteractionMode.fx => from == InteractionMode.record || kept,
-        InteractionMode.sessions => kept,
-        InteractionMode.record || InteractionMode.mute => false,
-        _ => _reachedFromRecord,
-      };
+      final fromRecord = from == InteractionMode.record;
+      switch (state.mode) {
+        case InteractionMode.record || InteractionMode.mute:
+          _reachedFromRecord = _customFromRecord = false;
+        case InteractionMode.custom:
+          _customFromRecord |= fromRecord || _reachedFromRecord;
+          _reachedFromRecord = _customFromRecord;
+        case InteractionMode.fx:
+          _reachedFromRecord |= fromRecord;
+        case InteractionMode.sessions:
+          break;
+        case _:
+          _reachedFromRecord = false;
+      }
     }
     _sendArmedTrack();
     // A changed or removed assignment ends what it was holding.
