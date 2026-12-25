@@ -74,6 +74,7 @@ abstract final class AppNoticeId {
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
   static const footTransposeRefused = 'footTransposeRefused';
+  static const tempoRefused = 'tempoRefused';
   static const footBounce = 'footBounce';
   static const footBackingFailed = 'footBackingFailed';
   static const footPeelRefused = 'footPeelRefused';

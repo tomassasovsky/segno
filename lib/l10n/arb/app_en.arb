@@ -7753,9 +7753,17 @@
     "@loopTempoClearRefusedBody": {
         "description": "Why Clear tempo was refused."
     },
-    "loopTempoClearStopped": "The audio interface is stopped. Start it, then clear the tempo.",
+    "loopTempoClearStopped": "Start the audio interface, then clear the tempo.",
     "@loopTempoClearStopped": {
         "description": "Why Clear tempo was refused while the engine is stopped."
+    },
+    "loopTempoRefused": "Tempo not changed",
+    "@loopTempoRefused": {
+        "description": "Notice when a tap or a new tempo is refused with nothing more to say."
+    },
+    "loopTempoTooSlow": "Too slow: the loops would be too long.",
+    "@loopTempoTooSlow": {
+        "description": "Why a new tempo was refused: the loops follow it, and at that tempo they would be longer than the longest loop."
     },
     "loopTempoEntryTitle": "Tempo",
     "@loopTempoEntryTitle": {
@@ -9108,6 +9116,26 @@
             }
         }
     },
+    "actionModeTempo": "Tempo",
+    "@actionModeTempo": {
+        "description": "The Tempo mode: the pedals tap and step the tempo, and set the click and the count-in."
+    },
+    "footTempoDown": "−1 BPM",
+    "@footTempoDown": {
+        "description": "Pedal caption in the Tempo foot mode: 1 BPM slower."
+    },
+    "footTempoUp": "+1 BPM",
+    "@footTempoUp": {
+        "description": "Pedal caption in the Tempo foot mode: 1 BPM faster."
+    },
+    "footTempoLocked": "Locked",
+    "@footTempoLocked": {
+        "description": "Under the tempo in the Tempo foot mode while it cannot change. A pedal says why."
+    },
+    "loopTempoStopped": "Start the audio interface first.",
+    "@loopTempoStopped": {
+        "description": "Why a tempo tap or a new tempo was refused while the audio interface is stopped."
+    },
     "actionModeSpeed": "Speed",
     "@actionModeSpeed": {
         "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
@@ -10331,6 +10359,10 @@
     },
     "readoutPedalHelpReverse": "Press a track pedal to turn that track around where it plays. Rec/Play and Stop work as usual.",
     "@readoutPedalHelpReverse": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpTempo": "Tap Track 1 for the tempo. Undo and Clear change it by 1; hold Clear to clear it. Track 4 halves it; hold to double it.",
+    "@readoutPedalHelpTempo": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
     "readoutPedalHelpSpeed": "Undo plays the loop at its recorded speed; the track pedals play it at ½×, 2×, 4× and 8×.",
@@ -14133,6 +14165,10 @@
     "actionHelpDivide": "Keeps one half of a track",
     "@actionHelpDivide": {
         "description": "The line under Divide in the pedal action chooser."
+    },
+    "actionHelpTempo": "Tempo, click and count-in",
+    "@actionHelpTempo": {
+        "description": "The line under Tempo in the pedal action chooser."
     },
     "actionHelpDivideFirst": "Cuts the loop to its first half",
     "@actionHelpDivideFirst": {

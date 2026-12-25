@@ -46,6 +46,23 @@ typedef _TempoLock = ({
   TempoFollowState follow,
 });
 
+/// Sets [bpm], or raises the notice saying why the tempo stays.
+Future<void> _setTempo(
+  TempoCubit tempo,
+  NoticesCubit notices,
+  double bpm,
+) async {
+  final result = await tempo.setTempo(bpm);
+  if (result.isOk) return;
+  notices.show(
+    Notice(
+      id: AppNoticeId.tempoRefused,
+      tone: NoticeTone.warning,
+      title: tempoRefusalReason(result),
+    ),
+  );
+}
+
 /// The Tempo block: the tempo in large figures (a tap types an exact tempo
 /// on the keypad), Tap tempo, and the time signature, which asks in a
 /// sheet.
@@ -63,10 +80,11 @@ class LoopTempoBlock extends StatelessWidget {
 
   Future<void> _enterTempo(BuildContext context, double current) async {
     final tempo = context.read<TempoCubit>();
+    final notices = context.read<NoticesCubit>();
     final looper = context.read<LooperBloc>();
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || tempoLocked(looper.state)) return;
-    await tempo.setTempo(bpm);
+    await _setTempo(tempo, notices, bpm);
   }
 
   Future<void> _chooseSignature(BuildContext context) async {
@@ -100,10 +118,18 @@ class LoopTempoBlock extends StatelessWidget {
         follow: state.tempoFollow,
       );
     });
+    // Setup has no band for notices, so a refused tempo is said here, for as
+    // long as its notice stands.
+    final refused = context.selectNotices<NoticeText?>((state) {
+      final notice = state.message?.notice;
+      return notice?.id == AppNoticeId.tempoRefused ? notice?.title : null;
+    });
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
       help: [
-        if (lock.clockOwns)
+        if (refused != null)
+          refused(l10n)
+        else if (lock.clockOwns)
           l10n.setupLoopTempoClockHelp
         else
           tempoLockLine(l10n, clockOwns: false, follow: lock.follow) ??
@@ -112,8 +138,11 @@ class LoopTempoBlock extends StatelessWidget {
         // to clear.
         if (lock.signature && lock.hasLoops) l10n.setupLoopSignatureLocked,
       ].join(' '),
-      // Amber for what a change is about to do; a lock is a plain statement.
-      helpColor: !lock.tempo && lock.follow == TempoFollowState.retimes
+      // Amber for what a change is about to do and for a refused one; a lock
+      // is a plain statement.
+      helpColor:
+          refused != null ||
+              (!lock.tempo && lock.follow == TempoFollowState.retimes)
           ? context.setupPalette.amber
           : null,
       children: [
@@ -416,7 +445,9 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     setState(() => _draft = null);
     final looper = context.read<LooperBloc>().state;
     if (bpm == null || tempoLocked(looper)) return;
-    unawaited(context.read<TempoCubit>().setTempo(bpm));
+    unawaited(
+      _setTempo(context.read<TempoCubit>(), context.read<NoticesCubit>(), bpm),
+    );
   }
 
   @override

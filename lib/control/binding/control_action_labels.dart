@@ -54,6 +54,7 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
         InteractionMode.peel => l10n.actionHelpPeel,
         InteractionMode.multiply => l10n.actionHelpMultiply,
         InteractionMode.divide => l10n.actionHelpDivide,
+        InteractionMode.tempo => l10n.actionHelpTempo,
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
@@ -175,6 +176,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,

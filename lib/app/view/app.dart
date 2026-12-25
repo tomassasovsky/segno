@@ -68,6 +68,7 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -504,6 +505,14 @@ class _AppState extends State<App> {
         return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
+      case TapTempoRefusedNotice(:final result):
+        _notices.show(
+          Notice(
+            id: AppNoticeId.tempoRefused,
+            tone: NoticeTone.warning,
+            title: tempoRefusalReason(result),
+          ),
+        );
       case TrackLooperNotice(:final kind, :final channel):
         switch (kind) {
           case TrackNoticeKind.inputRequired:

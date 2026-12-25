@@ -40,6 +40,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -77,6 +78,8 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
 import 'foot_alignment.dart';
+
+class _MockTempoSettings extends Mock implements TempoSettings;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -201,7 +204,7 @@ void main() {
         clickModeReady: true,
       ),
     );
-    when(() => tempo.setTempo(any())).thenAnswer((_) async {});
+    when(() => tempo.setTempo(any())).thenAnswer((_) async => EngineResult.ok);
     when(() => tempo.setCountInBars(any())).thenAnswer((_) async {});
     when(() => tempo.setClickMode(any())).thenAnswer((_) async {});
     tracks = TracksCubit(settings: settings);
@@ -291,6 +294,11 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     ownedFade = testFadeSettings();
+    final tempoSettings = _MockTempoSettings();
+    when(() => tempoSettings.state).thenReturn(
+      const TempoState(clickModeReady: true, recordStartReady: true),
+    );
+    when(() => tempoSettings.stream).thenAnswer((_) => const Stream.empty());
     control = ControlCubit(
       sessions: SessionControls(),
       log: silentLog,
@@ -301,6 +309,7 @@ void main() {
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
+      tempo: tempoSettings,
       ownedValues: OwnedValuePort(
         looper: repository,
         clickVolume: FakeClickVolumeControl(),
@@ -566,12 +575,20 @@ void main() {
     for (final (rig, state) in [
       (
         'empty',
-        LooperState(tracks: [for (var i = 0; i < 8; i++) Track(channel: i)]),
+        LooperState(
+          status: const EngineStatus(isConnected: true, devicePresent: true),
+          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
+        ),
       ),
       (
         'recorded',
         LooperState(
-          status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+          status: const EngineStatus(
+            sampleRate: 48000,
+            inputChannels: 2,
+            isConnected: true,
+            devicePresent: true,
+          ),
           tracks: [
             Track(
               state: TrackState.playing,
@@ -2299,6 +2316,40 @@ void main() {
     });
   });
 
+  testWidgets('a refused Tempo pedal says why, and a refused Clear tempo that '
+      'it was not cleared', (tester) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(isConnected: true, devicePresent: true),
+        tracks: [Track()],
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tempoFollow: TempoFollowState.busy,
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.tempo);
+    await tester.pump();
+    control.activateFootTempoPedal(PedalButton.undo);
+    await tester.pump();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final why = l10n.readoutPanelBusy;
+    var notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.tempoRefused);
+    expect(notice.title(l10n), why);
+
+    control.activateFootTempoPedal(PedalButton.clear, hold: true);
+    await tester.pump();
+    notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.tempoClearRefused);
+    expect(notice.title(l10n), l10n.loopTempoClearRefused);
+    expect(notice.body!(l10n), why);
+    notices.clear(AppNoticeId.tempoClearRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   for (final activation in [
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.space,
@@ -2311,14 +2362,8 @@ void main() {
         control.setMode(InteractionMode.mixer);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        Focus.of(
-          tester.element(
-            find.descendant(
-              of: find.byKey(const Key('foot_pedal_mode')),
-              matching: find.byType(AnimatedOpacity),
-            ),
-          ),
-        ).requestFocus();
+        Focus.of(tester.element(find.byKey(const Key('foot_cell_mode'))))
+            .requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(activation);
         await tester.pump();
@@ -3172,6 +3217,68 @@ void main() {
       verify(() => tempo.setTempo(86)).called(1);
       await tester.tap(key('stage_tempo_minus'));
       verify(() => tempo.setTempo(85)).called(1);
+    });
+
+    testWidgets('half and double build on a step before it reads back', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.tap(key('stage_tempo_half'));
+      verify(() => tempo.setTempo(42.5)).called(1);
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(41.5)).called(1);
+      await tester.tap(key('stage_tempo_double'));
+      verify(() => tempo.setTempo(83)).called(1);
+    });
+
+    testWidgets('a tempo refused with no reason says it did not change', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.invalid);
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.pump();
+      expect(
+        tester.widget<AppText>(key('stage_tempo_note')).data,
+        'Tempo not changed',
+      );
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a tempo too slow for the loops is refused on the line', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.capacity);
+      seed(
+        const LooperState(
+          transport: manual,
+          tracks: [Track()],
+          tempoFollow: TempoFollowState.retimes,
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+      final size = tester.getSize(key('stage_tempo_panel'));
+
+      await tester.tap(key('stage_tempo_half'));
+      await tester.pump();
+      const why = 'Too slow: the loops would be too long.';
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, why);
+      expect(tester.getSize(key('stage_tempo_panel')), size);
+      // A refused step does not count towards the next.
+      await tester.tap(key('stage_tempo_minus'));
+      await tester.pump();
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(83)).called(2);
+      await tester.pump(const Duration(seconds: 7));
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, isNot(why));
     });
 
     testWidgets('a step whose result never arrives stops standing in after '

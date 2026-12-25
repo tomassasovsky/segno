@@ -825,6 +825,9 @@ class FakeAudioEngine
   /// The number of [tapTempo] calls.
   int tapTempoCallCount = 0;
 
+  /// What [tapTempo] answers.
+  EngineResult tapTempoResult = EngineResult.ok;
+
   /// The last value passed to [setSyncTempo].
   bool? lastSyncTempo;
 
@@ -911,7 +914,7 @@ class FakeAudioEngine
   @override
   EngineResult tapTempo() {
     tapTempoCallCount++;
-    return EngineResult.ok;
+    return tapTempoResult;
   }
 
   @override
@@ -2242,6 +2245,7 @@ class _LengthSnapshot extends EngineSnapshot {
          looperMode: mode ?? source.looperMode,
          primaryTrack: source.primaryTrack,
          rhythmMask: source.rhythmMask,
+         tapTempoRefusals: source.tapTempoRefusals,
          speed: source.speed,
          transposeBypass: source.transposeBypass,
          recordedTempoBpm: source.recordedTempoBpm,

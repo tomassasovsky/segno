@@ -12,6 +12,7 @@ class FootReading extends StatelessWidget {
     required this.value,
     required this.note,
     this.unit,
+    this.size = figure,
     this.quiet = false,
     super.key,
   });
@@ -24,6 +25,15 @@ class FootReading extends StatelessWidget {
 
   /// Its unit, or null for a value that needs none.
   final String? unit;
+
+  /// The value's size: [figure], or [words] for one in words.
+  final double size;
+
+  /// The size of a figure.
+  static const double figure = 88;
+
+  /// The size of a value in words, which would not fit at [figure].
+  static const double words = 56;
 
   /// The words under it. Empty keeps their line, so the meters of a row
   /// stay level.
@@ -48,7 +58,10 @@ class FootReading extends StatelessWidget {
             textBaseline: TextBaseline.alphabetic,
             spacing: 8,
             children: [
-              FootFigure(text: value, size: 88, colour: colour),
+              FootFigure(text: value, size: size, colour: colour),
+              // A smaller value keeps the figures' line, so the meters of a
+              // row stay level.
+              if (size != figure) const FootFigure(text: '', size: figure),
               if (unit != null)
                 AppText(
                   unit,

@@ -53,7 +53,6 @@ void main() {
       final contact = {
         const CommandAction(ControlCommand.recordPlay),
         const CommandAction(ControlCommand.stop),
-        const CommandAction(ControlCommand.tapTempo),
         const CommandAction(ControlCommand.cutSound),
       };
       for (final pair in PedalSetup.defaultCustom.values) {
@@ -108,7 +107,7 @@ void main() {
           (mode(InteractionMode.reverse), mode(InteractionMode.speed)),
           (mode(InteractionMode.multiply), mode(InteractionMode.divide)),
           (mode(InteractionMode.sessions), command(ControlCommand.saveSession)),
-          (command(ControlCommand.tapTempo), none),
+          (mode(InteractionMode.tempo), none),
           (command(ControlCommand.cutSound), none),
         ],
       );

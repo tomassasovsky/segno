@@ -22,6 +22,8 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_tempo_view.dart'
+    show footTempoRefusalText;
 import 'package:segno/looper/view/foot_transpose_view.dart'
     show footTransposeRefusalText;
 import 'package:segno/looper/view/stage_lock_layer.dart';
@@ -96,9 +98,9 @@ class _TracksViewState extends State<TracksView> {
 
   /// A press in a performance view that changed nothing: a warning that
   /// says why and goes by itself.
-  void _refused(String id, NoticeText title) => context
+  void _refused(String id, NoticeText title, {NoticeText? body}) => context
       .read<NoticesCubit>()
-      .show(Notice(id: id, tone: NoticeTone.warning, title: title));
+      .show(Notice(id: id, tone: NoticeTone.warning, title: title, body: body));
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +117,8 @@ class _TracksViewState extends State<TracksView> {
 class _TracksBody extends StatelessWidget {
   const new({required this.onRefused, required this.onUndoClearAll});
 
-  final void Function(String id, NoticeText title) onRefused;
+  final void Function(String id, NoticeText title, {NoticeText? body})
+  onRefused;
   final void Function() onUndoClearAll;
 
   @override
@@ -230,6 +233,24 @@ class _TracksBody extends StatelessWidget {
             onRefused(
               AppNoticeId.footTransposeRefused,
               (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused pedal of the Tempo surface says why.
+          listenWhen: (before, after) =>
+              before.footTempoFailure != after.footTempoFailure,
+          listener: (_, state) {
+            final text = footTempoRefusalText(
+              state.footTempoRefusal,
+              clearing: state.footTempoRefusedClear,
+            );
+            onRefused(
+              state.footTempoRefusedClear
+                  ? AppNoticeId.tempoClearRefused
+                  : AppNoticeId.tempoRefused,
+              text.title,
+              body: text.body,
             );
           },
         ),

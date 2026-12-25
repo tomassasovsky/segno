@@ -2167,6 +2167,35 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('a tapped tempo the audio thread refused says it is too '
+        'slow, and a tap refused at once says why (SEG-293)', (tester) async {
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      await pumpApp(tester, NoopMainScreenLink());
+      ticks.add(null);
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.tempoRefused), isFalse);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(tapTempoRefusals: 1);
+      ticks.add(null);
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.tempoRefused), isTrue);
+      expect(saidTitles.last, 'Too slow: the loops would be too long.');
+      for (final (result, title) in [
+        (le.EngineResult.notRunning, 'Start the audio interface first.'),
+        (le.EngineResult.invalid, 'Tempo not changed'),
+      ]) {
+        engine.tapTempoResult = result;
+        repository.tapTempo();
+        await tester.pumpAndSettle();
+        expect(saidTitles.last, title);
+      }
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
     testWidgets("the stage's MIDI clock readout leads to Clock & sync, and a "
         'lost clock is said', (tester) async {
       tester.view

@@ -681,6 +681,8 @@ class LooperRepository {
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _tapTempoRefusals = StreamController<EngineResult>.broadcast();
+  int? _tapTempoRefusalCount;
   final _outputFaults = StreamController<List<int>>.broadcast();
   final _outputFaultCounts = <int, int>{};
   final _takeSnaps = StreamController<int>.broadcast();
@@ -1644,6 +1646,18 @@ class LooperRepository {
     }
   }
 
+  /// Reports a tapped tempo the callback refused after the tap was posted: its
+  /// count rose since the last snapshot. The first read is the baseline, and a
+  /// lower count (a new engine) only resets it.
+  void _noticeTapTempoRefusals(EngineSnapshot snapshot) {
+    final count = snapshot.tapTempoRefusals;
+    final seen = _tapTempoRefusalCount;
+    _tapTempoRefusalCount = count;
+    if (seen != null && count > seen && !_tapTempoRefusals.isClosed) {
+      _tapTempoRefusals.add(EngineResult.capacity);
+    }
+  }
+
   /// Reports the outputs whose engine count of damaged signals rose since the
   /// last snapshot, together (SEG-73). The first read of an engine lifetime is
   /// the baseline, and a lower count only resets it.
@@ -1683,6 +1697,7 @@ class LooperRepository {
     _fxEngineDraining = _fxDrainingIds(snapshot.fxDraining);
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
+    _noticeTapTempoRefusals(snapshot);
     _noticeTakeSnaps(snapshot);
     _noticeOutputFaults(snapshot);
     final heardBefore = _laneHeard;
@@ -11813,6 +11828,8 @@ class LooperRepository {
 
   /// Sets the tempo in denominator-note beats per minute. Accepted edits are
   /// remembered for restart; the live engine owns any timing-lock decision.
+  /// It answers [EngineResult.capacity], and nothing changes, when the loops
+  /// that follow the tempo would grow past the longest loop.
   EngineResult setTempo(double bpm) {
     if (_intendRunning) {
       final result = _engine.setTempo(bpm);
@@ -11869,8 +11886,15 @@ class LooperRepository {
   }
 
   /// Registers a tempo tap. The engine owns its resulting BPM and source;
-  /// settled session capture and device stop retain those values.
-  EngineResult tapTempo() => _engine.tapTempo().toRepo;
+  /// settled session capture and device stop retain those values. A refused
+  /// tap is also on [tapTempoRefusals].
+  EngineResult tapTempo() {
+    final result = _engine.tapTempo().toRepo;
+    if (!result.isOk && !_tapTempoRefusals.isClosed) {
+      _tapTempoRefusals.add(result);
+    }
+    return result;
+  }
 
   /// Enables/disables loop↔grid sync (default on). Remembered and re-applied
   /// on every (re)start.
@@ -11947,6 +11971,11 @@ class LooperRepository {
   /// fits the rig, or taps queued behind an overdub stopped at the edit. A
   /// tap refused on the spot goes to [recoveryRefusals] only.
   Stream<int> get lengthHistoryRefusals => _lengthHistoryRefusals.stream;
+
+  /// Refused tempo taps from any surface: what the tap itself answered, or
+  /// [EngineResult.capacity] for a tapped tempo so slow that the loops
+  /// following it would pass the longest loop, which only the callback knows.
+  Stream<EngineResult> get tapTempoRefusals => _tapTempoRefusals.stream;
 
   /// A free first take that closed on its own beat rather than where it was
   /// pressed (the channel, SEG-226), once per take.
@@ -12734,6 +12763,7 @@ class LooperRepository {
     await _transposeRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _tapTempoRefusals.close();
     await _outputFaults.close();
     await _takeSnaps.close();
     await _mixSettingsFailures.close();
