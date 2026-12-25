@@ -1088,6 +1088,11 @@ void main() {
       expect(find.text('Track 3 · Bank A'), findsOneWidget);
       bool lit() => h.pedal.lastFrame!.isLit(PedalButton.track3);
       expect(lit(), isTrue);
+      // The lit half is a held pedal's light, brighter than any glow.
+      expect(
+        h.pedal.lastFrame!.colorFor(PedalButton.track3),
+        PedalColor.defaultColor,
+      );
       await tester.pump(ControlCubit.floorPickBlinkTime);
       expect(lit(), isFalse);
       await tester.pump(ControlCubit.floorPickBlinkTime);

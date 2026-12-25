@@ -88,19 +88,19 @@ class _BeatSyncState extends State<_BeatSync> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Flashes [child] white on the beat: at once, gone by the middle of the
-/// beat. Still with no tempo and with reduced motion.
+/// A box filled with [colour] on the beat: at once, gone by the middle of the
+/// beat. Nothing with no tempo or with reduced motion.
 class BeatFlash extends StatelessWidget {
   /// Creates a [BeatFlash].
-  const new({required this.radius, required this.child, super.key});
+  const new({required this.colour, required this.radius, super.key});
 
-  /// The corners of [child].
+  /// What it flashes in.
+  final Color colour;
+
+  /// Its corners.
   final double radius;
 
-  /// What flashes.
-  final Widget child;
-
-  /// How bright the flash starts.
+  /// How strong the flash starts.
   static const double _peak = 0.6;
 
   @override
@@ -110,35 +110,25 @@ class BeatFlash extends StatelessWidget {
         context.select<LooperBloc, bool>(
           (bloc) => bloc.state.transport.tempoBpm > 0,
         );
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        child,
-        if (flashes)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: BeatClock(
-                  builder: (context, beat) => FadeTransition(
-                    key: const Key('beat_flash'),
-                    opacity: Tween<double>(begin: _peak, end: 0).animate(
-                      CurvedAnimation(
-                        parent: beat,
-                        curve: const Interval(0, 0.5, curve: Curves.easeOut),
-                      ),
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(radius),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    if (!flashes) return const SizedBox.shrink();
+    return RepaintBoundary(
+      child: BeatClock(
+        builder: (context, beat) => FadeTransition(
+          key: const Key('beat_flash'),
+          opacity: Tween<double>(begin: _peak, end: 0).animate(
+            CurvedAnimation(
+              parent: beat,
+              curve: const Interval(0, 0.5, curve: Curves.easeOut),
             ),
           ),
-      ],
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colour,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

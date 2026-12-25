@@ -32,7 +32,10 @@ const _manual = TransportState(
 void main() {
   late _Control control;
 
-  setUpAll(() => registerFallbackValue(Object()));
+  setUpAll(() {
+    registerFallbackValue(Object());
+    registerFallbackValue(PedalButton.mode);
+  });
 
   setUp(() => control = _Control());
 
@@ -146,6 +149,8 @@ void main() {
       strength(tester, PedalButton.track4, 'Double the tempo'),
       lessThan(1),
     );
+    await tester.tap(pedal(PedalButton.track4));
+    verifyNever(() => control.footTempoPressed(any(), any()));
   });
 
   testWidgets('loops that follow the tempo leave only Clear tempo faint', (

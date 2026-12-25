@@ -23,6 +23,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Takes the tempo commands and publishes them as the callback does.
@@ -439,8 +440,7 @@ void main() {
   });
 
   test('the click and the count-in pedals are lit while on', () async {
-    bool lit(PedalButton button) =>
-        rig.link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+    bool lit(PedalButton button) => rig.link.lastFrame!.isOn(button);
     Future<void> until(PedalButton button, bool Function() reached) async {
       for (var i = 0; i < 4 && !reached(); i++) {
         await rig.tap(button);

@@ -90,6 +90,7 @@ class FootTempoView extends StatelessWidget {
           PedalButton.undo: FootPedal(
             button: PedalButton.undo,
             press: l10n.footTempoDown,
+            enabled: projection.pressable(PedalButton.undo),
             pressAvailable: projection.available(FootTempoAction.slower),
           ),
           PedalButton.clear: FootPedal(
@@ -150,6 +151,7 @@ FootPedal _trackPedal(
       button: button,
       press: l10n.stageTempoHalf,
       hold: l10n.stageTempoDouble,
+      enabled: projection.pressable(button),
       pressAvailable: projection.available(FootTempoAction.halve),
       holdAvailable: projection.available(FootTempoAction.double),
     ),

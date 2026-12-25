@@ -189,12 +189,19 @@ class FootTempoProjection extends Equatable {
     };
   }
 
-  /// Whether [button]'s press or hold would change something now.
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
   bool usable(PedalButton button) {
     final role = pedalRoles[button]!;
     final hold = role.hold;
     return available(role.press) || (hold != null && available(hold));
   }
+
+  /// Whether [button]'s card takes a touch: it is [usable], or refuses with
+  /// a notice that says why.
+  bool pressable(PedalButton button) =>
+      usable(button) || refusalOf(pedalRoles[button]!.press) != null;
 
   /// Whether [button] switches something that is on now: the click or the
   /// count-in.

@@ -215,6 +215,7 @@ void main() {
       for (final state in const [
         PowerState(),
         PowerState(phase: PowerPhase.options),
+        PowerState(phase: PowerPhase.confirmDiscard),
         PowerState(phase: PowerPhase.saveFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.resetFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),
@@ -321,6 +322,7 @@ void main() {
       for (final state in [
         const PowerState(),
         const PowerState(phase: PowerPhase.options),
+        const PowerState(phase: PowerPhase.confirmDiscard),
         const PowerState(
           phase: PowerPhase.saveFailed,
           action: PowerAction.shutDown,

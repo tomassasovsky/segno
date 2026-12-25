@@ -5,6 +5,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 const _bar = 96000;
 
 LooperState _rig({List<Track>? tracks, bool tempo = true}) => LooperState(
@@ -138,7 +140,7 @@ void main() {
           activeBank: bank,
         ),
       );
-      return [for (final button in PedalButton.values) frame.isLit(button)];
+      return [for (final button in PedalButton.values) frame.isOn(button)];
     }
 
     List<bool> only(Set<PedalButton> buttons) => [

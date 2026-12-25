@@ -761,6 +761,7 @@ void main() {
     ('limit', 'en'),
     ('loop_colours', 'en'),
     ('beat', 'en'),
+    ('beat_loop_colours', 'en'),
     ('large', 'en'),
     ('playing', 'es'),
     ('empty', 'es'),
@@ -817,7 +818,7 @@ void main() {
                 ],
         ),
       );
-      if (scene == 'loop_colours') {
+      if (scene.endsWith('loop_colours')) {
         await appearance.choose(
           appearance.state.copyWith(
             footModeColours: FootModeColours.loopColours,
@@ -835,10 +836,10 @@ void main() {
       await pump(
         tester,
         locale: Locale(locale),
-        animations: scene == 'beat',
+        animations: scene.startsWith('beat'),
         largeText: scene == 'large',
       );
-      if (scene == 'beat') {
+      if (scene.startsWith('beat')) {
         double flash() => tester
             .widget<FadeTransition>(find.byKey(const Key('beat_flash')))
             .opacity

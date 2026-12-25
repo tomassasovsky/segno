@@ -26,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
@@ -242,7 +243,7 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     unawaited(_notices?.cancel());
@@ -530,7 +531,6 @@ void main() {
         rig.press(PedalButton.recPlay);
         await _pump();
         expect(rig.engine.recordCalls, 1);
-        expect(rig.control.state.customLit[PedalButton.recPlay], isTrue);
         expect(rig.lit(PedalButton.recPlay), isTrue);
         rig.release(PedalButton.recPlay);
       } finally {
@@ -1143,6 +1143,33 @@ void main() {
         expect(told(), [0], reason: mode.name);
       }
     });
+
+    test(
+      'is none in Mute, so with every recorded track on Armed the input '
+      'has its normal sound while they play, and MODE takes it back',
+      () async {
+        for (final track in [0, 1]) {
+          rig.looper.setMonitorThrough(
+            channel: track,
+            mode: MonitorThrough.armed,
+          );
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.mute);
+        expect(told(), [null]);
+        rig.control
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty);
+        for (final track in [0, 1]) {
+          expect(rig.looper.state.tracks[track].state, TrackState.playing);
+          expect(rig.looper.trackMuted(track), isFalse);
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.record);
+        expect(told(), [0]);
+      },
+    );
 
     test('stays through Sessions opened from Custom reached from Record, and '
         'back', () async {

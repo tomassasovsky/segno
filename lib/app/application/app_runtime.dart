@@ -135,6 +135,10 @@ class AppRuntime {
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
+        // The click ends with the tracks. These play on their own, and the
+        // stems of a recording can take minutes from here.
+        backingPlayer.stop();
+        sessions.stopAudition();
       },
       flush: prepareShutdown,
       storage: storage,

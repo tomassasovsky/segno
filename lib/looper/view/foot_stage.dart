@@ -737,15 +737,13 @@ class FootTrackCard extends StatelessWidget {
             ),
           )
         else if (pedal.press.isNotEmpty)
-          _PressCard(
-            pedal: pedal,
+          _Available(
+            available: pedal.pressAvailable,
             child: AnimatedContainer(
               key: Key('foot_card_${pedal.button.name}'),
               duration: footSwapDuration,
               curve: Curves.easeOut,
               height: cardHeight,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: outlined || ringed
                     ? context.stagePalette.cellDark
@@ -757,20 +755,36 @@ class FootTrackCard extends StatelessWidget {
                     ? Border.all(width: 2, color: colour)
                     : null,
               ),
-              child: FootSwap(
-                child: _CardWords(
-                  pedal.press,
-                  key: ValueKey(pedal.press),
-                  style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                    color: outlined
-                        ? context.stagePalette.soft
-                        : ringed
-                        ? context.stagePalette.ink
-                        : context.stagePalette.onCard,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Under the words, so they stay as they are.
+                  if (pedal.onBeat)
+                    BeatFlash(
+                      colour: outlined || ringed ? colour : Colors.white,
+                      radius: outlined || ringed ? 12 : 14,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Center(
+                      child: FootSwap(
+                        child: _CardWords(
+                          pedal.press,
+                          key: ValueKey(pedal.press),
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            color: outlined
+                                ? context.stagePalette.soft
+                                : ringed
+                                ? context.stagePalette.ink
+                                : context.stagePalette.onCard,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -810,20 +824,6 @@ class _Available extends StatelessWidget {
         : footSwapDuration,
     curve: Curves.easeOut,
     child: child,
-  );
-}
-
-/// A track pedal's press card, flashing on the beat when the pedal says so.
-class _PressCard extends StatelessWidget {
-  const new({required this.pedal, required this.child});
-
-  final FootPedal pedal;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => _Available(
-    available: pedal.pressAvailable,
-    child: pedal.onBeat ? BeatFlash(radius: 14, child: child) : child,
   );
 }
 
