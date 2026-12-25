@@ -2010,6 +2010,39 @@
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
     },
+    "powerShutDownWithoutSaving": "Shut down without saving",
+    "@powerShutDownWithoutSaving": {
+        "description": "Power options, only while something is unsaved: switches off without saving the session, after asking once more. Also the red answer to that question."
+    },
+    "powerDiscardTitle": "Shut down without saving?",
+    "@powerDiscardTitle": {
+        "description": "Title of the question that Shut down without saving asks."
+    },
+    "powerDiscardNamed": "Changes to {session} since it was last saved are lost.",
+    "@powerDiscardNamed": {
+        "description": "Under Shut down without saving?, for a session that has been saved: its saved version stays.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "powerDiscardUnnamed": "This session was never saved, and it will be lost.",
+    "@powerDiscardUnnamed": {
+        "description": "Under Shut down without saving?, for a session that was never saved."
+    },
+    "powerDiscardFinal": "This cannot be undone.",
+    "@powerDiscardFinal": {
+        "description": "Last line under Shut down without saving?."
+    },
+    "powerDiscardBack": "Go back",
+    "@powerDiscardBack": {
+        "description": "Shut down without saving?: returns to Power options."
+    },
+    "powerSettingsFailedBody": "Saving did not finish, so nothing was switched off.",
+    "@powerSettingsFailedBody": {
+        "description": "Under Segno is staying on, when there was no session to save (an empty one, or Shut down without saving): the settings or the storage did not finish."
+    },
     "powerRestartFailedBody": "Segno could not restart.",
     "@powerRestartFailedBody": {
         "description": "Under Segno is staying on: the session is saved, but the restart itself failed."

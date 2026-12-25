@@ -11,6 +11,7 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:update_repository/update_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
 
 void main() {
@@ -30,6 +31,12 @@ void main() {
 
   group(PowerCubit, () {
     late List<String> log;
+    var now = DateTime(2026);
+
+    /// Runs [body] on a clock the test moves through [now].
+    Future<void> clocked(Future<void> Function() body) =>
+        withClock(Clock(() => now), body);
+
     late GuardRegistry guards;
 
     setUp(() {
@@ -94,7 +101,7 @@ void main() {
       blocTest<PowerCubit, PowerState>(
         'opens Power options whether or not anything is recorded',
         build: build,
-        act: (cubit) => cubit.press(unnamed),
+        act: (cubit) => cubit.open(unnamed),
         expect: () => const [PowerState(phase: PowerPhase.options)],
       );
 
@@ -120,7 +127,7 @@ void main() {
         'refuses while a storage lease is held, read at each press',
         () async {
           final storage = PowerStorage(transfer: true);
-          final cubit = build(storage: storage)..press(named);
+          final cubit = build(storage: storage)..open(named);
           expect(
             cubit.state,
             const PowerState(
@@ -130,7 +137,7 @@ void main() {
           );
           cubit.dismiss();
           storage.transfer = false;
-          cubit.press(named);
+          cubit.open(named);
           expect(cubit.state.phase, PowerPhase.options);
           // A lease taken while Power options are up refuses the commit.
           storage.transfer = true;
@@ -156,7 +163,7 @@ void main() {
         act: (cubit) => cubit
           ..press(update)
           ..dismiss()
-          ..press(named),
+          ..open(named),
         expect: () => const [
           PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.update),
           PowerState(),
@@ -177,7 +184,7 @@ void main() {
       'Cancel returns to idle and touches nothing',
       build: build,
       act: (cubit) => cubit
-        ..press(named)
+        ..open(named)
         ..dismiss(),
       expect: () => const [PowerState(phase: PowerPhase.options), PowerState()],
       verify: (_) => expect(log, isEmpty),
@@ -185,7 +192,7 @@ void main() {
 
     test('a save that wrote the session under another name: the goodbye says '
         'that one (SEG-138)', () async {
-      final cubit = build()..press(named);
+      final cubit = build()..open(named);
       cubit.shutDown(
         named,
         save: () async => cubit.sessionSavedAs('New session 5'),
@@ -200,8 +207,13 @@ void main() {
       'Restart: stop, flush, save, storage, then reboot exactly once',
       () async {
         final savedAt = DateTime(2026, 11, 2, 21, 47);
-        final cubit = build()..press(named);
-        withClock(Clock.fixed(savedAt), () => cubit.restart(named, save: save));
+        final cubit = build();
+        withClock(
+          Clock.fixed(savedAt),
+          () => cubit
+            ..open(named)
+            ..restart(named, save: save),
+        );
         await pumpEventQueue();
         expect(log, [
           'stop',
@@ -227,7 +239,7 @@ void main() {
 
     test('Shut down: the same order, then powerOff', () async {
       final cubit = build()
-        ..press(named)
+        ..open(named)
         ..shutDown(named, save: save);
       await pumpEventQueue();
       expect(log, [
@@ -300,7 +312,7 @@ void main() {
       );
       cubit
         ..dismiss()
-        ..press(named)
+        ..open(named)
         ..shutDown(update, save: save);
       await pumpEventQueue();
       expect(cubit.state.refusal, PowerRefusal.update);
@@ -383,7 +395,7 @@ void main() {
 
     test('a take that started after the press refuses the commit', () async {
       final cubit = build()
-        ..press(named)
+        ..open(named)
         ..shutDown(inFlight, save: save);
       await pumpEventQueue();
       expect(cubit.state.phase, PowerPhase.refuse);
@@ -400,10 +412,12 @@ void main() {
         final cubit = build(
           flush: ({required retry}) => flushed.future,
           storageSettled: () => settled.future,
-        )..press(named);
+        );
         withClock(
           Clock.fixed(savedAt),
-          () => cubit.shutDown(named, save: () => written.future),
+          () => cubit
+            ..open(named)
+            ..shutDown(named, save: () => written.future),
         );
         expect(cubit.state.step, PowerStep.saveSettings);
         expect(cubit.state.session, 'set');
@@ -437,7 +451,7 @@ void main() {
           if (state.step case final step?) steps.add(step);
         });
         cubit
-          ..press(named)
+          ..open(named)
           ..restart(named, save: save);
         await pumpEventQueue();
         expect(steps, PowerStep.values);
@@ -453,7 +467,7 @@ void main() {
         ]) {
           final cubit = build();
           cubit
-            ..press(unnamed)
+            ..open(unnamed)
             ..shutDown(
               unnamed,
               save: () async {
@@ -478,7 +492,7 @@ void main() {
           if (state.step case final step?) steps.add(step);
         });
         cubit
-          ..press(named)
+          ..open(named)
           ..shutDown(
             named,
             save: () async {
@@ -506,7 +520,7 @@ void main() {
 
       test('Stay on forgets the session', () async {
         final cubit = build()
-          ..press(named)
+          ..open(named)
           ..shutDown(named, save: failingSave);
         await pumpEventQueue();
         cubit.dismiss();
@@ -522,7 +536,7 @@ void main() {
           final cubit = build();
           final sub = cubit.stream.listen(states.add);
           cubit
-            ..press(named)
+            ..open(named)
             ..shutDown(named, save: save);
           async.flushMicrotasks();
           expect(cubit.state.phase, PowerPhase.goodbye);
@@ -540,7 +554,7 @@ void main() {
         fakeAsync((async) {
           final written = Completer<void>();
           final cubit = build()
-            ..press(named)
+            ..open(named)
             ..shutDown(named, save: () => written.future);
           async.elapse(PowerCubit.slowSave - const Duration(milliseconds: 1));
           expect(cubit.state.step, PowerStep.writeSession);
@@ -561,7 +575,7 @@ void main() {
         fakeAsync((async) {
           final asked = Completer<bool>();
           final cubit = build(updateInstalling: () => asked.future)
-            ..press(named)
+            ..open(named)
             ..shutDown(named, save: save);
           async.flushMicrotasks();
           expect(cubit.state.step, PowerStep.finishOnDisk);
@@ -579,7 +593,7 @@ void main() {
       test('a failed save leaves no timer to mark it slow', () {
         fakeAsync((async) {
           final cubit = build()
-            ..press(named)
+            ..open(named)
             ..shutDown(named, save: failingSave);
           async.flushMicrotasks();
           expect(cubit.state.phase, PowerPhase.saveFailed);
@@ -594,7 +608,7 @@ void main() {
       test('logs how long the save took', () async {
         final recorded = RecordingLog();
         final cubit = build(logSink: recorded.sink)
-          ..press(named)
+          ..open(named)
           ..shutDown(named, save: save);
         await pumpEventQueue();
         expect(cubit.state.phase, PowerPhase.goodbye);
@@ -609,7 +623,7 @@ void main() {
     group('save failure', () {
       test('stays on: saveFailed, neither reboot nor powerOff', () async {
         final cubit = build()
-          ..press(named)
+          ..open(named)
           ..restart(named, save: failingSave);
         await pumpEventQueue();
         expect(
@@ -698,7 +712,7 @@ void main() {
         'with content (the default): the same path as a named one',
         () async {
           final cubit = build()
-            ..press(unnamed)
+            ..open(unnamed)
             ..restart(unnamed, save: save);
           expect(cubit.state.phase, PowerPhase.saving);
           await pumpEventQueue();
@@ -722,7 +736,7 @@ void main() {
           final cubit = build();
           final sub = cubit.stream.listen(states.add);
           cubit
-            ..press(empty)
+            ..open(empty)
             ..restart(empty, save: () async => log.add('save'));
           await pumpEventQueue();
           expect(log, [
@@ -880,6 +894,183 @@ void main() {
       });
     });
 
+    group('shut down without saving (SEG-176)', () {
+      const unsaved = PowerSnapshot(currentSessionName: 'set', unsaved: true);
+
+      /// The question, past the moment it ignores its answer.
+      Future<void> ask(PowerCubit cubit) async {
+        cubit
+          ..open(named)
+          ..askToDiscard();
+        expect(cubit.state.phase, PowerPhase.confirmDiscard);
+        now = now.add(PowerCubit.turnedHold);
+      }
+
+      test(
+        'asks, then runs every step but the session write; the goodbye '
+        'names nothing saved',
+        () => clocked(() async {
+          final steps = <PowerStep>[];
+          final cubit = build();
+          final sub = cubit.stream.listen((state) {
+            if (state.step case final step?) steps.add(step);
+          });
+          await ask(cubit);
+          expect(log, isEmpty);
+          cubit.shutDownWithoutSaving(named);
+          await pumpEventQueue();
+          expect(log, [
+            'stop',
+            'flush',
+            'storage',
+            'installer',
+            'pedal',
+            'powerOff',
+          ]);
+          expect(steps, [
+            PowerStep.stopPlayback,
+            PowerStep.saveSettings,
+            PowerStep.finishOnDisk,
+          ]);
+          expect(
+            cubit.state,
+            const PowerState(
+              phase: PowerPhase.goodbye,
+              action: PowerAction.shutDown,
+            ),
+          );
+          await sub.cancel();
+          await cubit.close();
+        }),
+      );
+
+      test(
+        'Go back returns to Power options, whose Shut down saves',
+        () => clocked(() async {
+          final cubit = build();
+          await ask(cubit);
+          cubit.keepSession();
+          expect(cubit.state, const PowerState(phase: PowerPhase.options));
+          cubit.shutDown(named, save: save);
+          await pumpEventQueue();
+          expect(log, contains('save'));
+          await cubit.close();
+        }),
+      );
+
+      test(
+        'a dismissal drops the question; nothing halts',
+        () => clocked(() async {
+          final cubit = build();
+          await ask(cubit);
+          cubit
+            ..dismiss()
+            ..shutDownWithoutSaving(named);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.idle);
+          expect(log, isEmpty);
+          await cubit.close();
+        }),
+      );
+
+      for (final action in PowerAction.values) {
+        test(
+          'a tap or an encoder press already on its way as Power options '
+          'open does not commit: ${action.name}',
+          () => clocked(() async {
+            final cubit = build();
+            void commit() => switch (action) {
+              PowerAction.shutDown => cubit.shutDown(unsaved, save: save),
+              PowerAction.restart => cubit.restart(unsaved, save: save),
+            };
+            cubit
+              ..press(unsaved)
+              ..askToDiscard();
+            commit();
+            await pumpEventQueue();
+            expect(cubit.state.phase, PowerPhase.options);
+            expect(log, isEmpty);
+            now = now.add(PowerCubit.turnedHold);
+            commit();
+            await pumpEventQueue();
+            expect(cubit.state.phase, PowerPhase.goodbye);
+            await cubit.close();
+          }),
+        );
+      }
+
+      test('a clock set back does not leave the buttons dead', () async {
+        final cubit = build();
+        await clocked(() async {
+          cubit.press(named);
+          now = now.subtract(const Duration(minutes: 5));
+          cubit.shutDown(named, save: save);
+          await pumpEventQueue();
+        });
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        await cubit.close();
+      });
+
+      test(
+        'the second tap of two on the button does not answer',
+        () => clocked(() async {
+          final cubit = build()
+            ..open(named)
+            ..askToDiscard()
+            ..shutDownWithoutSaving(named);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.confirmDiscard);
+          expect(log, isEmpty);
+          await cubit.close();
+        }),
+      );
+
+      test(
+        'cannot be reached past the question, and a take still refuses',
+        () => clocked(() async {
+          final cubit = build()..shutDownWithoutSaving(named);
+          expect(cubit.state.phase, PowerPhase.idle);
+          await ask(cubit);
+          cubit.shutDownWithoutSaving(const PowerSnapshot(takeInFlight: true));
+          await pumpEventQueue();
+          expect(cubit.state.refusal, PowerRefusal.take);
+          expect(log, isEmpty);
+          await cubit.close();
+        }),
+      );
+
+      test(
+        'Retry after a failed flush asks again, then repairs',
+        () => clocked(() async {
+          final cubit = build(
+            flush: ({required retry}) {
+              log.add('flush');
+              if (!retry) throw StateError('unconfirmed');
+            },
+          );
+          await ask(cubit);
+          cubit.shutDownWithoutSaving(named);
+          await pumpEventQueue();
+          expect(cubit.state.phase, PowerPhase.saveFailed);
+          expect(cubit.state.session, isNull);
+          cubit.retry(unsaved, save: save);
+          expect(
+            cubit.state,
+            const PowerState(
+              phase: PowerPhase.confirmDiscard,
+              action: PowerAction.shutDown,
+            ),
+          );
+          now = now.add(PowerCubit.turnedHold);
+          cubit.shutDownWithoutSaving(unsaved);
+          await pumpEventQueue();
+          expect(log, isNot(contains('save')));
+          expect(log.last, 'powerOff');
+          await cubit.close();
+        }),
+      );
+    });
+
     test('the save is not dismissible and ignores every input', () async {
       final saving = Completer<void>();
       final cubit = build()
@@ -895,7 +1086,7 @@ void main() {
       expect(cubit.state.isUiUp, isTrue);
       expect(cubit.state.isDismissible, isFalse);
       cubit
-        ..press(named)
+        ..open(named)
         ..dismiss()
         ..restart(named, save: save)
         ..retry(named, save: save);

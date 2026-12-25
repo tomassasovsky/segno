@@ -293,6 +293,17 @@ class MixSettingsCoordinator {
   bool get recoveryRequired =>
       _recovery != null || _repository.mixRecoveryRequired;
 
+  /// Whether every edit has landed: none is on its way, waits for a Bounce or
+  /// needs recovery, so [durableSnapshot] is the mix the player set.
+  bool get settled =>
+      _repository.mixSettingsSettled &&
+      !recoveryRequired &&
+      _pending.isEmpty &&
+      _draining == null &&
+      !_waitsForBounce &&
+      !_puttingIn &&
+      _savedAdoption == _adoptions;
+
   /// Whether audio was stopped because a durable rollback failed. An owed
   /// mix receipt keeps audio running.
   bool get stoppedForRecovery => _recovery != null;

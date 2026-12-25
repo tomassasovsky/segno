@@ -50,6 +50,10 @@ const _loops = LooperState(
 );
 
 void main() {
+  // The panel is laid out for the app's own face, not the test font's wide
+  // squares.
+  setUpAll(loadScreenshotFonts);
+
   group(PowerHost, () {
     late FakePowerKeySource keys;
     late PowerCubit cubit;
@@ -66,6 +70,7 @@ void main() {
 
     setUpAll(() {
       registerFallbackValue(const LooperCutSoundPressed());
+      registerFallbackValue(Duration.zero);
     });
 
     setUp(() {
@@ -169,7 +174,9 @@ void main() {
 
     Future<void> settle(WidgetTester tester) async {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // Past the open or the close, and past the moment that Power options
+      // ignore their commits.
+      await tester.pump(PowerCubit.turnedHold);
     }
 
     /// Pumps the panel's close frame by frame. Every frame shows [shown] and
@@ -950,6 +957,89 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsOneWidget);
       expect(find.text('Segno is staying on'), findsOneWidget);
       expect(log, ['stop', 'flush']);
+    });
+
+    testWidgets('Shut down without saving comes with a take that ends while '
+        'Power options are open, and halts with no session save (SEG-176)', (
+      tester,
+    ) async {
+      final takes = StreamController<LooperState>.broadcast();
+      final sessions = StreamController<SessionState>.broadcast();
+      addTearDown(takes.close);
+      addTearDown(sessions.close);
+      whenListen(looper, takes.stream, initialState: const LooperState());
+      const set = SessionState(
+        currentSessionId: 'set',
+        currentSessionName: 'set',
+        sessions: [SessionSummary(id: 'set', name: 'set')],
+      );
+      whenListen(session, sessions.stream, initialState: set);
+      when(() => session.checkUnsavedChanges()).thenAnswer((_) {
+        final state = set.copyWith(unsavedChanges: looper.state.hasContent);
+        when(() => session.state).thenReturn(state);
+        sessions.add(state);
+      });
+      await openOptions(tester);
+      expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
+
+      takes.add(_loops);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('power_discard')));
+      await tester.pump(PowerCubit.turnedHold);
+      expect(
+        find.text('Changes to set since it was last saved are lost.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('power_discard_confirm')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.savedAt, isNull);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
+      verifyNever(() => session.saveKeepingAudio());
+    });
+
+    testWidgets('a tap already on its way does nothing when Power options '
+        'show late, after a slow listing', (tester) async {
+      named();
+      final listed = Completer<void>();
+      when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+      await pumpHost(tester);
+      await tester.pump();
+      keys.emitPress();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.byKey(const Key('power_shut_down')), findsNothing);
+      listed.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await tester.pump();
+      expect(cubit.state.phase, PowerPhase.options);
+      expect(log, isEmpty);
+
+      await tester.pump(PowerCubit.turnedHold);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.goodbye);
+    });
+
+    testWidgets('Power options look for changes again only while they are up', (
+      tester,
+    ) async {
+      named();
+      await openOptions(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verify(() => session.checkUnsavedChanges()).called(greaterThan(2));
+      verifyNever(() => session.refreshSessions());
+      await tester.tap(find.byKey(const Key('power_cancel')));
+      await settle(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verifyNever(() => session.checkUnsavedChanges());
     });
 
     group('unnamed session', () {

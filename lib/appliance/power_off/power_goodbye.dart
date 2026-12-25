@@ -29,6 +29,7 @@ ReadoutGoodbye readoutGoodbyeOf(
   PowerPhase.idle ||
   PowerPhase.refuse ||
   PowerPhase.options ||
+  PowerPhase.confirmDiscard ||
   PowerPhase.saveFailed ||
   PowerPhase.resetFailed => ReadoutGoodbye.none,
 };
@@ -106,6 +107,7 @@ class PowerGoodbye extends StatelessWidget {
       case PowerPhase.idle:
       case PowerPhase.refuse:
       case PowerPhase.options:
+      case PowerPhase.confirmDiscard:
       case PowerPhase.saveFailed:
       case PowerPhase.resetFailed:
         return const SizedBox.shrink();

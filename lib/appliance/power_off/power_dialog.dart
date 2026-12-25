@@ -4,7 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/common/system_glyphs.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -136,7 +136,7 @@ class PowerDialog extends StatelessWidget {
               return _StayingOnSheet(
                 snapshot: snapshot,
                 save: save,
-                child: const _SaveFailedLines(),
+                child: _SaveFailedLines(session: state.session),
               );
             case PowerPhase.resetFailed:
               return _StayingOnSheet(
@@ -151,6 +151,11 @@ class PowerDialog extends StatelessWidget {
                   ],
                 ),
               );
+            case PowerPhase.confirmDiscard:
+              return _ConfirmDiscardSheet(
+                snapshot: snapshot,
+                height: _optionsHeight(stagedUpdate?.call()),
+              );
             // The other phases reach the body only when the sheet is first
             // built after the phase has moved on.
             case PowerPhase.idle:
@@ -158,11 +163,11 @@ class PowerDialog extends StatelessWidget {
             case PowerPhase.saving:
             case PowerPhase.goodbye:
               final reading = snapshot();
-              final name = reading.currentSessionName;
               final staged = stagedUpdate?.call();
               return SystemSheet(
                 key: const Key('power_dialog'),
                 title: l10n.powerOptionsTitle,
+                height: _optionsHeight(staged),
                 actions: [
                   SystemButton(
                     key: const Key('power_cancel'),
@@ -182,16 +187,18 @@ class PowerDialog extends StatelessWidget {
                     onPressed: () => cubit.shutDown(snapshot(), save: save),
                   ),
                 ],
-                child: _PowerOptionsBody(
-                  session: name ?? reading.automaticName,
-                  // An unnamed session with nothing in it is not saved, so
-                  // the save promise would be untrue.
-                  line: name != null
-                      ? l10n.powerOptionsBodyNamed(_nameMark)
-                      : reading.sessionHasContent
-                      ? l10n.powerOptionsBodyUnnamed(_nameMark)
-                      : l10n.powerOptionsBodyEmpty,
-                  note: staged == null ? null : l10n.powerStagedUpdate(staged),
+                foot: reading.unsaved
+                    ? SystemButton(
+                        key: const Key('power_discard'),
+                        label: l10n.powerShutDownWithoutSaving,
+                        quiet: true,
+                        onPressed: cubit.askToDiscard,
+                      )
+                    : null,
+                child: _PowerOptionsBody.of(
+                  l10n,
+                  reading,
+                  stagedUpdate: staged,
                 ),
               );
           }
@@ -200,6 +207,10 @@ class PowerDialog extends StatelessWidget {
     );
   }
 }
+
+/// The height Power options and their question share, whatever they show of
+/// the session; a staged update's line has its own room.
+double _optionsHeight(String? stagedUpdate) => stagedUpdate == null ? 480 : 524;
 
 /// Stands for the session's name in the Power line, so the name can be set
 /// in bold wherever the translation puts it.
@@ -246,10 +257,19 @@ class _RebuildOnState extends State<_RebuildOn> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
-/// The power ring and the line under it; the session's name, where
-/// [line] has [_nameMark], in bold ink.
+/// What Power options do first, with the session's name, where [line] has
+/// [_nameMark], in bold ink.
 class _PowerOptionsBody extends StatelessWidget {
-  const new({required this.line, required this.session, this.note});
+  /// The body for [reading]. An unnamed session with nothing in it is not
+  /// saved, so the save promise would be untrue.
+  new of(AppLocalizations l10n, PowerSnapshot reading, {String? stagedUpdate})
+    : session = reading.currentSessionName ?? reading.automaticName,
+      line = reading.currentSessionName != null
+          ? l10n.powerOptionsBodyNamed(_nameMark)
+          : reading.sessionHasContent
+          ? l10n.powerOptionsBodyUnnamed(_nameMark)
+          : l10n.powerOptionsBodyEmpty,
+      note = stagedUpdate == null ? null : l10n.powerStagedUpdate(stagedUpdate);
 
   final String line;
   final String session;
@@ -257,56 +277,45 @@ class _PowerOptionsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(color: context.stagePalette.muted, fontSize: 28);
     final parts = line.split(_nameMark);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 132,
-          height: 132,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: context.systemPalette.line, width: 3),
-          ),
-          child: SystemGlyphIcon(
-            SystemGlyph.power,
-            size: 64,
-            color: context.stagePalette.ink,
-          ),
-        ),
-        const SizedBox(height: 36),
-        AppText.rich(
-          key: const Key('power_line'),
-          TextSpan(
-            children: [
-              for (var i = 0; i < parts.length; i++) ...[
-                if (i > 0)
-                  TextSpan(
-                    text: session,
-                    style: TextStyle(
-                      color: context.stagePalette.ink,
-                      fontWeight: FontWeight.w700,
+    // A little above the middle, where one line stands on the drawing.
+    return Align(
+      alignment: const Alignment(0, -0.21),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 18,
+        children: [
+          AppText.rich(
+            key: const Key('power_line'),
+            TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  if (i > 0)
+                    TextSpan(
+                      text: session,
+                      style: TextStyle(
+                        color: context.stagePalette.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                TextSpan(text: parts[i]),
+                  TextSpan(text: parts[i]),
+                ],
               ],
-            ],
-          ),
-          textAlign: TextAlign.center,
-          style: style,
-        ),
-        if (note case final note?) ...[
-          const SizedBox(height: 18),
-          AppText(
-            note,
-            key: const Key('power_note'),
+            ),
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
           ),
+          if (note case final note?)
+            AppText(
+              note,
+              key: const Key('power_note'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
+            ),
         ],
-      ],
+      ),
     );
   }
 }
@@ -346,10 +355,58 @@ class _StayingOnSheet extends StatelessWidget {
   }
 }
 
+/// "Shut down without saving?": what is lost, Go back, and the red answer.
+class _ConfirmDiscardSheet extends StatelessWidget {
+  const new({required this.snapshot, required this.height});
+
+  final PowerSnapshot Function() snapshot;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<PowerCubit>();
+    final reading = snapshot();
+    final name = reading.savedBefore ? reading.currentSessionName : null;
+    return SystemSheet(
+      key: const Key('power_dialog'),
+      title: l10n.powerDiscardTitle,
+      height: height,
+      actions: [
+        SystemButton(
+          key: const Key('power_discard_back'),
+          label: l10n.powerDiscardBack,
+          autofocus: true,
+          onPressed: cubit.keepSession,
+        ),
+        const Spacer(),
+        SystemButton(
+          key: const Key('power_discard_confirm'),
+          label: l10n.powerShutDownWithoutSaving,
+          destructive: true,
+          onPressed: () => cubit.shutDownWithoutSaving(snapshot()),
+        ),
+      ],
+      child: _Lines(
+        lines: [
+          if (name == null)
+            l10n.powerDiscardUnnamed
+          else
+            l10n.powerDiscardNamed(name),
+          l10n.powerDiscardFinal,
+        ],
+      ),
+    );
+  }
+}
+
 /// What a failed save left: nothing switched off, the loops still there, and
-/// that Internal is nearly full while Storage reads it so (SEG-174).
+/// that Internal is nearly full while Storage reads it so (SEG-174). With no
+/// [session] to write, it was the rest of the save that did not finish.
 class _SaveFailedLines extends StatelessWidget {
-  const new();
+  const new({required this.session});
+
+  final String? session;
 
   @override
   Widget build(BuildContext context) {
@@ -357,43 +414,42 @@ class _SaveFailedLines extends StatelessWidget {
     final lowSpace = context.select<StorageCubit, bool>(
       (c) => c.state.lowInternalSpace,
     );
+    final body = session == null
+        ? l10n.powerSettingsFailedBody
+        : l10n.powerSaveFailedBody;
     return _Lines(
       lines: [
-        if (lowSpace)
-          '${l10n.powerSaveFailedBody} ${l10n.storageLowInternal}'
-        else
-          l10n.powerSaveFailedBody,
+        if (lowSpace) '$body ${l10n.storageLowInternal}' else body,
         l10n.powerSaveFailedNote,
       ],
     );
   }
 }
 
-/// A sheet's centred lines: the first 30 px in ink, the rest 26 px muted,
-/// 18 apart (the SysSaveFailed board).
+/// A sheet's lines, set as a [QuestionSheet] sets its own: the first in ink,
+/// the rest smaller and muted.
 class _Lines extends StatelessWidget {
   const new({required this.lines});
 
   final List<String> lines;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 18,
-      children: [
-        for (var i = 0; i < lines.length; i++)
-          AppText(
-            lines[i],
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: i == 0
-                  ? context.stagePalette.ink
-                  : context.stagePalette.muted,
-              fontSize: i == 0 ? 30 : 26,
-            ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 28,
+    children: [
+      for (var i = 0; i < lines.length; i++)
+        AppText(
+          lines[i],
+          style: TextStyle(
+            color: i == 0
+                ? context.stagePalette.ink
+                : context.stagePalette.muted,
+            fontSize: i == 0 ? 28 : 24,
+            height: 1.4,
           ),
-      ],
-    );
-  }
+        ),
+    ],
+  );
 }

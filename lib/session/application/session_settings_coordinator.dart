@@ -131,12 +131,22 @@ class SessionSettingsCoordinator {
     }
     await _fx.settlePending();
     if (!stillOwned()) throw StateError('session changed before snapshot');
-    final mix = _mix.durableSnapshot;
-    return (
-      chains: chainsFromLooper(_looper, projection: _fx, mix: mix),
-      settings: _settings(_trackNames?.current() ?? const {}),
-    );
+    return peek();
   }
+
+  /// Whether [peek] holds every mix edit; [capture] waits for them first.
+  bool get mixSettled => _mix.settled;
+
+  /// What [capture] would return if nothing were pending, read at once:
+  /// nothing is settled, waited for or kept from changing.
+  ({SessionChains chains, SessionSettings settings}) peek() => (
+    chains: chainsFromLooper(
+      _looper,
+      projection: _fx,
+      mix: _mix.durableSnapshot,
+    ),
+    settings: _settings(_trackNames?.current() ?? const {}),
+  );
 
   /// What a session from an older schema takes for the settings it never
   /// carried (see `SessionMigrationContext`): the player's accepted ones as

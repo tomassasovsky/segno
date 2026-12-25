@@ -13,8 +13,12 @@ class LooperPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       BlocListener<SessionCubit, SessionState>(
+        // Only as an Open settles: its outcome stays on the state while
+        // other fields change.
         listenWhen: (before, after) =>
-            before != after && after.outcome == SessionOutcome.loaded,
+            before.status != after.status &&
+            after.status == SessionStatus.success &&
+            after.outcome == SessionOutcome.loaded,
         listener: (context, _) =>
             context.read<MonitorCubit>().projectFromRepository(),
         child: const PowerHost(child: TracksView()),
