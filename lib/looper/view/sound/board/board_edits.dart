@@ -141,12 +141,15 @@ class BoardEdits extends ChangeNotifier {
     final at = here;
     final result = await edit;
     _say(result);
-    final before = result.before;
-    if (result.committed && before != null) {
-      _push(() async => _say(await _fx.restoreChain(address, before)), at: at);
+    if (result.committed && result.before != null) {
+      _push(() => _restore(address, result), at: at);
     }
     return result;
   }
+
+  /// Takes back [edit] of the chain at [address].
+  Future<bool> _restore(FxAddress address, FxEditResult edit) async =>
+      _say(await _fx.restoreChain(address, edit.before!, after: edit.after!));
 
   /// Puts [choice] into [slot].
   Future<FxEditResult> insert(BoardSlot slot, FxLibraryChoice choice) => _chain(
@@ -192,14 +195,10 @@ class BoardEdits extends ChangeNotifier {
     );
     _say(into);
     if (out != null && !out.committed) _say(out);
-    final arrived = into.before;
-    if (!into.committed || arrived == null) return null;
-    final left = out?.before;
+    if (!into.committed || into.before == null) return null;
     _push(() async {
-      final back =
-          left == null || _say(await _fx.restoreChain(home.address!, left));
-      return _say(await _fx.restoreChain(slot.destination.address!, arrived)) &&
-          back;
+      final back = out?.before == null || await _restore(home.address!, out!);
+      return await _restore(slot.destination.address!, into) && back;
     }, at: at);
     return into.groupId;
   }
@@ -213,7 +212,9 @@ class BoardEdits extends ChangeNotifier {
       _say(await _fx.nameSound(home.address!, name, art: art));
 
   /// Switches [entry] of [home] on or off. Switching one on also switches on
-  /// what holds it off: its rack or the whole board.
+  /// what holds it off: its rack or the whole board. The rack's other pedals
+  /// stay off, by their own switches: the board does not show a rack, so a tap
+  /// lights the pedal tapped and no other.
   void toggle(FxDestination home, TrackEffect entry, {required bool shownOn}) {
     final address = home.address!;
     final slotId = entry.slotId;
@@ -247,17 +248,42 @@ class BoardEdits extends ChangeNotifier {
       // One that was only held off was on already: undo leaves it on.
       if (!saved) back.add(() => _fx.setChainEnabled(address, enabled: false));
     }
-    if (entry.rack case FxRack(:final id, bypassed: true)) {
-      on(
-        _fx.setGroupEnabled(address, id, enabled: true),
-        () => _fx.setGroupEnabled(address, id, enabled: false),
-      );
+    // Everything up to here stays when there is no room for the pedal.
+    final kept = back.length;
+    var refused = false;
+    void step(FxEditResult result, FxEditResult Function() undo) {
+      on(result, undo);
+      refused |= !result.committed && result.status != FxEditStatus.unchanged;
     }
-    if (!entry.enabled) {
-      on(
+
+    if (entry.rack case FxRack(:final id, bypassed: true)) {
+      for (final other in _entriesAt(address)) {
+        final slot = other.slotId;
+        if (other.rack?.id != id || !other.enabled) continue;
+        if (slot == null || slot == slotId) continue;
+        step(
+          _fx.setEffectEnabled(address, slot, enabled: false),
+          () => _fx.setEffectEnabled(address, slot, enabled: true),
+        );
+      }
+      if (!refused) {
+        step(
+          _fx.setGroupEnabled(address, id, enabled: true),
+          () => _fx.setGroupEnabled(address, id, enabled: false),
+        );
+      }
+    }
+    if (!refused && !entry.enabled) {
+      step(
         _fx.setEffectEnabled(address, slotId, enabled: true),
         () => _fx.setEffectEnabled(address, slotId, enabled: false),
       );
+    }
+    if (refused) {
+      // The pedal stays off, so the others get their own switches back.
+      while (back.length > kept) {
+        back.removeAt(0)();
+      }
     }
     if (back.isEmpty) return;
     _push(() => _all([for (final undo in back) () => _say(undo())]));
@@ -266,6 +292,11 @@ class BoardEdits extends ChangeNotifier {
   /// Does every one of [undos], and answers whether all were let through.
   static bool _all(List<bool Function()> undos) =>
       undos.fold(true, (all, undo) => undo() && all);
+
+  List<TrackEffect> _entriesAt(FxAddress address) =>
+      address.stage == FxStage.input
+      ? _monitors.state.forInput(address.index).effects
+      : fxChainAt(_looper.state, address);
 
   bool _chainOn(FxAddress address) =>
       !_looper.state.fxHeld.contains(address) && _chainSwitch(address);

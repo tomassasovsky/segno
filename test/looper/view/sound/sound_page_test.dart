@@ -1089,6 +1089,57 @@ void main() {
       expect(pedal('t0-0 Compressor'), findsOneWidget);
     });
 
+    testLive('dropped between pedals of a preset that is off it stays on, a '
+        'tap there changes it alone, and undo takes both back', (
+      tester,
+      sound,
+    ) async {
+      const off = FxRack(id: 'preset', name: 'Preset', bypassed: true);
+      const loud = FxChannels(level: 4);
+      final before = [
+        soundPedal('gate', 'Compressor').inRack(off),
+        soundPedal('other', 'Delay').inRack(off),
+        soundPedal('last', 'Chorus').copyWith(channels: loud).inRack(off),
+        soundPedal('mine', 'Delay'),
+      ];
+      sound.repository.setLaneEffects(channel: 0, lane: 0, effects: before);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      List<String?> lit() => [
+        for (final fx in chain())
+          if (fx.effectiveEnabled) fx.slotId,
+      ];
+      Future<void> press(String id) async {
+        final art = tester.getRect(soundPedalArt(id));
+        await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+        await sound.settle(tester);
+      }
+
+      expect(lit(), ['mine']);
+      await carry(
+        tester,
+        sound,
+        'mine',
+        tester.getRect(soundPedalArt('last')).centerLeft,
+      );
+      expect(chain().map((fx) => fx.slotId), ['gate', 'other', 'mine', 'last']);
+      expect(lit(), ['mine']);
+      expect(chain().map((fx) => fx.channels.level), everyElement(1));
+      await press('mine');
+      expect(lit(), isEmpty);
+      await press('mine');
+      expect(lit(), ['mine']);
+      await undo(tester, sound);
+      await undo(tester, sound);
+      await undo(tester, sound);
+      expect(chain(), before);
+
+      await press('other');
+      expect(lit(), ['other', 'mine']);
+      await undo(tester, sound);
+      expect(chain(), before);
+    });
+
     testLive('dropped on another track it is copied there', (
       tester,
       sound,
