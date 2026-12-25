@@ -301,12 +301,17 @@ static void test_outputs_against_the_scheduler(void) {
   fake_out* o[3] = {NULL, NULL, NULL};
   long bytes = 0;
   int owed = 0;
-  for (int i = 0; i < 3000; ++i) {
+  /* A fast machine is through 3000 rounds in 10 ms, before any clock is due:
+   * it goes on until an output was sent some. */
+  const uint64_t limit = le_now_ns() + 10000000000ull;
+  for (int i = 0; i < 3000 || (bytes == 0 && le_now_ns() < limit); ++i) {
     const int s = i % 3;
     if (o[s] != NULL) {
       CHECK(le_engine_detach_midi_out(c.engine, s) == LE_OK);
       bytes += o[s]->bytes;
-      owed += o[s]->last_transport == 0xFA; /* never left started */
+      /* Never left started, but for the source itself: Segno may have started
+       * it before it followed it, and then sends it nothing, not even Stop. */
+      owed += s != 0 && o[s]->last_transport == 0xFA;
       free(o[s]);
     }
     o[s] = fake_out_open(s == 0 ? "source" : "other");
