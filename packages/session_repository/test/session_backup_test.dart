@@ -261,13 +261,16 @@ void main() {
     test('a copy a power cut left half way is removed by the next catalog '
         'read', () async {
       Directory('$root/s-20261006-120000').createSync();
-      File('$root/s-20261006-120000.saving/track0_lane0_L0.wav')
+      File('$root/s-20261006-120000.copying.saving/track0_lane0_L0.wav')
           .createSync(recursive: true);
       final r = repo();
 
       expect(await r.listSessions(), isEmpty);
       expect(await r.listFolders(), isEmpty);
-      expect(Directory('$root/s-20261006-120000.saving').existsSync(), isFalse);
+      expect(
+        Directory('$root/s-20261006-120000.copying.saving').existsSync(),
+        isFalse,
+      );
     });
 
     test('is told while it runs, and no longer once it ends', () async {

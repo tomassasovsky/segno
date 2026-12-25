@@ -45,4 +45,5 @@ export 'binding/pedal_led_map.dart';
 export 'binding/pedal_setup.dart';
 export 'control_projection.dart';
 export 'cubit/control_cubit.dart';
+export 'cubit/midi_sync_cubit.dart';
 export 'invariants.dart';

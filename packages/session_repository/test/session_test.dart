@@ -102,6 +102,7 @@ void main() {
     countInBars: 2,
     looperMode: LooperMode.band,
     primaryTrack: 1,
+    rhythmTracks: {2, 1},
     defaultOneShot: true,
     defaultLengthPresetBars: 8,
     trackOneShotOverrides: {0: true, 2: false},
@@ -186,6 +187,68 @@ void main() {
         () => Session.fromJson(json),
         throwsA(isA<SessionUnsupportedVersion>()),
       );
+    });
+  });
+
+  group('Speed and Transpose (#1179, schema 26)', () {
+    const transformed = Session(
+      sampleRate: 48000,
+      channels: 1,
+      baseLengthFrames: 4,
+      speed: SpeedFactor.half,
+      transposeBypass: true,
+      tracks: [
+        SessionTrack(
+          channel: 0,
+          multiple: 1,
+          lengthFrames: 4,
+          fadeAmount: 1,
+          reversed: false,
+          transposeSemitones: -12,
+          lanes: [],
+        ),
+      ],
+    );
+
+    test('round-trip', () {
+      final json = jsonDecode(jsonEncode(transformed.toJson()));
+      final back = Session.fromJson(json as Map<String, dynamic>);
+      expect(back, transformed);
+      expect(back.hashCode, transformed.hashCode);
+      expect(json['speed'], 'half');
+      expect(back.speed, SpeedFactor.half);
+      expect(back.transposeBypass, isTrue);
+      expect(back.tracks.single.transposeSemitones, -12);
+    });
+
+    test('refuse malformed values at decode, field by field', () {
+      final good = transformed.toJson();
+      for (final (key, bad) in <(String, Object?)>[
+        ('speed', null),
+        ('speed', 'third'),
+        ('speed', 0.5),
+        ('transposeBypass', null),
+        ('transposeBypass', 'on'),
+      ]) {
+        expect(
+          () => Session.fromJson({...good, key: bad}),
+          throwsA(anyOf(isA<FormatException>(), isA<TypeError>())),
+          reason: '$key: $bad',
+        );
+      }
+      final track = (good['tracks'] as List).single as Map<String, dynamic>;
+      for (final bad in <Object?>[null, 13, -13, 1.5, '2']) {
+        expect(
+          () => Session.fromJson({
+            ...good,
+            'tracks': [
+              {...track, 'transposeSemitones': bad},
+            ],
+          }),
+          throwsFormatException,
+          reason: 'transposeSemitones: $bad',
+        );
+      }
     });
   });
 
@@ -284,6 +347,9 @@ void main() {
         ('trackPitchModeOverrides', null),
         ('trackPitchModeOverrides', {'-1': 'unchanged'}),
         ('trackPitchModeOverrides', {'1': 'sideways'}),
+        ('trackMonitorThrough', null),
+        ('trackMonitorThrough', {'8': 'armed'}),
+        ('trackMonitorThrough', {'1': 'sideways'}),
       ]) {
         expect(
           () => Session.fromJson({...good, key: bad}),
@@ -490,10 +556,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v23) and the grid in beats', () {
+    test('serializes the manifest version (v27) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 23);
+      expect(json['version'], 27);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1243,6 +1309,7 @@ void main() {
       expect(json['countInBars'], 2);
       expect(json['looperMode'], 'band');
       expect(json['primaryTrack'], 1);
+      expect(json['rhythmTracks'], [1, 2]);
       expect(json['defaultOneShot'], isTrue);
       expect(json['trackOneShotOverrides'], {'0': true, '2': false});
       expect(json['defaultLengthPresetBars'], 8);

@@ -666,8 +666,8 @@ class NewLoopOneInputLine extends StatelessWidget {
   }
 }
 
-/// Track names are global (#1513 Q3): says so, and names the custom names
-/// on tracks 1 to 4 that Ed's setup replaces.
+/// The custom names on tracks 1 to 4 that Ed's setup replaces in the new
+/// session; nothing when it replaces none.
 class NewLoopNamesLine extends StatelessWidget {
   /// Creates the line for the current [trackNames] in [style].
   const new({required this.trackNames, required this.style, super.key});
@@ -690,14 +690,14 @@ class NewLoopNamesLine extends StatelessWidget {
           trackNames[track.channel],
     ];
     final line = switch (replaced) {
-      [] => l10n.libraryNewLoopNamesShared,
-      [final name] =>
-        '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNameReplaced(name)}',
-      [...final names, final last] =>
-        '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNamesReplaced(names.join(', '), last)}',
+      [] => null,
+      [final name] => l10n.libraryNewLoopNameReplaced(name),
+      [...final names, final last] => l10n.libraryNewLoopNamesReplaced(
+        names.join(', '),
+        last,
+      ),
     };
+    if (line == null) return const SizedBox.shrink();
     return AppText(
       line,
       key: const Key('new_loop_names'),

@@ -1,5 +1,6 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/src/models/clock_sync.dart';
 
 /// The master loop transport plus the tempo grid, click, and count-in state
 /// (plan A1/A2; `2026-07-22-feat-tempo-aware-looper-modes-plan.md`).
@@ -31,6 +32,7 @@ class TransportState extends Equatable {
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.primaryDesignation = -1,
+    this.rhythmTracks = const {0},
     this.songQueuedTrack = -1,
     this.songQueueProgress = 0,
     this.songLastSection = -1,
@@ -42,6 +44,7 @@ class TransportState extends Equatable {
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
     this.recordTiming = RecordTiming.immediately,
+    this.clock = const ClockStatus(),
   });
 
   /// Whether the audio device is open and processing.
@@ -126,9 +129,12 @@ class TransportState extends Equatable {
 
   /// The engine's own primary designation (`primaryTrack`),
   /// or `-1`. Unlike [primaryTrack] it can name an empty track: the
-  /// designation survives the primary's clear while a sibling holds audio,
-  /// and the engine then treats no track as a Band section (#1323).
+  /// designation survives the primary's clear while a sibling holds audio.
   final int primaryDesignation;
+
+  /// Band's rhythm tracks (SEG-203): they play together, and every other
+  /// track is a section, one at a time. Track 1 by default.
+  final Set<int> rhythmTracks;
 
   /// The Song or Band section waiting for the sounding section's end
   /// (#1077, #1323), or `-1` with none (`songQueuedTrack`).
@@ -180,6 +186,9 @@ class TransportState extends Equatable {
   /// division) rather than derived from it, so it reads right while the
   /// engine is stopped and has nothing to report.
   final RecordTiming recordTiming;
+
+  /// What the MIDI clock follower holds.
+  final ClockStatus clock;
 
   /// One beat (a denominator note) in frames: the master grid's own when it
   /// exists, else the nominal tempo's at [sampleRate]; null without either.
@@ -233,6 +242,7 @@ class TransportState extends Equatable {
     looperMode,
     primaryTrack,
     primaryDesignation,
+    rhythmTracks,
     songQueuedTrack,
     songQueueProgress,
     songLastSection,
@@ -244,5 +254,6 @@ class TransportState extends Equatable {
     defaultOneShot,
     defaultLengthPresetBars,
     recordTiming,
+    clock,
   ];
 }

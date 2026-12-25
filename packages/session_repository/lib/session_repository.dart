@@ -13,13 +13,16 @@ export 'package:audio_values/audio_values.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory;
 
 export 'src/models/audition_state.dart';
 export 'src/models/session.dart';
+export 'src/models/session_audio_repair.dart';
 export 'src/models/session_instruments.dart';
 export 'src/models/session_mixdown.dart';
 export 'src/models/session_preview.dart';
