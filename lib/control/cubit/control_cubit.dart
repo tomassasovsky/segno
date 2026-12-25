@@ -4627,7 +4627,7 @@ class ControlCubit({
                 !track.pending &&
                 !track.isCapturing &&
                 !_bounceTook(track.channel) &&
-                _looper.record(channel: track.channel).isOk;
+                _looper.record(channel: track.channel, resume: false).isOk;
           case TrackHold.clearTrack:
             if (songCapture(fresh: true)) return false;
             if (!_looper.clear(channel: channelNow()).isOk) return false;

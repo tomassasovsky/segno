@@ -489,6 +489,28 @@ void main() {
     }
   });
 
+  test('Arm overdub held on a stopped transposed track is refused', () async {
+    final rig = await enter(pitches: {1: 2});
+    final refused = <int>[];
+    final subscription = rig.looper.transposeRecordRefusals.listen(refused.add);
+    try {
+      rig.control.setMode(InteractionMode.record);
+      rig.engine
+        ..stopped.add(1)
+        ..publish();
+      await rig.poll();
+      rig.link.press(PedalButton.track2, down: true);
+      await _pump(const Duration(milliseconds: 850));
+      rig.link.press(PedalButton.track2, down: false);
+      await rig.poll();
+      expect(rig.engine.plays, isEmpty);
+      expect(refused, [1]);
+    } finally {
+      await subscription.cancel();
+      await rig.close();
+    }
+  });
+
   test('a hand-off from a take starts a stopped transposed track', () async {
     final rig = await enter(pitches: {1: 2});
     try {

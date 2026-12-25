@@ -4151,8 +4151,9 @@ class LooperRepository {
   /// ([EngineResult.transformed]) on [speedRecordRefusals]; at 1x the same
   /// refusal of a transposed track is reported on [transposeRecordRefusals],
   /// unless the track is stopped: then it plays, as a track that takes no
-  /// overdub can only be resumed.
-  EngineResult record({int channel = 0}) {
+  /// overdub can only be resumed. A press that asks for an overdub and
+  /// nothing else passes [resume] false, and gets the refusal.
+  EngineResult record({int channel = 0, bool resume = true}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
@@ -4167,7 +4168,7 @@ class LooperRepository {
           normalSpeed &&
           !state.transposeBypass &&
           (track?.transpose.stored ?? 0) != 0;
-      if (transposed && track?.state == TrackState.stopped) {
+      if (resume && transposed && track?.state == TrackState.stopped) {
         return play(channel: channel);
       }
       final refusals = !normalSpeed
