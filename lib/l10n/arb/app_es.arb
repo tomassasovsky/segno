@@ -1252,6 +1252,8 @@
     "fxHeldInputChain": "la cadena de entrada de {input}",
     "fxHeldTake": "{track} {input}",
     "fxHeldListAnd": "{head} y {last}",
+    "fxPlacementPreHint": "Grabado en el loop",
+    "fxPlacementPostHint": "Puede sonar tras Stop",
     "fxEffectInput": "Entrada del efecto",
     "fxEffectOutput": "Salida del efecto",
     "fxChannelStereo": "Estéreo",

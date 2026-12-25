@@ -3765,6 +3765,14 @@
             }
         }
     },
+    "fxPlacementPreHint": "Recorded into loop",
+    "@fxPlacementPreHint": {
+        "description": "The one-line consequence of Pre."
+    },
+    "fxPlacementPostHint": "Can ring after Stop",
+    "@fxPlacementPostHint": {
+        "description": "The one-line consequence of Post."
+    },
     "fxEffectInput": "Effect input",
     "@fxEffectInput": {
         "description": "Caption over the effect's input channel choice."
