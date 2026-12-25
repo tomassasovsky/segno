@@ -43,6 +43,9 @@ class FakeStorageIo with DartIoEntries implements StorageIo {
   @override
   RenameOutcome renameWithoutReplacing(String from, String to) =>
       throw UnimplementedError();
+
+  @override
+  bool linkFile(String from, String to) => throw UnimplementedError();
 }
 
 /// [FakeStorageIo] that cannot read any file.

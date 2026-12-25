@@ -96,7 +96,10 @@ Future<void> Function() saveOpenSession(BuildContext context) {
 PowerRecording finishOpenRecording(BuildContext context) {
   final recorder = context.read<PerformanceRecorderCubit>();
   return PowerRecording(
-    finish: recorder.finishTake,
+    finish: () async {
+      await recorder.finishTake();
+      return recorder.stoppedEarlyAt;
+    },
     deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
   );
 }
@@ -237,6 +240,7 @@ class _PowerHostState extends State<PowerHost> {
       // Asked in the open panel.
       case PowerPhase.confirmDiscard:
         break;
+      case PowerPhase.recordingStopped:
       case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
@@ -291,8 +295,9 @@ class _PowerHostState extends State<PowerHost> {
     session.checkUnsavedChanges();
   }
 
-  /// Looks again while Power options are up, so their save switch comes with
-  /// whatever changes under them: a take that ends, a tempo from MIDI.
+  /// Looks again while Power options are up, so Shut down without saving
+  /// comes with whatever changes under them: a take that ends, a tempo from
+  /// MIDI.
   Timer? _watch;
 
   static const Duration _watchEvery = Duration(milliseconds: 500);

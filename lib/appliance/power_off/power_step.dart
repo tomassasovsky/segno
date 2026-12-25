@@ -31,8 +31,9 @@ class PowerRecording {
   const new({required this.finish, required this.deliver});
 
   /// Stops the recording and completes once it is whole on its drive; throws
-  /// when it is not.
-  final Future<void> Function() finish;
+  /// when it is not. Tells how long it is when it had stopped by itself, and
+  /// null when this stopped it.
+  final Future<Duration?> Function() finish;
 
   /// Completes once its stems are written, told their percent.
   final Future<void> Function(void Function(int percent) onProgress) deliver;

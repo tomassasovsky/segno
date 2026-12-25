@@ -1,4 +1,4 @@
-/// Repository layer for Segno's MIDI inputs.
+/// Repository layer for Segno's MIDI inputs and outputs.
 ///
 /// Captures every plugged-in MIDI input at once (one `MidiControllerSource`
 /// per device), supervises hotplug, persists which controller the MIDI page
@@ -16,3 +16,4 @@ library;
 export 'src/midi_device_repository.dart';
 export 'src/models/midi_connection.dart';
 export 'src/models/midi_device.dart';
+export 'src/models/midi_output_device.dart';

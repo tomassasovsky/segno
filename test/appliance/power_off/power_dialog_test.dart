@@ -8,7 +8,6 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/common/system_sheet.dart';
-import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 
 import '../../helpers/helpers.dart';
@@ -16,27 +15,6 @@ import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
-
-const _unsaved = PowerSnapshot(currentSessionName: 'friday-set', unsaved: true);
-
-/// The save row's sentence, as the switch reads it out; the text beside it is
-/// checked to say the same.
-String _saveLine(WidgetTester tester) {
-  final shown = tester
-      .widget<RichText>(
-        find.descendant(
-          of: find.byKey(const Key('power_save_line')),
-          matching: find.byType(RichText),
-        ),
-      )
-      .text
-      .toPlainText();
-  expect(_switch(tester).semanticLabel, shown);
-  return shown;
-}
-
-SetupSwitch _switch(WidgetTester tester) =>
-    tester.widget<SetupSwitch>(find.byKey(const Key('power_save_first')));
 
 PowerCubit _cubit({List<String>? log, bool resetFails = false}) => PowerCubit(
   log: silentLog,
@@ -258,28 +236,34 @@ void main() {
       expect(find.text('Stop the take first'), findsNothing);
     });
 
-    testWidgets('Power options: two equal tiles, Shut down filled and first '
-        'in focus, the save switch on, and a cross', (tester) async {
+    testWidgets('Power options: the save promise, the session name, and '
+        'Cancel / Restart / Shut down', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
-      await _pump(tester, cubit, snapshot: _unsaved);
-      await tester.pump();
+      _console(tester);
+      await _pump(tester, cubit);
 
       expect(find.text('Power'), findsOneWidget);
-      expect(_saveLine(tester), 'Save friday-set first');
-      expect(_switch(tester).on, isTrue);
-      expect(find.byKey(const Key('power_close')), findsOneWidget);
-      expect(find.byKey(const Key('power_note')), findsNothing);
+      expect(
+        find.text('Playback stops and friday-set is saved first.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('power_cancel')), findsOneWidget);
+      expect(find.byKey(const Key('power_restart')), findsOneWidget);
+      expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      expect(find.textContaining('without saving'), findsNothing);
+      expect(find.textContaining('installs during the restart'), findsNothing);
+      // Cancel on its own at the left; Restart and Shut down 14 apart at
+      // the right (SysPower).
       Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
-      final off = rect('power_shut_down');
-      final restart = rect('power_restart');
-      expect(off.size, restart.size);
-      expect(off.top, restart.top);
-      expect(restart.left - off.right, 20);
-      expect(rect('power_close').right, restart.right);
-      expect(rect('power_save_first').right, restart.right);
-      expect(rect('power_save_line').left, off.left);
-      expect(Focus.of(tester.element(find.text('Shut down'))).hasFocus, isTrue);
+      expect(
+        rect('power_restart').left - rect('power_cancel').right,
+        greaterThan(14),
+      );
+      expect(
+        rect('power_shut_down').left - rect('power_restart').right,
+        moreOrLessEquals(14),
+      );
     });
 
     testWidgets('an unnamed session names the session it is saved as', (
@@ -287,106 +271,90 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
-        snapshot: const PowerSnapshot(
-          automaticName: 'New session 5',
-          unsaved: true,
-        ),
+        snapshot: const PowerSnapshot(automaticName: 'New session 5'),
       );
-      expect(_saveLine(tester), 'Save as New session 5 first');
+      expect(
+        find.text(
+          'Playback stops and this session is saved as New session 5 '
+          'first.',
+        ),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('a long name is cut, and leaves the switch in place', (
-      tester,
-    ) async {
+    testWidgets('a long name is cut, and moves no button', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       await _pump(
         tester,
         cubit,
         snapshot: PowerSnapshot(
-          currentSessionName: 'friday ' * 20,
+          currentSessionName: 'friday ' * 40,
           unsaved: true,
         ),
+        stagedUpdate: '1.1.0',
       );
       expect(tester.takeException(), isNull);
       expect(
-        tester.getRect(find.byKey(const Key('power_save_first'))).right,
-        tester.getRect(find.byKey(const Key('power_restart'))).right,
+        tester.getSize(find.byKey(const Key('power_dialog'))),
+        const Size(1080, 524),
       );
     });
 
-    for (final (tile, title, answer, reset) in [
-      (
-        'power_shut_down',
-        'Shut down without saving?',
-        'Shut down without saving',
-        'powerOff',
-      ),
-      (
-        'power_restart',
-        'Restart without saving?',
-        'Restart without saving',
-        'reboot',
-      ),
+    for (final (name, saved, lost) in [
+      ('set', false, 'This session was never saved, and it will be lost.'),
+      ('set', true, 'Changes to set since it was last saved are lost.'),
+      (null, false, 'This session was never saved, and it will be lost.'),
     ]) {
-      for (final (name, saved, lost) in [
-        ('set', false, 'This session was never saved, and it will be lost.'),
-        ('set', true, 'Changes to set since it was last saved are lost.'),
-        (null, false, 'This session was never saved, and it will be lost.'),
-      ]) {
-        testWidgets('with the switch off: "$title" '
-            '(${name ?? 'unnamed'}, saved: $saved)', (tester) async {
-          final log = <String>[];
-          final cubit = _cubit(log: log);
-          addTearDown(cubit.close);
-          await _pump(
-            tester,
-            cubit,
-            snapshot: PowerSnapshot(
-              currentSessionName: name,
-              unsaved: true,
-              savedBefore: saved,
-            ),
-            save: () async => log.add('save'),
-            stagedUpdate: '1.1.0',
-          );
-          await tester.tap(find.byKey(const Key('power_save_first')));
-          await tester.pump();
-          expect(_switch(tester).on, isFalse);
-          await tester.tap(find.byKey(Key(tile)));
-          await tester.pump();
+      testWidgets('Shut down without saving asks first '
+          '(${name ?? 'unnamed'}, saved: $saved)', (tester) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log);
+        addTearDown(cubit.close);
+        await _pump(
+          tester,
+          cubit,
+          snapshot: PowerSnapshot(
+            currentSessionName: name,
+            unsaved: true,
+            savedBefore: saved,
+          ),
+          save: () async => log.add('save'),
+          stagedUpdate: '1.1.0',
+        );
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump();
 
-          expect(find.text(title), findsOneWidget);
-          expect(find.text(lost), findsOneWidget);
-          expect(find.text('This cannot be undone.'), findsOneWidget);
-          expect(find.text(answer), findsOneWidget);
-          expect(find.byKey(const Key('power_shut_down')), findsNothing);
+        expect(find.text('Shut down without saving?'), findsOneWidget);
+        expect(find.text(lost), findsOneWidget);
+        expect(find.text('This cannot be undone.'), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
 
-          await tester.tap(find.byKey(const Key('power_discard_back')));
-          await tester.pump();
-          expect(_switch(tester).on, isFalse);
-          expect(log, isEmpty);
+        await tester.tap(find.byKey(const Key('power_discard_back')));
+        await tester.pump();
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
 
-          await tester.tap(find.byKey(Key(tile)));
-          await tester.pump(PowerCubit.turnedHold);
-          await tester.tap(find.byKey(const Key('power_discard_confirm')));
-          await tester.pump();
-          await tester.pump();
-          expect(log, [reset]);
-          expect(cubit.state.session, isNull);
-        });
-      }
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_discard_confirm')));
+        await tester.pump();
+        await tester.pump();
+        expect(log, ['powerOff']);
+        expect(cubit.state.session, isNull);
+      });
     }
 
-    testWidgets('no switch while nothing is unsaved', (tester) async {
+    testWidgets('no Shut down without saving while nothing is unsaved', (
+      tester,
+    ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       await _pump(tester, cubit);
-      expect(find.byKey(const Key('power_save_first')), findsNothing);
-      expect(find.text('Nothing to save'), findsOneWidget);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
     });
 
     testWidgets('an empty unnamed session says nothing will be saved, and '
@@ -401,7 +369,14 @@ void main() {
         save: () async => log.add('save'),
       );
 
-      expect(find.text('Nothing to save'), findsOneWidget);
+      expect(
+        find.text(
+          'Playback stops. This session is empty, so there is nothing to '
+          'save.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('first.'), findsNothing);
       expect(find.byKey(const Key('power_restart')), findsOneWidget);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
 
@@ -412,17 +387,14 @@ void main() {
       expect(cubit.state.phase, PowerPhase.goodbye);
     });
 
-    testWidgets('the save row follows the rig while the panel is open, and '
-        'the panel keeps its size through every state and question', (
-      tester,
-    ) async {
+    testWidgets('the lines follow the rig while the dialog is open, and it '
+        'keeps its size', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var reading = const PowerSnapshot(sessionHasContent: false);
-      String? staged;
       cubit.open(reading);
       await tester.pumpApp(
         BlocProvider.value(
@@ -433,44 +405,76 @@ void main() {
                 recording: _recording,
                 snapshot: () => reading,
                 save: () async {},
-                stagedUpdate: () => staged,
                 changes: [changes.stream],
               ),
             ),
           ),
         ),
       );
+      const empty =
+          'Playback stops. This session is empty, so there is nothing to '
+          'save.';
+      expect(find.text(empty), findsOneWidget);
       Rect panel() => tester.getRect(find.byKey(const Key('power_dialog')));
-      Rect tile() => tester.getRect(find.byKey(const Key('power_restart')));
-      Rect label() => tester.getRect(find.text('Restart'));
-      final (panelAt, tileAt, labelAt) = (panel(), tile(), label());
-      expect(panelAt.size, const Size(900, 524));
-      expect(find.text('Nothing to save'), findsOneWidget);
+      final panelAt = panel();
+      expect(panelAt.size, const Size(1080, 480));
 
       reading = const PowerSnapshot(unsaved: true);
-      staged = '1.1.0';
       changes.add(null);
       await tester.pump();
 
-      expect(find.text('Nothing to save'), findsNothing);
-      expect(_saveLine(tester), 'Save as New session 1 first');
-      expect(find.text('Installs Segno 1.1.0'), findsOneWidget);
-      expect((panel(), tile(), label()), (panelAt, tileAt, labelAt));
-
-      await tester.tap(find.byKey(const Key('power_save_first')));
-      await tester.pumpAndSettle();
+      expect(find.text(empty), findsNothing);
+      expect(
+        find.text(
+          'Playback stops and this session is saved as New session 1 '
+          'first.',
+        ),
+        findsOneWidget,
+      );
       expect(panel(), panelAt);
-      await tester.tap(find.byKey(const Key('power_restart')));
+      await tester.tap(find.byKey(const Key('power_discard')));
       await tester.pumpAndSettle();
-      expect(find.text('Restart without saving?'), findsOneWidget);
+      expect(find.text('Shut down without saving?'), findsOneWidget);
       expect(panel(), panelAt);
     });
 
-    testWidgets('the cross returns the cubit to idle', (tester) async {
+    testWidgets('a named session that holds nothing keeps the save promise', (
+      tester,
+    ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(
+          currentSessionName: 'friday-set',
+          sessionHasContent: false,
+        ),
+      );
+      expect(
+        find.text('Playback stops and friday-set is saved first.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a staged update adds the install line', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      _console(tester);
+      await _pump(tester, cubit, stagedUpdate: '1.1.0');
+      expect(
+        find.text('Segno 1.1.0 installs during the restart.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Cancel returns the cubit to idle', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      _console(tester);
       await _pump(tester, cubit);
-      await tester.tap(find.byKey(const Key('power_close')));
+      await tester.tap(find.byKey(const Key('power_cancel')));
       await tester.pump();
 
       expect(cubit.state.phase, PowerPhase.idle);
@@ -609,7 +613,8 @@ void main() {
     });
 
     testWidgets(
-      'the panel is 900 wide, centred at 56% of the stage under the band',
+      'the sheet is 1080 wide, centred at 56% of the stage under the band, '
+      'with Cancel on the left and Shut down filled',
       (tester) async {
         final cubit = _cubit();
         addTearDown(cubit.close);
@@ -641,9 +646,22 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
 
         final sheet = tester.getRect(find.byKey(const Key('power_dialog')));
-        expect(sheet.width, 900);
+        expect(sheet.width, 1080);
         expect(sheet.center.dx, 960);
         expect(sheet.center.dy, closeTo((1080 - 112) * 0.56, 0.5));
+        for (final key in [
+          'power_cancel',
+          'power_restart',
+          'power_shut_down',
+        ]) {
+          expect(tester.getSize(find.byKey(Key(key))).height, 64);
+        }
+        expect(
+          tester
+              .widget<SystemButton>(find.byKey(const Key('power_shut_down')))
+              .primary,
+          isTrue,
+        );
       },
     );
 
@@ -740,4 +758,7 @@ void main() {
   });
 }
 
-final _recording = PowerRecording(finish: () async {}, deliver: (_) async {});
+final _recording = PowerRecording(
+  finish: () async => null,
+  deliver: (_) async {},
+);

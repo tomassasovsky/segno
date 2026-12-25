@@ -126,18 +126,20 @@ class BackingRepository {
   /// Loads the asset [digest] (verified against its bytes), replacing the
   /// loaded file once it has decoded; the old one keeps playing until then.
   /// [play] starts it. Returns whether it loaded; a refusal is also reported
-  /// on [failures]. A later [load], [stop] or [clear] supersedes it.
+  /// on [failures]. A later [load], [stop] or [clear] supersedes it, and so
+  /// does [stillWanted] turning false while it decodes: the loaded file stays.
   Future<bool> load(
     String digest, {
     bool play = false,
     String name = '',
+    bool Function()? stillWanted,
   }) async {
     final generation = ++_loadGeneration;
     _emit(_state.copyWith(loading: digest));
     final ok = await _install(
       digest,
       name,
-      () => generation == _loadGeneration,
+      () => generation == _loadGeneration && (stillWanted?.call() ?? true),
       (audio, token) =>
           _engine.backingLoad(audio, item: token, play: play).toRepo,
     );

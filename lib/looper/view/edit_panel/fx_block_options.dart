@@ -117,6 +117,7 @@ class FxBlockOptions extends StatelessWidget {
                           slot,
                           enabled: !entry.enabled,
                         ),
+                        action: FxEditAction.turnOn,
                       ),
               ),
               EditOptionRow(
@@ -168,7 +169,11 @@ class FxBlockOptions extends StatelessWidget {
                         placement,
                       );
                       if (context.mounted) {
-                        notifyFxEditResult(context, result);
+                        notifyFxEditResult(
+                          context,
+                          result,
+                          action: FxEditAction.setting,
+                        );
                       }
                     },
                   ),

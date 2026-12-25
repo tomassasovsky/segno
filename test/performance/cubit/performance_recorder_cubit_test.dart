@@ -1498,6 +1498,28 @@ void main() {
       await cubit.takeDelivered();
     });
 
+    for (final (field, length) in const [
+      ('reserve_reached', Duration(milliseconds: 100)),
+      ('disk_full', Duration(milliseconds: 100)),
+      (null, null),
+    ]) {
+      test('stoppedEarlyAt says how long a take that stopped by itself is '
+          'once it is saved: $field', () async {
+        final cubit = build();
+        addTearDown(cubit.close);
+        expect(cubit.stoppedEarlyAt, isNull);
+        final dir = await armWithLog(performance);
+        await pumpEventQueue();
+        writeManifest(dir, stoppedEarly: field, finalized: false);
+
+        await cubit.finishTake();
+        expect(cubit.stoppedEarlyAt, length);
+        await cubit.takeDelivered();
+        await waitForCompleted(cubit);
+        expect(cubit.stoppedEarlyAt, length);
+      });
+    }
+
     test('takeDelivered waits for the stems and tells their percent; a '
         'render that stands still is not waited for', () async {
       final cubit = PerformanceRecorderCubit(
@@ -2527,6 +2549,56 @@ void main() {
       expect(storage.leases, isEmpty);
     });
 
+    test('a take its drive was pulled under is finished when the same drive '
+        'comes back, without asking', () async {
+      final notes = Directory('${tempDir.path}/exports/.takes');
+      final cubit = buildUsb();
+      await cubit.load();
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final dir = performance.armedDirectory!;
+      final away = '${tempDir.path}/away';
+      final takeId = notes.listSync().single.path.split('/').last;
+      // The drive leaves with its files.
+      Directory(mount).renameSync(away);
+      client.detach(1);
+      await cubit.stream
+          .firstWhere((s) => s is! PerformanceRecorderArmed)
+          .timeout(const Duration(seconds: 30));
+      await _until(() => performance.armBusy == null);
+      expect(notes.listSync(), hasLength(1));
+
+      final take = dir.replaceFirst(mount, away);
+      writeManifest(take, finalized: false);
+      final sidecar = File('$take/performance.json');
+      sidecar.writeAsStringSync(
+        jsonEncode({
+          ...jsonDecode(sidecar.readAsStringSync()) as Map<String, dynamic>,
+          'take_id': takeId,
+        }),
+      );
+      Directory(away).renameSync(mount);
+      // The app starts again without the drive, which comes back later.
+      await cubit.close();
+      final again = buildUsb();
+      addTearDown(again.close);
+      await again.load();
+      await pumpEventQueue();
+      final states = <PerformanceRecorderState>[];
+      final sub = again.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      client.attach(usb(2));
+
+      await _until(() => notes.listSync().isEmpty);
+      final manifest = jsonDecode(
+        File('$dir/performance.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(manifest['finalized'], isTrue);
+      await _until(() => storage.leases.isEmpty);
+      await _until(() => again.state == const PerformanceRecorderIdle());
+      expect(states, contains(const PerformanceRecorderIdle(recovering: true)));
+    });
+
     test('a chosen drive that is gone at the press refuses the arm and says '
         'why', () async {
       final cubit = buildUsb();
@@ -2718,5 +2790,14 @@ class _DisarmThrowsOnce extends FakeAudioEngine {
   le.EngineResult perfDisarm() {
     if (throwDisarm) throw StateError('native cleanup unavailable');
     return super.perfDisarm();
+  }
+}
+
+/// Waits for real file work to reach [done].
+Future<void> _until(bool Function() done) async {
+  final limit = DateTime.now().add(const Duration(seconds: 30));
+  while (!done()) {
+    if (DateTime.now().isAfter(limit)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
   }
 }

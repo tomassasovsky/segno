@@ -18,18 +18,22 @@ enum PowerPhase {
   /// Keep playing only.
   refuse,
 
-  /// Power options: Shut down / Restart, whether they save first
-  /// ([PowerState.saveFirst]), and a cross.
+  /// Power options: Cancel / Restart / Shut down.
   options,
 
-  /// Shut down or Restart ([PowerState.action]) was chosen with saving off,
-  /// and asks once more: Go back / Shut down (or Restart) without saving.
+  /// Shut down without saving was chosen and asks once more: Go back / Shut
+  /// down without saving.
   confirmDiscard,
 
   /// A performance is being recorded, and Segno asks whether to finish and
   /// save it first ([PowerState.action] says before what): Keep recording /
   /// Save and shut down.
   confirmRecording,
+
+  /// The recording is finished and whole on its drive, but had stopped by
+  /// itself before the answer, so it is shorter than the player may think
+  /// ([PowerState.recordingLength]): Shut down (or Restart) only.
+  recordingStopped,
 
   /// Transport stopping, settings flushing, session writing, storage
   /// settling. Non-cancellable.
@@ -60,7 +64,7 @@ class PowerState extends Equatable {
     this.recording = false,
     this.stemsPercent,
     this.failure = PowerFailure.session,
-    this.saveFirst = true,
+    this.recordingLength,
   }) : assert(
          (phase == PowerPhase.refuse) == (refusal != null),
          'a refusal names its reason, and only a refusal has one',
@@ -68,6 +72,10 @@ class PowerState extends Equatable {
        assert(
          (phase == PowerPhase.saving) == (step != null),
          'the save names its current step, and only the save has one',
+       ),
+       assert(
+         (phase == PowerPhase.recordingStopped) == (recordingLength != null),
+         'a recording that stopped by itself says how long it is',
        ),
        assert(!slow || phase == PowerPhase.saving, 'only a save is slow');
 
@@ -88,7 +96,7 @@ class PowerState extends Equatable {
 
   /// The name the commit saves the session under, from the commit onwards,
   /// and the name it was written under once the write has landed;
-  /// null when nothing is written (an empty unnamed session, or a commit
+  /// null when nothing is written (an empty unnamed session, or a shutdown
   /// without saving) and before a commit.
   final String? session;
 
@@ -111,10 +119,9 @@ class PowerState extends Equatable {
   /// What failed, in [PowerPhase.saveFailed].
   final PowerFailure failure;
 
-  /// Whether Shut down and Restart save the session first: Power options'
-  /// switch. On every time they open; off only until they close. Kept through
-  /// [PowerPhase.confirmRecording], which is asked first.
-  final bool saveFirst;
+  /// How long the recording that stopped by itself is, in
+  /// [PowerPhase.recordingStopped]; null in every other phase.
+  final Duration? recordingLength;
 
   /// Any power UI is up — extra `KEY_POWER` is ignored.
   bool get isUiUp => phase != PowerPhase.idle;
@@ -125,6 +132,7 @@ class PowerState extends Equatable {
       phase == PowerPhase.options ||
       phase == PowerPhase.confirmDiscard ||
       phase == PowerPhase.confirmRecording ||
+      phase == PowerPhase.recordingStopped ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
@@ -136,6 +144,7 @@ class PowerState extends Equatable {
       phase == PowerPhase.options ||
       phase == PowerPhase.confirmDiscard ||
       phase == PowerPhase.confirmRecording ||
+      phase == PowerPhase.recordingStopped ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
@@ -170,6 +179,6 @@ class PowerState extends Equatable {
     recording,
     stemsPercent,
     failure,
-    saveFirst,
+    recordingLength,
   ];
 }

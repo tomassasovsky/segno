@@ -118,7 +118,7 @@ void main() {
     unsaved: true,
     savedBefore: false,
   );
-  // Large text grows only text under 24 px: here, the staged update's line.
+  // Large text leaves these faces as they are: it grows only text under 24 px.
   for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
     Future<void> shoot(WidgetTester tester, String name) async {
       await tester.pumpAndSettle();
@@ -129,7 +129,7 @@ void main() {
     }
 
     for (final (session, snapshot, stagedUpdate) in [
-      ('on', named, null),
+      ('named', named, null),
       ('nothing_to_save', _snapshot, null),
       ('staged_update', named, '1.1.0'),
       ('unnamed', unnamed, '1.1.0'),
@@ -147,31 +147,22 @@ void main() {
         await shoot(tester, 'power_options_$session');
         expect(
           tester.getSize(find.byKey(const Key('power_dialog'))),
-          const Size(900, 524),
+          Size(1080, stagedUpdate == null ? 480 : 524),
         );
       }, skip: !rendersScreenshots);
     }
 
     for (final (session, snapshot) in [('', named), ('_unnamed', unnamed)]) {
-      testWidgets('The switch off, and its questions$session$suffix', (
-        tester,
-      ) async {
-        final power = cubit()
-          ..press(snapshot)
-          ..setSaveFirst(saveFirst: false);
+      testWidgets('Shut down without saving$session$suffix', (tester) async {
+        final power = cubit()..press(snapshot);
         addTearDown(power.close);
         await openSheet(tester, power, snapshot: snapshot, locale: locale);
-        if (session.isEmpty) await shoot(tester, 'power_options_off');
         await tester.pump(PowerCubit.turnedHold);
-        power.shutDown(snapshot, save: () async {});
-        await shoot(tester, 'power_discard_shut_down$session');
-        power
-          ..keepSession()
-          ..restart(snapshot, save: () async {});
-        await shoot(tester, 'power_discard_restart$session');
+        power.askToDiscard();
+        await shoot(tester, 'power_discard$session');
         expect(
           tester.getSize(find.byKey(const Key('power_dialog'))),
-          const Size(900, 524),
+          const Size(1080, 480),
         );
       }, skip: !rendersScreenshots);
     }
@@ -231,6 +222,34 @@ void main() {
         await openSheet(tester, power, snapshot: recording, locale: locale);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+    for (final action in PowerAction.values) {
+      final name = 'power_recording_stopped_${action.name}$suffix';
+      testWidgets(name, (tester) async {
+        final power = cubit();
+        addTearDown(power.close);
+        if (action == PowerAction.shutDown) {
+          power.press(recording);
+        } else {
+          power.restart(recording, save: () async {});
+        }
+        await tester.pump(PowerCubit.turnedHold);
+        power.saveRecording(
+          recording,
+          save: () async {},
+          recording: PowerRecording(
+            finish: () async => const Duration(minutes: 12, seconds: 8),
+            deliver: (_) async {},
+          ),
+        );
+        await openSheet(tester, power, snapshot: recording, locale: locale);
+        await tester.pumpAndSettle();
+        expect(power.state.phase, PowerPhase.recordingStopped);
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/$name.png'),
@@ -486,4 +505,7 @@ void main() {
 
 const _snapshot = PowerSnapshot(currentSessionName: 'friday-set');
 
-final _recording = PowerRecording(finish: () async {}, deliver: (_) async {});
+final _recording = PowerRecording(
+  finish: () async => null,
+  deliver: (_) async {},
+);

@@ -20,8 +20,8 @@ class PerformanceNameCollision extends PerformanceException {
   String toString() => 'a capture named "$slug" already exists';
 }
 
-/// A recording could not be deleted because a take is being recorded,
-/// finalized or rendered: any of them may be writing into a bundle.
+/// A recording could not be deleted or renamed because a take is being
+/// recorded, finalized or rendered: any of them may be writing into a bundle.
 class PerformanceCaptureBusy extends PerformanceException {
   /// Creates a [PerformanceCaptureBusy].
   const new();
@@ -49,6 +49,28 @@ class PerformanceTakeNotSaved extends PerformanceException {
   @override
   String toString() =>
       'the take in $dir is not saved${driveLost ? ': its drive is gone' : ''}';
+}
+
+/// The `Saved audio` folder already holds a file named [name]. A save never
+/// replaces one.
+class SavedAudioNameTaken extends PerformanceException {
+  /// Creates a [SavedAudioNameTaken] for [name].
+  const new(this.name);
+
+  /// The name that is taken.
+  final String name;
+
+  @override
+  String toString() => 'saved audio named "$name" already exists';
+}
+
+/// Internal storage has too little room for a file to be saved.
+class SavedAudioNoSpace extends PerformanceException {
+  /// Creates a [SavedAudioNoSpace].
+  const new();
+
+  @override
+  String toString() => 'not enough space to save the audio';
 }
 
 /// The take in [dir] has no rendered stems, so

@@ -31,7 +31,9 @@ class _FakeTrack {
 /// models per-lane PCM/state closely enough to exercise arm/disarm/
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
-class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
+class FakePerformanceEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   new({this.sampleRate = 48000});
 
   // The audition voice (#1178): records what it was asked to play and
@@ -662,6 +664,7 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => EngineResult.ok;
   @override
   EngineResult setLanePan({
@@ -847,7 +850,12 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars) =>
       EngineResult.ok;
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+  @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) => EngineResult.ok;
   @override
   EngineResult setOneShot({required int channel, required bool oneShot}) =>
       EngineResult.ok;
@@ -961,6 +969,18 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult setTrackFxChainEnabled({
     required int channel,
+    required bool enabled,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => EngineResult.ok;
+  @override
+  EngineResult setArmedTrack(int? channel) => EngineResult.ok;
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
     required bool enabled,
   }) => EngineResult.ok;
   @override

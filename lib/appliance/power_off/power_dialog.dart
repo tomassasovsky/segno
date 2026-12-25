@@ -2,15 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/question_sheet.dart';
-import 'package:segno/common/system_glyphs.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/library/view/library_audio_tab.dart' show audioClock;
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -54,7 +51,7 @@ Future<bool?> showPowerDialog(
   );
 }
 
-/// Power, the take, update and transfer refusals and
+/// Power (the SysPower board), the take, update and transfer refusals and
 /// "Segno is staying on" (SysSaveFailed) after a failed save or a failed
 /// reset: the system sheet over the dimmed
 /// stage, with the band above it.
@@ -167,8 +164,8 @@ class PowerDialog extends StatelessWidget {
               );
             case PowerPhase.confirmDiscard:
               return _ConfirmDiscardSheet(
-                action: state.action!,
                 snapshot: snapshot,
+                height: _optionsHeight(stagedUpdate?.call()),
               );
             case PowerPhase.confirmRecording:
               final restart = state.action == PowerAction.restart;
@@ -205,17 +202,74 @@ class PowerDialog extends StatelessWidget {
                   ],
                 ),
               );
+            case PowerPhase.recordingStopped:
+              return SystemSheet(
+                key: const Key('power_dialog'),
+                title: l10n.powerRecordingStoppedTitle,
+                height: 356,
+                actions: [
+                  const Spacer(),
+                  SystemButton(
+                    key: const Key('power_go_on'),
+                    label: state.action == PowerAction.restart
+                        ? l10n.powerRestart
+                        : l10n.powerShutDown,
+                    primary: true,
+                    onPressed: () => cubit.goOn(snapshot(), save: save),
+                  ),
+                ],
+                child: Center(
+                  child: _MarkedLine(
+                    line: l10n.powerRecordingStoppedBody(_mark),
+                    marked: audioClock(state.recordingLength!),
+                    color: context.stagePalette.ink,
+                  ),
+                ),
+              );
             // The other phases reach the body only when the sheet is first
             // built after the phase has moved on.
             case PowerPhase.idle:
             case PowerPhase.options:
             case PowerPhase.saving:
             case PowerPhase.goodbye:
-              return _PowerOptions(
-                snapshot: snapshot,
-                save: save,
-                saveFirst: state.saveFirst,
-                stagedUpdate: stagedUpdate?.call(),
+              final reading = snapshot();
+              final staged = stagedUpdate?.call();
+              return SystemSheet(
+                key: const Key('power_dialog'),
+                title: l10n.powerOptionsTitle,
+                height: _optionsHeight(staged),
+                actions: [
+                  SystemButton(
+                    key: const Key('power_cancel'),
+                    label: l10n.powerCancel,
+                    onPressed: cubit.dismiss,
+                  ),
+                  const Spacer(),
+                  SystemButton(
+                    key: const Key('power_restart'),
+                    label: l10n.powerRestart,
+                    onPressed: () => cubit.restart(snapshot(), save: save),
+                  ),
+                  SystemButton(
+                    key: const Key('power_shut_down'),
+                    label: l10n.powerShutDown,
+                    primary: true,
+                    onPressed: () => cubit.shutDown(snapshot(), save: save),
+                  ),
+                ],
+                foot: reading.unsaved
+                    ? SystemButton(
+                        key: const Key('power_discard'),
+                        label: l10n.powerShutDownWithoutSaving,
+                        quiet: true,
+                        onPressed: cubit.askToDiscard,
+                      )
+                    : null,
+                child: _PowerOptionsBody.of(
+                  l10n,
+                  reading,
+                  stagedUpdate: staged,
+                ),
               );
           }
         },
@@ -223,6 +277,14 @@ class PowerDialog extends StatelessWidget {
     );
   }
 }
+
+/// The height Power options and their question share, whatever they show of
+/// the session; a staged update's line has its own room.
+double _optionsHeight(String? stagedUpdate) => stagedUpdate == null ? 480 : 524;
+
+/// Stands for a session's name or a length in a line, so it can be set in bold
+/// wherever the translation puts it.
+const String _mark = '\u0000';
 
 /// Calls [builder] again on every event of [changes], while the panel shows
 /// the power flow's phase: as it closes over the save, its line must not
@@ -265,292 +327,83 @@ class _RebuildOnState extends State<_RebuildOn> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
-/// The frame Power options and their question share, so one turns into the
-/// other in place.
-class _PowerFrame extends StatelessWidget {
-  const new({required this.title, required this.child, this.trailing});
+/// What Power options do first, with the session's name in bold ink.
+class _PowerOptionsBody extends StatelessWidget {
+  /// The body for [reading]. An unnamed session with nothing in it is not
+  /// saved, so the save promise would be untrue.
+  new of(AppLocalizations l10n, PowerSnapshot reading, {String? stagedUpdate})
+    : session = reading.currentSessionName ?? reading.automaticName,
+      line = reading.currentSessionName != null
+          ? l10n.powerOptionsBodyNamed(_mark)
+          : reading.sessionHasContent
+          ? l10n.powerOptionsBodyUnnamed(_mark)
+          : l10n.powerOptionsBodyEmpty,
+      note = stagedUpdate == null ? null : l10n.powerStagedUpdate(stagedUpdate);
 
-  final String title;
-  final Widget? trailing;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => SystemSheetFrame(
-    key: const Key('power_dialog'),
-    label: title,
-    width: 900,
-    height: 524,
-    padding: 48,
-    radius: 28,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 32,
-      children: [
-        SizedBox(
-          height: 64,
-          child: Row(
-            children: [
-              Expanded(
-                child: AppText(
-                  title,
-                  style: SystemSheetFrame.titleStyle(context),
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-        ),
-        Expanded(child: child),
-      ],
-    ),
-  );
-}
-
-/// Power: Shut down and Restart as two equal tiles, whether they save the
-/// session first, and a cross that closes it.
-class _PowerOptions extends StatelessWidget {
-  const new({
-    required this.snapshot,
-    required this.save,
-    required this.saveFirst,
-    required this.stagedUpdate,
-  });
-
-  final PowerSnapshot Function() snapshot;
-  final Future<void> Function() save;
-  final bool saveFirst;
-  final String? stagedUpdate;
+  final String line;
+  final String session;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final cubit = context.read<PowerCubit>();
-    return _PowerFrame(
-      title: l10n.powerOptionsTitle,
-      trailing: _CloseCross(onPressed: cubit.dismiss),
+    // A little above the middle, where one line stands on the drawing.
+    return Align(
+      alignment: const Alignment(0, -0.21),
       child: Column(
-        spacing: 32,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 18,
         children: [
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 20,
-              children: [
-                Expanded(
-                  child: _PowerTile(
-                    key: const Key('power_shut_down'),
-                    glyph: SystemGlyph.power,
-                    label: l10n.powerShutDown,
-                    filled: true,
-                    onPressed: () => cubit.shutDown(snapshot(), save: save),
-                  ),
-                ),
-                Expanded(
-                  child: _PowerTile(
-                    key: const Key('power_restart'),
-                    glyph: SystemGlyph.restart,
-                    label: l10n.powerRestart,
-                    note: switch (stagedUpdate) {
-                      final version? => l10n.powerStagedUpdate(version),
-                      null => null,
-                    },
-                    onPressed: () => cubit.restart(snapshot(), save: save),
-                  ),
-                ),
-              ],
+          _MarkedLine(
+            line: line,
+            marked: session,
+            color: context.stagePalette.muted,
+          ),
+          if (note case final note?)
+            AppText(
+              note,
+              key: const Key('power_note'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
             ),
-          ),
-          SizedBox(
-            height: 56,
-            child: _SaveRow(reading: snapshot(), saveFirst: saveFirst),
-          ),
         ],
       ),
     );
   }
 }
 
-/// The cross that closes Power options, in the title's row.
-class _CloseCross extends StatelessWidget {
-  const new({required this.onPressed});
+/// A centred [line] in [color], with [marked], where it has [_mark], in bold
+/// ink.
+class _MarkedLine extends StatelessWidget {
+  const new({required this.line, required this.marked, required this.color});
 
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => FocusableTapTarget(
-    key: const Key('power_close'),
-    onTap: onPressed,
-    semanticLabel: context.l10n.close,
-    borderRadius: 14,
-    child: PressDim(
-      child: Container(
-        width: 64,
-        height: 64,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: context.systemPalette.line, width: 2),
-        ),
-        child: SetupGlyphIcon(
-          SetupGlyph.close,
-          size: 30,
-          stroke: 2,
-          color: context.stagePalette.ink,
-        ),
-      ),
-    ),
-  );
-}
-
-/// One of Power options' two tiles: its glyph over its label, centred, and
-/// a small [note] under them that moves neither. The [filled] one has the
-/// first focus.
-class _PowerTile extends StatelessWidget {
-  const new({
-    required this.glyph,
-    required this.label,
-    required this.onPressed,
-    this.note,
-    this.filled = false,
-    super.key,
-  });
-
-  final SystemGlyph glyph;
-  final String label;
-  final String? note;
-  final bool filled;
-  final VoidCallback onPressed;
+  final String line;
+  final String marked;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final ink = filled
-        ? context.systemPalette.ground
-        : context.stagePalette.ink;
-    final note = this.note;
-    return FocusableTapTarget(
-      onTap: onPressed,
-      semanticLabel: note == null ? label : '$label. $note',
-      borderRadius: 20,
-      autofocus: filled,
-      child: PressDim(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: filled ? context.stagePalette.ink : null,
-            borderRadius: BorderRadius.circular(20),
-            border: filled
-                ? null
-                : Border.all(color: context.systemPalette.line, width: 2),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 24,
-                children: [
-                  SystemGlyphIcon(glyph, size: 72, color: ink),
-                  AppText(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 30,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              if (note != null)
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
-                  child: AppText(
-                    note,
-                    key: const Key('power_note'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: context.stagePalette.muted,
-                      fontSize: 22,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Stands for the session's name in the save row, so the name can be set in
-/// bold wherever the translation puts it.
-const String _nameMark = '\u0000';
-
-/// Whether Shut down and Restart save the session first, with its switch;
-/// or, with nothing unsaved, that there is nothing to save. One line: a long
-/// name is cut.
-class _SaveRow extends StatelessWidget {
-  const new({required this.reading, required this.saveFirst});
-
-  final PowerSnapshot reading;
-  final bool saveFirst;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    if (!reading.unsaved) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: AppText(
-          l10n.powerNothingToSave,
-          style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
-        ),
-      );
-    }
-    final name = reading.currentSessionName;
-    final session = name ?? reading.automaticName;
-    String line(String session) => name == null
-        ? l10n.powerSaveFirstUnnamed(session)
-        : l10n.powerSaveFirst(session);
-    final style = TextStyle(color: context.stagePalette.ink, fontSize: 28);
-    final parts = line(_nameMark).split(_nameMark);
-    return Row(
-      children: [
-        Expanded(
-          // Read as one sentence, by the switch.
-          child: ExcludeSemantics(
-            child: AppText.rich(
-              key: const Key('power_save_line'),
+    final parts = line.split(_mark);
+    return AppText.rich(
+      key: const Key('power_line'),
+      TextSpan(
+        children: [
+          for (var i = 0; i < parts.length; i++) ...[
+            if (i > 0)
               TextSpan(
-                children: [
-                  TextSpan(text: parts.first),
-                  TextSpan(
-                    text: session,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  TextSpan(text: parts.last),
-                ],
+                text: marked,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
-          ),
-        ),
-        const SizedBox(width: 28),
-        SetupSwitch(
-          key: const Key('power_save_first'),
-          on: saveFirst,
-          semanticLabel: line(session),
-          onChanged: (on) =>
-              context.read<PowerCubit>().setSaveFirst(saveFirst: on),
-        ),
-      ],
+            TextSpan(text: parts[i]),
+          ],
+        ],
+      ),
+      textAlign: TextAlign.center,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: color, fontSize: 28),
     );
   }
 }
@@ -597,13 +450,12 @@ class _StayingOnSheet extends StatelessWidget {
   }
 }
 
-/// "Shut down without saving?", or the same of a restart: what is lost, Go
-/// back, and the red answer, in Power options' frame.
+/// "Shut down without saving?": what is lost, Go back, and the red answer.
 class _ConfirmDiscardSheet extends StatelessWidget {
-  const new({required this.action, required this.snapshot});
+  const new({required this.snapshot, required this.height});
 
-  final PowerAction action;
   final PowerSnapshot Function() snapshot;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -611,48 +463,32 @@ class _ConfirmDiscardSheet extends StatelessWidget {
     final cubit = context.read<PowerCubit>();
     final reading = snapshot();
     final name = reading.savedBefore ? reading.currentSessionName : null;
-    final (title, answer) = switch (action) {
-      PowerAction.shutDown => (
-        l10n.powerDiscardTitle,
-        l10n.powerShutDownWithoutSaving,
-      ),
-      PowerAction.restart => (
-        l10n.powerDiscardRestartTitle,
-        l10n.powerRestartWithoutSaving,
-      ),
-    };
-    return _PowerFrame(
-      title: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Lines(
-            lines: [
-              if (name == null)
-                l10n.powerDiscardUnnamed
-              else
-                l10n.powerDiscardNamed(name),
-              l10n.powerDiscardFinal,
-            ],
-          ),
-          const Spacer(),
-          Row(
-            children: [
-              SystemButton(
-                key: const Key('power_discard_back'),
-                label: l10n.powerDiscardBack,
-                autofocus: true,
-                onPressed: cubit.keepSession,
-              ),
-              const Spacer(),
-              SystemButton(
-                key: const Key('power_discard_confirm'),
-                label: answer,
-                destructive: true,
-                onPressed: () => cubit.leaveWithoutSaving(snapshot()),
-              ),
-            ],
-          ),
+    return SystemSheet(
+      key: const Key('power_dialog'),
+      title: l10n.powerDiscardTitle,
+      height: height,
+      actions: [
+        SystemButton(
+          key: const Key('power_discard_back'),
+          label: l10n.powerDiscardBack,
+          autofocus: true,
+          onPressed: cubit.keepSession,
+        ),
+        const Spacer(),
+        SystemButton(
+          key: const Key('power_discard_confirm'),
+          label: l10n.powerShutDownWithoutSaving,
+          destructive: true,
+          onPressed: () => cubit.shutDownWithoutSaving(snapshot()),
+        ),
+      ],
+      child: _Lines(
+        lines: [
+          if (name == null)
+            l10n.powerDiscardUnnamed
+          else
+            l10n.powerDiscardNamed(name),
+          l10n.powerDiscardFinal,
         ],
       ),
     );

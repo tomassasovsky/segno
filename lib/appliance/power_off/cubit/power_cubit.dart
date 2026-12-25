@@ -32,12 +32,12 @@ part 'power_state.dart';
 /// A performance being recorded does not refuse (SEG-275): the commit asks
 /// first ([PowerPhase.confirmRecording]), then finishes the recording and has
 /// it whole on its drive before anything else stops. A recording that cannot
-/// be finished keeps Segno on with nothing else touched.
+/// be finished keeps Segno on with nothing else touched. One that had stopped
+/// by itself before the answer is told of first
+/// ([PowerPhase.recordingStopped]).
 ///
-/// With Power options' switch off ([PowerState.saveFirst]), either one skips
-/// only the session write too, after asking once more
-/// ([PowerPhase.confirmDiscard]). An update's Install and restart always
-/// saves.
+/// Shut down without saving skips only the session write too, after asking
+/// once more ([PowerPhase.confirmDiscard]). A restart always saves.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -111,8 +111,8 @@ class PowerCubit({
   static const Duration slowSave = Duration(milliseconds: 500);
 
   /// How long the panel ignores its commits after Power options opened, or
-  /// it turned into the question. Shut down has the first focus: a tap already
-  /// on its way, or the second of two, must not switch Segno off.
+  /// it turned into the question. A tap already on its way, or the second of
+  /// two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
@@ -178,22 +178,14 @@ class PowerCubit({
     // An update that ends opens this by itself, and its answer stands where
     // other buttons did.
     _turnedAt = clock.now();
-    emit(
-      PowerState(
-        phase: PowerPhase.confirmRecording,
-        action: action,
-        saveFirst: state.saveFirst,
-      ),
-    );
+    emit(PowerState(phase: PowerPhase.confirmRecording, action: action));
   }
 
   /// Save and shut down, or Save and restart, while a performance is
   /// recorded: finishes [recording], then goes on as [shutDown] and [restart]
   /// do. A recording that ended by itself since the question is waited for,
-  /// and has to be whole on its drive all the same.
-  ///
-  /// The answer is about the recording alone: with Power options' switch off,
-  /// going without saving the session is asked next.
+  /// has to be whole on its drive all the same, and is told of
+  /// ([PowerPhase.recordingStopped]) before anything else stops.
   void saveRecording(
     PowerSnapshot snapshot, {
     required Future<void> Function() save,
@@ -204,49 +196,60 @@ class PowerCubit({
     final action = state.action!;
     if (_refused(snapshot, asks: true, finishes: true)) return;
     _recording = recording;
-    if (!state.saveFirst && snapshot.unsaved) {
-      _askToDiscard(action);
-      return;
-    }
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
 
-  /// Power options' switch: whether Shut down and Restart save first.
-  void setSaveFirst({required bool saveFirst}) {
-    if (state.phase != PowerPhase.options) return;
-    emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
+  /// Shut down, or Restart, under the word that the recording had stopped by
+  /// itself: goes on with what was chosen before it.
+  void goOn(PowerSnapshot snapshot, {required Future<void> Function() save}) {
+    if (state.phase != PowerPhase.recordingStopped || _justTurned) return;
+    _turnedAt = null;
+    final action = state.action!;
+    if (_refused(snapshot, finishes: true)) return;
+    if (_save != _discard) _decide(snapshot, save);
+    unawaited(_run(action, retry: _retrying));
   }
 
-  void _askToDiscard(PowerAction action, {bool retry = false}) {
+  /// Shut down without saving, on Power options: asks once more.
+  void askToDiscard() {
+    if (state.phase != PowerPhase.options || _justTurned) return;
+    _askAgain(retry: false);
+  }
+
+  void _askAgain({required bool retry}) {
     _turnedAt = clock.now();
     _retrying = retry;
-    emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+    _set(PowerPhase.confirmDiscard);
   }
 
-  /// Go back: from the question to Power options, with saving still off. A
-  /// performance being recorded goes on.
+  /// Go back: from the question to Power options.
   void keepSession() {
     if (state.phase != PowerPhase.confirmDiscard) return;
     _turnedAt = null;
     _forget();
-    emit(const PowerState(phase: PowerPhase.options, saveFirst: false));
+    _set(PowerPhase.options);
   }
 
-  /// The answer to the question: restarts or halts without writing the
-  /// session. The settings are still flushed and the storage still settles;
-  /// nothing saved before is touched. A recording [saveRecording] was asked to
-  /// save is saved; one that started since refuses.
-  void leaveWithoutSaving(PowerSnapshot snapshot) {
+  /// The answer to [askToDiscard]: halts without writing the session. The
+  /// settings are still flushed and the storage still settles; nothing saved
+  /// before is touched.
+  void shutDownWithoutSaving(PowerSnapshot snapshot) {
     if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
     _turnedAt = null;
-    final action = state.action!;
     final finishes = _recording != null;
-    if (_refused(snapshot, asks: finishes, finishes: finishes)) return;
-    _log.info('power: ${action.name} without saving the session');
+    if (_refused(
+      snapshot,
+      asks: finishes && !_recordingSaved,
+      finishes: finishes,
+    )) {
+      return;
+    }
+    _recording ??= _unconfirmed;
+    _log.info('power: shut down without saving the session');
     _session = null;
     _save = _discard;
-    unawaited(_run(action, retry: _retrying));
+    unawaited(_run(PowerAction.shutDown, retry: _retrying));
   }
 
   bool get _justTurned => switch (_turnedAt) {
@@ -263,7 +266,7 @@ class PowerCubit({
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved. A session write already chosen is kept.
   ///
-  /// A commit without saving asks again: the failure says that nothing was
+  /// A shutdown without saving asks again: the failure says that nothing was
   /// lost, and Retry must not lose it unasked.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
@@ -286,7 +289,7 @@ class PowerCubit({
     }
     final action = state.action!;
     if (_save == _discard && snapshot.unsaved) {
-      _askToDiscard(action, retry: true);
+      _askAgain(retry: true);
       return;
     }
     if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
@@ -309,12 +312,6 @@ class PowerCubit({
       return;
     }
     _recording = _unconfirmed;
-    // Read from the snapshot too: with nothing unsaved the switch is not
-    // there, and there is nothing to ask about.
-    if (!state.saveFirst && snapshot.unsaved) {
-      _askToDiscard(action);
-      return;
-    }
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
@@ -337,7 +334,7 @@ class PowerCubit({
   /// commit's save so Retry works after a failed flush or storage settle.
   static Future<void> _nothingToSave() async {}
 
-  /// The session write of a commit without saving: none. Not
+  /// The session write of a shutdown without saving: none. Not
   /// [_nothingToSave], so a Retry asks again.
   static Future<void> _discard() async {}
 
@@ -420,9 +417,10 @@ class PowerCubit({
     });
     if (recording != null && !_recordingSaved) {
       reach(PowerStep.finishRecording);
+      final Duration? stoppedAt;
       // Before the transport stops, so the recording ends as it was playing.
       try {
-        await recording.finish().timeout(recordingLimit);
+        stoppedAt = await recording.finish().timeout(recordingLimit);
         _recordingSaved = true;
         _unconfirmed = null;
       } on Object catch (error, stack) {
@@ -443,6 +441,19 @@ class PowerCubit({
         return;
       }
       if (isClosed) return;
+      if (stoppedAt != null) {
+        _slowTimer?.cancel();
+        _turnedAt = clock.now();
+        _retrying = retry;
+        emit(
+          PowerState(
+            phase: PowerPhase.recordingStopped,
+            action: action,
+            recordingLength: stoppedAt,
+          ),
+        );
+        return;
+      }
     }
     reach(PowerStep.stopPlayback);
     try {
