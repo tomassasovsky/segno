@@ -75,6 +75,20 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 The Volume pedal (SEG-285)
+
+- A Volume pedal: a plain level of -12 to +12 dB (`LE_FX_VOLUME`, a gain that
+  glides). At 0 dB it passes the sound through to the bit.
+- A factory preset's own level (the Looper X's Master Vol) was a hidden gain
+  that applied while any of the preset's pedals was on. It is now a Volume
+  pedal after the preset's others. The 88 presets at 0 dB have none.
+- It is on the pedal shelf, under the same kind as the Compressor.
+- A preset that was on a board before this keeps its hidden level until it is
+  loaded again.
+- The kind's cost on the console is not measured yet: it charges the Drive's.
+
+---
+
 ## December 2026 Test an effect before adding it (SEG-217)
 
 - The effect library has a **Test** button beside each factory preset, single

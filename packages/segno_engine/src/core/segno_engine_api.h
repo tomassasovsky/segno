@@ -896,6 +896,9 @@ typedef enum le_fx_type {
    * it sample for sample. Auto starts on A major and keeps the last chord
    * through silence and once the notes are let go. */
   LE_FX_HARMONIZER = 35,
+  /* VOLUME: p0 level (-12 to 12 dB). A plain gain, the same on both sides:
+   * a preset's own volume, as a pedal (SEG-285). */
+  LE_FX_VOLUME = 36,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----

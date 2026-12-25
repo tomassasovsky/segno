@@ -58,7 +58,6 @@ class FxChannels extends Equatable {
   final double placement;
 
   /// The entry's own gain, applied last: `0..4` (about +12 dB), unity `1`.
-  /// A rack's level is its last entry's, set in dB (see `fxRackLevelGain`).
   final double level;
 
   /// Whether this is [defaults].
@@ -504,7 +503,10 @@ enum TrackEffectType {
   vocalPitch(34),
 
   /// The Looper X's Harmonizer (SEG-85).
-  harmonizer(35);
+  harmonizer(35),
+
+  /// A plain level, -12 to 12 dB (SEG-285).
+  volume(36);
 
   new(this.code);
 

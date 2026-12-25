@@ -213,17 +213,18 @@ const List<FxModule> kFxModules = [
     keys: ['Scale Root', 'Scale Type'],
     families: _vocalTunerFamilies,
   ),
+  // The rack's own level, `Master Vol`: on the Looper X a setting of the
+  // whole rack, here a pedal after its others (SEG-285). It has no power key.
+  FxModule(name: 'Volume', enables: [], groups: ['Master']),
 ];
 
-/// Parameter groups the table deliberately claims for no module.
-///
-/// `Master` is the rack's own output level, which the accepted design puts
-/// AFTER the pedals and gives to the rack rather than to any of them.
-const Set<String> kFxUnclaimedGroups = {'Master'};
+/// The `Master Vol` setting that leaves the level alone: 0 dB on its -12 to
+/// +12 dB scale.
+const double _unityMasterVol = 0.5;
 
 /// The order each factory rack runs its modules in, first to last, by
-/// [FxModule.name]. The rack's own level (`Master Vol`, see
-/// [kFxUnclaimedGroups]) comes after the last of them in every rack.
+/// [FxModule.name]. The rack's own level, the Volume pedal (`Master Vol`),
+/// comes after all the others in every rack.
 ///
 /// Measured on the Looper X in the #891 rig and recorded under "Chain order"
 /// in `docs/plan/2026-10-20-looperx-derived-tables.md`: each rack's processor
@@ -246,7 +247,14 @@ const Set<String> kFxUnclaimedGroups = {'Master'};
 /// Reverb then Delay. This table follows the processor. Both are linear, so in
 /// series the order does not change the sound.
 const Map<String, List<String>> kFxRackOrders = {
-  'Drum Rack': ['Transient', 'Delay', 'Reverb', 'Four-band EQ', 'Compressor'],
+  'Drum Rack': [
+    'Transient',
+    'Delay',
+    'Reverb',
+    'Four-band EQ',
+    'Compressor',
+    'Volume',
+  ],
   'Dub Rack': [
     'Doubler',
     'Dub delay',
@@ -257,6 +265,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Ambience',
     'Compressor',
     'Parametric EQ',
+    'Volume',
   ],
   "Ed's Rack": [
     'Octaver',
@@ -269,6 +278,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Reverb',
     'Delay',
     'Four-band EQ',
+    'Volume',
   ],
   // The High-pass gate is segno's (#1644, the owner's decision): the Looper
   // X's Guitar Rack has none. It opens the rack, so the floor it shuts is the
@@ -282,6 +292,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Modulation',
     'Spring reverb',
     'Delay',
+    'Volume',
   ],
   'Lo-Fi Rack': [
     'Low-pass filter',
@@ -290,6 +301,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Distortion',
     'Parametric EQ',
     'Delay',
+    'Volume',
   ],
   'Rhythmic Rack': [
     'Low-pass filter',
@@ -298,6 +310,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Parametric EQ',
     'Delay',
     'Reverb',
+    'Volume',
   ],
   'Studio Rack': [
     'Pitch shift',
@@ -308,6 +321,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Reverb',
     'Compressor',
     'Four-band EQ',
+    'Volume',
   ],
   'Vocal Rack': [
     'High-pass gate',
@@ -317,9 +331,10 @@ const Map<String, List<String>> kFxRackOrders = {
     'Reverb',
     'Compressor',
     'Four-band EQ',
+    'Volume',
   ],
   // The measurement records this rack's Master Vol slot at medium confidence.
-  // It is the rack level, after every module, either way.
+  // It is the Volume pedal, after every other, either way.
   'Vocal Tuner Rack': [
     'High-pass gate',
     'Smart tune',
@@ -329,6 +344,7 @@ const Map<String, List<String>> kFxRackOrders = {
     'Reverb',
     'Compressor',
     'Four-band EQ',
+    'Volume',
   ],
 };
 
@@ -374,6 +390,9 @@ FxModule? fxModuleOwning(String key, String family) {
 /// parameters — some presets carry a module's controls without its power key
 /// and the other way round, so either is enough to say the rack has it.
 ///
+/// A preset whose `Master Vol` is at 0 dB changes no level, so it has no Volume
+/// pedal.
+///
 /// A module the family's order does not place (no factory preset has one, a
 /// test pins that) is still kept, after the placed ones in table order: a rack
 /// is what the player loaded.
@@ -390,6 +409,9 @@ List<FxModule> fxPresetModules(FxPreset preset) {
 }
 
 bool _names(FxPreset preset, FxModule module) {
+  if (module.name == 'Volume') {
+    return (preset.params['Master Vol'] ?? _unityMasterVol) != _unityMasterVol;
+  }
   for (final key in module.enables) {
     if (preset.params.containsKey(key)) return true;
   }
@@ -417,8 +439,8 @@ class FxAddableEffect {
   final String family;
 }
 
-/// The 26 rows of the pen's "Add an effect to a rack" screen, in the pen's
-/// order.
+/// The effects the player can add on their own, by name: the 26 rows of the
+/// pen's "Add an effect to a rack" screen, and the Volume pedal (SEG-285).
 ///
 /// Where a pedal has one variant, the row takes it; a pedal several racks
 /// carry with the same parameters names one of them. Where it has several,
@@ -457,6 +479,7 @@ const List<FxAddableEffect> kFxAddableEffects = [
   FxAddableEffect(module: 'Spring reverb', family: 'Guitar Rack'),
   FxAddableEffect(module: 'Transient', family: 'Drum Rack'),
   FxAddableEffect(module: 'Vinyl', family: 'Lo-Fi Rack'),
+  FxAddableEffect(module: 'Volume', family: 'Guitar Rack'),
   FxAddableEffect(module: 'Wah', family: "Ed's Rack"),
   FxAddableEffect(module: 'Whammy', family: 'Guitar Rack'),
 ];

@@ -42,17 +42,19 @@ class FxStompPedal extends StatelessWidget {
             knobs: knobs.length,
           ),
         ),
-        CustomPaint(
-          isComplex: true,
-          painter: _LabelsPainter(
-            kind: kind,
-            labels: [for (final knob in knobs) knob.label],
-            spots: spots,
-            colour: kind == FxStompFaceKind.window
-                ? spec.panelInk
-                : spec.bodyInk,
+        // A dial's one knob is what the pedal is named for.
+        if (kind != FxStompFaceKind.dial)
+          CustomPaint(
+            isComplex: true,
+            painter: _LabelsPainter(
+              kind: kind,
+              labels: [for (final knob in knobs) knob.label],
+              spots: spots,
+              colour: kind == FxStompFaceKind.window
+                  ? spec.panelInk
+                  : spec.bodyInk,
+            ),
           ),
-        ),
       ],
     );
     return StillPicture(
@@ -82,6 +84,12 @@ class FxStompPedal extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (knobs.firstOrNull?.value case final value?)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _DialValuePainter(value, spec),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -194,6 +202,9 @@ class _KnobSpot {
         ];
       case FxStompFaceKind.rocker:
         return const [];
+      case FxStompFaceKind.dial:
+        // Its label is the pedal's name.
+        return const [_KnobSpot(_kDialKnob, 89, 383, 64)];
     }
   }
 }
@@ -238,6 +249,33 @@ class _LabelsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LabelsPainter oldDelegate) => oldDelegate._key != _key;
+}
+
+/// The value a dial prints under its name.
+class _DialValuePainter extends CustomPainter {
+  new(this.value, this.spec)
+    : super(repaint: PaintingBinding.instance.systemFonts);
+
+  final String value;
+  final FxStompSpec spec;
+
+  @override
+  void paint(Canvas canvas, Size size) => fxStompPaintText(
+    canvas,
+    value,
+    _kDialValue,
+    maxWidth: 350,
+    TextStyle(
+      fontFamily: spec.font,
+      fontSize: 50,
+      fontWeight: FontWeight.w700,
+      color: spec.accent,
+    ),
+  );
+
+  @override
+  bool shouldRepaint(_DialValuePainter oldDelegate) =>
+      oldDelegate.value != value || !identical(oldDelegate.spec, spec);
 }
 
 /// The paints of one knob look at one radius, built once.
@@ -294,6 +332,14 @@ final class _KnobParts {
         _cream,
         _creamStops,
       );
+    smooth = Paint()
+      ..shader = fxStompBoxLinear(
+        Rect.fromCircle(center: c, radius: r),
+        Offset.zero,
+        const Offset(0, 1),
+        const [Color(0xFF4A4A52), Color(0xFF17171B)],
+        const [0, 1],
+      );
     colourCap = Paint()..color = cap ?? const Color(0xFF808080);
     for (var i = 0; i < 60; i++) {
       final a = i * math.pi / 30;
@@ -331,6 +377,7 @@ final class _KnobParts {
   late final Paint cream;
   late final Paint chickenCream;
   late final Paint colourCap;
+  late final Paint smooth;
   final Path ridges = Path();
   late final Path chicken;
   late final Rect shadow;
@@ -339,6 +386,7 @@ final class _KnobParts {
     ..color = const Color(0x66000000)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
   final Paint base = Paint()..color = const Color(0xFF0B0C0E);
+  final Paint smoothShadow = Paint()..color = const Color(0x40000000);
   final Paint domeRim = Paint()..color = const Color(0xFF101114);
   final Paint creamSkirt = Paint()..color = const Color(0xFF1D1F23);
   final Paint ridgeLine = Paint()
@@ -428,6 +476,13 @@ void paintFxStompKnob(
     c + d * (r * .8),
     parts.pointer(colour, width),
   );
+  if (style == FxStompKnobStyle.smooth) {
+    canvas
+      ..drawCircle(c + Offset(0, r * .08), r * 1.05, parts.smoothShadow)
+      ..drawCircle(c, r, parts.smooth)
+      ..drawLine(c, c + d * (r * .87), parts.pointer(Colors.white, r * .154));
+    return;
+  }
   canvas.drawOval(parts.shadow, parts.shadowFill);
   switch (style) {
     case FxStompKnobStyle.black:
@@ -465,6 +520,8 @@ void paintFxStompKnob(
         ..drawCircle(c, r * .62, parts.colourCap)
         ..drawCircle(c + Offset(-r * .15, -r * .2), r * .3, parts.glint);
       pointer(const Color(0xFFF4F6F8), math.max(3, r * .1));
+    case FxStompKnobStyle.smooth:
+      break;
   }
 }
 
@@ -622,6 +679,8 @@ class _Enclosure {
         _module();
       case FxStompFaceKind.rocker:
         _rocker();
+      case FxStompFaceKind.dial:
+        _dial();
     }
   }
 
@@ -1020,6 +1079,63 @@ class _Enclosure {
     _stompSwitch(_kBoxSwitch);
   }
 
+  /// The Volume pedal's face: the approved drawing's plain cream enclosure, a
+  /// dotted scale around its knob, and a round footswitch.
+  void _dial() {
+    const body = Rect.fromLTWH(24, 14, 402, 626);
+    final shape = RRect.fromRectAndRadius(body, const Radius.circular(30));
+    canvas
+      ..drawOval(
+        Rect.fromCenter(
+          center: Offset(body.center.dx, body.bottom + 8),
+          width: body.width - 40,
+          height: 28,
+        ),
+        _blur(Colors.black, .35, 4),
+      )
+      ..drawRRect(
+        shape,
+        Paint()
+          ..shader = fxStompBoxLinear(
+            body,
+            Offset.zero,
+            const Offset(1, 1),
+            [spec.base, spec.base2!],
+            const [0, 1],
+          ),
+      )
+      ..save()
+      ..clipRRect(shape);
+    _tile(body, FxStompTextures.grain, 1);
+    canvas
+      ..restore()
+      ..drawRRect(
+        RRect.fromRectAndRadius(body.deflate(2), const Radius.circular(28)),
+        fxStompStroke(Colors.white, 4, .55),
+      );
+    // One dot for every 1.2 dB of the knob's turn.
+    final dot = fxStompFill(const Color(0xFF5A5240));
+    for (var i = 0; i <= 20; i++) {
+      final a = (-225 + i * 13.5) * math.pi / 180;
+      canvas.drawCircle(
+        _kDialKnob + Offset(math.cos(a), math.sin(a)) * 123,
+        4.5,
+        dot,
+      );
+    }
+    _led();
+    _title();
+    final top = _kDialSwitch - const Offset(0, 4.5);
+    canvas
+      ..drawCircle(
+        _kDialSwitch,
+        _kDialSwitchRim,
+        fxStompFill(const Color(0xFF8D8D94)),
+      )
+      ..drawCircle(top, 39, fxStompFill(const Color(0xFFE4E4E8)))
+      ..drawCircle(top, 25, fxStompFill(const Color(0xFFC2C2C8)));
+  }
+
   void _window() {
     const panel = _kWindowPanel;
     final panelShape = RRect.fromRectAndRadius(
@@ -1294,6 +1410,13 @@ const Offset _kBoxSwitch = Offset(225, 548);
 const Offset _kWindowSwitch = Offset(225, 632);
 const Offset _kModuleSwitch = Offset(225, 912);
 const Offset _kRockerSwitch = Offset(188, 686);
+const Offset _kDialSwitch = Offset(225, 551);
+
+/// A dial's knob, the baseline of the value under its name, and its
+/// footswitch's rim.
+const Offset _kDialKnob = Offset(225, 207);
+const Offset _kDialValue = Offset(225, 444);
+const double _kDialSwitchRim = 50;
 
 /// A hex-nut switch's dome radius, and how far its nut reaches past it.
 const double _kStompSwitch = 34;
@@ -1314,6 +1437,7 @@ Offset fxStompLedCentre(FxStompFaceKind kind) => switch (kind) {
   FxStompFaceKind.window => const Offset(225, 525),
   FxStompFaceKind.module => const Offset(225, 860),
   FxStompFaceKind.rocker => const Offset(372, 700),
+  FxStompFaceKind.dial => const Offset(225, 55),
 };
 
 /// Everything a [kind] face's LED changes when it lights: its lens and the
@@ -1343,6 +1467,10 @@ Rect fxStompSwitchBounds(FxStompFaceKind kind) => switch (kind) {
   FxStompFaceKind.rocker => Rect.fromCircle(
     center: _kRockerSwitch,
     radius: _kRockerSwitchWell,
+  ),
+  FxStompFaceKind.dial => Rect.fromCircle(
+    center: _kDialSwitch,
+    radius: _kDialSwitchRim,
   ),
 };
 
@@ -1386,6 +1514,11 @@ List<Rect> fxStompKnobTurnBounds(FxStompFaceKind kind, int count) => [
     baseline: const Offset(392, 330),
     room: 560,
     tilt: -90,
+  ),
+  FxStompFaceKind.dial => (
+    baseline: const Offset(225, 383),
+    room: 350,
+    tilt: 0,
   ),
 };
 

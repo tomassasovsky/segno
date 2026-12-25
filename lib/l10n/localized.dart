@@ -22,6 +22,7 @@ extension EngineLocalizations on AppLocalizations {
     'Dub reverb' => fxModuleDubReverb,
     'Four-band EQ' => fxModuleFourBandEq,
     'Harmonizer' => fxModuleHarmonizer,
+    'Volume' => fxModuleVolume,
     'High-pass gate' => fxModuleHighPassGate,
     'Low-pass filter' => fxModuleLowPassFilter,
     'Modulation' => fxModuleModulation,
