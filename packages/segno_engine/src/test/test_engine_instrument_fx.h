@@ -25,32 +25,36 @@ static void test_instrument_fx_strip(void) {
   CHECK(!le_fx_slot_live(&s));
   ifx_ones(&s, 64);
   CHECK(g_ifx_l[0] == 1.0f && g_ifx_r[63] == 0.5f);
-  /* in series from the first frame: 0.5 centred, then 0.5 hard left */
+  /* in series: 0.5 centred, then 0.5 hard left, reached in 5 ms */
   CHECK(le_fx_slot_set(&s, 48000, two, 2, v) == LE_OK);
   CHECK(le_fx_slot_live(&s));
   ifx_ones(&s, IFX_N);
-  CHECK(fabsf(g_ifx_l[0] - 0.25f * 1.41421356f) < 1e-6f);
+  CHECK(g_ifx_l[0] > 0.99f && g_ifx_l[0] < 1.0f);
+  CHECK(fabsf(g_ifx_l[240] - 0.25f * 1.41421356f) < 1e-6f);
   CHECK(fabsf(g_ifx_l[IFX_N - 1] - 0.25f * 1.41421356f) < 1e-6f);
   CHECK(fabsf(g_ifx_r[IFX_N - 1]) < 1e-6f);
   /* a centred mixer leaves the balance and level as they are */
   CHECK(le_fx_slot_set(&s, 48000, two, 1, NULL) == LE_OK);
-  ifx_ones(&s, 64);
-  CHECK(g_ifx_l[0] == 1.0f && g_ifx_r[63] == 0.5f);
+  ifx_ones(&s, IFX_N);
+  float step = fabsf(g_ifx_l[0] - 0.25f * 1.41421356f);
+  for (int i = 1; i < IFX_N; ++i) step = fmaxf(step, fabsf(g_ifx_l[i] - g_ifx_l[i - 1]));
+  CHECK(step < 0.003f); /* from the strip before without a jump */
+  CHECK(g_ifx_l[240] == 1.0f && g_ifx_r[240] == 0.5f);
   /* values are clamped, and glide */
   const float loud[] = {1.0f, 9.0f, 0.0f};
-  CHECK(le_fx_slot_set_params(&s, 0, loud) == LE_OK);
+  CHECK(le_fx_slot_set_params(&s, 0, LE_INST_FX_MIXER, loud) == LE_OK);
   ifx_ones(&s, IFX_N);
   CHECK(g_ifx_l[0] > 1.0f && g_ifx_l[0] < 1.05f);
   for (int b = 0; b < 4; ++b) ifx_ones(&s, IFX_N);
   CHECK(fabsf(g_ifx_l[IFX_N - 1] - 2.0f) < 1e-5f);
   /* switched off, it fades to what came in, then costs nothing */
   const float off[] = {0.0f, 2.0f, 0.0f};
-  CHECK(le_fx_slot_set_params(&s, 0, off) == LE_OK);
+  CHECK(le_fx_slot_set_params(&s, 0, LE_INST_FX_MIXER, off) == LE_OK);
   ifx_ones(&s, IFX_N);
   CHECK(g_ifx_l[0] > 1.98f && g_ifx_l[120] < 1.6f && g_ifx_l[120] > 1.4f);
   CHECK(g_ifx_l[241] == 1.0f && g_ifx_l[IFX_N - 1] == 1.0f);
   /* and on again */
-  CHECK(le_fx_slot_set_params(&s, 0, loud) == LE_OK);
+  CHECK(le_fx_slot_set_params(&s, 0, LE_INST_FX_MIXER, loud) == LE_OK);
   ifx_ones(&s, IFX_N);
   CHECK(g_ifx_l[0] < 1.02f && fabsf(g_ifx_l[IFX_N - 1] - 2.0f) < 1e-5f);
   le_fx_slot_clear(&s);
@@ -75,7 +79,7 @@ static void test_instrument_fx_handover(void) {
   CHECK(g_ifx_l[0] == 1.0f); /* 49 % 5 = 4: a gain of 1 */
   CHECK(le_fx_slot_set(&s, 48000, NULL, 0, NULL) == LE_OK);
   ifx_ones(&s, IFX_N);
-  CHECK(g_ifx_l[0] == 1.0f && !le_fx_slot_live(&s));
+  CHECK(g_ifx_l[240] == 1.0f && !le_fx_slot_live(&s));
   le_fx_slot_clear(&s);
 }
 
@@ -91,7 +95,7 @@ static void test_instrument_fx_arguments(void) {
   const float nan_v[] = {1.0f, NAN, 0.0f};
   le_engine* e = le_engine_create();
   CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL) == LE_ERR_NOT_RUNNING);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, v) == LE_ERR_NOT_RUNNING);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_NOT_RUNNING);
   le_engine_destroy(e);
   e = ins_engine(INS_SR);
   CHECK(le_engine_set_instrument_effects(NULL, 0, good, 1, NULL) == LE_ERR_INVALID);
@@ -101,14 +105,15 @@ static void test_instrument_fx_arguments(void) {
   CHECK(le_engine_set_instrument_effects(e, 0, NULL, 1, NULL) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effects(e, 0, bad, 1, NULL) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effects(e, 0, good, 1, nan_v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL) == LE_OK);
-  CHECK(le_engine_set_instrument_effect_params(NULL, 0, 0, v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, -1, 0, v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 1, v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, nan_v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, v) == LE_OK);
+  CHECK(le_engine_set_instrument_effect_params(NULL, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, -1, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 1, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, nan_v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_REVERB, v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, v) == LE_OK);
   /* the strip last set, never taken, is freed with the engine */
   le_engine_destroy(e);
 }
@@ -136,7 +141,8 @@ static void test_engine_instrument_fx(void) {
     drift_run(e, N, blocks[b], 0, l, r);
     const float g = b == 4 ? 1.0f : 0.5f;
     int same = 1;
-    for (int32_t i = 0; i < N; ++i) same &= l[i] == dry_l[i] * g && r[i] == dry_r[i] * g;
+    /* past the 5 ms the effects come in over */
+    for (int32_t i = 240; i < N; ++i) same &= l[i] == dry_l[i] * g && r[i] == dry_r[i] * g;
     CHECK(same);
     le_engine_destroy(e);
   }
@@ -165,10 +171,13 @@ static void ifx_run(int32_t fx, const float* v, const float* then, int32_t rate,
   memcpy(out[0], g_ifx_in[0], sizeof(float) * (size_t)n);
   memcpy(out[1], g_ifx_in[1], sizeof(float) * (size_t)n);
   CHECK(le_fx_slot_set(&s, rate, &fx, 1, v) == LE_OK);
+  static float quiet[2][1024];
+  memset(quiet, 0, sizeof(quiet));
+  le_fx_slot_process(&s, quiet[0], quiet[1], rate / 200, bpm); /* its fade in */
   for (int32_t at = 0; at < n;) {
     const int32_t stop = at < n / 2 ? n / 2 : n;
     const int32_t m = stop - at < block ? stop - at : block;
-    if (at == n / 2 && then != NULL) CHECK(le_fx_slot_set_params(&s, 0, then) == LE_OK);
+    if (at == n / 2 && then != NULL) CHECK(le_fx_slot_set_params(&s, 0, fx, then) == LE_OK);
     le_fx_slot_process(&s, out[0] + at, out[1] + at, m, bpm);
     at += m;
   }
@@ -394,7 +403,67 @@ static void test_instrument_fx_reverb(void) {
   CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
 }
 
+/* Switched off while it rings and on again later, an effect starts from
+ * silence. */
+static void test_instrument_fx_off_and_on(void) {
+  printf("test_instrument_fx_off_and_on\n");
+  static float l[IFX_LONG], r[IFX_LONG];
+  for (int k = 1; k < IFX_ALL; ++k) {
+    static le_fx_slot s;
+    const le_inst_fx* fx = le_inst_fx_find(kIfxAll[k]);
+    float on[LE_INST_FX_MAX_PARAMS], off[LE_INST_FX_MAX_PARAMS];
+    CHECK(le_inst_fx_defaults(kIfxAll[k], on, fx->params) == LE_OK);
+    if (kIfxAll[k] == LE_INST_FX_DELAY) on[LE_IFX_DELAY_FEEDBACK] = 0.9f;
+    if (kIfxAll[k] == LE_INST_FX_REVERB) on[LE_IFX_REVERB_DECAY] = 60000.0f;
+    memcpy(off, on, sizeof(off));
+    off[0] = 0.0f;
+    CHECK(le_fx_slot_set(&s, 48000, &kIfxAll[k], 1, on) == LE_OK);
+    ifx_burst(IFX_LONG);
+    memcpy(l, g_ifx_in[0], sizeof(l));
+    memcpy(r, g_ifx_in[1], sizeof(r));
+    le_fx_slot_process(&s, l, r, 9600, 120.0f);
+    CHECK(le_fx_slot_set_params(&s, 0, kIfxAll[k], off) == LE_OK);
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    le_fx_slot_process(&s, l, r, IFX_LONG, 120.0f);
+    CHECK(le_fx_slot_set_params(&s, 0, kIfxAll[k], on) == LE_OK);
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    le_fx_slot_process(&s, l, r, IFX_LONG, 120.0f);
+    float peak = 0.0f;
+    for (int32_t i = 0; i < IFX_LONG; ++i) peak = fmaxf(peak, fmaxf(fabsf(l[i]), fabsf(r[i])));
+    CHECK(peak == 0.0f);
+    /* and it plays: something other than what came in */
+    l[0] = r[0] = 0.5f;
+    le_fx_slot_process(&s, l, r, IFX_LONG, 120.0f);
+    CHECK(l[0] != 0.5f);
+    le_fx_slot_clear(&s);
+  }
+}
+
+/* A delay taken at a tempo of its own plays its first echo in time and in
+ * tune: the pulse comes back whole, an eighth note later. */
+static void test_instrument_fx_delay_tempo(void) {
+  printf("test_instrument_fx_delay_tempo\n");
+  float v[LE_IFX_DELAY_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_DELAY, v, LE_IFX_DELAY_PARAMS) == LE_OK);
+  v[LE_IFX_DELAY_FILTER_ON] = 0.0f;
+  v[LE_IFX_DELAY_DRY_WET] = 1.0f;
+  v[LE_IFX_DELAY_SIXTEENTH_L] = 1.0f;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  ifx_run(LE_INST_FX_DELAY, v, NULL, 48000, IFX_LONG, 256, 90.0f, g_ifx_out);
+  int32_t at = 0;
+  for (int32_t i = 0; i < IFX_LONG; ++i) {
+    if (fabsf(g_ifx_out[0][i]) > fabsf(g_ifx_out[0][at])) at = i;
+  }
+  CHECK(at >= 15999 && at <= 16001);
+  CHECK(g_ifx_out[0][at] > 0.99f);
+}
+
 static void run_instrument_fx_tests(void) {
+  test_instrument_fx_off_and_on();
+  test_instrument_fx_delay_tempo();
   test_instrument_fx_strip();
   test_instrument_fx_handover();
   test_instrument_fx_arguments();

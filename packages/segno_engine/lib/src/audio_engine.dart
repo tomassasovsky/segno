@@ -2059,8 +2059,8 @@ abstract interface class InstrumentHost {
 
   /// Plays instrument [slot] through [effects], in that order, from the next
   /// block; none takes its effects away. Whatever the slot plays goes through
-  /// them, and the effects before ring out in a short fade. The first value
-  /// of every effect is On.
+  /// them, and they fade in over 5 ms from the effects before. The first
+  /// value of every effect is On.
   /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
   /// wrong count of values or a NaN (nothing changed);
   /// [EngineResult.capacity] when memory runs out;
@@ -2072,8 +2072,8 @@ abstract interface class InstrumentHost {
 
   /// Sets every parameter of effect [index] of those [slot] was last given,
   /// which is [values]' effect, from the next block.
-  /// [EngineResult.invalid] for an effect the slot does not have, a wrong
-  /// count of values or a NaN.
+  /// [EngineResult.invalid] for an effect the slot does not have there, a
+  /// wrong count of values or a NaN.
   EngineResult setInstrumentEffectParams({
     required int slot,
     required int index,

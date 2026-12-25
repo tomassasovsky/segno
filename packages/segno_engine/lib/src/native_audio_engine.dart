@@ -3312,7 +3312,13 @@ class NativeAudioEngine implements AudioEngine {
     try {
       valuesPtr.asTypedList(values.values.length).setAll(0, values.values);
       return EngineResult.fromCode(
-        le_engine_set_instrument_effect_params(_engine, slot, index, valuesPtr),
+        le_engine_set_instrument_effect_params(
+          _engine,
+          slot,
+          index,
+          values.effect.id,
+          valuesPtr,
+        ),
       );
     } finally {
       calloc.free(valuesPtr);

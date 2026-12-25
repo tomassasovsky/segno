@@ -68,6 +68,7 @@ typedef struct reverb {
   float early_gain, tail_gain, dry, same, cross;
   /* sleep */
   int32_t awake, quiet_in, quiet_out;
+  size_t cleared; /* how far a reset has come */
 } reverb;
 
 /* ---- its size ---- */
@@ -434,6 +435,31 @@ static void rv_set_values(void* p, const float* v) {
   }
 }
 
+/* Clears this many samples of the lines a call. */
+#define RV_CLEAR 16384
+
+static int rv_reset(void* p) {
+  reverb* r = (reverb*)p;
+  const size_t all = (rv_size((int32_t)r->fs) - sizeof(reverb)) / sizeof(float);
+  const size_t rest = all - r->cleared;
+  const size_t n = rest < RV_CLEAR ? rest : RV_CLEAR;
+  memset((float*)(r + 1) + r->cleared, 0, n * sizeof(float));
+  r->cleared += n;
+  if (r->cleared < all) return 0;
+  r->cleared = 0;
+  memset(&r->low, 0, sizeof(r->low));
+  memset(&r->high, 0, sizeof(r->high));
+  memset(r->z1, 0, sizeof(r->z1));
+  memset(r->z2, 0, sizeof(r->z2));
+  memset(r->sl, 0, sizeof(r->sl));
+  memset(r->sh, 0, sizeof(r->sh));
+  memset(r->lp, 0, sizeof(r->lp));
+  memset(r->feedback, 0, sizeof(r->feedback));
+  start_modulation(r);
+  r->awake = 0;
+  return 1;
+}
+
 /* ---- audio ---- */
 
 static inline int32_t back(int32_t head, int32_t by, int32_t size) {
@@ -647,6 +673,13 @@ static void rv_process(void* p, float* left, float* right, int32_t frames) {
 }
 
 const le_inst_fx le_ifx_reverb = {
-    LE_INST_FX_REVERB, LE_IFX_REVERB_PARAMS, rv_size, rv_default, rv_clamp,
-    rv_init,           rv_set_values,        NULL,    rv_process,
+    .id = LE_INST_FX_REVERB,
+    .params = LE_IFX_REVERB_PARAMS,
+    .size = rv_size,
+    .def = rv_default,
+    .clamp = rv_clamp,
+    .init = rv_init,
+    .set_values = rv_set_values,
+    .reset = rv_reset,
+    .process = rv_process,
 };

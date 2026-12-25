@@ -7071,7 +7071,7 @@ LE_EXPORT int32_t le_inst_fx_defaults(int32_t effect, float* out, int32_t count)
 /* Gives `slot` the `count` effects of `effects` (LE_INST_FX_*, in the order
  * the sound passes them; 0: none), from the next block. `values` holds every
  * effect's parameters one after another, each clamped to its range (NULL:
- * the defaults). The effects before ring out in a 5 ms fade. Reset by
+ * the defaults). They fade in over 5 ms from the effects before. Reset by
  * configure, as the slot's instrument is. Allocates, so never from the audio
  * thread; from one thread at a time. Returns LE_OK, LE_ERR_INVALID (a bad
  * slot, count, effect or NaN value: nothing changed), LE_ERR_CAPACITY (out of
@@ -7080,12 +7080,14 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const int32_t* effects, int32_t count,
                                                    const float* values);
 
-/* Sets every parameter of effect `index` of the slot's strip (its parameter
- * count of them), from the next block. Returns LE_OK, LE_ERR_INVALID (a bad
- * slot, an effect the strip does not hold, NULL or a NaN value) or
+/* Sets every parameter of effect `index` of the slot's strip, which is an
+ * `effect` (its parameter count of them), from the next block. Returns LE_OK,
+ * LE_ERR_INVALID (a bad slot, another effect or none at `index`, NULL or a NaN
+ * value) or
  * LE_ERR_NOT_RUNNING. */
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
-                                                         int32_t index, const float* values);
+                                                         int32_t index, int32_t effect,
+                                                         const float* values);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

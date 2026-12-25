@@ -211,6 +211,18 @@ void main() {
       engine.setInstrumentEffectParams(slot: 0, index: 0, values: short),
       EngineResult.invalid,
     );
+    expect(
+      engine.setInstrumentEffectParams(
+        slot: 0,
+        index: 0,
+        values: InstrumentEffectValues(
+          InstrumentEffect.reverb,
+          engine.instrumentEffectDefaults(InstrumentEffect.reverb),
+        ),
+      ),
+      EngineResult.invalid,
+      reason: 'the slot holds another effect there',
+    );
     engine.pump(frames: 256);
     expect(
       engine.setInstrumentEffects(slot: 0, effects: const []),

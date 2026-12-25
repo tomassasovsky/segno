@@ -37,6 +37,7 @@ typedef struct delay {
   int32_t speeds;    /* of each history */
   int32_t head;      /* the newest sample written */
   int32_t count;     /* samples written, up to `size` */
+  int32_t fresh;     /* nothing has played: a new time needs no glide */
   int32_t speed_at, speed_count;
   dly_line ch[2];
   /* the choices */
@@ -252,7 +253,7 @@ static void dly_choices(delay* d) {
   d->ping_pong = v[LE_IFX_DELAY_PING_PONG] != 0.0f;
   d->filter_on = filter_on;
   set_targets(d);
-  if (changed) settle(d);
+  if (changed || d->fresh) settle(d);
 }
 
 static void dly_init(void* p, int32_t rate, const float* v) {
@@ -271,6 +272,7 @@ static void dly_init(void* p, int32_t rate, const float* v) {
   }
   d->head = 4;
   d->count = 5;
+  d->fresh = 1;
   /* 2 % of a step is left after 0.4 s */
   d->glide_a = (float)(1.0 - le_exp(-3.912023005428146 / ((double)rate * 0.4)));
   d->fade_frames = (int32_t)(d->fs * 0.025f);
@@ -301,6 +303,25 @@ static void dly_set_tempo(void* p, float bpm) {
   if (bpm == d->bpm) return;
   d->bpm = bpm;
   set_targets(d);
+  if (d->fresh) settle(d);
+}
+
+/* A line reads as silence past the samples `count` names, but for the two
+ * after them a cubic reaches, so the older ones can stay where they are. */
+static int dly_reset(void* p) {
+  delay* d = (delay*)p;
+  d->count = 5;
+  d->fresh = 1;
+  for (int32_t c = 0; c < 2; ++c) {
+    memset(&d->ch[c].lp, 0, sizeof(dly_svf));
+    memset(&d->ch[c].hp, 0, sizeof(dly_svf));
+    for (int32_t i = 0; i < 8; ++i) {
+      const int32_t at = d->head - i;
+      d->ch[c].buf[at < 0 ? at + d->size : at] = 0.0f;
+    }
+  }
+  settle(d);
+  return 1;
 }
 
 /* ---- audio ---- */
@@ -465,6 +486,7 @@ static void run_frames(delay* d, float* left, float* right, int32_t n) {
 
 static void dly_process(void* p, float* left, float* right, int32_t frames) {
   delay* d = (delay*)p;
+  d->fresh = 0;
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t n = fx_glide_run(&d->v, frames - at, &moved);
@@ -475,6 +497,14 @@ static void dly_process(void* p, float* left, float* right, int32_t frames) {
 }
 
 const le_inst_fx le_ifx_delay = {
-    LE_INST_FX_DELAY, LE_IFX_DELAY_PARAMS, dly_size,      dly_default, dly_clamp,
-    dly_init,         dly_set_values,     dly_set_tempo, dly_process,
+    .id = LE_INST_FX_DELAY,
+    .params = LE_IFX_DELAY_PARAMS,
+    .size = dly_size,
+    .def = dly_default,
+    .clamp = dly_clamp,
+    .init = dly_init,
+    .set_values = dly_set_values,
+    .set_tempo = dly_set_tempo,
+    .reset = dly_reset,
+    .process = dly_process,
 };

@@ -2334,13 +2334,15 @@ external int le_engine_set_instrument_device_params(
   ffi.Pointer<ffi.Float> values,
 );
 
-/// Sets every parameter of effect `index` of the slot's strip (its parameter
-/// count of them), from the next block. Returns LE_OK, LE_ERR_INVALID (a bad
-/// slot, an effect the strip does not hold, NULL or a NaN value) or
+/// Sets every parameter of effect `index` of the slot's strip, which is an
+/// `effect` (its parameter count of them), from the next block. Returns LE_OK,
+/// LE_ERR_INVALID (a bad slot, another effect or none at `index`, NULL or a NaN
+/// value) or
 /// LE_ERR_NOT_RUNNING.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
+    ffi.Int32,
     ffi.Int32,
     ffi.Int32,
     ffi.Pointer<ffi.Float>,
@@ -2350,13 +2352,14 @@ external int le_engine_set_instrument_effect_params(
   ffi.Pointer<le_engine> engine,
   int slot,
   int index,
+  int effect,
   ffi.Pointer<ffi.Float> values,
 );
 
 /// Gives `slot` the `count` effects of `effects` (LE_INST_FX_*, in the order
 /// the sound passes them; 0: none), from the next block. `values` holds every
 /// effect's parameters one after another, each clamped to its range (NULL:
-/// the defaults). The effects before ring out in a 5 ms fade. Reset by
+/// the defaults). They fade in over 5 ms from the effects before. Reset by
 /// configure, as the slot's instrument is. Allocates, so never from the audio
 /// thread; from one thread at a time. Returns LE_OK, LE_ERR_INVALID (a bad
 /// slot, count, effect or NaN value: nothing changed), LE_ERR_CAPACITY (out of

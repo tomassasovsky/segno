@@ -437,10 +437,11 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
-                                                         int32_t index, const float* values) {
+                                                         int32_t index, int32_t effect,
+                                                         const float* values) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
-  return le_fx_slot_set_params(&engine->inst_fx[slot], index, values);
+  return le_fx_slot_set_params(&engine->inst_fx[slot], index, effect, values);
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,

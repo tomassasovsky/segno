@@ -5,9 +5,9 @@
  *
  * A strip is built whole off the audio thread, in one allocation sized for
  * the effects it holds, and handed over by a pointer. The audio thread takes
- * it at the start of a block; the strip it leaves rings out in a short fade
- * and goes back on a list the next call from the other side frees. The audio
- * thread allocates and frees nothing.
+ * it at the start of a block and crossfades to it from the strip before,
+ * which goes back on a list the next call from the other side frees. The
+ * audio thread allocates and frees nothing.
  */
 #ifndef SEGNO_INSTRUMENT_FX_H
 #define SEGNO_INSTRUMENT_FX_H
@@ -37,6 +37,9 @@ typedef struct le_inst_fx {
   void (*set_values)(void* d, const float* values);
   /* the tempo, before a block; NULL for an effect that takes none */
   void (*set_tempo)(void* d, float bpm);
+  /* forgets the sound so far, on the audio thread, a bounded piece a call:
+   * 1 once all of it is gone. NULL for an effect that keeps none */
+  int (*reset)(void* d);
   /* in place */
   void (*process)(void* d, float* left, float* right, int32_t frames);
 } le_inst_fx;
@@ -53,10 +56,12 @@ typedef struct le_fx_slot {
   le_fx_strip* current;
   _Atomic(le_fx_strip*) pending; /* control -> audio: to take */
   _Atomic(le_fx_strip*) retired; /* audio -> control: a list, to free */
-  /* audio thread: the strip playing and the one fading out */
+  /* audio thread: the strip playing (NULL: none yet) and the one fading out
+   * (NULL with `fading`: the plain bus) */
   le_fx_strip* playing;
   le_fx_strip* leaving;
-  int32_t leave_pos; /* frames into the fade */
+  int32_t fading;    /* whether a fade runs */
+  int32_t leave_pos; /* frames into it */
 } le_fx_slot;
 
 /* Control thread. Builds a strip of `count` effects at `sample_rate` and
@@ -68,8 +73,8 @@ int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effect
                        const float* values);
 
 /* Control thread. Sets every parameter of effect `index` of the strip last
- * handed over. Returns LE_OK or LE_ERR_INVALID. */
-int32_t le_fx_slot_set_params(le_fx_slot* s, int32_t index, const float* values);
+ * handed over, which is an `effect`. Returns LE_OK or LE_ERR_INVALID. */
+int32_t le_fx_slot_set_params(le_fx_slot* s, int32_t index, int32_t effect, const float* values);
 
 /* Audio thread. Whether the slot has effects to run: they run on through
  * silence, so their tails ring out. */

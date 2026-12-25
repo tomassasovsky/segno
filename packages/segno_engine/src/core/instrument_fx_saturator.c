@@ -154,6 +154,12 @@ static void sat_set_values(void* d, const float* v) {
   sat_coefficients(s);
 }
 
+static int sat_reset(void* d) {
+  saturator* s = (saturator*)d;
+  memset(s->ch, 0, sizeof(s->ch));
+  return 1;
+}
+
 /* ---- the curves ---- */
 
 static inline float signed_like(float y, float x) { return x < 0.0f ? -y : y; }
@@ -363,6 +369,13 @@ static void sat_process(void* d, float* left, float* right, int32_t frames) {
 }
 
 const le_inst_fx le_ifx_saturator = {
-    LE_INST_FX_SATURATOR, LE_IFX_SAT_PARAMS, sat_size, sat_default, sat_clamp,
-    sat_init,             sat_set_values,   NULL,     sat_process,
+    .id = LE_INST_FX_SATURATOR,
+    .params = LE_IFX_SAT_PARAMS,
+    .size = sat_size,
+    .def = sat_default,
+    .clamp = sat_clamp,
+    .init = sat_init,
+    .set_values = sat_set_values,
+    .reset = sat_reset,
+    .process = sat_process,
 };
