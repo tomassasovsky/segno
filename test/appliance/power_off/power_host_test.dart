@@ -600,7 +600,8 @@ void main() {
             overrun: false,
           ),
         );
-        when(recorder.finishTake).thenAnswer((_) async => log.add('finish'));
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => log.add('finish'));
         when(() => recorder.takeDelivered(onProgress: any(named: 'onProgress')))
             .thenAnswer((_) async => log.add('stems'));
       });
@@ -619,7 +620,7 @@ void main() {
         await settle(tester);
         expect(find.byKey(const Key('power_dialog')), findsNothing);
         expect(log, isEmpty);
-        verifyNever(recorder.finishTake);
+        verifyNever(() => recorder.finishTake(any()));
       });
 
       testWidgets('Save and shut down finishes it, then halts', (tester) async {
@@ -629,6 +630,19 @@ void main() {
         await settle(tester);
         expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
         verify(() => session.saveKeepingAudio()).called(1);
+      });
+
+      testWidgets('it finishes the performance being recorded at the yes, not '
+          'the last one when the panel opened', (tester) async {
+        when(() => recorder.finishTake('/later'))
+            .thenAnswer((_) async => log.add('finish later'));
+        await openOptions(tester);
+        when(() => performance.lastTake).thenReturn('/later');
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log.first, 'finish later');
+        expect(log, isNot(contains('finish')));
       });
 
       testWidgets('Install and restart asks too, and restarts', (tester) async {
@@ -679,7 +693,8 @@ void main() {
       testWidgets('a recording that is not saved says so and stays on', (
         tester,
       ) async {
-        when(recorder.finishTake).thenAnswer((_) async => throw StateError(''));
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => throw StateError(''));
         await openOptions(tester);
         await tester.pump(PowerCubit.turnedHold);
         await tester.tap(find.byKey(const Key('power_save_recording')));

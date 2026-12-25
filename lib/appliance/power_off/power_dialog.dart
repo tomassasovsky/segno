@@ -25,7 +25,7 @@ Future<bool?> showPowerDialog(
   BuildContext context, {
   required PowerSnapshot Function() snapshot,
   required Future<void> Function() save,
-  required PowerRecording recording,
+  required PowerRecording Function() recording,
   String? Function()? stagedUpdate,
   UpdateInstall? Function()? updateInstall,
   List<Stream<Object?>> changes = const [],
@@ -73,8 +73,8 @@ class PowerDialog extends StatelessWidget {
   /// Writes the open session.
   final Future<void> Function() save;
 
-  /// Finishes the performance being recorded.
-  final PowerRecording recording;
+  /// What finishes the performance being recorded, read at the commit.
+  final PowerRecording Function() recording;
 
   /// The staged update's version, which installs during a restart; null
   /// when nothing is staged.
@@ -189,7 +189,7 @@ class PowerDialog extends StatelessWidget {
                     onPressed: () => cubit.saveRecording(
                       snapshot(),
                       save: save,
-                      recording: recording,
+                      recording: recording(),
                     ),
                   ),
                 ],

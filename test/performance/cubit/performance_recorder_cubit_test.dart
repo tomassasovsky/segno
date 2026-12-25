@@ -46,8 +46,10 @@ void writeManifest(
   String? stoppedEarly,
   bool finalized = true,
   int zeroFilledFrames = 0,
+  String? takeId,
 }) {
   final json = {
+    'take_id': ?takeId,
     'slug': dir.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last,
     'sample_rate': 48000,
     'channel_layout': {'master_channels': 2, 'captured_inputs': <int>[]},
@@ -1432,7 +1434,7 @@ void main() {
       writeManifest(dir, finalized: false);
 
       // Inside the double-press guard too.
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
 
       expect(performance.readManifest(dir)!.finalized, isTrue);
       await cubit.takeDelivered();
@@ -1444,7 +1446,7 @@ void main() {
     test('with nothing recorded it does nothing', () async {
       final cubit = build();
       addTearDown(cubit.close);
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
       await cubit.takeDelivered();
       expect(engine.perfDisarmCalls, 0);
     });
@@ -1458,7 +1460,7 @@ void main() {
       engine.perfDisarmResult = le.EngineResult.device;
 
       await expectLater(
-        cubit.finishTake(),
+        cubit.finishTake(performance.lastTake),
         throwsA(isA<PerformanceTakeNotSaved>()),
       );
       await pumpEventQueue();
@@ -1466,7 +1468,7 @@ void main() {
       expect(cubit.state, isA<PerformanceRecorderArmed>());
 
       engine.perfDisarmResult = le.EngineResult.ok;
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
       expect(performance.readManifest(dir)!.finalized, isTrue);
       await waitForCompleted(cubit);
     });
@@ -1482,13 +1484,13 @@ void main() {
       sidecar.writeAsStringSync('{');
 
       await expectLater(
-        cubit.finishTake(),
+        cubit.finishTake(performance.lastTake),
         throwsA(isA<PerformanceTakeNotSaved>()),
       );
       expect(File('$dir/events.log').existsSync(), isTrue);
 
       sidecar.writeAsStringSync(kept);
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
       expect(performance.readManifest(dir)!.finalized, isTrue);
       expect(
         performance.readManifest(dir)!.disarmSnapshot,
@@ -1518,12 +1520,12 @@ void main() {
         takeFailed: PerformanceTakeFailure.notSaved,
       );
 
-      await expectLater(cubit.finishTake(), failed);
+      await expectLater(cubit.finishTake(performance.lastTake), failed);
       await pumpEventQueue();
       final states = <PerformanceRecorderState>[];
       final sub = cubit.stream.listen(states.add);
       addTearDown(sub.cancel);
-      await expectLater(cubit.finishTake(), failed);
+      await expectLater(cubit.finishTake(performance.lastTake), failed);
       await pumpEventQueue();
       expect(states, [isA<PerformanceRecorderFinalizing>(), notSaved]);
       expect(performance.armBusy, isNull);
@@ -1538,7 +1540,7 @@ void main() {
           progressPercent: 40,
           done: false,
         );
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
       expect(cubit.state, isA<PerformanceRecorderRendering>());
 
       engine.renderProgress = PerformanceRenderProgress.empty;
@@ -1569,7 +1571,7 @@ void main() {
         writeManifest(dir, stoppedEarly: field, finalized: false);
         expect(performance.stoppedEarlyAt(dir), isNull);
 
-        await cubit.finishTake();
+        await cubit.finishTake(performance.lastTake);
         expect(performance.stoppedEarlyAt(dir), length);
         await cubit.takeDelivered();
         await waitForCompleted(cubit);
@@ -1577,6 +1579,82 @@ void main() {
         expect(performance.lastTake, dir, reason: 'kept once it has ended');
       });
     }
+
+    group('of a take another was recorded after', () {
+      late PerformanceRecorderCubit cubit;
+      late String first;
+      late String second;
+
+      /// The first take, which could not be saved (its files say a main output
+      /// that is not there), and the second, being recorded.
+      Future<void> recordTwo() async {
+        cubit = build();
+        addTearDown(cubit.close);
+        first = await armWithLog(performance);
+        await pumpEventQueue();
+        writeManifest(first, finalized: false, takeId: 'first');
+        await expectLater(
+          cubit.finishTake(first),
+          throwsA(
+            isA<PerformanceTakeNotSaved>().having((e) => e.moved, '', isFalse),
+          ),
+        );
+        await cubit.takeDelivered();
+        await waitForCompleted(cubit);
+        clock = clock.add(const Duration(minutes: 1));
+        second = await armWithLog(performance);
+        await pumpEventQueue();
+        expect(second, isNot(first));
+      }
+
+      Matcher notSaved({required bool moved}) => throwsA(
+        isA<PerformanceTakeNotSaved>()
+            .having((e) => e.dir, 'dir', first)
+            .having((e) => e.moved, 'moved', moved)
+            .having((e) => e.driveLost, 'driveLost', isFalse),
+      );
+
+      void expectSecondUntouched() {
+        expect(performance.armedDirectory, second);
+        expect(performance.readManifest(second)!.finalized, isFalse);
+        expect(cubit.state, isA<PerformanceRecorderArmed>());
+        expect(engine.perfDisarmCalls, 1);
+      }
+
+      test('says its own failure and leaves the other recording', () async {
+        await recordTwo();
+        await expectLater(cubit.finishTake(first), notSaved(moved: false));
+        expectSecondUntouched();
+      });
+
+      test('finishes neither when its own files are unfinished', () async {
+        await recordTwo();
+        writeManifest(first, finalized: false, takeId: 'first');
+        await expectLater(cubit.finishTake(first), notSaved(moved: false));
+        expect(performance.readManifest(first)!.finalized, isFalse);
+        expectSecondUntouched();
+      });
+
+      for (final (how, change) in <(String, void Function())>[
+        ('renamed', () => Directory(first).renameSync('$first-renamed')),
+        ('deleted', () => Directory(first).deleteSync(recursive: true)),
+        ('replaced', () => writeManifest(first, takeId: 'another')),
+      ]) {
+        test('says that it is no longer there once it is $how', () async {
+          await recordTwo();
+          change();
+          await expectLater(cubit.finishTake(first), notSaved(moved: true));
+          expectSecondUntouched();
+        });
+      }
+
+      test('does not call it gone when its files cannot be read', () async {
+        await recordTwo();
+        File('$first/performance.json').writeAsStringSync('{');
+        await expectLater(cubit.finishTake(first), notSaved(moved: false));
+        expectSecondUntouched();
+      });
+    });
 
     test('takeDelivered waits for the stems and tells their percent; a '
         'render that stands still is not waited for', () async {
@@ -1593,7 +1671,7 @@ void main() {
       PerformanceRenderProgress at(int percent, {bool done = false}) =>
           PerformanceRenderProgress(progressPercent: percent, done: done);
       engine.renderProgress = at(40);
-      await cubit.finishTake();
+      await cubit.finishTake(performance.lastTake);
 
       final percents = <int>[];
       await cubit.takeDelivered(onProgress: percents.add);
@@ -2554,12 +2632,12 @@ void main() {
 
         final Future<void> finished;
         if (during) {
-          finished = cubit.finishTake();
+          finished = cubit.finishTake(performance.lastTake);
           client.detach(2);
         } else {
           client.detach(1);
           await completedWithin(cubit);
-          finished = cubit.finishTake();
+          finished = cubit.finishTake(performance.lastTake);
         }
         await expectLater(
           finished,
@@ -2595,7 +2673,7 @@ void main() {
       addTearDown(sub.cancel);
 
       await expectLater(
-        cubit.finishTake(),
+        cubit.finishTake(performance.lastTake),
         throwsA(
           isA<PerformanceTakeNotSaved>().having(
             (e) => e.driveLost,
@@ -2605,6 +2683,44 @@ void main() {
         ),
       );
       expect(storage.leases, isEmpty);
+    });
+
+    test('finishTake (SEG-275): a drive pulled after a take on it was not '
+        'saved is said, not taken for a deleted take, whatever is recorded '
+        'since', () async {
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final first = performance.armedDirectory!;
+      seedLog(first);
+      writeManifest(first, finalized: false, takeId: 'first');
+      await expectLater(
+        cubit.finishTake(first),
+        throwsA(isA<PerformanceTakeNotSaved>()),
+      );
+      await completedWithin(cubit);
+
+      destination = const StorageDestination.internal();
+      clock = clock.add(const Duration(minutes: 1));
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final second = performance.armedDirectory!;
+      seedLog(second);
+      Directory(first).deleteSync(recursive: true);
+      client.detach(1);
+      await pumpEventQueue();
+
+      await expectLater(
+        cubit.finishTake(first),
+        throwsA(
+          isA<PerformanceTakeNotSaved>()
+              .having((e) => e.driveLost, 'driveLost', isTrue)
+              .having((e) => e.moved, 'moved', isFalse),
+        ),
+      );
+      expect(performance.armedDirectory, second);
+      await finishTake(cubit);
     });
 
     test('a take its drive was pulled under is finished when the same drive '

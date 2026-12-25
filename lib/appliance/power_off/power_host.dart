@@ -23,6 +23,7 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   looper: context.read<LooperBloc>().state,
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
+  take: _maybeRead<PerformanceRepository>(context)?.lastTake,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
@@ -40,6 +41,7 @@ PowerSnapshot powerSnapshotOf({
   required PerformanceRecorderState recorder,
   required SessionState session,
   required BackingState? backing,
+  String? take,
   bool updateInFlight = false,
 }) {
   // An unknown backing (no player mounted) counts as content: the save is
@@ -54,6 +56,7 @@ PowerSnapshot powerSnapshotOf({
     recordingEnding:
         recorder is PerformanceRecorderFinalizing ||
         recorder is PerformanceRecorderRendering,
+    take: take,
     takeInFlight:
         looper.tracks.any(
           (track) => track.isCapturing || track.pending || track.layerInFlight,
@@ -92,15 +95,17 @@ Future<void> Function() saveOpenSession(BuildContext context) {
   };
 }
 
-/// Finishes the performance being recorded through
-/// [PerformanceRecorderCubit], for a commit that chose to.
+/// Finishes the performance being recorded now, or the last one if it has
+/// ended, through [PerformanceRecorderCubit], for a commit that chose to.
 PowerRecording finishOpenRecording(BuildContext context) {
   final recorder = context.read<PerformanceRecorderCubit>();
   final performance = context.read<PerformanceRepository>();
+  final take = performance.lastTake!;
   return PowerRecording(
+    take: take,
     finish: () async {
-      await recorder.finishTake();
-      return performance.stoppedEarlyAt(performance.lastTake!);
+      await recorder.finishTake(take);
+      return performance.stoppedEarlyAt(take);
     },
     deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
   );
@@ -319,7 +324,7 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
-      recording: finishOpenRecording(context),
+      recording: () => finishOpenRecording(context),
       stagedUpdate: () => _stagedUpdate(context),
       updateInstall: () => _updateInstall(context),
       changes: [

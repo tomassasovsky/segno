@@ -81,9 +81,10 @@ class PowerCubit({
   /// goes on to the session, which is what failed.
   bool _recordingSaved = false;
 
-  /// A recording that was still being saved after [recordingLimit]: the next
-  /// commit waits for it again, so its end is never left unsaid.
-  PowerRecording? _unconfirmed;
+  /// The recordings that were still being saved after [recordingLimit], by
+  /// folder: the next commit waits for each again, so its end is never left
+  /// unsaid.
+  final Map<String, _SlowSave> _slow = {};
 
   OperationGuard? _guard;
 
@@ -237,15 +238,14 @@ class PowerCubit({
   void shutDownWithoutSaving(PowerSnapshot snapshot) {
     if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
     _turnedAt = null;
-    final finishes = _recording != null;
     if (_refused(
       snapshot,
-      asks: finishes && !_recordingSaved,
-      finishes: finishes,
+      asks: _stillFinishes(snapshot),
+      finishes: _recording != null,
     )) {
       return;
     }
-    _recording ??= _unconfirmed;
+    _recording ??= _slow.values.firstOrNull?.recording;
     _log.info('power: shut down without saving the session');
     _session = null;
     _save = _discard;
@@ -279,11 +279,10 @@ class PowerCubit({
     }
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (!state.failure.canRetry) return;
-    final finishes = _recording != null;
     if (_refused(
       snapshot,
-      asks: finishes && !_recordingSaved,
-      finishes: finishes,
+      asks: _stillFinishes(snapshot),
+      finishes: _recording != null,
     )) {
       return;
     }
@@ -295,6 +294,13 @@ class PowerCubit({
     if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
+
+  /// Whether the commit has yet to finish the performance [snapshot] is about,
+  /// so one being recorded does not refuse.
+  bool _stillFinishes(PowerSnapshot snapshot) =>
+      !_recordingSaved &&
+      _recording != null &&
+      _recording!.take == snapshot.take;
 
   void _commit(
     PowerAction action,
@@ -311,7 +317,7 @@ class PowerCubit({
       _askRecording(action);
       return;
     }
-    _recording = _unconfirmed;
+    _recording = _slow.values.firstOrNull?.recording;
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
@@ -340,20 +346,20 @@ class PowerCubit({
 
   /// Whether [snapshot] refuses. A performance being recorded does, unless
   /// the caller [asks] about it or has; one being saved does, unless the
-  /// commit [finishes] it, or is to wait for one that is slow.
+  /// commit [finishes] it, or is to wait for it because it is slow.
   bool _refused(
     PowerSnapshot snapshot, {
     bool asks = false,
     bool finishes = false,
   }) {
-    final waits = finishes || _unconfirmed != null;
     // The leases are read now, at the press, not cached: one can be taken
     // between two of the Storage page's reads.
     final transferring = _storage.transferBesidesRecording;
     // A performance about to start holds its USB drive before the recorder
     // says anything.
     final starting =
-        !waits &&
+        !finishes &&
+        !_slow.values.any((slow) => slow.running) &&
         !snapshot.recording &&
         !snapshot.recordingEnding &&
         !transferring &&
@@ -364,7 +370,9 @@ class PowerCubit({
             starting ||
             snapshot.takeInFlight ||
             (snapshot.recording && !asks) ||
-            (snapshot.recordingEnding && !waits),
+            (snapshot.recordingEnding &&
+                !finishes &&
+                !_slow.containsKey(snapshot.take)),
         transferInFlight: snapshot.transferInFlight || transferring,
         updateInFlight: snapshot.updateInFlight,
       ),
@@ -390,27 +398,60 @@ class PowerCubit({
     if (state.phase == PowerPhase.saving) _session = name;
   }
 
-  /// Forgets a slow [recording] once [finishing] has saved it, so no later
-  /// shutdown asks its drive or folder about it again. One that fails stays
-  /// for the next commit to say.
-  Future<void> _confirmLate(
+  /// Keeps [recording] for the next commit while [finishing] goes on. Once it
+  /// is saved, or gone from its folder, no later shutdown asks its drive or
+  /// folder about it again. One that fails stays for the next commit to say.
+  Future<void> _keepSlow(
     PowerRecording recording,
     Future<Duration?> finishing,
   ) async {
+    final slow = _slow[recording.take] = _SlowSave(recording);
     try {
       await finishing;
     } on Object catch (error, stack) {
       _log.error('power: slow recording failed', error: error, stack: stack);
-      return;
+      if (!_moved(error)) {
+        slow.running = false;
+        return;
+      }
     }
-    if (identical(_unconfirmed, recording)) _unconfirmed = null;
+    _slow.remove(recording.take);
   }
+
+  /// Finishes [recording], within [recordingLimit]. One that was slow and has
+  /// since been renamed, deleted or replaced has nothing left to say: null, as
+  /// for one that this stopped.
+  Future<Duration?> _finish(PowerRecording recording) async {
+    final wasSlow = _slow.containsKey(recording.take);
+    final finishing = recording.finish();
+    try {
+      final stoppedAt = await finishing.timeout(recordingLimit);
+      _slow.remove(recording.take);
+      return stoppedAt;
+    } on TimeoutException {
+      unawaited(_keepSlow(recording, finishing));
+      rethrow;
+    } on Object catch (error) {
+      _slow.remove(recording.take);
+      if (wasSlow && _moved(error)) return null;
+      rethrow;
+    }
+  }
+
+  static bool _moved(Object error) =>
+      error is PerformanceTakeNotSaved && error.moved;
 
   Future<void> _run(PowerAction action, {required bool retry}) async {
     final watch = clock.stopwatch()..start();
     var slow = false;
     int? stemsPercent;
     final recording = _recording;
+    // The commit's own first, while it still plays.
+    final unfinished = [
+      if (recording != null && !_recordingSaved) recording,
+      for (final slow in _slow.values)
+        if (slow.recording.take != recording?.take) slow.recording,
+    ];
     void reach(PowerStep step) {
       if (isClosed) return;
       emit(
@@ -432,21 +473,17 @@ class PowerCubit({
       slow = true;
       reach(state.step!);
     });
-    if (recording != null && !_recordingSaved) {
+    // Before the transport stops, so the recording ends as it was playing.
+    for (final each in unfinished) {
       reach(PowerStep.finishRecording);
       final Duration? stoppedAt;
-      // Before the transport stops, so the recording ends as it was playing.
-      final finishing = recording.finish();
       try {
-        stoppedAt = await finishing.timeout(recordingLimit);
-        _recordingSaved = true;
-        _unconfirmed = null;
+        stoppedAt = await _finish(each);
+        if (each == recording) _recordingSaved = true;
       } on Object catch (error, stack) {
-        _unconfirmed = null;
-        if (error is TimeoutException) {
-          _unconfirmed = recording;
-          unawaited(_confirmLate(recording, finishing));
-        }
+        // What Retry finishes again.
+        _recording = each;
+        _recordingSaved = false;
         _log.error('power: recording failed', error: error, stack: stack);
         if (isClosed) return;
         _set(
@@ -661,4 +698,10 @@ class PowerCubit({
     _guard?.release();
     return super.close();
   }
+}
+
+/// A recording the power flow gave up waiting for.
+class _SlowSave(final PowerRecording recording) {
+  /// Whether its save is still going on, and so may hold its USB drive.
+  bool running = true;
 }

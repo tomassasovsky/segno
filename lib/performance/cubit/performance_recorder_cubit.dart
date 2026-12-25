@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -173,13 +174,12 @@ class PerformanceRecorderCubit({
       path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
 
   /// The last take armed, kept after it is delivered or fails, and the lease
-  /// it held on its USB drive: what [finishTake] answers for.
+  /// it held on its USB drive.
   String? _takeDir;
   HeldLease? _takeLease;
 
-  /// The [finishTake] in flight, and the take it is for: a second call shares
-  /// it, so one that takes long is not started twice.
-  ({String dir, Future<void> done})? _finishing;
+  /// The takes [finishTake] was asked for and has not seen saved, by folder.
+  final Map<String, _TakeEnd> _ends = {};
 
   /// Whether [finishTake] is ending the take: it is then kept however short.
   bool _keepTake = false;
@@ -551,51 +551,70 @@ class PerformanceRecorderCubit({
     return (accepted: result.isOk, announced: result == EngineResult.notReady);
   }
 
-  /// Ends the take being recorded and completes once it is whole on its
-  /// drive, for a restart or a shutdown (SEG-275). Unlike [toggleArm] it has
-  /// no double-press guard, and a short take is kept too. A take that is
-  /// already ending is waited for. Throws when the take could not be stopped
-  /// or saved, with every file of it kept; calling it again then tries again.
-  /// Its stems may still be rendering: [takeDelivered].
-  Future<void> finishTake() {
-    final dir = _takeDir;
+  /// Ends the take in [dir] and completes once it is whole on its drive, for
+  /// a restart or a shutdown (SEG-275); at once when [dir] is null. Unlike
+  /// [toggleArm] it has no double-press guard, and a short take is kept too. A
+  /// take that is already ending is waited for, and one that another was
+  /// recorded after is only looked at: the other is left alone. Throws when the
+  /// take could not be stopped or saved, with every file of it kept; calling
+  /// it again then tries again. Its stems may still be rendering:
+  /// [takeDelivered].
+  Future<void> finishTake(String? dir) {
     final current = state;
     if (dir == null ||
-        (current is PerformanceRecorderCompleted && current.discarded)) {
+        (dir == _takeDir &&
+            current is PerformanceRecorderCompleted &&
+            current.discarded)) {
       return Future.value();
     }
-    if (_finishing case (dir: final running, :final done) when running == dir) {
-      return done;
-    }
-    final done = _finish(dir);
-    _finishing = (dir: dir, done: done);
-    return done.whenComplete(() {
-      if (_finishing?.done == done) _finishing = null;
-    });
+    final end = _ends[dir] ??= _TakeEnd(
+      lease: dir == _takeDir ? _takeLease : null,
+      id: _takeId(dir),
+    );
+    return end.running ??= _finish(
+      dir,
+      end,
+    ).then((_) => _ends.remove(dir)).whenComplete(() => end.running = null);
   }
 
-  Future<void> _finish(String dir) async {
-    final taken = _takeLease;
-    _keepTake = true;
+  /// What tells the take in [dir] from another one in the same folder.
+  Object? _takeId(String dir) =>
+      _performance.readManifest(dir)?.native['take_id'];
+
+  Future<void> _finish(String dir, _TakeEnd end) async {
+    final taken = end.lease;
+    final isLast = dir == _takeDir;
+    if (isLast) _keepTake = true;
     // The take's own lease ends with its finalize, before the take is
     // confirmed: this one keeps the drive from being ejected until then, and
     // tells when it goes.
     HeldLease? held;
     bool driveLost() => (taken?.isLost ?? false) || (held?.isLost ?? false);
+    bool moved() {
+      if (!Directory(dir).existsSync()) return true;
+      final id = _takeId(dir);
+      return id != null && end.id != null && id != end.id;
+    }
+
     try {
       if (taken != null && !driveLost()) {
         held = _storage!.acquire(taken.target, WritePurpose.recording);
       }
-      if (_performance.armedDirectory != null) {
+      if (_performance.armedDirectory == dir) {
         final result = await _performance.disarmAndFinalize();
         if (!result.isOk) throw PerformanceTakeNotSaved(dir);
-      } else if (!(_performance.readManifest(dir)?.finalized ?? false)) {
+      } else if (moved()) {
+        throw PerformanceTakeNotSaved(dir, moved: true);
+      } else if (isLast &&
+          !(_performance.readManifest(dir)?.finalized ?? false)) {
         // An earlier try stopped the engine but could not finalize the take.
         if (driveLost()) throw PerformanceTakeNotSaved(dir);
         // Delivered from the capture status, as after a stop.
         _captureDir = dir;
         await _performance.finalizeStopped(dir);
       }
+      // Its files may say it only once it is finalized.
+      end.id ??= _takeId(dir);
       await _performance.confirmTake(dir);
       // Whatever still reads there, it is not on the drive that went.
       if (driveLost()) throw PerformanceTakeNotSaved(dir);
@@ -607,9 +626,10 @@ class PerformanceRecorderCubit({
           Future<void>.delayed(const Duration(seconds: 2)),
         ]);
       }
-      if (error is! StorageVolumeLost && !driveLost()) rethrow;
+      final lost = error is StorageVolumeLost || driveLost();
+      if (!lost && !moved()) rethrow;
       Error.throwWithStackTrace(
-        PerformanceTakeNotSaved(dir, driveLost: true),
+        PerformanceTakeNotSaved(dir, driveLost: lost, moved: !lost),
         stackTrace,
       );
     } finally {
@@ -771,6 +791,7 @@ class PerformanceRecorderCubit({
         _captureDir = _performance.armedDirectory;
         _takeDir = _captureDir;
         _takeLease = _lease;
+        _ends.remove(_takeDir);
         _keepTake = false;
         _armedAt = _now();
         _sawOverrun = false;
@@ -1166,4 +1187,18 @@ class PerformanceRecorderCubit({
     unawaited(_refusalSubscription.cancel());
     return super.close();
   }
+}
+
+/// The end of one take, from the first [PerformanceRecorderCubit.finishTake]
+/// for it until it is saved.
+class _TakeEnd({
+  /// The lease the take held on its USB drive while it was recorded.
+  required final HeldLease? lease,
+
+  /// The take's id, when its files say one.
+  required var Object? id,
+}) {
+  /// The try in flight: a second call shares it, so one that takes long is not
+  /// started twice.
+  Future<void>? running;
 }

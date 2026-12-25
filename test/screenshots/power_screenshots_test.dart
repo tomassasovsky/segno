@@ -103,7 +103,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
-        recording: _recording,
+        recording: () => _recording,
         snapshot: () => snapshot,
         save: () async {},
         stagedUpdate: () => stagedUpdate,
@@ -243,6 +243,7 @@ void main() {
           recording,
           save: () async {},
           recording: PowerRecording(
+            take: 'take',
             finish: () async => const Duration(minutes: 12, seconds: 8),
             deliver: (_) async {},
           ),
@@ -274,6 +275,7 @@ void main() {
           recording,
           save: () async {},
           recording: PowerRecording(
+            take: 'take',
             finish: () async => throw error,
             deliver: (_) async {},
           ),
@@ -387,7 +389,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
-        recording: _recording,
+        recording: () => _recording,
         snapshot: () => _snapshot,
         save: () async {},
       ),
@@ -506,6 +508,7 @@ void main() {
 const _snapshot = PowerSnapshot(currentSessionName: 'friday-set');
 
 final _recording = PowerRecording(
+  take: 'take',
   finish: () async => null,
   deliver: (_) async {},
 );

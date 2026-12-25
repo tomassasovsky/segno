@@ -35,7 +35,12 @@ class PerformanceCaptureBusy extends PerformanceException {
 /// kept.
 class PerformanceTakeNotSaved extends PerformanceException {
   /// Creates a [PerformanceTakeNotSaved] for the take in [dir].
-  const new(this.dir, {this.driveLost = false, this.writeFailed = false});
+  const new(
+    this.dir, {
+    this.driveLost = false,
+    this.writeFailed = false,
+    this.moved = false,
+  });
 
   /// The take's directory.
   final String dir;
@@ -46,9 +51,18 @@ class PerformanceTakeNotSaved extends PerformanceException {
   /// Whether the drive reported that it did not write all of the take.
   final bool writeFailed;
 
+  /// Whether the take is no longer in [dir]: it was renamed or deleted, or
+  /// another one has the folder.
+  final bool moved;
+
   @override
   String toString() =>
-      'the take in $dir is not saved${driveLost ? ': its drive is gone' : ''}';
+      'the take in $dir is not saved'
+      '${driveLost
+          ? ': its drive is gone'
+          : moved
+          ? ': it is no longer there'
+          : ''}';
 }
 
 /// The `Saved audio` folder already holds a file named [name]. A save never

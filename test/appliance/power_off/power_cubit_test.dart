@@ -907,10 +907,12 @@ void main() {
     group('while a performance is recorded (SEG-275)', () {
       const recording = PowerSnapshot(
         recording: true,
+        take: '/take',
         currentSessionName: 'set',
       );
       const ending = PowerSnapshot(
         recordingEnding: true,
+        take: '/take',
         currentSessionName: 'set',
       );
 
@@ -924,7 +926,9 @@ void main() {
       PowerRecording performance({
         Future<Duration?> Function()? finish,
         Future<void> Function(void Function(int) onProgress)? deliver,
+        String take = '/take',
       }) => PowerRecording(
+        take: take,
         finish: () async {
           log.add('finish');
           return await finish?.call();
@@ -1217,6 +1221,172 @@ void main() {
           });
         }
       }
+
+      group('one still being saved when another is recorded', () {
+        const second = PowerSnapshot(
+          recording: true,
+          take: '/second',
+          currentSessionName: 'set',
+        );
+        late Future<Duration?> Function() finishFirst;
+        late Future<Duration?> Function() finishSecond;
+
+        /// Leaves '/take' slow, then says yes to finishing '/second'.
+        PowerCubit bothAsked(FakeAsync async) {
+          finishFirst = () => Completer<Duration?>().future;
+          finishSecond = () async => null;
+          final cubit = asked()
+            ..saveRecording(
+              recording,
+              save: save,
+              recording: performance(
+                finish: () {
+                  log.add('first');
+                  return finishFirst();
+                },
+              ),
+            );
+          async.elapse(PowerCubit.recordingLimit);
+          expect(cubit.state.failure, PowerFailure.recordingSlow);
+          cubit.dismiss();
+          log.clear();
+          withClock(Clock(() => DateTime(2025)), () => cubit.press(second));
+          expect(cubit.state.phase, PowerPhase.confirmRecording);
+          return cubit;
+        }
+
+        void saveSecond(PowerCubit cubit, FakeAsync async) {
+          cubit.saveRecording(
+            second,
+            save: save,
+            recording: performance(
+              take: '/second',
+              finish: () {
+                log.add('second');
+                return finishSecond();
+              },
+            ),
+          );
+          async.flushMicrotasks();
+        }
+
+        test('is finished after it, and its failure said; Retry tries that '
+            'one again, then goes', () {
+          fakeAsync((async) {
+            final cubit = bothAsked(async);
+            finishFirst = () async => throw const FileSystemException('bad');
+            saveSecond(cubit, async);
+            expect(log, ['finish', 'second', 'finish', 'first']);
+            expect(cubit.state.phase, PowerPhase.saveFailed);
+            expect(cubit.state.failure, PowerFailure.recording);
+
+            log.clear();
+            finishFirst = () async => null;
+            cubit.retry(named, save: save);
+            async.elapse(const Duration(seconds: 1));
+            expect(log.take(3), ['finish', 'first', 'stop']);
+            expect(log.last, 'powerOff');
+            unawaited(cubit.close());
+            async.flushMicrotasks();
+          });
+        });
+
+        test('is not forgotten when that one is slow too', () {
+          fakeAsync((async) {
+            final cubit = bothAsked(async);
+            final slow = Completer<Duration?>();
+            finishSecond = () => slow.future;
+            saveSecond(cubit, async);
+            async.elapse(PowerCubit.recordingLimit);
+            expect(cubit.state.failure, PowerFailure.recordingSlow);
+            cubit.dismiss();
+            slow.complete();
+            async.flushMicrotasks();
+
+            log.clear();
+            finishFirst = () async =>
+                throw const PerformanceTakeNotSaved('/take', driveLost: true);
+            cubit
+              ..open(named)
+              ..shutDown(named, save: save);
+            async.flushMicrotasks();
+            expect(log, ['finish', 'first']);
+            expect(cubit.state.failure, PowerFailure.recordingDrive);
+            unawaited(cubit.close());
+            async.flushMicrotasks();
+          });
+        });
+
+        test(
+          'is dropped without a word once it is no longer in its folder',
+          () {
+            fakeAsync((async) {
+              final cubit = bothAsked(async);
+              finishFirst = () async =>
+                  throw const PerformanceTakeNotSaved('/take', moved: true);
+              saveSecond(cubit, async);
+              async.elapse(const Duration(seconds: 1));
+              expect(log.take(5), [
+                'finish',
+                'second',
+                'finish',
+                'first',
+                'stop',
+              ]);
+              expect(log.last, 'powerOff');
+              unawaited(cubit.close());
+              async.flushMicrotasks();
+            });
+          },
+        );
+
+        test('does not let a power off pass over that one being saved', () {
+          fakeAsync((async) {
+            final cubit = bothAsked(async)
+              ..dismiss()
+              ..press(
+                const PowerSnapshot(recordingEnding: true, take: '/second'),
+              );
+            expect(cubit.state.refusal, PowerRefusal.take);
+            cubit
+              ..dismiss()
+              ..press(
+                const PowerSnapshot(recordingEnding: true, take: '/take'),
+              );
+            expect(cubit.state.phase, PowerPhase.options);
+            unawaited(cubit.close());
+            async.flushMicrotasks();
+          });
+        });
+      });
+
+      test('one still being saved at Stay on that is then renamed or deleted '
+          'is not asked about again', () {
+        fakeAsync((async) {
+          final finish = Completer<Duration?>();
+          final cubit = asked()
+            ..saveRecording(
+              recording,
+              save: save,
+              recording: performance(finish: () => finish.future),
+            );
+          async.elapse(PowerCubit.recordingLimit);
+          cubit.dismiss();
+          finish.completeError(
+            const PerformanceTakeNotSaved('/take', moved: true),
+          );
+          async.flushMicrotasks();
+          log.clear();
+          cubit
+            ..open(named)
+            ..shutDown(named, save: save);
+          async.elapse(const Duration(seconds: 1));
+          expect(log, isNot(contains('finish')));
+          expect(log.last, 'powerOff');
+          unawaited(cubit.close());
+          async.flushMicrotasks();
+        });
+      });
 
       test('one that is only starting, its USB drive held, refuses', () async {
         final storage = PowerStorage(recording: true);

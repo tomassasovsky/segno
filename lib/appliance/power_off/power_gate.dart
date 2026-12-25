@@ -10,6 +10,7 @@ class PowerSnapshot extends Equatable {
     this.takeInFlight = false,
     this.recording = false,
     this.recordingEnding = false,
+    this.take,
     this.transferInFlight = false,
     this.updateInFlight = false,
     this.currentSessionName,
@@ -32,6 +33,10 @@ class PowerSnapshot extends Equatable {
   /// It refuses as [takeInFlight] does; a commit that has chosen to finish
   /// the recording waits for it instead.
   final bool recordingEnding;
+
+  /// The folder of the performance [recording] and [recordingEnding] are
+  /// about; null before the first of this run.
+  final String? take;
 
   /// A write to a storage destination (export, backup, copy) or a USB eject
   /// is in progress: halting mid-write or mid-unmount is what the guard is
@@ -72,6 +77,7 @@ class PowerSnapshot extends Equatable {
     takeInFlight,
     recording,
     recordingEnding,
+    take,
     transferInFlight,
     updateInFlight,
     currentSessionName,

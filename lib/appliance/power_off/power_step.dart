@@ -24,11 +24,15 @@ enum PowerStep {
   finishOnDisk,
 }
 
-/// What ends the performance being recorded before a restart or shutdown.
-/// Both may be called again after a failure.
+/// What ends the performance being recorded before a restart or shutdown:
+/// that one only, whatever is recorded after it. Both may be called again
+/// after a failure.
 class PowerRecording {
   /// Creates a [PowerRecording].
-  const new({required this.finish, required this.deliver});
+  const new({required this.take, required this.finish, required this.deliver});
+
+  /// The recording's folder.
+  final String take;
 
   /// Stops the recording and completes once it is whole on its drive; throws
   /// when it is not. Tells how long it is when it had stopped by itself, and
