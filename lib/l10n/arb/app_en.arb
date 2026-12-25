@@ -9037,6 +9037,98 @@
     "@speedRecordRefused": {
         "description": "A record or punch-in refused while Speed is not 1x."
     },
+    "actionModeTranspose": "Transpose",
+    "@actionModeTranspose": {
+        "description": "The Transpose mode: each track's pitch moves by semitones, its timing unchanged."
+    },
+    "footTransposeBypassed": "Bypassed",
+    "@footTransposeBypassed": {
+        "description": "Under a track's pitch in the Transpose foot mode: Transpose is off, the pitch is kept."
+    },
+    "footTransposeUp": "+1 semitone",
+    "@footTransposeUp": {
+        "description": "Pedal caption and action: raise by one semitone."
+    },
+    "footTransposeDown": "−1 semitone",
+    "@footTransposeDown": {
+        "description": "Pedal caption and action: lower by one semitone."
+    },
+    "footTransposeHoldReset": "Reset",
+    "@footTransposeHoldReset": {
+        "description": "Beside the HOLD tag of a semitone pedal: holding it returns the selected tracks to their recorded pitch."
+    },
+    "footTransposeLimit": "Limit",
+    "@footTransposeLimit": {
+        "description": "Under a track's pitch in the Transpose foot mode: 12 semitones, the furthest it goes."
+    },
+    "footTransposeHoldBypass": "Bypass",
+    "@footTransposeHoldBypass": {
+        "description": "Beside the HOLD tag of Rec/Play: holding it turns every track's Transpose off."
+    },
+    "footTransposeHoldEnable": "Enable",
+    "@footTransposeHoldEnable": {
+        "description": "Beside the HOLD tag of Rec/Play: holding it turns every track's Transpose back on."
+    },
+    "footTransposeBankSelected": "{bank} · {count} selected",
+    "@footTransposeBankSelected": {
+        "description": "The Bank pedal's card in the Transpose foot mode: the letter of the bank it shows, and how many selected tracks are in it.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footTransposeSwitchBank": "Switch bank",
+    "@footTransposeSwitchBank": {
+        "description": "The Bank pedal in Transpose, on the 7-inch readout."
+    },
+    "footTransposeUnit": "st",
+    "@footTransposeUnit": {
+        "description": "Semitones, after a pitch figure."
+    },
+    "footTransposeRendering": "Rendering",
+    "@footTransposeRendering": {
+        "description": "Under a track's pitch in the Transpose foot mode: the new pitch is being made and is not heard yet."
+    },
+    "footTransposeUnavailable": "Unavailable",
+    "@footTransposeUnavailable": {
+        "description": "Under a track's pitch in the Transpose foot mode: the pitch cannot be made (it does not fit the memory), so the recorded one stays."
+    },
+    "footTransposeRefusedEmpty": "There is no recording to transpose.",
+    "@footTransposeRefusedEmpty": {
+        "description": "An assigned Transpose step aimed only at empty tracks."
+    },
+    "footTransposeRefusedLimit": "Transpose is already at its limit of 12 semitones.",
+    "@footTransposeRefusedLimit": {
+        "description": "An assigned Transpose step on a track at the limit."
+    },
+    "footTransposeRefusedBusy": "The pitch did not change. It changes once no track records or is armed.",
+    "@footTransposeRefusedBusy": {
+        "description": "A refused Transpose change."
+    },
+    "transposeRecordRefused": "Overdub is unavailable while the track is transposed",
+    "@transposeRecordRefused": {
+        "description": "A punch-in refused on a track with a Transpose pitch."
+    },
+    "a11yTransposeMarker": "{status, select, sounding{Transposed {semitones} semitones} bypassed{Transpose {semitones} semitones, bypassed} pending{Transpose {semitones} semitones, rendering} other{Transpose {semitones} semitones, unavailable}}",
+    "@a11yTransposeMarker": {
+        "description": "The stage's Transpose marker on a track, for a screen reader.",
+        "placeholders": {
+            "status": {
+                "type": "String"
+            },
+            "semitones": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalHelpTranspose": "Press track pedals to pick tracks. Undo and Clear lower and raise them a semitone; hold either to reset.",
+    "@readoutPedalHelpTranspose": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
     "instrumentsClose": "Close Instruments",
     "@instrumentsClose": {
         "description": "The Instruments page's close button, for a screen reader."

@@ -203,6 +203,14 @@ PedalTrackLed projectTrackLed(
       // The track switches pick a factor here, not a track: their light is
       // the switch light alone (`projectPedalLights`).
       return PedalTrackLed.off;
+    case InteractionMode.transpose:
+      // Lit while the recorded track is in the selection Undo and Clear
+      // move; an empty track is never selected.
+      return (track != null &&
+              track.hasContent &&
+              overlay.footTranspose.channels.contains(channel))
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
     case InteractionMode.backing:
       // The track switches pick files here (`backingLights`).
       return PedalTrackLed.off;
@@ -359,6 +367,7 @@ PedalStateFrame projectFrame(
       InteractionMode.fade ||
       InteractionMode.reverse ||
       InteractionMode.speed ||
+      InteractionMode.transpose ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
       InteractionMode.peel ||
@@ -467,6 +476,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.reverse => PedalLedState.reversed,
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
+      InteractionMode.transpose ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
       InteractionMode.multiply ||
@@ -515,6 +525,10 @@ List<PedalLedState?> projectPedalLights(
               FootSpeedProjection.pedalRoles[button]!.factor == looper.speed
           ? PedalLedState.selected
           : null,
+    // The Transpose face's own light on Rec/Play: Transpose is on (Penpot 11,
+    // Transpose bypass). Undo, Clear and Stop light only while held.
+    PedalButton.recPlay when mode == InteractionMode.transpose =>
+      looper.transposeBypass ? null : PedalLedState.engaged,
     // The Bounce face's own lights: the sources, then the destination, Clear
     // while its option is on, and Bank on the second bank.
     _ when mode == InteractionMode.bounce =>

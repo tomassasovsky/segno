@@ -1295,6 +1295,12 @@ abstract interface class EffectsControl {
   /// configured).
   Map<(int, int), LaneCacheState> laneCacheStates();
 
+  /// The state of track [channel]'s Transpose render (#1179):
+  /// [LaneCacheState.gaveUp] when it does not fit the render memory or kept
+  /// failing, so the track stays at its recorded pitch. The native call
+  /// drains events, so ask only about a track that waits for its render.
+  LaneCacheState transposeCacheState({required int channel});
+
   // ---- Track-stage (per-track stereo bus) chain (FX v3 part 1b) ----
   //
   // One chain per track, downstream of its per-lane chains. While EMPTY

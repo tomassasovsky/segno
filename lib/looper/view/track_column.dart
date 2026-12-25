@@ -8,6 +8,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -288,6 +289,17 @@ class TrackColumn extends StatelessWidget {
           )
         ? FxChip.active
         : FxChip.bypassed;
+    final transpose = track.hasContent && track.transpose.stored != 0
+        ? (
+            semitones: track.transpose.stored,
+            status: transposeStatusOf(
+              track,
+              bypassed: context.select<LooperBloc, bool>(
+                (bloc) => bloc.state.transposeBypass,
+              ),
+            ),
+          )
+        : null;
     final queued = track.pending || songQueued;
     final queueAction = track.pending
         ? queueActionOf(track, recDub: recDub)
@@ -428,6 +440,11 @@ class TrackColumn extends StatelessWidget {
                                 ).spoken,
                                 l10n.stageLayersFigure(track.layers),
                               ),
+                            if (transpose != null)
+                              l10n.a11yTransposeMarker(
+                                transpose.status.name,
+                                transposeFigure(transpose.semitones),
+                              ),
                           ].join(', '),
                           selected: selected,
                           borderRadius: 10,
@@ -447,7 +464,26 @@ class TrackColumn extends StatelessWidget {
                           child: TrackNotice(
                             channel: track.channel,
                             yields: queued,
-                            child: body,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                body,
+                                // In the loop's corner, not the header: a
+                                // section's word chip leaves no room there.
+                                if (transpose != null)
+                                  Positioned(
+                                    left: gap,
+                                    bottom: gap,
+                                    child: TransposeChip(
+                                      key: Key(
+                                        'tracks_transpose_${track.channel}',
+                                      ),
+                                      semitones: transpose.semitones,
+                                      status: transpose.status,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -920,6 +956,77 @@ class _FxTouch extends StatelessWidget {
               openFx(destination: FxDestination.recordedTrack(channel)),
             ),
             child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Transpose chip (#1179), `+2 st` in the FX chip's look: lit while the
+/// pitch is heard and dimmed while Transpose is bypassed, as FX is. While the
+/// render is on its way `…` stands for the unit, and a pitch the engine gave
+/// up on reads in the warning colour. It lies over the loop, so it is filled.
+/// The column's own name speaks for it.
+class TransposeChip extends StatelessWidget {
+  /// Creates a [TransposeChip].
+  const new({required this.semitones, required this.status, super.key});
+
+  /// The track's stored pitch.
+  final int semitones;
+
+  /// What is heard of it.
+  final TransposeStatus status;
+
+  /// The widest figure's (`−12 st`), so a step moves nothing.
+  static const double width = 88;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.stagePalette;
+    final (edge, ink) = switch (status) {
+      TransposeStatus.sounding => (palette.chipEdge, palette.inkSoft),
+      TransposeStatus.pending => (palette.line, palette.inkSoft),
+      TransposeStatus.bypassed => (palette.line, palette.empty),
+      TransposeStatus.refused => (
+        context.surface.warning,
+        context.surface.warning,
+      ),
+    };
+    final style = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
+      color: ink,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
+      height: 1,
+    );
+    return ExcludeSemantics(
+      child: Container(
+        width: width,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.well,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: edge, width: 2),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 4,
+            children: [
+              AppText(transposeFigure(semitones), maxLines: 1, style: style),
+              AppText(
+                status == TransposeStatus.pending
+                    ? '…'
+                    : context.l10n.footTransposeUnit,
+                maxLines: 1,
+                style: style.copyWith(fontSize: 16),
+              ),
+            ],
           ),
         ),
       ),

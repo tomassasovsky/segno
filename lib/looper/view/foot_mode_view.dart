@@ -13,6 +13,7 @@ import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
+import 'package:segno/looper/view/foot_transpose_view.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
 
 /// The stage under the band, filling the rest of its column: the [tracks]
@@ -61,6 +62,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.fade => const FootFadeView(),
     InteractionMode.reverse => const FootReverseView(),
     InteractionMode.speed => const FootSpeedView(),
+    InteractionMode.transpose => const FootTransposeView(),
     InteractionMode.peel => const FootPeelView(),
     InteractionMode.multiply ||
     InteractionMode.divide => const FootLengthView(),

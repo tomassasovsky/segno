@@ -21,6 +21,7 @@ abstract final class AppNoticeId {
   static const recordRefused = 'recordRefused';
   static const overdubRefused = 'overdubRefused';
   static const speedRecordRefused = 'speedRecordRefused';
+  static const transposeRecordRefused = 'transposeRecordRefused';
   static const deviceLost = 'deviceLost';
   static const deviceMaterialCleared = 'deviceMaterialCleared';
   static const engineStopped = 'engineStopped';
@@ -72,6 +73,7 @@ abstract final class AppNoticeId {
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
+  static const footTransposeRefused = 'footTransposeRefused';
   static const footBounce = 'footBounce';
   static const footBackingFailed = 'footBackingFailed';
   static const footPeelRefused = 'footPeelRefused';

@@ -45,6 +45,7 @@ import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_speed_actions.dart';
+import 'package:segno/control/foot_transpose_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_backing.dart';
@@ -57,6 +58,7 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
@@ -81,6 +83,7 @@ part 'control_foot_sessions.dart';
 part 'control_foot_backing.dart';
 part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
+part 'control_foot_transpose.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
 part 'control_state.dart';
@@ -1511,6 +1514,9 @@ class ControlCubit({
   final FootSpeedActions _footSpeedActions = FootSpeedActions(
     repository: looper,
   );
+  final FootTransposeActions _footTransposeActions = FootTransposeActions(
+    repository: looper,
+  );
 
   /// The Bounce being made from its face.
   BounceRun? _bounceRun;
@@ -1539,6 +1545,7 @@ class ControlCubit({
     repository: looper,
   );
   int _footFadeSession = 0;
+  int _footTransposeSession = 0;
   late final _footMixerActions = FootMixerActions(
     repository: _looper,
     settings: _settings,
@@ -1937,6 +1944,23 @@ class ControlCubit({
       );
       _footFadeSession = session;
     }
+    // The same for Transpose: a new Session starts with nothing selected,
+    // and a track that lost its material leaves the selection.
+    if (state.mode == InteractionMode.transpose) {
+      final session = _looper.sessionRevision;
+      next = next.copyWith(
+        footTranspose: session != _footTransposeSession
+            ? const FootTransposeSelection()
+            : _footTransposeActions
+                  .project(
+                    state.footTranspose,
+                    bank: next.activeBank,
+                    looper: looper,
+                  )
+                  .selection,
+      );
+      _footTransposeSession = session;
+    }
     if (next != state) emit(next);
   }
 
@@ -1960,6 +1984,7 @@ class ControlCubit({
     InteractionMode.fade ||
     InteractionMode.reverse ||
     InteractionMode.speed ||
+    InteractionMode.transpose ||
     InteractionMode.bounce ||
     InteractionMode.backing ||
     InteractionMode.peel ||
@@ -2205,6 +2230,22 @@ class ControlCubit({
       case InteractionMode.multiply:
       case InteractionMode.divide:
         emit(state.entering(next));
+      case InteractionMode.transpose:
+        // The selected track is the one to transpose, as on the Mixer; the
+        // projection drops it when it is empty.
+        _footTransposeSession = _looper.sessionRevision;
+        emit(
+          state
+              .entering(next)
+              .copyWith(
+                footTranspose: _footTransposeActions
+                    .project(
+                      FootTransposeSelection(channels: {state.cursor}),
+                      bank: state.activeBank,
+                    )
+                    .selection,
+              ),
+        );
       case InteractionMode.bounce:
         _enterBounce();
       case InteractionMode.backing:
@@ -2312,6 +2353,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.transpose:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.peel:
@@ -2572,6 +2614,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.transpose:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.peel:
@@ -2725,6 +2768,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.transpose:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.multiply:
@@ -3257,6 +3301,29 @@ class ControlCubit({
     _dispatchSpeedAction(role);
   }
 
+  /// Admits a screen contact on the Transpose surface into the shared ledger.
+  void footTransposePressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.transpose || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Transpose gesture.
+  void footTransposeReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Transpose contact without its short action.
+  void footTransposeCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation uses the same Transpose role as
+  /// contacts.
+  void activateFootTransposePedal(PedalButton button, {bool hold = false}) {
+    final role = FootTransposeProjection.pedalRoles[button]!;
+    if (role.press != FootTransposeAction.exit && !_transposeEditable) return;
+    final action = hold ? role.hold : role.press;
+    if (action != null) _dispatchTransposeAction(action, role.slot);
+  }
+
   /// Admits a screen contact on the Bounce surface into the shared ledger.
   void footBouncePressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.bounce || isClosed) return;
@@ -3729,6 +3796,10 @@ class ControlCubit({
       _onSpeedPress(button);
       return;
     }
+    if (state.mode == InteractionMode.transpose) {
+      _onTransposePress(button);
+      return;
+    }
     if (state.mode == InteractionMode.bounce) {
       _onBouncePress(button);
       return;
@@ -4018,6 +4089,8 @@ class ControlCubit({
     TrackOperationAction(
       operation: TrackOperation.fade ||
           TrackOperation.reverse ||
+          TrackOperation.transposeUp ||
+          TrackOperation.transposeDown ||
           TrackOperation.peel,
     ) =>
       true,
@@ -4101,6 +4174,10 @@ class ControlCubit({
             if (!accepted) _reportAssignedRefusal(operation, session, empty);
             return accepted;
           });
+        }
+        if (operation.transposeStep case final step?) {
+          // One stomp moves every recorded target together, or none.
+          return _runAssignedTranspose(channels, step);
         }
         if (operation == TrackOperation.solo && channels.length > 1) {
           return _mixSettings
@@ -4289,6 +4366,9 @@ class ControlCubit({
         final refusal = _peel(channel);
         if (refusal != null) _reportPeelRefusal(refusal);
         return refusal == null;
+      case TrackOperation.transposeUp:
+      case TrackOperation.transposeDown:
+        return _runAssignedTranspose([channel], operation.transposeStep!);
       case TrackOperation.multiply:
       case TrackOperation.divideFirstHalf:
       case TrackOperation.divideLastHalf:
@@ -4457,6 +4537,7 @@ class ControlCubit({
     InteractionMode.fade,
     InteractionMode.reverse,
     InteractionMode.speed,
+    InteractionMode.transpose,
     InteractionMode.bounce,
     InteractionMode.backing,
     InteractionMode.peel,
@@ -4689,7 +4770,7 @@ class ControlCubit({
                 !track.pending &&
                 !track.isCapturing &&
                 !_bounceTook(track.channel) &&
-                _looper.record(channel: track.channel).isOk;
+                _looper.record(channel: track.channel, resume: false).isOk;
           case TrackHold.clearTrack:
             if (songCapture(fresh: true)) return false;
             if (!_looper.clear(channel: channelNow()).isOk) return false;

@@ -27,6 +27,9 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footTranspose = const FootTransposeSelection(),
+    this.footTransposeFailure = 0,
+    this.footTransposeRefusal = FootTransposeRefusal.busy,
     this.footBounce = const FootBounceSelection(),
     this.footBounceNotices = 0,
     this.footBounceNotice = FootBounceNotice.failed,
@@ -177,6 +180,18 @@ class ControlState extends Equatable {
   /// Whether the latest [footSpeedFailure] was an assigned change with no
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
+
+  /// Transient Transpose selection, across both banks; the visible bank is
+  /// [activeBank].
+  final FootTransposeSelection footTranspose;
+
+  /// Each refused Transpose change, from the face or an assignment,
+  /// notifies the current flow once; the notice reads
+  /// [footTransposeRefusal].
+  final int footTransposeFailure;
+
+  /// Why the latest [footTransposeFailure] happened.
+  final FootTransposeRefusal footTransposeRefusal;
 
   /// The Bounce flow; the mode's entry starts it afresh.
   final FootBounceSelection footBounce;
@@ -464,6 +479,9 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    FootTransposeSelection? footTranspose,
+    int? footTransposeFailure,
+    FootTransposeRefusal? footTransposeRefusal,
     FootBounceSelection? footBounce,
     int? footBounceNotices,
     FootBounceNotice? footBounceNotice,
@@ -535,6 +553,9 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footTranspose: footTranspose ?? this.footTranspose,
+    footTransposeFailure: footTransposeFailure ?? this.footTransposeFailure,
+    footTransposeRefusal: footTransposeRefusal ?? this.footTransposeRefusal,
     footBounce: footBounce ?? this.footBounce,
     footBounceNotices: footBounceNotices ?? this.footBounceNotices,
     footBounceNotice: footBounceNotice ?? this.footBounceNotice,
@@ -608,6 +629,9 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footTranspose,
+    footTransposeFailure,
+    footTransposeRefusal,
     footBounce,
     footBounceNotices,
     footBounceNotice,

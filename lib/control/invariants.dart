@@ -193,6 +193,7 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.fade ||
       InteractionMode.reverse ||
       InteractionMode.speed ||
+      InteractionMode.transpose ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
       InteractionMode.peel ||

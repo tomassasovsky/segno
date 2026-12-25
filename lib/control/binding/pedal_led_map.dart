@@ -75,8 +75,8 @@ const PedalColor ledFxMode = PedalColor(167, 139, 250);
 /// MODE in Custom mode.
 const PedalColor ledCustomMode = PedalColor(244, 114, 182);
 
-/// MODE in the tools: Fade, Reverse, Speed, Peel, Multiply, Divide,
-/// Sessions and Tuner share one colour.
+/// MODE in the tools: Fade, Reverse, Speed, Transpose, Peel, Multiply,
+/// Divide, Sessions and Tuner share one colour.
 const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
 /// The press flash.
@@ -128,6 +128,7 @@ PedalColor pedalModeColour(InteractionMode mode) => switch (mode) {
   InteractionMode.fade ||
   InteractionMode.reverse ||
   InteractionMode.speed ||
+  InteractionMode.transpose ||
   InteractionMode.bounce ||
   InteractionMode.backing ||
   InteractionMode.peel ||

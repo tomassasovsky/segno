@@ -71,7 +71,7 @@ void main() {
       for (final key in [
         '',
         'mode',
-        'mode:transpose',
+        'mode:unknown',
         'mode:mute:extra',
         'track:8',
         'track:-1',

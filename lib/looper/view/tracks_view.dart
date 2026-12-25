@@ -21,6 +21,8 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_transpose_view.dart'
+    show footTransposeRefusalText;
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -215,6 +217,18 @@ class _TracksBody extends StatelessWidget {
               AppNoticeId.footSpeedFailure,
               (l10n) =>
                   empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Transpose surface and an assigned Transpose in any mode.
+          listenWhen: (before, after) =>
+              before.footTransposeFailure != after.footTransposeFailure,
+          listener: (_, state) {
+            final refusal = state.footTransposeRefusal;
+            onRefused(
+              AppNoticeId.footTransposeRefused,
+              (l10n) => footTransposeRefusalText(l10n, refusal),
             );
           },
         ),

@@ -339,6 +339,10 @@ void main() {
       when(() => looper.recordRetryPending(any())).thenReturn(false);
       for (final stub in [
         () => looper.record(channel: any(named: 'channel')),
+        () => looper.record(
+          channel: any(named: 'channel'),
+          resume: any(named: 'resume'),
+        ),
         () => looper.undo(channel: any(named: 'channel')),
         () => looper.redo(channel: any(named: 'channel')),
         () => looper.clear(channel: any(named: 'channel')),
@@ -1558,7 +1562,7 @@ void main() {
         'Arm overdub Hold does not start a take on an empty track',
         () async {
           await hold(PedalButton.track2);
-          verifyNever(() => looper.record(channel: 1));
+          verifyNever(() => looper.record(channel: 1, resume: false));
         },
       );
 
@@ -1572,9 +1576,9 @@ void main() {
           );
           transport.press(PedalButton.track2, down: true);
           await pumpEventQueue();
-          verifyNever(() => looper.record(channel: 1));
+          verifyNever(() => looper.record(channel: 1, resume: false));
           await Future<void>.delayed(const Duration(milliseconds: 850));
-          verify(() => looper.record(channel: 1)).called(1);
+          verify(() => looper.record(channel: 1, resume: false)).called(1);
           transport.press(PedalButton.track2, down: false);
           await pumpEventQueue();
         },
@@ -1604,7 +1608,7 @@ void main() {
             ),
           );
           await Future<void>.delayed(const Duration(milliseconds: 850));
-          verifyNever(() => looper.record(channel: 1));
+          verifyNever(() => looper.record(channel: 1, resume: false));
           transport.press(PedalButton.track2, down: false);
           await pumpEventQueue();
         },
@@ -1633,7 +1637,7 @@ void main() {
             ),
           );
           await Future<void>.delayed(const Duration(milliseconds: 850));
-          verifyNever(() => looper.record(channel: 1));
+          verifyNever(() => looper.record(channel: 1, resume: false));
           transport.press(PedalButton.track2, down: false);
           await pumpEventQueue();
         },
@@ -2218,7 +2222,12 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 1300));
           transport.press(PedalButton.track3, down: false);
           await pumpEventQueue();
-          verifyNever(() => looper.record(channel: any(named: 'channel')));
+          verifyNever(
+            () => looper.record(
+              channel: any(named: 'channel'),
+              resume: any(named: 'resume'),
+            ),
+          );
           expect(clears, isEmpty);
           expect(fills(), isEmpty);
         });

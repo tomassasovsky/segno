@@ -13,11 +13,11 @@
 /// The catalogue lists what the rig can actually DO. An entry whose operation
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
-/// not wired to a control yet (Transpose) are absent here, and the part that
-/// wires each one adds its entries with it. Bounce is in as its mode,
-/// and Backing as its mode and its commands. Reverse,
-/// Fade, Multiply and Divide are in (see [TrackOperation]), and Speed is in as
-/// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
+/// not wired to a control yet are absent here, and the part that wires each
+/// one adds its entries with it. Bounce is in as its mode, and Backing as its
+/// mode and its commands. Reverse, Fade, Transpose, Multiply and Divide are in
+/// (see [TrackOperation]), and Speed is in as [ControlCommand]s.
+/// [ControlActionGroup] carries the accepted headings,
 /// including the ones no entry sits under yet, so a later part adds actions
 /// rather than re-deciding the shape of the picker.
 ///
@@ -180,6 +180,12 @@ enum TrackOperation {
   /// Turn the track's playback direction around at its current position.
   reverse('reverse'),
 
+  /// Raise the track one semitone, its timing unchanged (#1179).
+  transposeUp('transpose-up'),
+
+  /// Lower the track one semitone.
+  transposeDown('transpose-down'),
+
   /// Remove the track's newest overdub layer; Undo puts it back.
   peel('peel'),
 
@@ -204,6 +210,14 @@ enum TrackOperation {
     }
     return null;
   }
+
+  /// The semitones a Transpose operation moves a track by, or null for
+  /// every other operation.
+  int? get transposeStep => switch (this) {
+    TrackOperation.transposeUp => 1,
+    TrackOperation.transposeDown => -1,
+    _ => null,
+  };
 
   /// Whether this operation may be applied to every track at once.
   ///
@@ -447,6 +461,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
+    InteractionMode.transpose => 'transpose',
     InteractionMode.bounce => 'bounce',
     InteractionMode.backing => 'backing',
     InteractionMode.peel => 'peel',
