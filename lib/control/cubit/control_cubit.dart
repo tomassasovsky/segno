@@ -58,12 +58,17 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
+import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart'
     show
@@ -83,6 +88,7 @@ part 'control_foot_sessions.dart';
 part 'control_foot_backing.dart';
 part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
+part 'control_foot_tempo.dart';
 part 'control_foot_transpose.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
@@ -345,6 +351,7 @@ class ControlCubit({
   final InstrumentRepository? _instruments,
   final BackingPlayer? _backing,
   final BackingSettings? _backingSettings,
+  final TempoSettings? _tempo,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
   final bool Function() _takeLocked = _neverLocked,
@@ -371,6 +378,9 @@ class ControlCubit({
   ///
   /// [_instruments] plays the instrument actions (#1197) and says what its
   /// buttons play; without it they are refused and not offered.
+  ///
+  /// [_tempo] owns the tempo, the click and the count-in the Tempo foot mode
+  /// sets; without it those pedals do nothing.
   ///
   /// [_backing] and [_backingSettings] play the session's backing files and
   /// keep what happens at the end of one (SEG-60); without them the backing
@@ -1518,6 +1528,9 @@ class ControlCubit({
     repository: looper,
   );
 
+  /// The Tempo mode's steps, so quick ones add up.
+  final _tempoSteps = TempoSteps();
+
   /// The Bounce being made from its face.
   BounceRun? _bounceRun;
   bool _bounceRecovering = false;
@@ -2218,6 +2231,7 @@ class ControlCubit({
         );
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.tempo:
       case InteractionMode.peel:
       case InteractionMode.multiply:
       case InteractionMode.divide:
@@ -2346,6 +2360,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.peel:
@@ -2607,6 +2622,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.peel:
@@ -2761,6 +2777,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
       case InteractionMode.multiply:
@@ -3316,6 +3333,28 @@ class ControlCubit({
     if (action != null) _dispatchTransposeAction(action, role.slot);
   }
 
+  /// Admits a screen contact on the Tempo surface into the shared ledger.
+  void footTempoPressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.tempo || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Tempo gesture.
+  void footTempoReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Tempo contact without its short action.
+  void footTempoCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation uses the same Tempo role as contacts.
+  void activateFootTempoPedal(PedalButton button, {bool hold = false}) {
+    final role = FootTempoProjection.pedalRoles[button]!;
+    if (role.press != FootTempoAction.exit && !_tempoEditable) return;
+    final action = hold ? role.hold : role.press;
+    if (action != null) _dispatchTempoAction(action);
+  }
+
   /// Admits a screen contact on the Bounce surface into the shared ledger.
   void footBouncePressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.bounce || isClosed) return;
@@ -3790,6 +3829,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.transpose) {
       _onTransposePress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.tempo) {
+      _onTempoPress(button);
       return;
     }
     if (state.mode == InteractionMode.bounce) {
@@ -4530,6 +4573,7 @@ class ControlCubit({
     InteractionMode.reverse,
     InteractionMode.speed,
     InteractionMode.transpose,
+    InteractionMode.tempo,
     InteractionMode.bounce,
     InteractionMode.backing,
     InteractionMode.peel,

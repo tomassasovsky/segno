@@ -750,6 +750,96 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // Tempo in the track columns (SEG-293): a tempo with the click and the
+  // count-in on, none, locked, a clock's, the limit, Loop colours, Large
+  // text, and the Spanish words.
+  for (final (scene, locale) in [
+    ('playing', 'en'),
+    ('empty', 'en'),
+    ('locked', 'en'),
+    ('clock', 'en'),
+    ('limit', 'en'),
+    ('loop_colours', 'en'),
+    ('large', 'en'),
+    ('playing', 'es'),
+    ('empty', 'es'),
+    ('locked', 'es'),
+    ('large', 'es'),
+  ]) {
+    testWidgets('Foot Tempo $scene scene, $locale', (tester) async {
+      Track track(int channel, TrackState state) =>
+          Track(channel: channel, state: state, lengthFrames: 192000);
+      final empty = scene == 'empty';
+      final locked = scene == 'locked';
+      tempoState = TempoState(
+        recordStartReady: true,
+        clickModeReady: true,
+        recordStartCaptureLocked: locked,
+        clickModeCaptureLocked: locked,
+      );
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tempoFollow: locked ? TempoFollowState.busy : TempoFollowState.free,
+          transport: empty
+              ? const TransportState()
+              : TransportState(
+                  tempoBpm: scene == 'limit' ? 300 : 120.5,
+                  tempoSource: scene == 'clock'
+                      ? TempoSource.external
+                      : TempoSource.manual,
+                  masterLengthFrames: 96000 * 2,
+                  loopBars: 2,
+                  clickMode: ClickMode.recFirst,
+                  countInBars: 2,
+                ),
+          tracks: empty
+              ? [
+                  for (var channel = 0; channel < 8; channel++)
+                    Track(channel: channel),
+                ]
+              : [
+                  track(0, TrackState.playing),
+                  track(1, TrackState.playing),
+                  if (locked)
+                    const Track(channel: 2, state: TrackState.recording)
+                  else
+                    track(2, TrackState.stopped),
+                  const Track(channel: 3),
+                ],
+        ),
+      );
+      if (scene == 'loop_colours') {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      if (!empty) {
+        levels(
+          const MeterLevels(
+            tracks: [TrackLevels(peak: 0.7), TrackLevels(peak: 0.45)],
+          ),
+        );
+      }
+      control.setMode(InteractionMode.tempo);
+      await pump(tester, locale: Locale(locale), largeText: scene == 'large');
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_tempo_${scene}_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // The foot Bounce (SEG-64): each step, what holds it back, what the result
   // leaves out, and the Spanish strings.
   for (final scene in [

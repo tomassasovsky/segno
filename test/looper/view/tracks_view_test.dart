@@ -2184,12 +2184,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         Focus.of(
-          tester.element(
-            find.descendant(
-              of: find.byKey(const Key('foot_pedal_mode')),
-              matching: find.byType(AnimatedOpacity),
-            ),
-          ),
+          tester.element(find.byKey(const Key('foot_cell_mode'))),
         ).requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(activation);

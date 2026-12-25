@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +14,7 @@ import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/stage_panel.dart';
@@ -31,16 +31,6 @@ String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
   ClickMode.recFirst => l10n.stageClickFirstTake,
   ClickMode.playRec => l10n.stageClickAlways,
 };
-
-/// The Hear click choices in the board's order: Off, Recording (only while
-/// a take records), First take (until the first loop sets the tempo),
-/// Always.
-const List<ClickMode> kHearClickChoices = [
-  ClickMode.off,
-  ClickMode.rec,
-  ClickMode.recFirst,
-  ClickMode.playRec,
-];
 
 /// A gain as the panels' sliders say it: whole decibels, `0 dB`, `−6 dB`,
 /// `+3 dB`, and `−∞` for silence.
@@ -139,10 +129,8 @@ typedef _TempoFacts = ({
 /// Minus, the tempo with the line under it, plus; then Tap tempo, ÷2, ×2 and
 /// Clear.
 ///
-/// A step adds or takes 1 BPM from the live tempo, held between 30 and 300.
-/// The live tempo lags a set by one engine snapshot, so while it still reads
-/// what the last step replaced, the next step adds to that step's result: a
-/// held button counts every repeat.
+/// A step adds or takes 1 BPM from the live tempo ([TempoSteps]), so a held
+/// button counts every repeat.
 class _TempoControls extends StatefulWidget {
   const new();
 
@@ -151,16 +139,7 @@ class _TempoControls extends StatefulWidget {
 }
 
 class _TempoControlsState extends State<_TempoControls> {
-  /// Where a step starts when no tempo is set, as on the Tempo & click tab.
-  static const double _startingTempo = 120;
-
-  /// How long a step's result stands in for a live tempo that has not
-  /// caught up with it.
-  static const Duration _pendingFor = Duration(seconds: 1);
-
-  /// The tempo the last step asked for, the live tempo it replaced, and a
-  /// stopwatch running since.
-  ({double target, double from, Stopwatch age})? _pending;
+  final _steps = TempoSteps();
 
   /// Why the last Clear was refused, on the line under the number until the
   /// next change of the tempo or [_refusedFor].
@@ -186,7 +165,7 @@ class _TempoControlsState extends State<_TempoControls> {
 
   /// Back to no tempo, or the line saying why the engine keeps it.
   Future<void> _clear() async {
-    _pending = null;
+    _steps.reset();
     _setRefused(null);
     final result = await context.read<TempoCubit>().clearTempo();
     if (!mounted || result.isOk) return;
@@ -197,31 +176,19 @@ class _TempoControlsState extends State<_TempoControls> {
     _setRefused(null);
     final looper = context.read<LooperBloc>().state;
     if (tempoLocked(looper)) return;
-    final live = _liveTempo(looper);
-    final pending = _pending;
-    final base =
-        pending != null &&
-            pending.from == live &&
-            pending.age.elapsed < _pendingFor
-        ? pending.target
-        : live > 0
-        ? live
-        : _startingTempo;
-    final (min, max) = kTempoRange;
-    final target = ((base + delta).clamp(min, max) * 100).round() / 100;
-    _pending = (target: target, from: live, age: clock.stopwatch()..start());
+    final target = _steps.step(liveTempoOf(looper), delta);
     unawaited(context.read<TempoCubit>().setTempo(target));
   }
 
   void _set(double bpm) {
-    _pending = null;
+    _steps.reset();
     _setRefused(null);
     unawaited(context.read<TempoCubit>().setTempo(bpm));
   }
 
   void _tap() {
     if (tempoLocked(context.read<LooperBloc>().state)) return;
-    _pending = null;
+    _steps.reset();
     _setRefused(null);
     context.read<TempoCubit>().tapTempo();
   }
@@ -231,21 +198,10 @@ class _TempoControlsState extends State<_TempoControls> {
     final tempo = context.read<TempoCubit>();
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || !mounted) return;
-    _pending = null;
+    _steps.reset();
     _setRefused(null);
     await tempo.setTempo(bpm);
   }
-
-  static double _liveTempo(LooperState state) =>
-      state.transport.tempoSource == TempoSource.none
-      ? 0
-      : state.transport.tempoBpm;
-
-  static String _figure(double bpm) => bpm <= 0
-      ? '—'
-      : bpm == bpm.roundToDouble()
-      ? bpm.toStringAsFixed(0)
-      : bpm.toStringAsFixed(1);
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +209,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final tempo = context.select<LooperBloc, _TempoFacts>((bloc) {
       final state = bloc.state;
       return (
-        bpm: _liveTempo(state),
+        bpm: liveTempoOf(state),
         locked: tempoLocked(state),
         clockOwns: clockOwnsTempo(state),
         follow: state.tempoFollow,
@@ -290,9 +246,9 @@ class _TempoControlsState extends State<_TempoControls> {
               child: StagePanelTap(
                 key: const Key('stage_tempo_type'),
                 radius: 14,
-                semanticLabel: l10n.a11yStageTempoType(_figure(bpm)),
+                semanticLabel: l10n.a11yStageTempoType(tempoFigure(bpm)),
                 onTap: live
-                    ? () => unawaited(_type(bpm > 0 ? bpm : _startingTempo))
+                    ? () => unawaited(_type(bpm > 0 ? bpm : kStartingTempo))
                     : null,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -304,7 +260,7 @@ class _TempoControlsState extends State<_TempoControls> {
                       spacing: 10,
                       children: [
                         AppText(
-                          _figure(bpm),
+                          tempoFigure(bpm),
                           key: const Key('stage_tempo_figure'),
                           maxLines: 1,
                           style: TextStyle(

@@ -1,6 +1,16 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
+/// The Hear click choices in the tempo panel's order: Off, Recording (only
+/// while a take records), First take (until the first loop sets the tempo),
+/// Always.
+const List<ClickMode> kHearClickChoices = [
+  ClickMode.off,
+  ClickMode.rec,
+  ClickMode.recFirst,
+  ClickMode.playRec,
+];
+
 /// Confirmed Hear click choice and current capture eligibility.
 final class ClickModeSnapshot extends Equatable {
   /// Creates an immutable accepted mode snapshot.

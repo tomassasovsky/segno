@@ -129,6 +129,7 @@ PedalColor pedalModeColour(InteractionMode mode) => switch (mode) {
   InteractionMode.reverse ||
   InteractionMode.speed ||
   InteractionMode.transpose ||
+  InteractionMode.tempo ||
   InteractionMode.bounce ||
   InteractionMode.backing ||
   InteractionMode.peel ||

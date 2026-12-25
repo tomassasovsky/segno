@@ -4,6 +4,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -11,6 +12,7 @@ import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_tempo_view.dart';
 import 'package:segno/looper/view/foot_transpose_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
@@ -293,6 +295,13 @@ final noticeCopies = <NoticeCopy>[
       (l) => footTransposeRefusalText(l, refusal),
     ),
   _copy('transposed overdub', (l) => l.transposeRecordRefused),
+  for (final refusal in FootTempoRefusal.values)
+    for (final clearing in [false, true])
+      _copy(
+        'tempo ${refusal.name}${clearing ? ' clear' : ''}',
+        footTempoRefusalText(refusal, clearing: clearing).title,
+        body: footTempoRefusalText(refusal, clearing: clearing).body,
+      ),
   for (final refusal in FootPeelRefusal.values)
     _copy('peel ${refusal.name}', (l) => footPeelRefusalText(l, refusal)),
   for (final refusal in FootTunerRefusal.values)
