@@ -1,0 +1,127 @@
+/*
+ * instrument_fx_dsp.h — what the effects after an instrument share
+ * (instrument_fx.h, SEG-109): the fast approximations their sound includes,
+ * and the glide a live parameter change takes. Included by each effect's own
+ * file; every one compiles with -ffp-contract=off, so it rounds the same on
+ * every machine.
+ */
+#ifndef SEGNO_INSTRUMENT_FX_DSP_H
+#define SEGNO_INSTRUMENT_FX_DSP_H
+
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "instrument_fx.h"
+#include "le_math.h"
+
+/* The effects' table entries, one per file. */
+extern const le_inst_fx le_ifx_saturator;
+extern const le_inst_fx le_ifx_delay;
+extern const le_inst_fx le_ifx_reverb;
+
+static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static inline float fx_switch(float v) { return v >= 0.5f ? 1.0f : 0.0f; }
+
+/* A choice among 0..last. */
+static inline float fx_choice(float v, float last) {
+  return (float)(int32_t)(fx_clamp(v, 0.0f, last) + 0.5f);
+}
+
+/* 2^x to 3.6e-6, exactly 1 at 0. */
+static inline float fx_exp2(float x) {
+  float y = x + 127.0f;
+  y = fx_clamp(y, 0.0f, 254.0f);
+  const int32_t e = (int32_t)y;
+  const float f = y - (float)e;
+  const union {
+    uint32_t i;
+    float f;
+  } power = {(uint32_t)e << 23};
+  return power.f *
+         ((((0.013487903f * f + 0.0521745f) * f + 0.24128748f) * f + 0.6930501f) * f + 1.0f);
+}
+
+/* Decibels to a gain. */
+static inline float fx_db(float db) { return fx_exp2(db * 0.05f * 3.321928f); }
+
+/* tan(h), for h up to just under a quarter turn. */
+static inline float fx_tan(float h) {
+  const float s = h * h;
+  return h * (0.99999946f - 0.09652461f * s) / (1.0f + (0.009981878f * s - 0.42986727f) * s);
+}
+
+/* The g of a trapezoidal filter at `w` radians a sample. */
+static inline float fx_tan_half(float w) { return fx_tan((w > 3.1337388f ? 3.1337388f : w) * 0.5f); }
+
+/* sin(v), for v within a quarter turn. */
+static inline float fx_sin(float v) {
+  const float s = v * v;
+  return v * (((-0.00018284567f * s + 0.008304825f) * s - 0.16664949f) * s + 0.99999833f);
+}
+
+/* `v` as a logarithmic parameter over lo..hi keeps it: through its place in
+ * the range and back, a few parts per million off. */
+static inline float fx_log_param(float v, float lo, float hi) {
+  const float a = le_log2f(lo);
+  const float range = le_log2f(hi) - a;
+  return fx_exp2(a + range * ((le_log2f(v) - a) / range));
+}
+
+/* ---- live changes ---- */
+
+/* How often a gliding effect works its coefficients out again. */
+#define FX_GLIDE_FRAMES 16
+
+/* A new set of parameters is reached over 8 ms, in steps of
+ * FX_GLIDE_FRAMES; the switches and choices among them jump. */
+typedef struct fx_glide {
+  float now[LE_INST_FX_MAX_PARAMS];
+  float goal[LE_INST_FX_MAX_PARAMS];
+  float step[LE_INST_FX_MAX_PARAMS];
+  int32_t count;
+  int32_t steps; /* of a whole glide */
+  int32_t left;  /* steps to go */
+  int32_t tick;  /* frames into this step */
+} fx_glide;
+
+static inline void fx_glide_init(fx_glide* g, int32_t sample_rate, const float* v, int32_t count) {
+  memcpy(g->now, v, sizeof(float) * (size_t)count);
+  g->count = count;
+  g->steps = sample_rate / (125 * FX_GLIDE_FRAMES) + 1;
+  g->left = g->tick = 0;
+}
+
+/* `jumps(p)`: whether parameter p takes its value at once. */
+static inline void fx_glide_to(fx_glide* g, const float* v, int (*jumps)(int32_t p)) {
+  int moving = 0;
+  for (int32_t p = 0; p < g->count; ++p) {
+    if (jumps(p)) g->now[p] = v[p];
+    g->goal[p] = v[p];
+    g->step[p] = (v[p] - g->now[p]) / (float)g->steps;
+    moving |= g->now[p] != v[p];
+  }
+  g->left = moving ? g->steps : 0;
+  g->tick = 0;
+}
+
+/* How many of the next `frames` keep the coefficients as they are; `*moved`
+ * when the values changed and they are to be worked out first. */
+static inline int32_t fx_glide_run(fx_glide* g, int32_t frames, int* moved) {
+  *moved = 0;
+  if (g->left == 0) return frames;
+  if (g->tick == 0) {
+    --g->left;
+    for (int32_t p = 0; p < g->count; ++p) {
+      g->now[p] = g->left == 0 ? g->goal[p] : g->now[p] + g->step[p];
+    }
+    *moved = 1;
+  }
+  const int32_t rest = FX_GLIDE_FRAMES - g->tick;
+  const int32_t n = frames < rest ? frames : rest;
+  g->tick = (g->tick + n) % FX_GLIDE_FRAMES;
+  return n;
+}
+
+#endif /* SEGNO_INSTRUMENT_FX_DSP_H */

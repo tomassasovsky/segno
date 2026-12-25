@@ -1,0 +1,89 @@
+/*
+ * instrument_fx.h — the effects after an instrument (SEG-109): an instrument
+ * slot's strip of LE_INST_FX_* effects in series, on the slot's stereo bus,
+ * as a rack's chain plays them.
+ *
+ * A strip is built whole off the audio thread, in one allocation sized for
+ * the effects it holds, and handed over by a pointer. The audio thread takes
+ * it at the start of a block; the strip it leaves rings out in a short fade
+ * and goes back on a list the next call from the other side frees. The audio
+ * thread allocates and frees nothing.
+ */
+#ifndef SEGNO_INSTRUMENT_FX_H
+#define SEGNO_INSTRUMENT_FX_H
+
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "segno_engine_api.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* One effect. Parameter 0 of every effect is On, which the strip handles:
+ * an effect that is off passes its input through. */
+typedef struct le_inst_fx {
+  int32_t id;     /* LE_INST_FX_* */
+  int32_t params; /* its parameter count */
+  /* bytes of one instance at a sample rate, its buffers included */
+  size_t (*size)(int32_t sample_rate);
+  float (*def)(int32_t param);
+  float (*clamp)(int32_t param, float value);
+  /* a zeroed instance, off the audio thread; `values` are clamped */
+  void (*init)(void* d, int32_t sample_rate, const float* values);
+  /* new values, on the audio thread, between blocks */
+  void (*set_values)(void* d, const float* values);
+  /* the tempo, before a block; NULL for an effect that takes none */
+  void (*set_tempo)(void* d, float bpm);
+  /* in place */
+  void (*process)(void* d, float* left, float* right, int32_t frames);
+} le_inst_fx;
+
+/* The entry for `id`, or NULL when it names no effect. */
+const le_inst_fx* le_inst_fx_find(int32_t id);
+
+typedef struct le_fx_strip le_fx_strip;
+
+/* What the engine keeps per slot. Zeroed, it plays no effects. */
+typedef struct le_fx_slot {
+  /* control thread: the strip last handed over (NULL: none), whose
+   * parameters it may set; the audio thread never lets go of it */
+  le_fx_strip* current;
+  _Atomic(le_fx_strip*) pending; /* control -> audio: to take */
+  _Atomic(le_fx_strip*) retired; /* audio -> control: a list, to free */
+  /* audio thread: the strip playing and the one fading out */
+  le_fx_strip* playing;
+  le_fx_strip* leaving;
+  int32_t leave_pos; /* frames into the fade */
+} le_fx_slot;
+
+/* Control thread. Builds a strip of `count` effects at `sample_rate` and
+ * hands it over; `values` are every effect's parameters one after another,
+ * or NULL for the defaults. 0 effects: an empty strip, which passes the bus
+ * through. Returns LE_OK, LE_ERR_INVALID (nothing changed) or
+ * LE_ERR_CAPACITY (out of memory: nothing changed). */
+int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effects, int32_t count,
+                       const float* values);
+
+/* Control thread. Sets every parameter of effect `index` of the strip last
+ * handed over. Returns LE_OK or LE_ERR_INVALID. */
+int32_t le_fx_slot_set_params(le_fx_slot* s, int32_t index, const float* values);
+
+/* Audio thread. Whether the slot has effects to run: they run on through
+ * silence, so their tails ring out. */
+int le_fx_slot_live(const le_fx_slot* s);
+
+/* Audio thread. Runs a block of the slot's bus through its effects, in
+ * place. `bpm` <= 0: no tempo. */
+void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames, float bpm);
+
+/* No callback running: frees every strip and leaves the slot without one. */
+void le_fx_slot_clear(le_fx_slot* s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SEGNO_INSTRUMENT_FX_H */

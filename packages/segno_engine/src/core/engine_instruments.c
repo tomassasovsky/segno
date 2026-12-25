@@ -167,6 +167,7 @@ int le_instruments_create(le_engine* e) {
 }
 
 void le_instruments_destroy(le_engine* e) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_fx_slot_clear(&e->inst_fx[k]);
   le_rt_free(e->synth);
   le_rt_free(e->inst_bus);
   e->synth = NULL;
@@ -199,6 +200,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   e->inst_seq = 0;
   atomic_store_explicit(&e->a_inst_seq_pub, 0u, memory_order_relaxed);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    le_fx_slot_clear(&e->inst_fx[k]);
     e->inst_patch_requested[k] = -1;
     e->inst_param_seen[k] = 0;
     atomic_store_explicit(&e->a_inst_param_rev[k], 0u, memory_order_relaxed);
@@ -424,6 +426,21 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
   }
   publish_device_params(engine, slot, device, engine->inst_device_request[slot], v, n);
   return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
+                                                   const int32_t* effects, int32_t count,
+                                                   const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values);
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
+                                                         int32_t index, const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_fx_slot_set_params(&engine->inst_fx[slot], index, values);
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
@@ -1262,7 +1279,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   int any = le_synth_fading(s) > 0;
   for (int k = 0; k < LE_MAX_INSTRUMENTS && !any; ++k) {
     any = (s->inst[k].patch >= 0 && le_synth_active(s, k) > 0) ||
-          e->inst_device[k] != LE_INST_DEVICE_NONE;
+          e->inst_device[k] != LE_INST_DEVICE_NONE || le_fx_slot_live(&e->inst_fx[k]);
     for (int i = 0; i < LE_INST_DEVICE_COUNT && !any; ++i) {
       if (!e->inst_dev_used[k][i]) continue;
       const void* d = dev_at(e, i, k);
@@ -1328,6 +1345,9 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
           right[f0 + j] += dr[j];
         }
       }
+    }
+    if (le_fx_slot_live(&e->inst_fx[k])) {
+      le_fx_slot_process(&e->inst_fx[k], bus[k], right, (int32_t)frames, bpm);
     }
     float peak = 0.0f;
     for (uint32_t f = 0; f < frames; ++f) {

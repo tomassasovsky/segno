@@ -183,6 +183,41 @@ void main() {
     );
   });
 
+  test('a slot plays through its effects, and takes their defaults', () {
+    final engine = configured();
+    final effects = [
+      for (final effect in InstrumentEffect.values)
+        InstrumentEffectValues(effect, engine.instrumentEffectDefaults(effect)),
+    ];
+    expect(effects.every((e) => e.isComplete), isTrue);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: effects),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: effects[0]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 1, index: 0, values: effects[0]),
+      EngineResult.invalid,
+    );
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: short),
+      EngineResult.invalid,
+    );
+    engine.pump(frames: 256);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const []),
+      EngineResult.ok,
+    );
+  });
+
   test('every device gives one default per parameter, and takes '
       'them back', () {
     final engine = configured();
