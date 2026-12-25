@@ -1,5 +1,6 @@
 // cspell:words Wavetable
 
+import 'package:ableton_preset/src/ableton_rack.dart';
 import 'package:meta/meta.dart';
 
 /// What a preset file holds: one device, or a rack of devices.
@@ -8,7 +9,7 @@ enum PresetKind {
   device,
 
   /// An `.adg`: a rack (Instrument, Audio Effect, MIDI Effect or Drum Rack)
-  /// holding devices in chains. Listed, not read further for now.
+  /// holding devices in chains ([AbletonPreset.rack]).
   rack,
 }
 
@@ -47,6 +48,7 @@ final class AbletonPreset {
     required this.values,
     required this.unread,
     this.sampleParts = const [],
+    this.rack,
   });
 
   /// The device's element name in the file: `Drift`, `Operator`,
@@ -66,9 +68,9 @@ final class AbletonPreset {
   final List<String> folderPath;
 
   /// Every parameter of the device, by name, in file order. Empty for a
-  /// rack. The name is the element's (`Filter_Frequency`), after the names of
-  /// the elements it sits in (`Operator.0/Tune/Coarse`). A connection's is
-  /// the target it names
+  /// rack, whose own are in [rack]. The name is the element's
+  /// (`Filter_Frequency`), after the names of the elements it sits in
+  /// (`Operator.0/Tune/Coarse`). A connection's is the target it names
   /// (`ModulationConnections/MeldVoice_EngineA_Pan/ModulationAmounts.0`).
   final Map<String, StoredValue> values;
 
@@ -82,4 +84,7 @@ final class AbletonPreset {
   /// `SampleRef/FileRef/RelativePath`). Kept out of [values], where zones
   /// would share their names. Empty for other devices.
   final List<Map<String, StoredValue>> sampleParts;
+
+  /// What a rack holds; null for one device.
+  final RackContents? rack;
 }

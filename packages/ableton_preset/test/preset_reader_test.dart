@@ -199,6 +199,124 @@ void main() {
       expect(preset.kind, PresetKind.rack);
       expect(preset.values, isEmpty);
       expect(preset.unread, isEmpty);
+      expect(preset.rack!.chains, isEmpty);
+      expect(preset.rack!.returns, isEmpty);
+    });
+
+    test("reads a rack's chains, the racks inside them included", () {
+      final preset = _decode(
+        document(
+          rackElement(
+            'InstrumentGroupDevice',
+            parameters: [
+              manual('On', true),
+              manual('MacroControls.0', 64, min: 0, max: 127),
+              leaf('MacroDisplayNames.0', 'Tone'),
+            ],
+            chains: [
+              rackChain(
+                [
+                  rackElement(
+                    'InstrumentGroupDevice',
+                    chains: [
+                      rackChain([
+                        chainDevice('Drift', [manual('Volume', 0.5)]),
+                      ]),
+                    ],
+                  ),
+                  chainDevice('Reverb', [manual('On', false)]),
+                ],
+                name: 'Low',
+                soloed: true,
+                zone: [
+                  '<KeyRange><Min Value="0" /><Max Value="59" /></KeyRange>',
+                ],
+                mixer: [manual('Volume', 0.25, min: 0, max: 2)],
+              ),
+              rackChain(const []),
+            ],
+          ),
+        ),
+      );
+      final rack = preset.rack!;
+      expect(rack.values, {
+        'On': const StoredValue('true'),
+        'MacroControls.0': const StoredValue('64'),
+        'MacroDisplayNames.0': const StoredValue('Tone'),
+      });
+      final chain = rack.chains.first;
+      expect(chain.name, 'Low');
+      expect(chain.soloed, isTrue);
+      expect(chain.padNote, isNull);
+      expect(chain.zone, {
+        'KeyRange/Min': const StoredValue('0'),
+        'KeyRange/Max': const StoredValue('59'),
+        'BranchSelectorRange/Min': const StoredValue('0'),
+        'BranchSelectorRange/Max': const StoredValue('5'),
+      });
+      expect(chain.mixer, {'Volume': const StoredValue('0.25')});
+      expect(chain.devices.map((d) => d.device), [
+        'InstrumentGroupDevice',
+        'Reverb',
+      ]);
+      expect(chain.devices.last.values['On'], const StoredValue('false'));
+      final drift = chain.devices.first.rack!.chains.single.devices.single;
+      expect(drift.device, 'Drift');
+      expect(drift.kind, PresetKind.device);
+      expect(drift.values, {'Volume': const StoredValue('0.5')});
+      expect(rack.chains.last.devices, isEmpty);
+      expect(rack.chains.last.soloed, isFalse);
+    });
+
+    test("reads a drum rack's pads by the note they answer, and its "
+        'returns', () {
+      final rack = _decode(
+        document(
+          rackElement(
+            'DrumGroupDevice',
+            chains: [
+              rackChain(
+                const [],
+                zone: [leaf('ReceivingNote', 92), leaf('ChokeGroup', 1)],
+              ),
+            ],
+            returns: [
+              rackChain([chainDevice('Reverb', const [])]),
+            ],
+          ),
+        ),
+      ).rack!;
+      expect(rack.chains.single.padNote, 36);
+      expect(rack.chains.single.zone['ChokeGroup'], const StoredValue('1'));
+      expect(rack.returns.single.devices.single.device, 'Reverb');
+    });
+
+    test('names a chain device it cannot read by its preset, and takes a '
+        'chain without its parts as empty', () {
+      final rack = _decode(
+        document('''
+<GroupDevicePreset><Device><Rack /></Device><BranchPresets>
+<Chain><DevicePresets><Plugin /></DevicePresets></Chain><Chain />
+</BranchPresets></GroupDevicePreset>'''),
+      ).rack!;
+      expect(rack.chains.first.devices.single.device, 'Plugin');
+      expect(rack.chains.last.devices, isEmpty);
+      expect(rack.chains.last.name, isEmpty);
+      expect(rack.chains.last.zone, isEmpty);
+      expect(rack.chains.last.mixer, isEmpty);
+    });
+
+    test('refuses racks nested without end', () {
+      var rack = rackElement('InstrumentGroupDevice');
+      for (var i = 0; i <= maxRackDepth; i++) {
+        rack = rackElement(
+          'InstrumentGroupDevice',
+          chains: [
+            rackChain([rack]),
+          ],
+        );
+      }
+      expect(() => _decode(document(rack)), _fails(PresetFailure.device));
     });
 
     test('refuses a rack that holds no device', () {

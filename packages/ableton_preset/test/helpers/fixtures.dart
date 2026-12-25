@@ -57,12 +57,47 @@ String devicePreset(
 );
 
 /// A rack preset document holding a rack device of [rack].
-String rackPreset(String rack) => document(
-  '<GroupDevicePreset><OverwriteProtectionNumber Value="1" />'
-  '<Device><$rack>$bookkeeping</$rack></Device>'
-  '<PresetRef /><BranchPresets /><ReturnBranchPresets />'
-  '</GroupDevicePreset>',
-);
+String rackPreset(String rack) => document(rackElement(rack));
+
+/// A rack, as a document's own or nested in a chain: the rack device [rack]
+/// with [parameters], around [chains] and [returns] ([rackChain]).
+String rackElement(
+  String rack, {
+  List<String> parameters = const [],
+  List<String> chains = const [],
+  List<String> returns = const [],
+}) =>
+    '<GroupDevicePreset><OverwriteProtectionNumber Value="1" />'
+    '<Device><$rack>$bookkeeping${parameters.join()}</$rack></Device>'
+    '<PresetRef /><BranchPresets>${chains.join()}</BranchPresets>'
+    '<ReturnBranchPresets>${returns.join()}</ReturnBranchPresets>'
+    '</GroupDevicePreset>';
+
+/// A rack's chain of [presets] ([chainDevice], [rackElement]), with [zone]'s
+/// settings and [mixer]'s.
+String rackChain(
+  List<String> presets, {
+  String name = '',
+  bool soloed = false,
+  List<String> zone = const [],
+  List<String> mixer = const [],
+}) =>
+    '<InstrumentBranchPreset Id="0"><Name Value="$name" />'
+    '<IsSoloed Value="$soloed" />'
+    '<DevicePresets>${presets.join()}</DevicePresets>'
+    '<MixerPreset><AbletonDevicePreset Id="0"><Device>'
+    '<AudioBranchMixerDevice Id="0">$bookkeeping${mixer.join()}'
+    '</AudioBranchMixerDevice></Device></AbletonDevicePreset></MixerPreset>'
+    '<BranchSelectorRange><Min Value="0" /><Max Value="5" />'
+    '</BranchSelectorRange>'
+    '<ZoneSettings>${zone.join()}</ZoneSettings>'
+    '</InstrumentBranchPreset>';
+
+/// A chain's device [device] holding [parameters].
+String chainDevice(String device, List<String> parameters) =>
+    '<AbletonDevicePreset Id="0"><OverwriteProtectionNumber Value="1" />'
+    '<Device><$device Id="0">$bookkeeping${parameters.join()}</$device>'
+    '</Device><PresetRef /></AbletonDevicePreset>';
 
 /// [xml] gzipped, as a preset file is.
 List<int> gzipped(String xml) => gzip.encode(utf8.encode(xml));
