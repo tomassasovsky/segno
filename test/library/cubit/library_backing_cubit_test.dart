@@ -100,6 +100,39 @@ void main() {
     expect(f.player.state.loaded?.name, 'A-B.wav');
   });
 
+  test('saved audio is copied and loaded, is held meanwhile, and stays in '
+      'Backing once it is deleted', () async {
+    final file = File('${f.temp.path}/Saved audio/Evening loop.wav')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('frames=300;saved');
+    final item = LibrarySavedAudio(
+      SavedAudio(
+        path: file.path,
+        name: 'Evening loop',
+        frames: 300,
+        sampleRate: 48000,
+        savedAt: DateTime(2026, 12, 21),
+      ),
+    );
+    final scope = GuardScope.internal(item: file.path);
+    final gate = Completer<void>();
+    f.decoder.beforeDecode = () => gate.future;
+
+    final using = cubit.use(item);
+    await pumpQueue();
+    expect(guards.blockers(GuardKind.sessionWrite, scope), isNotEmpty);
+    gate.complete();
+    await using;
+    expect(cubit.state, LibraryBackingDone(item.key, loaded: true));
+    expect(guards.active, isEmpty);
+
+    // The copy is Backing's own, as a recording's is.
+    file.deleteSync();
+    expect(f.player.state.loaded?.name, 'Evening loop.wav');
+    await f.player.play();
+    expect(f.player.state.player.playing, isTrue);
+  });
+
   test('a playing file is stopped only when the performer said so', () async {
     await cubit.use(take('First'));
     await f.player.play();
