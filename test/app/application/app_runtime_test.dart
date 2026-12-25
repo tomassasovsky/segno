@@ -1056,6 +1056,23 @@ void main() {
       expect(runtime.power.state.refusal, PowerRefusal.transfer);
     });
 
+    test('stops the tracks, the backing track and a Library preview before '
+        'the session is saved', () async {
+      await runtime.start();
+      final before = engine.stopTrackCalls;
+      late (int, int) atSave;
+      runtime.power
+        ..open(_named)
+        ..shutDown(
+          _named,
+          save: () async =>
+              atSave = (engine.stopTrackCalls - before, backing.stops),
+        );
+      await pumpEventQueue();
+      expect(atSave, (repository.state.tracks.length, 1));
+      verify(sessions.stopAudition).called(1);
+    });
+
     test('an install the installer reports refuses the shutdown once the '
         'session is saved', () async {
       await runtime.start();
@@ -1474,6 +1491,13 @@ class _CountingBacking extends BackingRepository {
       );
 
   int refreshes = 0;
+  int stops = 0;
+
+  @override
+  void stop() {
+    stops++;
+    super.stop();
+  }
 
   @override
   void refresh() {

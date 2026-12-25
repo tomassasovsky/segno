@@ -17,6 +17,9 @@ typedef ReadoutCaptureCount = ({
 /// The step of the save before a restart or shutdown that the readout's
 /// Saving face shows, in the order the save runs them.
 enum ReadoutSavingStep {
+  /// The performance being recorded stops and is saved.
+  finishRecording,
+
   /// The transport stops.
   stopPlayback,
 
@@ -25,6 +28,9 @@ enum ReadoutSavingStep {
 
   /// The session file is written.
   writeSession,
+
+  /// The recording's stems are written.
+  renderStems,
 
   /// Storage writes and ejects settle, and the installer is asked once more.
   finishOnDisk,

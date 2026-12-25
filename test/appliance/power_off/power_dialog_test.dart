@@ -58,6 +58,7 @@ Future<void> _pump(
       ],
       child: Scaffold(
         body: PowerDialog(
+          recording: () => _recording,
           snapshot: () => snapshot,
           save: save ?? () async {},
           stagedUpdate: () => stagedUpdate,
@@ -217,6 +218,7 @@ void main() {
           value: cubit,
           child: Scaffold(
             body: PowerDialog(
+              recording: () => _recording,
               snapshot: () => snapshot,
               save: () async {},
               changes: [changes.stream],
@@ -400,6 +402,7 @@ void main() {
           child: Scaffold(
             body: Center(
               child: PowerDialog(
+                recording: () => _recording,
                 snapshot: () => reading,
                 save: () async {},
                 changes: [changes.stream],
@@ -628,6 +631,7 @@ void main() {
                 onPressed: () => unawaited(
                   showPowerDialog(
                     context,
+                    recording: () => _recording,
                     snapshot: () => _named,
                     save: () async {},
                   ),
@@ -730,6 +734,7 @@ void main() {
               onPressed: () => unawaited(
                 showPowerDialog(
                   context,
+                  recording: () => _recording,
                   snapshot: () => _named,
                   save: () async {},
                 ),
@@ -752,3 +757,9 @@ void main() {
     });
   });
 }
+
+final _recording = PowerRecording(
+  take: 'take',
+  finish: () async => null,
+  deliver: (_) async {},
+);

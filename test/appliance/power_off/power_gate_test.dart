@@ -14,6 +14,10 @@ void main() {
         powerRefusal(const PowerSnapshot(takeInFlight: true)),
         PowerRefusal.take,
       );
+      expect(
+        powerRefusal(const PowerSnapshot(recordingEnding: true)),
+        PowerRefusal.take,
+      );
     });
 
     test('an update in flight refuses', () {
@@ -105,7 +109,8 @@ void main() {
       );
     });
 
-    test('Armed / Finalizing / Rendering / recovering are in-flight', () {
+    test('recovering is in-flight; Finalizing / Rendering refuse as a take, '
+        'and a recording asks instead (SEG-275)', () {
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
@@ -115,25 +120,24 @@ void main() {
         ).takeInFlight,
         isTrue,
       );
-      expect(
-        powerSnapshotOf(
-          looper: const LooperState(),
-          recorder: const PerformanceRecorderArmed(
-            elapsed: Duration.zero,
-            overrun: false,
-          ),
-          session: const SessionState(),
-          backing: const BackingState(),
-        ).takeInFlight,
-        isTrue,
+      final recording = powerSnapshotOf(
+        looper: const LooperState(),
+        recorder: const PerformanceRecorderArmed(
+          elapsed: Duration.zero,
+          overrun: false,
+        ),
+        session: const SessionState(),
+        backing: const BackingState(),
       );
+      expect(recording.recording, isTrue);
+      expect(recording.takeInFlight, isFalse);
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
           recorder: const PerformanceRecorderFinalizing(),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
       expect(
@@ -142,7 +146,7 @@ void main() {
           recorder: const PerformanceRecorderRendering(percent: 10),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
     });

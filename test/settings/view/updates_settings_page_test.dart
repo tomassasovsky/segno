@@ -128,6 +128,7 @@ void main() {
     LooperState looperState = const LooperState(),
     String? sessionName = 'set',
     BackingState backingState = const BackingState(),
+    PerformanceRecorderState recorderState = const PerformanceRecorderIdle(),
   }) async {
     whenListen(
       usb,
@@ -151,7 +152,7 @@ void main() {
     whenListen(
       recorder,
       const Stream<PerformanceRecorderState>.empty(),
-      initialState: const PerformanceRecorderIdle(),
+      initialState: recorderState,
     );
     final session = _MockSessionCubit();
     whenListen(
@@ -860,6 +861,22 @@ void main() {
       await finish(tester);
       expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
       expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('not over a performance being recorded, which it would have '
+        'to ask about', (tester) async {
+      await pump(
+        tester,
+        downloading,
+        recorderState: const PerformanceRecorderArmed(
+          elapsed: Duration.zero,
+          overrun: false,
+        ),
+      );
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      verifyNoRestart();
     });
 
     testWidgets('and stops when a loop starts', (tester) async {

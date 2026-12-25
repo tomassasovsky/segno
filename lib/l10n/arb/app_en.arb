@@ -2051,6 +2051,84 @@
     "@powerShutDownFailedBody": {
         "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
     },
+    "powerRecordingTitle": "A performance is recording",
+    "@powerRecordingTitle": {
+        "description": "Title of the question the power button asks while a performance is being recorded."
+    },
+    "powerRecordingBody": "Finish and save it, then switch off?",
+    "@powerRecordingBody": {
+        "description": "The question, before a shutdown."
+    },
+    "powerRecordingBodyRestart": "Finish and save it, then restart?",
+    "@powerRecordingBodyRestart": {
+        "description": "The question, before a restart."
+    },
+    "powerRecordingKeep": "Keep recording",
+    "@powerRecordingKeep": {
+        "description": "Closes the question; the recording goes on."
+    },
+    "powerRecordingSaveShutDown": "Save and shut down",
+    "@powerRecordingSaveShutDown": {
+        "description": "Finishes and saves the recording and the session, then switches off."
+    },
+    "powerRecordingSaveRestart": "Save and restart",
+    "@powerRecordingSaveRestart": {
+        "description": "Finishes and saves the recording and the session, then restarts."
+    },
+    "powerRecordingStoppedTitle": "The recording stopped early",
+    "@powerRecordingStoppedTitle": {
+        "description": "Power off, after Save and shut down: the performance had stopped recording by itself before the answer."
+    },
+    "powerRecordingStoppedBody": "It is {length} long, and it is saved.",
+    "@powerRecordingStoppedBody": {
+        "description": "How long the recording that stopped by itself is, as 12:08, in bold. The button under it shuts down or restarts.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "powerRecordingFailedBody": "The recording could not be saved, so nothing was switched off.",
+    "@powerRecordingFailedBody": {
+        "description": "First line of Segno is staying on, when the performance recording could not be finished."
+    },
+    "powerRecordingDriveLostBody": "The USB drive was removed before the recording was saved.",
+    "@powerRecordingDriveLostBody": {
+        "description": "First line of Segno is staying on, when the USB drive the performance was recorded to is gone."
+    },
+    "powerRecordingSlowBody": "The recording is still being saved, so nothing was switched off.",
+    "@powerRecordingSlowBody": {
+        "description": "First line of Segno is staying on, when the performance recording takes too long to save."
+    },
+    "powerRecordingIncompleteBody": "The drive could not write the whole recording.",
+    "@powerRecordingIncompleteBody": {
+        "description": "First line of Segno is staying on, when the drive reported that it did not write all of the performance recording."
+    },
+    "powerStepFinishRecording": "Saving the recording",
+    "@powerStepFinishRecording": {
+        "description": "Saving face step while the performance recording is stopped and saved."
+    },
+    "powerStepFinishRecordingDone": "Recording saved",
+    "@powerStepFinishRecordingDone": {
+        "description": "The same step, done."
+    },
+    "powerStepRenderStems": "Making the stems",
+    "@powerStepRenderStems": {
+        "description": "Saving face step while the recording's stems are rendered."
+    },
+    "powerStepRenderStemsDone": "Stems made",
+    "@powerStepRenderStemsDone": {
+        "description": "The same step, done."
+    },
+    "powerStepRenderStemsPercent": "Making the stems · {percent}%",
+    "@powerStepRenderStemsPercent": {
+        "description": "Saving face step while the recording's stems are rendered, with how far they are.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
         "description": "Closes the save-failed card; the audio and the loops stay."

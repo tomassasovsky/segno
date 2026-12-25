@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
@@ -102,6 +103,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
+        recording: () => _recording,
         snapshot: () => snapshot,
         save: () async {},
         stagedUpdate: () => stagedUpdate,
@@ -202,6 +204,121 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  const recording = PowerSnapshot(
+    currentSessionName: 'friday-set',
+    recording: true,
+  );
+  for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
+    for (final action in PowerAction.values) {
+      final name = 'power_recording_${action.name}$suffix';
+      testWidgets(name, (tester) async {
+        final power = cubit();
+        addTearDown(power.close);
+        if (action == PowerAction.shutDown) {
+          power.press(recording);
+        } else {
+          power.restart(recording, save: () async {});
+        }
+        await openSheet(tester, power, snapshot: recording, locale: locale);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+    for (final action in PowerAction.values) {
+      final name = 'power_recording_stopped_${action.name}$suffix';
+      testWidgets(name, (tester) async {
+        final power = cubit();
+        addTearDown(power.close);
+        if (action == PowerAction.shutDown) {
+          power.press(recording);
+        } else {
+          power.restart(recording, save: () async {});
+        }
+        await tester.pump(PowerCubit.turnedHold);
+        power.saveRecording(
+          recording,
+          save: () async {},
+          recording: PowerRecording(
+            take: 'take',
+            finish: () async => const Duration(minutes: 12, seconds: 8),
+            deliver: (_) async {},
+          ),
+        );
+        await openSheet(tester, power, snapshot: recording, locale: locale);
+        await tester.pumpAndSettle();
+        expect(power.state.phase, PowerPhase.recordingStopped);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+    for (final (name, error) in const [
+      ('power_recording_failed', PerformanceTakeNotSaved('take')),
+      (
+        'power_recording_drive_lost',
+        PerformanceTakeNotSaved('take', driveLost: true),
+      ),
+      (
+        'power_recording_incomplete',
+        PerformanceTakeNotSaved('take', writeFailed: true),
+      ),
+    ]) {
+      testWidgets('$name$suffix', (tester) async {
+        final power = cubit()..press(recording);
+        await tester.pump(PowerCubit.turnedHold);
+        power.saveRecording(
+          recording,
+          save: () async {},
+          recording: PowerRecording(
+            take: 'take',
+            finish: () async => throw error,
+            deliver: (_) async {},
+          ),
+        );
+        addTearDown(power.close);
+        await openSheet(tester, power, snapshot: recording, locale: locale);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(power.state.phase, PowerPhase.saveFailed);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/$name$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+    for (final (name, step, percent) in [
+      ('power_saving_recording', PowerStep.finishRecording, null),
+      ('power_saving_stems', PowerStep.renderStems, 40),
+    ]) {
+      testWidgets('$name$suffix', (tester) async {
+        await pumpFace(
+          tester,
+          locale: locale,
+          PowerGoodbye(
+            state: PowerState(
+              phase: PowerPhase.saving,
+              action: PowerAction.shutDown,
+              step: step,
+              session: 'friday-set',
+              slow: true,
+              recording: true,
+              stemsPercent: percent,
+            ),
+          ),
+        );
+        await expectLater(
+          find.byType(PowerGoodbye),
+          matchesGoldenFile('goldens/$name$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   testWidgets('Restart failed: Segno is staying on', (tester) async {
     final power = cubit(resetFails: true)
       ..restart(_snapshot, save: () async {});
@@ -272,6 +389,7 @@ void main() {
     unawaited(
       showPowerDialog(
         tester.element(find.byKey(const Key('power_ground'))),
+        recording: () => _recording,
         snapshot: () => _snapshot,
         save: () async {},
       ),
@@ -355,6 +473,14 @@ void main() {
       ),
     ),
     (
+      'power_readout_saving_stems',
+      const PerformanceReadout(
+        goodbye: ReadoutGoodbye.saving,
+        savingStep: ReadoutSavingStep.renderStems,
+        savingProgress: 0.7,
+      ),
+    ),
+    (
       'power_readout_safe_to_switch_off',
       const PerformanceReadout(goodbye: ReadoutGoodbye.safeToSwitchOff),
     ),
@@ -380,3 +506,9 @@ void main() {
 }
 
 const _snapshot = PowerSnapshot(currentSessionName: 'friday-set');
+
+final _recording = PowerRecording(
+  take: 'take',
+  finish: () async => null,
+  deliver: (_) async {},
+);

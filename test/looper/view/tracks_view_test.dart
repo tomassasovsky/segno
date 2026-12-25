@@ -5550,6 +5550,40 @@ void main() {
       }
     }
 
+    testWidgets('a take saved by a second try during a shutdown is not said '
+        'to be unsaved once Segno stays on (SEG-275)', (tester) async {
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: const PerformanceRecorderFinalizing(),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      Future<void> become(PerformanceRecorderState state) async {
+        states.add(state);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      const notSaved = PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      );
+      notices.setHeld(held: true);
+      await become(notSaved);
+      await become(const PerformanceRecorderFinalizing());
+      await become(const PerformanceRecorderRendering(percent: 10));
+      notices.setHeld(held: false);
+      await tester.pump();
+      expect(notices.state.message, isNull);
+
+      // A second try that fails too says so.
+      await become(notSaved);
+      expect(notices.state.message, isNotNull);
+      await tester.pump(const Duration(seconds: 30));
+    });
+
     testWidgets('a saved take says so in the band, with its length, its '
         'tracks and the way to the Library; nothing opens (SEG-232)', (
       tester,

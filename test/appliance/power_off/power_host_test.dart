@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
@@ -33,6 +34,8 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
+
+class _MockPerformance extends Mock implements PerformanceRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
 
@@ -64,6 +67,7 @@ void main() {
     late _MockSessionCubit session;
     late _MockRecorder recorder;
     late _MockPedalRepository pedal;
+    late _MockPerformance performance;
     late StreamController<PedalEvent> pedalEvents;
     late List<String> log;
     late PowerStorage storage;
@@ -103,6 +107,8 @@ void main() {
       session = _MockSessionCubit();
       recorder = _MockRecorder();
       pedal = _MockPedalRepository();
+      performance = _MockPerformance();
+      when(() => performance.lastTake).thenReturn('/take');
       pedalEvents = StreamController<PedalEvent>.broadcast();
       whenListen(
         looper,
@@ -143,7 +149,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         MultiRepositoryProvider(
-          providers: [RepositoryProvider<PedalRepository>.value(value: pedal)],
+          providers: [
+            RepositoryProvider<PedalRepository>.value(value: pedal),
+            RepositoryProvider<PerformanceRepository>.value(value: performance),
+          ],
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
@@ -578,6 +587,127 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(find.byKey(const Key('power_host_child')), findsOneWidget);
       expect(log, isEmpty);
+    });
+
+    group('while a performance is recorded (SEG-275)', () {
+      setUp(() {
+        named();
+        whenListen(
+          recorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: const PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3),
+            overrun: false,
+          ),
+        );
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => log.add('finish'));
+        when(() => recorder.takeDelivered(onProgress: any(named: 'onProgress')))
+            .thenAnswer((_) async => log.add('stems'));
+      });
+
+      testWidgets('press asks one question; Keep recording touches nothing', (
+        tester,
+      ) async {
+        await openOptions(tester);
+        expect(find.text('A performance is recording'), findsOneWidget);
+        expect(
+          find.text('Finish and save it, then switch off?'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+        await tester.tap(find.byKey(const Key('power_keep_recording')));
+        await settle(tester);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+        expect(log, isEmpty);
+        verifyNever(() => recorder.finishTake(any()));
+      });
+
+      testWidgets('Save and shut down finishes it, then halts', (tester) async {
+        await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
+        verify(() => session.saveKeepingAudio()).called(1);
+      });
+
+      testWidgets('it finishes the performance being recorded at the yes, not '
+          'the last one when the panel opened', (tester) async {
+        when(() => recorder.finishTake('/later'))
+            .thenAnswer((_) async => log.add('finish later'));
+        await openOptions(tester);
+        when(() => performance.lastTake).thenReturn('/later');
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log.first, 'finish later');
+        expect(log, isNot(contains('finish')));
+      });
+
+      testWidgets('Install and restart asks too, and restarts', (tester) async {
+        await pumpHost(tester);
+        requestRestart(
+          tester.element(find.byKey(const Key('power_host_child'))),
+        );
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('Finish and save it, then restart?'), findsOneWidget);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.text('Save and restart'));
+        await settle(tester);
+        expect(log.last, 'reboot');
+      });
+
+      testWidgets('one the full drive stopped is told of with its length, then '
+          'Shut down saves the session and halts', (tester) async {
+        when(() => performance.stoppedEarlyAt('/take'))
+            .thenReturn(const Duration(minutes: 12, seconds: 8));
+        await openOptions(tester);
+        // It stops by itself under the question.
+        when(() => recorder.state).thenReturn(
+          const PerformanceRecorderRendering(percent: 0, name: 'take'),
+        );
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('The recording stopped early'), findsOneWidget);
+        expect(
+          find.text('It is 12:08 long, and it is saved.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(log, ['finish']);
+        verifyNever(() => session.saveKeepingAudio());
+
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_go_on')));
+        await expectClosesShowing(
+          tester,
+          find.text('The recording stopped early'),
+        );
+        expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
+        verify(() => session.saveKeepingAudio()).called(1);
+      });
+
+      testWidgets('a recording that is not saved says so and stays on', (
+        tester,
+      ) async {
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => throw StateError(''));
+        await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(
+          find.text(
+            'The recording could not be saved, so nothing was switched off.',
+          ),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
     });
 
     testWidgets('Keep playing closes the refusal showing the refusal, never '

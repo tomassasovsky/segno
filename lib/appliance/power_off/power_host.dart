@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
@@ -22,6 +23,7 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   looper: context.read<LooperBloc>().state,
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
+  take: _maybeRead<PerformanceRepository>(context)?.lastTake,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
@@ -39,6 +41,7 @@ PowerSnapshot powerSnapshotOf({
   required PerformanceRecorderState recorder,
   required SessionState session,
   required BackingState? backing,
+  String? take,
   bool updateInFlight = false,
 }) {
   // An unknown backing (no player mounted) counts as content: the save is
@@ -49,14 +52,16 @@ PowerSnapshot powerSnapshotOf({
       backing.prepared.isNotEmpty ||
       backing.loaded != null;
   return PowerSnapshot(
+    recording: recorder is PerformanceRecorderArmed,
+    recordingEnding:
+        recorder is PerformanceRecorderFinalizing ||
+        recorder is PerformanceRecorderRendering,
+    take: take,
     takeInFlight:
         looper.tracks.any(
           (track) => track.isCapturing || track.pending || track.layerInFlight,
         ) ||
         looper.transport.countingIn ||
-        recorder is PerformanceRecorderArmed ||
-        recorder is PerformanceRecorderFinalizing ||
-        recorder is PerformanceRecorderRendering ||
         (recorder is PerformanceRecorderIdle && recorder.recovering),
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
@@ -88,6 +93,22 @@ Future<void> Function() saveOpenSession(BuildContext context) {
       power.sessionSavedAs(name);
     }
   };
+}
+
+/// Finishes the performance being recorded now, or the last one if it has
+/// ended, through [PerformanceRecorderCubit], for a commit that chose to.
+PowerRecording finishOpenRecording(BuildContext context) {
+  final recorder = context.read<PerformanceRecorderCubit>();
+  final performance = context.read<PerformanceRepository>();
+  final take = performance.lastTake!;
+  return PowerRecording(
+    take: take,
+    finish: () async {
+      await recorder.finishTake(take);
+      return performance.stoppedEarlyAt(take);
+    },
+    deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
+  );
 }
 
 /// Restarts through the one guarded path (save first, unless the session is
@@ -219,9 +240,14 @@ class _PowerHostState extends State<PowerHost> {
       case PowerPhase.options:
         _watch = Timer.periodic(_watchEvery, (_) => _checkSession());
         unawaited(_openOptions());
+      case PowerPhase.confirmRecording:
+        // For the name an unnamed session is saved under.
+        unawaited(_readSession());
+        unawaited(_openDialog());
       // Asked in the open panel.
       case PowerPhase.confirmDiscard:
         break;
+      case PowerPhase.recordingStopped:
       case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
@@ -298,6 +324,7 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
+      recording: () => finishOpenRecording(context),
       stagedUpdate: () => _stagedUpdate(context),
       updateInstall: () => _updateInstall(context),
       changes: [
