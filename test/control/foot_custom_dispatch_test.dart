@@ -1021,6 +1021,26 @@ void main() {
       expect(told(), [0]);
     });
 
+    test('is none in FX, Custom or Sessions opened from another foot mode, '
+        'whatever opened that one (SEG-292)', () {
+      for (final opened in [
+        InteractionMode.fx,
+        InteractionMode.custom,
+        InteractionMode.sessions,
+      ]) {
+        rig.control
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.mixer);
+        told();
+        rig.control
+          ..setMode(opened)
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty, reason: opened.name);
+      }
+    });
+
     test('stays through Custom and FX reached from Record, and back, by the '
         'pedals as they come', () async {
       await hold(PedalButton.mode);
