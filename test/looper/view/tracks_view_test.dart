@@ -6599,6 +6599,29 @@ void main() {
       });
     });
 
+    testWidgets('one refused while a session opens says why (SEG-294)', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          tracks: [Track(state: TrackState.playing, lengthFrames: 48000)],
+        ),
+      );
+      await pump(tester);
+      fxPersistence.reserveSessionLoad();
+
+      control.clearAll();
+      await tester.pump();
+
+      expect(
+        said.titles,
+        contains('A session is opening. Try again when it has opened.'),
+      );
+      verifyNever(() => repository.clearAll(any()));
+      notices.clear(AppNoticeId.assignedActionRefused);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('an empty-rig clear-all shows no toast', (tester) async {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);

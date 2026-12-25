@@ -1304,4 +1304,171 @@ void main() {
       expect(rig.engine.stopMutes, isEmpty);
     });
   });
+
+  group('Clear all (SEG-294)', () {
+    const clearAll = CommandAction(ControlCommand.clearAll);
+    late _Rig rig;
+
+    setUp(() async {
+      rig = await enter(
+        const PedalSetup().withCustom(
+          PedalButton.clear,
+          bank: 0,
+          pair: const ControlGesturePair(press: clearAll),
+        ),
+      );
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        devicePresent: true,
+      );
+      await rig.poll();
+    });
+    tearDown(() => rig.close());
+
+    void empty() => rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+      tracks: [for (var i = 0; i < 8; i++) const TrackSnapshot.empty()],
+    );
+
+    test('on an empty rig it does nothing and says nothing', () async {
+      empty();
+      await rig.poll();
+      await rig.stomp(PedalButton.clear);
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.refused, isEmpty);
+      expect(rig.control.state.clearAllPulse, 0);
+      expect(rig.control.state.mode, InteractionMode.custom);
+    });
+
+    test('clears a take that began since the last poll', () async {
+      empty();
+      await rig.poll();
+      rig.engine.publish();
+      rig.control.clearAll();
+
+      expect(rig.engine.cleared, {0, 1});
+      expect(rig.control.state.clearAllPulse, 1);
+    });
+
+    test('behind an edit on its way in, it clears once that has landed, for '
+        'one Undo', () async {
+      rig.engine.commandsAreSettled = false;
+      rig.control
+        ..clearAll()
+        ..clearAll();
+      await _pump();
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.clearAllPulse, 0);
+
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+      expect(rig.engine.cleared, {0, 1});
+      expect(rig.control.state.clearAllPulse, 1);
+      expect(rig.refused, isEmpty);
+    });
+
+    test(
+      'while the audio starts, the press is kept until it is ready',
+      () async {
+        rig.looper.stopEngine();
+        expect(
+          rig.looper.startEngine(
+            const EngineConfig(sampleRate: 48000, bufferFrames: 32),
+            warmUp: true,
+          ),
+          EngineResult.ok,
+        );
+        await rig.poll();
+        await rig.stomp(PedalButton.clear);
+        expect(rig.engine.cleared, isEmpty);
+        expect(rig.refused, isEmpty);
+
+        rig.looper.finishWarmUp();
+        rig.looper.setRecordOffset(0);
+        await rig.poll();
+        expect(rig.engine.cleared, {0, 1});
+        expect(rig.control.state.clearAllPulse, 1);
+        expect(rig.refused, isEmpty);
+      },
+    );
+
+    test('from MIDI, a press that waits does not hold up the MIDI control '
+        'behind it', () async {
+      Future<void> bind(int number, String key) async {
+        final owner = Object();
+        rig.control.beginMidiEdit(device: 'test-midi', owner: owner);
+        final saved = await rig.control.saveMidiMapping(
+          MidiMapping(
+            id: 'draft',
+            source: MidiSource(
+              device: 'test-midi',
+              kind: ControllerSourceKind.midiCc,
+              number: number,
+            ),
+            behavior: MidiBehavior.momentary,
+            controls: [MidiActionControl(key: key)],
+          ),
+          owner: owner,
+          create: true,
+        );
+        expect(saved.saved, isTrue);
+        rig.control.endMidiEdit(owner);
+      }
+
+      await bind(21, clearAll.key);
+      await bind(22, const SelectTrackAction(2).key);
+      rig.engine.commandsAreSettled = false;
+      rig.midi
+        ..push(21, 127)
+        ..push(22, 127);
+      await _pump(const Duration(milliseconds: 30));
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.cursor, 2);
+
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+      expect(rig.engine.cleared, {0, 1});
+    });
+
+    for (final mode in [
+      InteractionMode.custom,
+      InteractionMode.record,
+      InteractionMode.mute,
+    ]) {
+      test('while a session opens, ${mode.name} mode keeps the loops and says '
+          'why', () async {
+        rig.control.setMode(mode);
+        rig.persistence.reserveSessionLoad();
+        await rig.stomp(PedalButton.clear);
+
+        expect(rig.engine.cleared, isEmpty);
+        expect(rig.control.state.clearAllSessionRefusals, 1);
+        expect(rig.refused, isEmpty);
+        expect(rig.control.state.mode, mode);
+      });
+    }
+
+    test('a session that opens during the wait keeps its loops', () async {
+      rig.engine.commandsAreSettled = false;
+      rig.control.clearAll();
+      rig.persistence.reserveSessionLoad();
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.clearAllSessionRefusals, 1);
+      expect(rig.refused, isEmpty);
+    });
+
+    test('a press the audio will never take says so, in Record mode '
+        'too', () async {
+      rig.control.setMode(InteractionMode.record);
+      rig.engine.commandsAreSettled = false;
+      await rig.stomp(PedalButton.clear);
+      rig.looper.stopEngine();
+      await rig.poll();
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.refused, [clearAll]);
+    });
+  });
 }

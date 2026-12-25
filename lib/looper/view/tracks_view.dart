@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
@@ -281,6 +282,14 @@ class _TracksBody extends StatelessWidget {
               (l10n) => footPeelRefusalText(l10n, refusal),
             );
           },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.clearAllSessionRefusals != after.clearAllSessionRefusals,
+          listener: (_, _) => onRefused(
+            AppNoticeId.assignedActionRefused,
+            (l10n) => l10n.operationBusy(GuardKind.sessionApply.name),
+          ),
         ),
         BlocListener<ControlCubit, ControlState>(
           // Every other refused assignment (a Custom switch, a CTRL switch

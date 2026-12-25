@@ -70,6 +70,7 @@ class ControlState extends Equatable {
     this.globalBindings = PedalBindingSet.empty,
     this.heldMomentary = const <PedalBindingKey>{},
     this.clearAllPulse = 0,
+    this.clearAllSessionRefusals = 0,
     this.performanceToggleRequest = 0,
     this.midiMappings = MidiMappingSet.empty,
     this.midiControlEnabled = true,
@@ -393,6 +394,10 @@ class ControlState extends Equatable {
   /// Never invalidated — a sequence number, only ever incremented.
   final int clearAllPulse;
 
+  /// Each Clear all refused because a session is opening notifies once
+  /// (SEG-294).
+  final int clearAllSessionRefusals;
+
   /// The number of the latest request to start or stop a performance take, a
   /// one-shot cue like [clearAllPulse]: the app passes each to the recorder
   /// and its answer to [ControlCubit.answerPerformanceToggle] (SEG-147).
@@ -522,6 +527,7 @@ class ControlState extends Equatable {
     PedalBindingSet? globalBindings,
     Set<PedalBindingKey>? heldMomentary,
     int? clearAllPulse,
+    int? clearAllSessionRefusals,
     int? performanceToggleRequest,
     MidiMappingSet? midiMappings,
     bool? midiControlEnabled,
@@ -596,6 +602,8 @@ class ControlState extends Equatable {
     globalBindings: globalBindings ?? this.globalBindings,
     heldMomentary: heldMomentary ?? this.heldMomentary,
     clearAllPulse: clearAllPulse ?? this.clearAllPulse,
+    clearAllSessionRefusals:
+        clearAllSessionRefusals ?? this.clearAllSessionRefusals,
     performanceToggleRequest:
         performanceToggleRequest ?? this.performanceToggleRequest,
     midiMappings: midiMappings ?? this.midiMappings,
@@ -672,6 +680,7 @@ class ControlState extends Equatable {
     globalBindings,
     heldMomentary,
     clearAllPulse,
+    clearAllSessionRefusals,
     performanceToggleRequest,
     midiMappings,
     midiControlEnabled,

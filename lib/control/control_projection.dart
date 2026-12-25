@@ -669,9 +669,10 @@ PedalLedState _wouldShow(ControlState overlay, PedalButton button) {
   };
 }
 
-/// Whether Clear all clears [track]: it holds a loop, or one undone to empty
-/// that Redo would bring back.
-bool clearable(Track track) => track.hasContent || track.canRedo;
+/// Whether Clear all clears [track]: it holds a loop, is recording one, or
+/// holds one undone to empty that Redo would bring back.
+bool clearable(Track track) =>
+    track.hasContent || track.isCapturing || track.canRedo;
 
 /// Whether Custom puts Record / Play on [button]'s press.
 bool _recordsInCustom(ControlState overlay, PedalButton button) =>
