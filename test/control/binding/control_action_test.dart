@@ -125,7 +125,25 @@ void main() {
         CommandAction(ControlCommand.trackFxOff),
         CommandAction(ControlCommand.trackFxOn),
       ]);
-      expect(groups, isNot(contains(ControlActionGroup.backing)));
+      // The backing's commands (SEG-60); the face itself is a mode.
+      expect(
+        [
+          for (final action in controlActionsIn(ControlActionGroup.backing))
+            action.key,
+        ],
+        [
+          'backing:play',
+          'backing:stop',
+          'backing:previous',
+          'backing:next',
+          'backing:rewind',
+          'backing:forward',
+          'backing:end',
+        ],
+      );
+      const backing = ModeAction(InteractionMode.backing);
+      expect(ControlAction.tryParse('mode:backing'), backing);
+      expect(backing.group, ControlActionGroup.functions);
       // The Sessions group holds the two session commands (#1229, #1910).
       expect(controlActionsIn(ControlActionGroup.sessions), const [
         CommandAction(ControlCommand.newLoop),

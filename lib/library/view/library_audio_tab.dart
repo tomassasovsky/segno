@@ -755,7 +755,7 @@ class LibraryAudioFoot extends StatelessWidget {
           children: [
             LibraryAudioLine(item: item),
             LibraryBackingLine(item: item),
-            if (item is! LibrarySavedAudio) LibraryAudioUseActions(item: item),
+            LibraryAudioUseActions(item: item),
           ],
         ),
         LibraryAudioSideActions(

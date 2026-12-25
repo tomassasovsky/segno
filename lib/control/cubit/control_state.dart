@@ -31,6 +31,9 @@ class ControlState extends Equatable {
     this.footBounceNotices = 0,
     this.footBounceNotice = FootBounceNotice.failed,
     this.footBounceNoticeTrack = 0,
+    this.footBackingPage = 0,
+    this.footBackingFailures = 0,
+    this.footBackingFailure,
     this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
@@ -187,6 +190,17 @@ class ControlState extends Equatable {
 
   /// The track [FootBounceNotice.landed] names.
   final int footBounceNoticeTrack;
+
+  /// The page of four files the Backing face shows (SEG-60).
+  final int footBackingPage;
+
+  /// How many times a Play from the Backing face or an assigned control could
+  /// not load its file; the notice compares it and says
+  /// [footBackingFailure].
+  final int footBackingFailures;
+
+  /// Why the latest of [footBackingFailures] did not play.
+  final BackingFailure? footBackingFailure;
 
   /// The layers peeled on this visit to Peel, oldest first: what its Undo
   /// brings back.
@@ -454,6 +468,9 @@ class ControlState extends Equatable {
     int? footBounceNotices,
     FootBounceNotice? footBounceNotice,
     int? footBounceNoticeTrack,
+    int? footBackingPage,
+    int? footBackingFailures,
+    BackingFailure? footBackingFailure,
     List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
@@ -522,6 +539,9 @@ class ControlState extends Equatable {
     footBounceNotices: footBounceNotices ?? this.footBounceNotices,
     footBounceNotice: footBounceNotice ?? this.footBounceNotice,
     footBounceNoticeTrack: footBounceNoticeTrack ?? this.footBounceNoticeTrack,
+    footBackingPage: footBackingPage ?? this.footBackingPage,
+    footBackingFailures: footBackingFailures ?? this.footBackingFailures,
+    footBackingFailure: footBackingFailure ?? this.footBackingFailure,
     footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
@@ -592,6 +612,9 @@ class ControlState extends Equatable {
     footBounceNotices,
     footBounceNotice,
     footBounceNoticeTrack,
+    footBackingPage,
+    footBackingFailures,
+    footBackingFailure,
     footPeeled,
     footPeelFailure,
     footPeelRefusal,

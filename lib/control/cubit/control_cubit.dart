@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:math' as math;
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc/bloc.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:equatable/equatable.dart';
@@ -14,6 +15,8 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/track_mute.dart';
+import 'package:segno/backing/application/backing_player.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_rig.dart';
@@ -44,6 +47,7 @@ import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
+import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
@@ -55,6 +59,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
+import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
@@ -73,6 +78,7 @@ part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
 part 'control_foot_reverse.dart';
 part 'control_foot_sessions.dart';
+part 'control_foot_backing.dart';
 part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
 part 'control_foot_tuner.dart';
@@ -334,6 +340,8 @@ class ControlCubit({
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
   final InstrumentRepository? _instruments,
+  final BackingPlayer? _backing,
+  final BackingSettings? _backingSettings,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
   final bool Function() _takeLocked = _neverLocked,
@@ -360,6 +368,10 @@ class ControlCubit({
   ///
   /// [_instruments] plays the instrument actions (#1197) and says what its
   /// buttons play; without it they are refused and not offered.
+  ///
+  /// [_backing] and [_backingSettings] play the session's backing files and
+  /// keep what happens at the end of one (SEG-60); without them the backing
+  /// actions are refused.
   ///
   /// [_takeLocked] suppresses Rec / overdub / perf-arm while the power-off
   /// route is up, so a take cannot start behind the dialog. [_inputLocked]
@@ -417,6 +429,12 @@ class ControlCubit({
     _midiSub = midiDevices?.connections.listen(_onMidiConnection);
     _midiMessageSub = midiDevices?.messages.listen(_onMidiInput);
     _tunerSub = _tunerSettings.changes.listen(_onTunerPreferences);
+    // The player reports its position many times a second; the projection
+    // leaves it out, so only a change the lights could show makes a frame.
+    _backingSub = _backing?.states
+        .map((_) => _projectBacking())
+        .distinct()
+        .listen(_onBackingProjection);
     _looper.setFxReach(fxReachOf(state));
     _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
@@ -1506,6 +1524,13 @@ class ControlCubit({
     settings: _tunerSettings,
   );
   late final StreamSubscription<TunerPreferences> _tunerSub;
+  StreamSubscription<Object?>? _backingSub;
+
+  // The player's failure count last told on the stage.
+  int _toldBackingFailures = 0;
+
+  // The file last seen selected in the backing player.
+  String? _backingSelected;
 
   // What the tuner was last armed with, so a re-projection only re-arms on a
   // real change. Null while the mode is down.
@@ -1936,6 +1961,7 @@ class ControlCubit({
     InteractionMode.reverse ||
     InteractionMode.speed ||
     InteractionMode.bounce ||
+    InteractionMode.backing ||
     InteractionMode.peel ||
     InteractionMode.tuner ||
     InteractionMode.multiply ||
@@ -2181,6 +2207,8 @@ class ControlCubit({
         emit(state.entering(next));
       case InteractionMode.bounce:
         _enterBounce();
+      case InteractionMode.backing:
+        _enterBacking();
       case InteractionMode.tuner:
         emit(state.entering(next));
         _enterTuner();
@@ -2285,6 +2313,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.bounce:
+      case InteractionMode.backing:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       // Multiply and Divide keep Record / Play on the pedal too (pen 16),
@@ -2544,6 +2573,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.bounce:
+      case InteractionMode.backing:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       case InteractionMode.multiply:
@@ -2696,6 +2726,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.bounce:
+      case InteractionMode.backing:
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.peel:
@@ -3260,6 +3291,24 @@ class ControlCubit({
     );
   }
 
+  /// Admits a screen contact on the Backing face into the shared ledger.
+  void footBackingPressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.backing || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Backing gesture.
+  void footBackingReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Backing contact without its action.
+  void footBackingCancelled(PedalButton button, Object contact) =>
+      footTunerCancelled(button, contact);
+
+  /// Accessible semantic activation: [button]'s press, or its Hold.
+  void activateFootBackingPedal(PedalButton button, {bool hold = false}) =>
+      _dispatchBacking(button, hold: hold);
+
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;
@@ -3682,6 +3731,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.bounce) {
       _onBouncePress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.backing) {
+      _onBackingPress(button);
       return;
     }
     if (state.mode == InteractionMode.peel) {
@@ -4191,6 +4244,14 @@ class ControlCubit({
       case ControlCommand.speedFourfold:
       case ControlCommand.speedEightfold:
         return _runAssignedSpeed(command.speedFactor!);
+      case ControlCommand.backingPlay:
+      case ControlCommand.backingStop:
+      case ControlCommand.backingPrevious:
+      case ControlCommand.backingNext:
+      case ControlCommand.backingRewind:
+      case ControlCommand.backingForward:
+      case ControlCommand.backingEnd:
+        return _runBacking(command);
     }
   }
 
@@ -4397,6 +4458,7 @@ class ControlCubit({
     InteractionMode.reverse,
     InteractionMode.speed,
     InteractionMode.bounce,
+    InteractionMode.backing,
     InteractionMode.peel,
     InteractionMode.multiply,
     InteractionMode.divide,
@@ -5299,6 +5361,9 @@ class ControlCubit({
       physicalCustomStates: physicalCustom,
       tunerStates: _tunerStates(),
       sessionStates: _sessionsStates(),
+      backingLights: state.mode == InteractionMode.backing
+          ? _projectBacking().lights
+          : const {},
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
       pressed: _pressedButtons.keys.toSet(),
@@ -5623,6 +5688,7 @@ class ControlCubit({
     await _externalTail;
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
+    await _backingSub?.cancel();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();

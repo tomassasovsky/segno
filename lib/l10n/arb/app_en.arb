@@ -13715,5 +13715,149 @@
                 "type": "int"
             }
         }
+    },
+    "actionModeBacking": "Backing",
+    "@actionModeBacking": {
+        "description": "Foot mode: play and choose backing files by foot (SEG-60). Also its assignable action."
+    },
+    "actionBackingPlay": "Backing play / pause",
+    "@actionBackingPlay": {
+        "description": "Assignable action: play or pause the backing file, or play the selected one."
+    },
+    "actionBackingStop": "Backing stop",
+    "@actionBackingStop": {
+        "description": "Assignable action."
+    },
+    "actionBackingPrevious": "Previous backing file",
+    "@actionBackingPrevious": {
+        "description": "Assignable action: select the file before the selected one."
+    },
+    "actionBackingNext": "Next backing file",
+    "@actionBackingNext": {
+        "description": "Assignable action: select the file after the selected one."
+    },
+    "actionBackingRewind": "Backing back 10 s",
+    "@actionBackingRewind": {
+        "description": "Assignable action: move the backing file ten seconds back."
+    },
+    "actionBackingForward": "Backing forward 10 s",
+    "@actionBackingForward": {
+        "description": "Assignable action: move the backing file ten seconds on."
+    },
+    "actionBackingEnd": "Backing at the end",
+    "@actionBackingEnd": {
+        "description": "Assignable action: change what happens at the end of the file (Stop, Repeat, Next)."
+    },
+    "footCustomBacking": "Backing",
+    "@footCustomBacking": {
+        "description": "The Backing mode's short name on a Custom pedal's card."
+    },
+    "footBackingPlay": "Play",
+    "@footBackingPlay": {
+        "description": "Rec/Play in the Backing foot mode."
+    },
+    "footBackingPause": "Pause",
+    "@footBackingPause": {
+        "description": "Rec/Play in the Backing foot mode."
+    },
+    "footBackingPlaySelected": "Play selected",
+    "@footBackingPlaySelected": {
+        "description": "Rec/Play in the Backing foot mode while another file is in the player."
+    },
+    "footBackingPrevious": "Previous",
+    "@footBackingPrevious": {
+        "description": "Undo in the Backing foot mode: select the file before."
+    },
+    "footBackingNextPage": "Next page",
+    "@footBackingNextPage": {
+        "description": "Bank in the Backing foot mode; Clear beside it says Next, so it must not read the same."
+    },
+    "footBackingBack": "−10 s",
+    "@footBackingBack": {
+        "description": "Undo's Hold in the Backing foot mode."
+    },
+    "footBackingForward": "+10 s",
+    "@footBackingForward": {
+        "description": "Clear's Hold in the Backing foot mode."
+    },
+    "footBackingPlaying": "Playing",
+    "@footBackingPlaying": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingPaused": "Paused",
+    "@footBackingPaused": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingStopped": "Stopped",
+    "@footBackingStopped": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingLoading": "Loading",
+    "@footBackingLoading": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingSelected": "Selected",
+    "@footBackingSelected": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingNothing": "No file loaded",
+    "@footBackingNothing": {
+        "description": "The Backing foot mode with files in the session and none in the player."
+    },
+    "footBackingFiles": "Files",
+    "@footBackingFiles": {
+        "description": "Heading over the backing files in the Backing foot mode, before the page."
+    },
+    "footBackingFailed": "Couldn't play {name}: {reason}",
+    "@footBackingFailed": {
+        "description": "Notice: a backing file did not play. The reason is one of the footBackingReason texts.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "reason": {
+                "type": "String"
+            }
+        }
+    },
+    "footBackingReasonMissing": "the file is missing",
+    "@footBackingReasonMissing": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonDamaged": "the file is damaged",
+    "@footBackingReasonDamaged": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonUnsupported": "this kind of file is not supported",
+    "@footBackingReasonUnsupported": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonTooLong": "it is longer than 15 minutes",
+    "@footBackingReasonTooLong": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonNoMemory": "not enough memory",
+    "@footBackingReasonNoMemory": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonStorage": "the file could not be read",
+    "@footBackingReasonStorage": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonNotRunning": "no audio interface is running",
+    "@footBackingReasonNotRunning": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonBusy": "try again",
+    "@footBackingReasonBusy": {
+        "description": "Reason in footBackingFailed."
+    },
+    "readoutPedalBackingFile": "Select file",
+    "@readoutPedalBackingFile": {
+        "description": "What a track pedal does in Backing mode, on the 7-inch readout."
+    },
+    "readoutPedalHelpBacking": "Press a track pedal to select a file, then Rec/Play to play it. Hold Undo or Clear to move 10 s.",
+    "@readoutPedalHelpBacking": {
+        "description": "The 7-inch readout's Pedals view."
     }
 }

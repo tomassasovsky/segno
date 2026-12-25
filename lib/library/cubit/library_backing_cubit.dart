@@ -51,19 +51,14 @@ class LibraryBackingCubit({
     LibraryBackingState end;
     OperationGuard? guard;
     try {
-      final (folder, file) = switch (item) {
+      // What is held, and the file in it; a saved file is both.
+      final (held, path) = switch (item) {
         LibraryRecording(:final capture) => (
           capture.path,
-          capture.masterParts.single.file,
+          '${capture.path}/${capture.masterParts.single.file}',
         ),
-        LibraryMixdown(:final session) => (
-          await _sessions.bundlePathOf(session.id),
-          SessionRepository.mixdownName,
-        ),
-        // The Library does not offer it on one.
-        LibrarySavedAudio() => throw const BackingFailure(
-          BackingFailureReason.unsupported,
-        ),
+        LibraryMixdown(:final session) => await _mixdownOf(session.id),
+        LibrarySavedAudio(:final file) => (file.path, file.path),
       };
       // An opening session replaces the backing files.
       final opening = _guards.active.where(
@@ -79,11 +74,11 @@ class LibraryBackingCubit({
       // does opening another session, whose backing it would join.
       guard = _guards.enter(
         GuardKind.sessionWrite,
-        GuardScope.internal(item: folder),
+        GuardScope.internal(item: held),
         purpose: 'adding to Backing',
       );
       final asset = await _player.importFile(
-        '$folder/$file',
+        path,
         name: '${driveSafeName(item.name)}.wav',
       );
       end = await _load(item.key, asset, replacing: replacing);
@@ -97,6 +92,11 @@ class LibraryBackingCubit({
       guard?.release();
     }
     if (!isClosed) emit(end);
+  }
+
+  Future<(String, String)> _mixdownOf(SessionId id) async {
+    final bundle = await _sessions.bundlePathOf(id);
+    return (bundle, '$bundle/${SessionRepository.mixdownName}');
   }
 
   Future<LibraryBackingState> _load(

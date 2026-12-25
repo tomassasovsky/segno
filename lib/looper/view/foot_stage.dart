@@ -1106,7 +1106,9 @@ class FootStripCell extends StatelessWidget {
     final lit =
         pedal.kind == FootPedalKind.lit || pedal.button == PedalButton.mode;
     final same = !lit && pedal.kind == FootPedalKind.same;
-    final ringed = lit && footLoopColours(context);
+    // With only a hold to do, the press card is an outline with the pedal's
+    // name.
+    final ringed = lit && (footLoopColours(context) || pedal.press.isEmpty);
     final (Color fg, Color sub, Color edge) = ringed
         ? (context.stagePalette.ink, context.stagePalette.muted, colour)
         : lit
@@ -1167,22 +1169,23 @@ class FootStripCell extends StatelessWidget {
                       color: sub,
                     ),
                   ),
-                FootSwap(
-                  child: FittedBox(
-                    key: ValueKey(pedal.press),
-                    fit: BoxFit.scaleDown,
-                    child: AppText(
-                      pedal.press,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 26,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        color: fg,
+                if (pedal.press.isNotEmpty)
+                  FootSwap(
+                    child: FittedBox(
+                      key: ValueKey(pedal.press),
+                      fit: BoxFit.scaleDown,
+                      child: AppText(
+                        pedal.press,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 26,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
