@@ -67,10 +67,13 @@ class TracksCommands {
   }
 
   /// Clears every track — the same whole-rig reset the pedal's CLEAR makes
-  /// (tracks wiped and re-armed, mode back to record, cursor home) — and
-  /// announces it.
+  /// (tracks wiped and re-armed, mode back to record) — and announces it when
+  /// it cleared a take. One that waits for the audio is said by its message.
   void clearAll() {
-    context.read<ControlCubit>().clearAll();
+    final control = context.read<ControlCubit>();
+    final before = control.state.clearAllPulse;
+    control.clearAll();
+    if (control.state.clearAllPulse == before) return;
     _announce(context.l10n.a11yAllCleared);
   }
 

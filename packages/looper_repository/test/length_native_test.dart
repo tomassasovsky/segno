@@ -283,4 +283,35 @@ void main() {
     );
     expect(engine.snapshot().masterLengthFrames, 256);
   });
+
+  test('a Clear all pressed behind a length edit waits for it, then clears '
+      'every track as one undoable clear (SEG-294)', () async {
+    callback.cancel();
+    final subscription = repository.looperState.listen((_) {});
+    addTearDown(subscription.cancel);
+    expect(repository.clearAllReady, isNull);
+
+    final edit = repository.editLength(channel: 1, edit: LengthEdit.doubled);
+    await Future<void>.delayed(Duration.zero);
+    final ready = repository.clearAllReady;
+    expect(ready, isNotNull);
+
+    engine.pump(frames: 0);
+    ticks.add(null);
+    expect(await ready, isTrue);
+    expect(await edit, EngineResult.ok);
+    expect(repository.clearAllReady, isNull);
+    expect(repository.clearAll([0, 1]), EngineResult.ok);
+    engine.pump(frames: 0);
+    ticks.add(null);
+    expect(repository.state.tracks.where((track) => track.hasContent), isEmpty);
+
+    expect(repository.undoClearAll(), EngineResult.ok);
+    engine.pump(frames: 0);
+    ticks.add(null);
+    expect(
+      [for (final track in repository.state.tracks.take(2)) track.lengthFrames],
+      [128, 256],
+    );
+  });
 }

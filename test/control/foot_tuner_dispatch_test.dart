@@ -312,6 +312,19 @@ void main() {
     () async {
       final rig = await enter();
       try {
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          tracks: const [
+            le.TrackSnapshot(
+              state: le.TrackState.playing,
+              volume: 1,
+              muted: false,
+              lengthFrames: 48000,
+              undoDepth: 1,
+              rms: 0,
+              peak: 0,
+            ),
+          ],
+        );
         // A MIDI or External clear-all reaches clearAll without setMode.
         rig.control.clearAll();
         await _pump();

@@ -518,4 +518,68 @@ void main() {
       expect(repo.state.status.recordOffsetOwed, isFalse);
     });
   });
+
+  group('clearAllReady (SEG-294)', () {
+    Future<void> poll() async {
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    test('waits until the record offset is set', () async {
+      final repo = warm();
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      bool? ready;
+      unawaited(repo.clearAllReady!.then((value) => ready = value));
+
+      await poll();
+      expect(ready, isNull);
+      expect(repo.finishWarmUp().status, AudioApplyStatus.applied);
+      await poll();
+      expect(ready, isNull);
+      expect(repo.setRecordOffset(0), EngineResult.ok);
+      await poll();
+      expect(ready, isTrue);
+      expect(repo.clearAllReady, isNull);
+    });
+
+    test('gives up when the engine stops', () async {
+      final repo = warm();
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      final ready = repo.clearAllReady;
+
+      repo.stopEngine();
+      await poll();
+      expect(await ready, isFalse);
+    });
+
+    test('gives up when the interface goes', () async {
+      final repo = warm();
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      final ready = repo.clearAllReady;
+
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(devicePresent: false);
+      await poll();
+      expect(await ready, isFalse);
+    });
+
+    test('a callback that never answers holds it for four polls', () async {
+      final repo = build();
+      expect(repo.startEngine(player), EngineResult.ok);
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      engine.commandsAreSettled = false;
+      bool? ready;
+      unawaited(repo.clearAllReady!.then((value) => ready = value));
+
+      await poll();
+      await poll();
+      await poll();
+      expect(ready, isNull);
+      await poll();
+      expect(ready, isTrue);
+    });
+  });
 }

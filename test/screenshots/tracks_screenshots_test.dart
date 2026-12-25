@@ -4104,6 +4104,13 @@ void main() {
       await shoot(tester, 'undo');
     }, skip: !rendersScreenshots);
 
+    testWidgets('a Clear all while a session opens (SEG-294)', (tester) async {
+      await stage(tester);
+      fxPersistence.reserveSessionLoad();
+      control.clearAll();
+      await shoot(tester, 'clear_all_session_opening');
+    }, skip: !rendersScreenshots);
+
     testWidgets('an update ready to install (SEG-180)', (tester) async {
       await stage(tester);
       notices.show(

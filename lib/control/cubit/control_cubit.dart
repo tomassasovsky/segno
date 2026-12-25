@@ -3026,29 +3026,74 @@ class ControlCubit({
   /// and the overlay returns home (record mode, cursor 0). Undone-to-empty
   /// tracks must be included — only clear wipes their resurrect path, and the
   /// master grid resets once everything is empty.
-  void clearAll() => _clearAllAccepted();
+  ///
+  /// With nothing to clear it does nothing, the mode included. While the audio
+  /// starts, or while a press just before it is on its way in, it waits and
+  /// then clears ([LooperRepository.clearAllReady]). While a session opens it
+  /// is refused, since a held press could erase the session that opens.
+  void clearAll() => _clearAllAndReport();
 
-  bool _clearAllAccepted() {
-    if (_fxPersistence.sessionTransitionActive) return false;
+  /// A Clear all that is not an assignment, which says a refusal itself.
+  FutureOr<bool> _clearAllAndReport() => _runAction(
+    const CommandAction(ControlCommand.clearAll),
+    const [],
+    control: ControlCommand.clearAll,
+  );
+
+  Future<bool>? _waitingClearAll;
+
+  FutureOr<bool> _requestClearAll() {
+    if (_fxPersistence.sessionTransitionActive) {
+      return _refuseClearAllForSession();
+    }
+    final ready = _looper.clearAllReady;
+    if (ready == null) return _clearAllNow();
+    return _waitingClearAll ??= ready.then((ready) {
+      _waitingClearAll = null;
+      if (isClosed || _closing) return false;
+      if (_fxPersistence.sessionTransitionActive) {
+        return _refuseClearAllForSession();
+      }
+      return ready && _clearAllNow();
+    });
+  }
+
+  bool _refuseClearAllForSession() {
+    _ownNotices++;
+    emit(
+      state.copyWith(
+        clearAllSessionRefusals: state.clearAllSessionRefusals + 1,
+      ),
+    );
+    return false;
+  }
+
+  static bool _clearable(Track track) =>
+      track.hasContent || track.isCapturing || track.canRedo;
+
+  /// Whether the rig is clear: it was cleared, or held nothing.
+  bool _clearAllNow() {
     // Whether any track we cleared held content: only a content clear leaves a
     // restore point behind (an undone-to-empty redo-only track's does not), so
     // this is the gate on offering whole-rig undo below.
     var restorable = false;
     final cleared = <int>[];
-    for (final track in _tracks) {
-      if (!clearable(track)) continue;
-      if (track.hasContent) restorable = true;
+    // Read from the engine, not the last poll, which can predate a take that
+    // began since.
+    final tracks = _looper.state.tracks;
+    for (final track in tracks) {
+      if (!_clearable(track)) continue;
+      if (track.hasContent || track.isCapturing) restorable = true;
       cleared.add(track.channel);
     }
     // One grouped edit (accepted design, slice 2): the repository remembers
     // the group, so the next Undo on any member restores every member.
-    if (!_looper.clearAll(cleared).isOk) return false;
-    var muteAccepted = true;
-    for (final track in _tracks) {
-      if (!cleared.contains(track.channel)) continue;
-      if (!_setTrackMute(muted: false, channel: track.channel).isOk) {
-        muteAccepted = false;
-      }
+    // An empty one still withdraws an Undo waiting for its restore point.
+    final result = _looper.clearAll(cleared);
+    if (cleared.isEmpty) return true;
+    if (!result.isOk) return false;
+    for (final channel in cleared) {
+      _setTrackMute(muted: false, channel: channel);
     }
     // Clear-all lands home without [setMode], so it leaves the Tuner itself:
     // otherwise the detector stays armed and the tuned input muted.
@@ -3072,7 +3117,7 @@ class ControlCubit({
     // The clear may be a state no-op (already home) while the held-LED bit
     // still needs to reach the wire.
     _pushProjected();
-    return cleared.isNotEmpty && muteAccepted;
+    return true;
   }
 
   /// Whole-rig recovery from a clear-all: undoes every track that still holds
@@ -4296,7 +4341,7 @@ class ControlCubit({
       case ControlCommand.redo:
         return _redo(selectedChannel).isOk;
       case ControlCommand.clearAll:
-        return _clearAllAccepted();
+        return _requestClearAll();
       case ControlCommand.cutSound:
         return _looper.cutSound().isOk;
       case ControlCommand.recordPerformance:
@@ -4580,7 +4625,9 @@ class ControlCubit({
   }
 
   void _onClear() {
-    if (!_clearAllAccepted()) return;
+    final clears = _looper.state.tracks.any(_clearable);
+    // A press that waits for the audio is accepted: only a refusal is dark.
+    if (_clearAllAndReport() == false || !clears) return;
     _clearHeld = true;
     _pushProjected();
   }

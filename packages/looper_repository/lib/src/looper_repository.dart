@@ -2537,11 +2537,21 @@ class LooperRepository {
   /// updates, so a late listener — e.g. a bloc created after the audio-setup
   /// flow already drove the engine to a steady state — shows the current tracks
   /// instead of waiting for the next change.
-  Stream<LooperState> get looperState async* {
+  ///
+  /// The live updates are subscribed to in the same step as that state is
+  /// read. A state published between the two would reach no one, and an
+  /// unchanged state is not published again, so the subscriber would keep an
+  /// old rig until the next change (SEG-294).
+  Stream<LooperState> get looperState => Stream.multi((subscriber) {
     final last = _last;
-    if (last != null) yield last;
-    yield* _controller.stream;
-  }
+    if (last != null) subscriber.add(last);
+    final updates = _controller.stream.listen(
+      subscriber.addSync,
+      onError: subscriber.addErrorSync,
+      onDone: subscriber.closeSync,
+    );
+    subscriber.onCancel = updates.cancel;
+  });
 
   /// The current state, read synchronously from the engine.
   ///
@@ -2994,6 +3004,7 @@ class LooperRepository {
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
+    _settleClearAllWait(snapshot);
     _restoreClock();
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
@@ -5003,6 +5014,42 @@ class LooperRepository {
   EngineResult clearAll(Iterable<int> channels) =>
       _clearTracks(channels, all: true);
 
+  /// When a [clearAll] can take every loop, or null when it can now.
+  ///
+  /// Two things hold it back. The device warms up, or its record offset is
+  /// owed: the transport is closed until the player's config is heard. Or the
+  /// callback has not run what was posted before it: the engine refuses a
+  /// track whose length edit is on its way, and a take just asked for is not
+  /// on the rig yet. Waiting clears them all as the one group an Undo brings
+  /// back.
+  ///
+  /// Completes with true at the poll that finds the way clear, or after
+  /// [_clearAllPollLimit] polls of a callback that does not answer. Completes
+  /// with false when the rig pressed on is on its way out: a session took the
+  /// audio, the engine stopped, or the interface went.
+  Future<bool>? get clearAllReady {
+    if (!_isPolling || !_intendRunning || _sessionAudioReserved) return null;
+    if (!_transportReserved && _engine.commandsSettled) return null;
+    return (_clearAllWait ??= _ClearAllWait()).ready.future;
+  }
+
+  _ClearAllWait? _clearAllWait;
+
+  static const _clearAllPollLimit = 4;
+
+  void _settleClearAllWait(EngineSnapshot snapshot) {
+    final wait = _clearAllWait;
+    if (wait == null) return;
+    final lost =
+        _sessionAudioReserved || !_intendRunning || !snapshot.devicePresent;
+    if (!lost) {
+      if (_transportReserved) return;
+      if (!_engine.commandsSettled && ++wait.polls < _clearAllPollLimit) return;
+    }
+    _clearAllWait = null;
+    wait.ready.complete(!lost);
+  }
+
   /// Clears [channels] as one undoable clear: a Clear all's ([all]), or the
   /// tracks a looper mode cannot take ([clearLooperModeBlock]).
   EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
@@ -5012,6 +5059,8 @@ class LooperRepository {
       return EngineResult.ok;
     }
     _pendingClearGroupUndo = const {};
+    // A Record press waiting for its retry came before this Clear all.
+    if (all) _recordRetry = null;
     if (channels.isEmpty) return EngineResult.ok;
     final cleared = <int>[];
     final refused = <int>{};
@@ -12854,6 +12903,14 @@ class _RecordRetry {
   final int channel;
 
   /// Polls waited without the ring settling.
+  int polls = 0;
+}
+
+/// A Clear all waiting for the audio ([LooperRepository.clearAllReady]).
+class _ClearAllWait {
+  final ready = Completer<bool>();
+
+  /// Polls waited, the transport open, without the ring settling.
   int polls = 0;
 }
 
