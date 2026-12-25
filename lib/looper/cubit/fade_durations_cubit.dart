@@ -21,10 +21,13 @@ class FadeDurationsCubit({required FadeSettings settings})
   static FadeDurations? _durationsOf(FadeSettings settings) =>
       settings.needsRecovery ? null : settings.live;
 
-  /// Moves [channel]'s fade time by [deltaMs], within the range the fade
-  /// settings keep.
-  void step(int channel, int deltaMs) =>
-      unawaited(_settings.step(deltaMs: deltaMs, channel: channel));
+  /// Counts fade times in [unit] from now on.
+  void setUnit(FadeUnit unit) => unawaited(_settings.setUnit(unit));
+
+  /// Moves [channel]'s fade time by [steps] of the unit in use, within the
+  /// range the fade settings keep.
+  void step(int channel, int steps) =>
+      unawaited(_settings.step(steps: steps, channel: channel));
 
   /// Puts [channel]'s fade time back to the time every track starts with.
   void reset(int channel) => unawaited(_settings.setOverride(channel, null));

@@ -33,7 +33,10 @@ void main() {
   late LooperRepository repository;
   late Map<PedalButton, Object> contacts;
 
-  setUpAll(() => registerFallbackValue(Object()));
+  setUpAll(() {
+    registerFallbackValue(Object());
+    registerFallbackValue(PedalButton.track1);
+  });
 
   setUp(() {
     control = _Control();
@@ -77,25 +80,32 @@ void main() {
 
   // Storage I/O runs outside the fake clock: awaiting it inside the
   // widget-test zone never completes.
-  Future<void> durations(WidgetTester tester, {bool load = true}) =>
-      tester.runAsync(() async {
-        final store = SettingsRepository(store: FakeKeyValueStore());
-        await store.saveFadeDurations(
-          FadeDurations(overrides: const {1: 8000}),
-        );
-        repository = LooperRepository(
-          engine: FakeAudioEngine(),
-          ticker: const Stream.empty(),
-        );
-        settings = FadeSettings(
-          log: silentLog,
-          repository: repository,
-          settings: store,
-          blocked: () => false,
-          sessionBlocked: () => false,
-        );
-        if (load) await settings.load();
-      });
+  Future<void> durations(
+    WidgetTester tester, {
+    bool load = true,
+    FadeUnit unit = FadeUnit.seconds,
+  }) => tester.runAsync(() async {
+    final store = SettingsRepository(store: FakeKeyValueStore());
+    await store.saveFadeDurations(
+      FadeDurations(
+        unit: unit,
+        overrides: const {1: 8000},
+        passOverrides: const {1: 0.25},
+      ),
+    );
+    repository = LooperRepository(
+      engine: FakeAudioEngine(),
+      ticker: const Stream.empty(),
+    );
+    settings = FadeSettings(
+      log: silentLog,
+      repository: repository,
+      settings: store,
+      blocked: () => false,
+      sessionBlocked: () => false,
+    );
+    if (load) await settings.load();
+  });
 
   void given(ControlState state) => whenListen(
     control,
@@ -106,9 +116,10 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool load = true,
+    FadeUnit unit = FadeUnit.seconds,
     AppearanceCubit? appearance,
   }) async {
-    await durations(tester, load: load);
+    await durations(tester, load: load, unit: unit);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -158,7 +169,8 @@ void main() {
     // Track 2 is faded out: its pedal fades it in. Track 3 is fading out.
     expect(find.text('Fade out'), findsOneWidget);
     expect(find.text('Fade in'), findsNWidgets(2));
-    expect(find.text('Fade time'), findsNWidgets(3));
+    // The three pedals' Holds, and the name of the Loops and Seconds choice.
+    expect(find.text('Fade time'), findsNWidgets(4));
     expect(find.text('Bank B'), findsOneWidget);
     expect(find.text('Time −'), findsOneWidget);
     expect(
@@ -309,6 +321,32 @@ void main() {
     );
   });
 
+  testWidgets('in Loops the times are passes, and the choice switches both '
+      'ways', (tester) async {
+    given(const ControlState(mode: InteractionMode.fade));
+    await pump(tester, unit: FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
+    expect(find.textContaining('0.25×', findRichText: true), findsOneWidget);
+
+    Future<void> choose(String unit) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text(unit));
+        await pumpEventQueue();
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Seconds');
+    expect(settings.live.unit, FadeUnit.seconds);
+    expect(selectedTime('4.0 s'), findsNWidgets(2));
+    expect(find.textContaining('8.0 s', findRichText: true), findsOneWidget);
+    await choose('Loops');
+    expect(settings.live.unit, FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
+    // The choice is the screen's alone: no pedal was pressed.
+    verifyNever(() => control.footFadePressed(any(), any()));
+  });
+
   testWidgets('an inherited track time reads Uses default', (tester) async {
     given(
       const ControlState(
@@ -359,5 +397,6 @@ void main() {
     given(const ControlState(mode: InteractionMode.fade));
     await pump(tester, load: false);
     expect(selectedTime('—'), findsNWidgets(3));
+    expect(find.text('Loops'), findsNothing);
   });
 }

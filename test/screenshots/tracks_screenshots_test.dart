@@ -569,6 +569,10 @@ void main() {
     'bank',
     'spanish',
     'loop_colours',
+    'loops',
+    'loops_custom',
+    'loops_spanish',
+    'loops_spanish_large',
   ]) {
     testWidgets('Foot Fade $scene accepted scene', (tester) async {
       Track track(int channel, {bool faded = false}) => Track(
@@ -600,12 +604,17 @@ void main() {
       );
       await tester.runAsync(() async {
         await settings.saveFadeDurations(
-          FadeDurations(overrides: const {1: 8000, 4: 2000}),
+          FadeDurations(
+            // SEG-192: the same page with its times in loop passes.
+            unit: scene.startsWith('loops') ? FadeUnit.loops : FadeUnit.seconds,
+            overrides: const {1: 8000, 4: 2000},
+            passOverrides: const {1: 0.25, 4: 2},
+          ),
         );
         await fade.load();
       });
       control.setMode(InteractionMode.fade);
-      if (scene == 'custom') control.selectFootFadeTrackTime(1);
+      if (scene.endsWith('custom')) control.selectFootFadeTrackTime(1);
       if (scene == 'bank') control.browseBank(1);
       // SEG-231: Appearance › Foot mode colours › Loop colours.
       if (scene == 'loop_colours') {
@@ -617,7 +626,8 @@ void main() {
       }
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene.contains('spanish') ? const Locale('es') : null,
+        largeText: scene.endsWith('large'),
       );
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -4028,6 +4038,7 @@ void main() {
         notices: notices,
         trackNames: () => tracks.state.names,
         rig: () => control.state.rig,
+        fadeUnit: () => FadeUnit.loops,
       );
       addTearDown(() async {
         await presenter.close();
@@ -4555,8 +4566,16 @@ void main() {
       bool chainOn = true,
       List<Lane> lanes = const [],
       Set<FxAddress> held = const {},
+      int inputs = 2,
     }) => LooperState(
-      status: status,
+      status: EngineStatus(
+        isConnected: status.isConnected,
+        devicePresent: status.devicePresent,
+        deviceName: status.deviceName,
+        sampleRate: status.sampleRate,
+        inputChannels: inputs,
+        outputChannels: status.outputChannels,
+      ),
       fxHeld: held,
       outputBusCount: 2,
       transport: const TransportState(
@@ -4628,8 +4647,14 @@ void main() {
       FxDestination destination, {
       Locale? locale,
       bool animations = false,
+      bool largeText = false,
     }) async {
-      await pump(tester, locale: locale, animations: animations);
+      await pump(
+        tester,
+        locale: locale,
+        animations: animations,
+        largeText: largeText,
+      );
       stageEdits.open(destination);
       // The cubit's change reaches the stage on the next frame, and the
       // panel's motion starts there.
@@ -4923,23 +4948,42 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);
 
-      testWidgets('the Mix tab$tag', (tester) async {
-        stubWrites();
-        seed(rig(effects: chain));
-        await openPanel(
-          tester,
-          const FxDestination.recordedTrack(1),
-          locale: locale,
-        );
-        await tester.tap(
-          find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        await shoot(tester, 'edit_panel_mix$tag');
-        stageEdits.dismiss();
-        await tester.pump(const Duration(milliseconds: 400));
-      }, skip: !rendersScreenshots);
+      // SEG-192: the Fade time tile in both units; `_inputs`, with the two
+      // rows of inputs that leave the tiles their least room.
+      for (final (name, unit, inputs, large) in [
+        ('', FadeUnit.loops, 2, false),
+        ('_seconds', FadeUnit.seconds, 2, false),
+        ('_inputs', FadeUnit.loops, 6, true),
+      ]) {
+        testWidgets('the Mix tab$name$tag', (tester) async {
+          stubWrites();
+          seed(rig(effects: chain, inputs: inputs));
+          await tester.runAsync(() async {
+            await settings.saveFadeDurations(
+              FadeDurations(
+                unit: unit,
+                overrides: const {1: 2500},
+                passOverrides: const {1: 0.25},
+              ),
+            );
+            await fade.load();
+          });
+          await openPanel(
+            tester,
+            const FxDestination.recordedTrack(1),
+            locale: locale,
+            largeText: large,
+          );
+          await tester.tap(
+            find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await shoot(tester, 'edit_panel_mix$name$tag');
+          stageEdits.dismiss();
+          await tester.pump(const Duration(milliseconds: 400));
+        }, skip: !rendersScreenshots);
+      }
 
       testWidgets('an input with a rack$tag', (tester) async {
         stubWrites();

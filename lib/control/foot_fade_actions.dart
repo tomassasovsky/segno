@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -45,9 +47,11 @@ class FootFadeActions {
     return FootFadeSelection(timeChannel: current.channelAt(slot));
   }
 
-  /// Fades one recorded track toward the opposite end at its effective
-  /// duration. Refuses an empty track or unconfirmed settings. Shared by the
-  /// Fade surface and assigned Fade actions.
+  /// Fades one recorded track toward the opposite end over its effective
+  /// time: seconds, or passes of its own loop as it plays now. The fade keeps
+  /// that length: a later change of Speed or tempo does not move it. Refuses
+  /// an empty track or unconfirmed settings. Shared by the Fade surface and
+  /// assigned Fade actions.
   Future<EngineResult> toggle(int channel) {
     final durations = this.durations;
     final track = repository.state.tracks
@@ -56,27 +60,33 @@ class FootFadeActions {
     if (durations == null || track == null || !track.hasContent) {
       return Future.syncValue(EngineResult.invalid);
     }
-    return repository.toggleFade(
-      channel: channel,
-      seconds: durations.effectiveMs(channel) / 1000,
-    );
+    final time = durations.valueOf(channel);
+    final double seconds;
+    switch (durations.unit) {
+      case FadeUnit.seconds:
+        seconds = time / 1000;
+      case FadeUnit.loops:
+        final pass = repository.passSeconds(channel);
+        if (pass == null) return Future.syncValue(EngineResult.invalid);
+        // The engine's shortest fade, for a pass of a few milliseconds.
+        seconds = max(0.01, time * pass);
+    }
+    return repository.toggleFade(channel: channel, seconds: seconds);
   }
 
   /// One step shorter (-1) or longer (1); see [FadeSettings.step].
   Future<void> step(FootFadeSelection selection, int direction) async {
     if (durations == null) return;
-    await settings.step(
-      deltaMs: direction * FootFadeProjection.stepMs,
-      channel: selection.timeChannel,
-    );
+    await settings.step(steps: direction, channel: selection.timeChannel);
   }
 
-  /// A track inherits Default again; Default returns to four seconds.
+  /// A track inherits Default again; Default returns to one pass, or four
+  /// seconds.
   Future<void> reset(FootFadeSelection selection) async {
     if (durations == null) return;
     final channel = selection.timeChannel;
     if (channel == null) {
-      await settings.setDefault(FootFadeProjection.defaultMs);
+      await settings.resetDefault();
     } else {
       await settings.setOverride(channel, null);
     }

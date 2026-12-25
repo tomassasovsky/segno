@@ -42302,6 +42302,7 @@ int main(void) {
   SHARD(test_fade_clear_superseded_retirement);
   SHARD(test_fade_samples);
   SHARD(test_fade_retrigger_and_stopped);
+  SHARD(test_fade_any_length);
   SHARD(test_fade_images_and_receipts);
   SHARD(test_fade_independent_tracks_and_capture);
   SHARD(test_fade_lane_cache_and_tails);

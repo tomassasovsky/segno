@@ -50,9 +50,15 @@ void main() {
     build: () => FadeDurationsCubit(settings: settings),
     act: (cubit) async {
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
       await settings.setDefault(2500);
     },
-    expect: () => [_durations(4000), _durations(2500)],
+    expect: () => [
+      FadeDurations.defaults,
+      FadeDurations(unit: FadeUnit.seconds),
+      _durations(2500),
+    ],
     verify: (cubit) => expect(cubit.state, same(settings.live)),
   );
 
@@ -61,13 +67,15 @@ void main() {
     build: () => FadeDurationsCubit(settings: settings),
     act: (cubit) async {
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
       await settings.setOverride(2, 9000);
-      expect(cubit.state!.effectiveMs(2), 9000);
+      expect(cubit.state!.valueOf(2), 9000);
       cubit.reset(2);
       await pumpEventQueue();
     },
     verify: (cubit) {
-      expect(cubit.state!.effectiveMs(2), 4000);
+      expect(cubit.state!.valueOf(2), 4000);
       expect(cubit.state!.overrides, isEmpty);
     },
   );
@@ -88,7 +96,7 @@ void main() {
       act: (cubit) async {
         await owing.load();
         store.refuse = true;
-        await expectLater(owing.setDefault(8000), throwsStateError);
+        await expectLater(owing.setDefault(8), throwsStateError);
         expect(owing.needsRecovery, isTrue);
         store.refuse = false;
         expect(await owing.recover(), isTrue);
@@ -104,6 +112,8 @@ void main() {
     act: (cubit) async {
       await cubit.close();
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
     },
     expect: () => <FadeDurations?>[],
     verify: (cubit) => expect(cubit.state, isNull),

@@ -21,6 +21,7 @@ class EditTileData {
     required this.value,
     required this.fraction,
     this.off = false,
+    this.choice,
   });
 
   /// The tile's name.
@@ -35,6 +36,9 @@ class EditTileData {
 
   /// Whether the value means off: it reads grey.
   final bool off;
+
+  /// What the value counts in, a choice beside it, or null.
+  final Widget? choice;
 }
 
 /// A line of text that shrinks to fit its room, down to [least] of its size,
@@ -200,7 +204,7 @@ class _EditTileState extends State<_EditTile> {
   @override
   Widget build(BuildContext context) {
     final _EditTile(:tile, :focused, :onTap) = widget;
-    return Listener(
+    final body = Listener(
       onPointerDown: (event) {
         if (_taps.pressed(event)) widget.onReset();
       },
@@ -275,6 +279,27 @@ class _EditTileState extends State<_EditTile> {
           ),
         ),
       ),
+    );
+    final choice = tile.choice;
+    if (choice == null) return body;
+    // Over the tile and not in it: a touch on the choice is not one on the
+    // tile, and a screen reader finds both.
+    return Stack(
+      children: [
+        Positioned.fill(child: body),
+        Positioned(
+          // Over the bar and right of the value, which stays on the other
+          // tiles' line; the middle of the tile stays its own to tap.
+          right: 20,
+          bottom: 34,
+          width: 204,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: choice,
+          ),
+        ),
+      ],
     );
   }
 }

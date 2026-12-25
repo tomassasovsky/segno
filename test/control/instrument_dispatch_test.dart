@@ -16,6 +16,7 @@ import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../instruments/helpers/instruments_control.dart';
 import '../instruments/helpers/instruments_rig.dart';
@@ -480,7 +481,10 @@ void main() {
         for (final p in rig.instruments.parametersOf('pad'))
           parameterName(l10n, SoundFamily.synths, p.key),
       ]);
-      expect(controlValueReadout(l10n, cutoff, .42), '42%');
+      expect(
+        controlValueReadout(l10n, cutoff, .42, fadeUnit: FadeUnit.loops),
+        '42%',
+      );
       expect(
         valueTargetLabel(l10n, const [], control.cubit.state.rig, cutoff),
         'Pad · Cutoff',

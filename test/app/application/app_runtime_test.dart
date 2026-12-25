@@ -675,6 +675,7 @@ void main() {
       'retains incoming setup through boot write failure and explicit Retry',
       () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         await runtime.fade.setOverride(0, 6000);
         engine.nextSnapshot = engine.nextSnapshot.copyWith(
@@ -766,7 +767,10 @@ void main() {
         await runtime.session.retryLoadedSession();
         expect(runtime.session.state.outcome, SessionOutcome.loaded);
         expect(repository.sessionBootRecoveryRequired, isFalse);
-        expect(runtime.fade.confirmed, FadeDurations(defaultMs: 12000));
+        expect(
+          runtime.fade.confirmed,
+          FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+        );
         expect(await runtime.fade.recover(), isTrue);
         expect(runtime.fade.confirmed.overrides, isEmpty);
         expect(repository.state.tracks.take(2).map((t) => t.fade.amount), [
@@ -803,6 +807,7 @@ void main() {
           tracks: [],
         );
       });
+      await runtime.fade.setUnit(FadeUnit.seconds);
       store.fadeWrite = Completer<void>();
       final edit = runtime.fade.setOverride(7, 4000);
       await store.fadeWriteEntered.future;
@@ -826,6 +831,7 @@ void main() {
       test('invalid incoming vector ($amount) fails before disarm '
           'or stored setup changes', () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         final oldRevision = repository.sessionRevision;
         final oldBytes = store.values['looper.fade_durations'];

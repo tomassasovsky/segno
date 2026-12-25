@@ -6,6 +6,7 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/sound_harness.dart';
 
@@ -53,6 +54,7 @@ void main() {
     await change(tester, const LooperVolumeChanged(0, 0.4));
     await change(tester, const LooperTrackPanChanged(0, pan: 0.5));
     final fade = tester.element(find.byType(TrackMixTab)).read<FadeSettings>();
+    await fade.setUnit(FadeUnit.seconds);
     await fade.setOverride(0, 9000);
     await sound.settle(tester);
     expect(find.text('9 s'), findsOneWidget);
@@ -64,6 +66,25 @@ void main() {
     await doubleTap(tester, 2);
     expect(fade.live.overrides, isEmpty);
     expect(find.text('9 s'), findsNothing);
+  });
+
+  testWidgets('the Fade time tile switches between Loops and Seconds, and a '
+      'touch on the choice leaves the time', (tester) async {
+    await pump(tester, const TrackMixTab(channel: 0));
+    final fade = tester.element(find.byType(TrackMixTab)).read<FadeSettings>();
+    await fade.setOverride(0, 0.5);
+    await sound.settle(tester);
+    expect(find.text('0.5×'), findsOneWidget);
+    await tester.tap(find.text('Seconds'));
+    await sound.settle(tester);
+    expect(find.text('4 s'), findsOneWidget);
+    // Twice, as fast as a double tap that resets the tile.
+    await tester.tap(find.text('Loops'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.text('Loops'));
+    await sound.settle(tester);
+    expect(find.text('0.5×'), findsOneWidget);
+    expect(fade.live.passOverrides, {0: 0.5});
   });
 
   testWidgets("a double tap resets an input's pan", (tester) async {

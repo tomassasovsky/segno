@@ -1,4 +1,5 @@
 import 'package:controller_repository/controller_repository.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_value_target.dart';
@@ -6,9 +7,12 @@ import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/control/view/midi_controls/midi_destination.dart';
 import 'package:segno/control/view/midi_controls/midi_destination_view.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/standard_palettes.dart';
+import '../helpers/test_fade_settings.dart';
 
 void main() {
   Future<void> pumpPanel(WidgetTester tester, Widget child) async {
@@ -43,9 +47,18 @@ void main() {
       LaneVolumeTarget(0, 1),
     ];
     for (final target in gains) {
-      expect(controlValueReadout(l10n, target, 0.5), '−27.0 dB');
-      expect(controlValueReadout(l10n, target, 0), '−∞');
-      expect(controlValueReadout(l10n, target, 1), '+6.0 dB');
+      expect(
+        controlValueReadout(l10n, target, 0.5, fadeUnit: FadeUnit.loops),
+        '−27.0 dB',
+      );
+      expect(
+        controlValueReadout(l10n, target, 0, fadeUnit: FadeUnit.loops),
+        '−∞',
+      );
+      expect(
+        controlValueReadout(l10n, target, 1, fadeUnit: FadeUnit.loops),
+        '+6.0 dB',
+      );
     }
     for (final (position, label) in [
       (0.0, '0%'),
@@ -53,7 +66,12 @@ void main() {
       (1.0, '100%'),
     ]) {
       expect(
-        controlValueReadout(l10n, const MonitorVolumeTarget(0), position),
+        controlValueReadout(
+          l10n,
+          const MonitorVolumeTarget(0),
+          position,
+          fadeUnit: FadeUnit.loops,
+        ),
         label,
       );
     }
@@ -63,11 +81,28 @@ void main() {
       const PairBalanceTarget(0),
       const OutputBalanceTarget(0),
     ]) {
-      expect(controlValueReadout(l10n, target, 0), '100% left');
-      expect(controlValueReadout(l10n, target, 0.5), 'Center');
-      expect(controlValueReadout(l10n, target, 1), '100% right');
+      expect(
+        controlValueReadout(l10n, target, 0, fadeUnit: FadeUnit.loops),
+        '100% left',
+      );
+      expect(
+        controlValueReadout(l10n, target, 0.5, fadeUnit: FadeUnit.loops),
+        'Center',
+      );
+      expect(
+        controlValueReadout(l10n, target, 1, fadeUnit: FadeUnit.loops),
+        '100% right',
+      );
     }
-    expect(controlValueReadout(l10n, const OutputLevelTarget(0), 0.75), '75%');
+    expect(
+      controlValueReadout(
+        l10n,
+        const OutputLevelTarget(0),
+        0.75,
+        fadeUnit: FadeUnit.loops,
+      ),
+      '75%',
+    );
   });
 
   test('Click endpoints show percent of physical unity', () async {
@@ -80,25 +115,36 @@ void main() {
       (1, '200%'),
     ]) {
       expect(
-        controlValueReadout(l10n, const ClickVolumeTarget(), position),
+        controlValueReadout(
+          l10n,
+          const ClickVolumeTarget(),
+          position,
+          fadeUnit: FadeUnit.loops,
+        ),
         label,
       );
     }
   });
 
-  test('Fade duration endpoints show seconds to one decimal', () async {
+  test('Fade time endpoints show the unit in use', () async {
     final l10n = await AppLocalizations.delegate.load(const Locale('en'));
     for (final target in [
       const DefaultFadeTarget(),
       const TrackFadeTarget(3),
     ]) {
-      for (final (position, label) in <(double, String)>[
-        (0, '0.5 s'),
-        (7 / 59, '4.0 s'),
-        (0.4, '12.5 s'),
-        (1, '30.0 s'),
+      for (final (unit, position, label) in <(FadeUnit, double, String)>[
+        (FadeUnit.seconds, 0, '0.5 s'),
+        (FadeUnit.seconds, 7 / 59, '4.0 s'),
+        (FadeUnit.seconds, 0.4, '12.5 s'),
+        (FadeUnit.seconds, 1, '30.0 s'),
+        (FadeUnit.loops, 0, '0.25×'),
+        (FadeUnit.loops, 0.4, '1×'),
+        (FadeUnit.loops, 1, '8×'),
       ]) {
-        expect(controlValueReadout(l10n, target, position), label);
+        expect(
+          controlValueReadout(l10n, target, position, fadeUnit: unit),
+          label,
+        );
       }
     }
   });
@@ -112,7 +158,12 @@ void main() {
       (1, l10n.loopClickAlways),
     ]) {
       expect(
-        controlValueReadout(l10n, const ClickModeValueTarget(), position),
+        controlValueReadout(
+          l10n,
+          const ClickModeValueTarget(),
+          position,
+          fadeUnit: FadeUnit.loops,
+        ),
         label,
       );
     }
@@ -127,7 +178,12 @@ void main() {
       (1, '4 bars'),
     ]) {
       expect(
-        controlValueReadout(l10n, const CountInValueTarget(), position),
+        controlValueReadout(
+          l10n,
+          const CountInValueTarget(),
+          position,
+          fadeUnit: FadeUnit.loops,
+        ),
         label,
       );
     }
@@ -139,22 +195,25 @@ void main() {
     const target = LaneVolumeTarget(0, 1);
     await pumpPanel(
       tester,
-      MidiDestinationView(
-        destination: MidiDestination(
-          control: MidiParameterControl(
-            key: target.canonicalString(),
-            low: 0.5,
-            high: 1,
+      BlocProvider(
+        create: (_) => FadeDurationsCubit(settings: testFadeSettings()),
+        child: MidiDestinationView(
+          destination: MidiDestination(
+            control: MidiParameterControl(
+              key: target.canonicalString(),
+              low: 0.5,
+              high: 1,
+            ),
+            label: 'Lane 2 volume',
+            available: true,
           ),
-          label: 'Lane 2 volume',
-          available: true,
+          behavior: MidiBehavior.continuous,
+          program: false,
+          onChange: () {},
+          onRemove: () {},
+          onRange: ({low, high}) {},
+          onTrigger: (_) {},
         ),
-        behavior: MidiBehavior.continuous,
-        program: false,
-        onChange: () {},
-        onRemove: () {},
-        onRange: ({low, high}) {},
-        onTrigger: (_) {},
       ),
     );
 

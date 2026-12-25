@@ -13,6 +13,7 @@ import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -419,6 +420,7 @@ class ExpressionValueRow extends StatelessWidget {
       (cubit) => expressionPosition(cubit.state, jack, calibration),
     );
     final now = position == null ? null : mapping.valueAt(position);
+    final fadeUnit = watchFadeUnit(context);
     return BoardTappable(
       key: Key('ext_value_${target.canonicalString()}'),
       semanticLabel: labels.full,
@@ -459,7 +461,12 @@ class ExpressionValueRow extends StatelessWidget {
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.heel),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.heel,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
                 color: context.pedalBoardPalette.faint,
@@ -485,7 +492,12 @@ class ExpressionValueRow extends StatelessWidget {
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.toe),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.toe,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
                 color: context.pedalBoardPalette.faint,
@@ -496,7 +508,12 @@ class ExpressionValueRow extends StatelessWidget {
               child: BoardText(
                 now == null
                     ? l10n.extNoReading
-                    : controlValueReadout(l10n, target, now),
+                    : controlValueReadout(
+                        l10n,
+                        target,
+                        now,
+                        fadeUnit: fadeUnit,
+                      ),
                 key: Key('ext_value_now_${target.canonicalString()}'),
                 size: 26,
                 weight: FontWeight.w700,

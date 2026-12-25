@@ -57,92 +57,102 @@ class FadeSettings {
   /// Ordinary intent revision of Default (null) or one track.
   int revision(int? channel) => owner.revisionOf(channel);
 
-  /// Accepted ordinary edits; a null track duration means Use default.
-  Stream<({int? channel, int? milliseconds})> get ordinaryChanges =>
-      owner.ordinaryChanges.map((change) {
-        final channel = change.address as int?;
-        return (
-          channel: channel,
-          milliseconds: channel == null
-              ? change.value.defaultMs
-              : change.value.overrides[channel],
-        );
-      });
+  /// Accepted ordinary edits of Default (null) or one track, and every time a
+  /// change of unit settled (`superseded`), with the durations after them.
+  Stream<({int? channel, FadeDurations durations, bool superseded})>
+  get ordinaryChanges => owner.ordinaryChanges
+      .where((change) => change.address != FadeFamily.unitAddress)
+      .map(
+        (change) => (
+          channel: change.address as int?,
+          durations: change.value,
+          superseded: change.superseded,
+        ),
+      );
 
   /// Restores the stored record once; an unreadable record makes only Fade
   /// unavailable.
   Future<void> load() => owner.load();
 
-  /// Changes Default for subsequent gestures, keeping Custom memberships.
-  Future<void> setDefault(int milliseconds) =>
-      _edit(null, (_) => (milliseconds: milliseconds));
+  /// Counts Fade times in [unit] from now on. The console keeps it: a session
+  /// changes the times and never the unit. A time a controller holds in the
+  /// old unit is let go.
+  Future<void> setUnit(FadeUnit unit) => _edit(
+    FadeFamily.unitAddress,
+    (live) => live.unit == unit ? null : owner.durable.withUnit(unit),
+  );
 
-  /// Sets Custom, or removes it to inherit Default. Equality stays Custom.
-  Future<void> setOverride(int channel, int? milliseconds) =>
-      _edit(channel, (_) => (milliseconds: milliseconds));
+  /// Changes Default, in the unit in use, for subsequent gestures, keeping
+  /// Custom memberships.
+  Future<void> setDefault(num value) =>
+      _edit(null, (live) => live.withValue(null, value));
+
+  /// Puts Default back to the unit's own: one pass, or four seconds.
+  Future<void> resetDefault() =>
+      _edit(null, (live) => live.withValue(null, live.unit.initial));
+
+  /// Sets Custom, in the unit in use, or removes it to inherit Default.
+  /// Equality stays Custom.
+  Future<void> setOverride(int channel, num? value) =>
+      _edit(channel, (live) => live.withValue(channel, value));
 
   /// Moves Default, or one track's effective time ([channel] non-null), by
-  /// [deltaMs] within 0.5–30 s. Applied to the live value when the edit runs,
-  /// so rapid steps queued behind a write each count. Stepping an inherited
-  /// track time creates its override; an edge step is a no-op.
-  Future<void> step({required int deltaMs, int? channel}) =>
+  /// [steps] of the unit in use, within its range. Applied to the live value
+  /// when the edit runs, so rapid steps queued behind a write each count.
+  /// Stepping an inherited track time creates its override; an edge step is a
+  /// no-op.
+  Future<void> step({required int steps, int? channel}) =>
       _edit(channel, relative: true, (live) {
-        final current = channel == null
-            ? live.defaultMs
-            : live.effectiveMs(channel);
-        final next = (current + deltaMs).clamp(500, 30000);
-        return next == current ? null : (milliseconds: next);
+        final unit = live.unit;
+        final current = live.stepOf(channel);
+        final next = (current + steps).clamp(0, unit.steps - 1);
+        return next == current ? null : live.withValue(channel, unit.at(next));
       });
 
-  /// Accepts one controller value for Default ([channel] null) or a track,
-  /// with an optional authored durable Released value. Completes false,
-  /// without writing, once a Session, a device change or an ordinary edit of
-  /// the same address replaced the captured [lifetime] or [revision].
+  /// Accepts one controller value, in the unit in use, for Default ([channel]
+  /// null) or a track, with an optional authored durable Released value.
+  /// Completes false, without writing, once a Session, a device change, a
+  /// change of unit or an ordinary edit of the same address replaced the
+  /// captured [lifetime] or [revision].
   Future<bool> setControllerDuration(
     int? channel,
-    int milliseconds, {
+    num value, {
     required SettingLifetime lifetime,
     required int revision,
-    int? releasedMilliseconds,
+    num? released,
   }) async {
     if (_closing) return false;
     final outcome = await owner.updateController(
-      (live) => fadeWith(live, channel, milliseconds),
+      (live) => live.withValue(channel, value),
       address: channel,
       lifetime: lifetime,
       revision: revision,
-      released: releasedMilliseconds == null
+      released: released == null
           ? null
-          : (held) => fadeWith(held, channel, releasedMilliseconds),
+          : (held) => held.withValue(channel, released),
     );
     return outcome.isOk;
   }
 
-  /// [edit] returns the new explicit value at [channel] (null removes a
-  /// track's override), or null itself for no change.
+  /// [edit] returns the durations with [address] changed, or null for no
+  /// change.
   ///
   /// A [relative] edit is never replaced by a later one while it waits: each
   /// step counts.
   Future<void> _edit(
-    int? channel,
-    ({int? milliseconds})? Function(FadeDurations live) edit, {
+    Object? address,
+    FadeDurations? Function(FadeDurations live) edit, {
     bool relative = false,
   }) async {
     if (_closing || _blocked()) {
       throw StateError('Fade duration edit is unavailable');
     }
+    // An invalid duration or track is refused before it is queued.
     final change = edit(owner.live);
     if (owner.ready && change == null) return;
-    // An invalid duration or track is refused before it is queued.
-    if (change != null) fadeWith(owner.live, channel, change.milliseconds);
     final outcome = await owner.update(
-      (live) {
-        final change = edit(live);
-        return change == null
-            ? live
-            : fadeWith(live, channel, change.milliseconds);
-      },
-      address: channel,
+      (live) => edit(live) ?? live,
+      address: address,
       edit: relative ? Object() : null,
     );
     if (!outcome.isOk && outcome.status != SettingStatus.superseded) {
@@ -157,9 +167,9 @@ class FadeSettings {
   }
 
   /// Installs the accepted Session durations inside the registry's Session
-  /// exclusion.
+  /// exclusion, in the unit the console is in.
   Future<void> installSession(FadeDurations incoming) =>
-      owner.installSession(incoming);
+      owner.installSession(incoming.withUnit(owner.durable.unit));
 
   /// Lets admitted work finish, then disposes the owner.
   Future<void> close() {

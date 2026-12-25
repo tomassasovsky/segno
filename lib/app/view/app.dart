@@ -294,6 +294,7 @@ class _AppState extends State<App> {
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
+      fadeUnit: () => _runtime.fade.live.unit,
     );
     // A backup to USB, in the band for as long as it copies (SEG-230).
     _backupNotices = BackupNotices(
