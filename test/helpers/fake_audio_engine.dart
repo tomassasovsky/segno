@@ -7,7 +7,9 @@ import 'package:segno_engine/segno_engine.dart';
 ///
 /// Records interactions and returns scripted results/snapshots, so cubit and
 /// widget tests never touch the native audio device.
-class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
+class FakeAudioEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
   Future<AuditionStart> auditionStartFile(
@@ -693,13 +695,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     return EngineResult.ok;
   }
@@ -1044,12 +1051,28 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// What [timingTrackGate] answers for each channel; open when unset.
+  final Map<int, LooperModeGate> timingTrackGates = {};
+
+  @override
+  LooperModeGate timingTrackGate({required int channel}) =>
+      timingTrackGates[channel] ?? LooperModeGate.open;
+
   /// The last channel passed to [crownPrimary].
   int? lastCrownedChannel;
 
   @override
   EngineResult crownPrimary({required int channel}) {
     lastCrownedChannel = channel;
+    return EngineResult.ok;
+  }
+
+  /// The last mask passed to [setRhythmTracks].
+  int? lastRhythmMask;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    lastRhythmMask = mask;
     return EngineResult.ok;
   }
 
@@ -1259,6 +1282,39 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     required bool enabled,
   }) {
     trackFxEnabled[(channel, index)] = enabled;
+    return EngineResult.ok;
+  }
+
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
     return EngineResult.ok;
   }
 
@@ -2102,6 +2158,7 @@ class _LengthSnapshot extends EngineSnapshot {
     required double? perfOutputLevel,
     required bool? perfOutputMuted,
   }) : super(
+         clockSync: engine.simulatedClock,
          isRunning: source.isRunning,
          sampleRate: source.sampleRate,
          bufferFrames: source.bufferFrames,
@@ -2117,6 +2174,7 @@ class _LengthSnapshot extends EngineSnapshot {
          inputChannels: source.inputChannels,
          outputChannels: source.outputChannels,
          outputBusCount: source.outputBusCount,
+         outputFaultCounts: source.outputFaultCounts,
          excludedInputMask: source.excludedInputMask,
          inputClipMask: source.inputClipMask,
          masterLengthFrames: source.masterLengthFrames,
@@ -2171,6 +2229,7 @@ class _LengthSnapshot extends EngineSnapshot {
          countInBeatsLeft: source.countInBeatsLeft,
          looperMode: mode ?? source.looperMode,
          primaryTrack: source.primaryTrack,
+         rhythmMask: source.rhythmMask,
          speed: source.speed,
          transposeBypass: source.transposeBypass,
          recordedTempoBpm: source.recordedTempoBpm,

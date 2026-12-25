@@ -810,6 +810,8 @@ static void test_follow_mode_gate_counts_laps(void) {
   printf("test_follow_mode_gate_counts_laps\n");
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  /* Two bars, so the half is a whole one. */
+  CHECK(le_engine_set_time_signature(e, 2, 4) == LE_OK);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
@@ -1213,6 +1215,8 @@ static void test_follow_undo_after_a_mode_switch(void) {
   for (int retimed = 0; retimed < 2; ++retimed) {
     le_engine* e = le_engine_create();
     CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+    /* Two bars, so the half is a whole one. */
+    CHECK(le_engine_set_time_signature(e, 2, 4) == LE_OK);
     CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
     drain(e);
     for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;

@@ -108,33 +108,48 @@ void main() {
       expect(rig(LooperMode.song).isSection(1), isTrue);
     });
 
-    test("Band's other tracks are sections under an established primary", () {
+    test("Band's sections are the tracks that are not rhythm tracks, "
+        'recorded or not (SEG-203)', () {
       expect(rig(LooperMode.band).isSection(0), isFalse);
       expect(rig(LooperMode.band).isSection(1), isTrue);
-      final multiple = rig(
-        LooperMode.band,
-        crown: const Track(lengthFrames: 200, multiple: 2),
-      );
-      expect(multiple.isSection(1), isFalse);
-      expect(rig(LooperMode.band, crown: const Track()).isSection(1), isFalse);
-    });
-
-    test('a Band designation on a cleared track leaves no sections, though '
-        'the crown resolves to a sibling', () {
-      const cleared = LooperState(
+      expect(rig(LooperMode.band, crown: const Track()).isSection(1), isTrue);
+      const two = LooperState(
         transport: TransportState(
           looperMode: LooperMode.band,
-          primaryTrack: 1,
-          primaryDesignation: 0,
+          primaryTrack: 2,
+          primaryDesignation: 2,
+          rhythmTracks: {0, 3},
+        ),
+      );
+      expect(
+        [for (var c = 0; c < 4; c++) two.isSection(c)],
+        [false, true, true, false],
+      );
+    });
+
+    test('a first take starts at the loop top on every Band section, and on '
+        'a track fitted to a one-loop timing track', () {
+      LooperState on(LooperMode mode, {int timing = 0}) => LooperState(
+        transport: TransportState(
+          looperMode: mode,
+          primaryTrack: 0,
+          masterLengthFrames: 100,
+          rhythmTracks: const {0, 1},
         ),
         tracks: [
-          Track(),
-          Track(channel: 1, lengthFrames: 100),
-          Track(channel: 2, lengthFrames: 100),
+          Track(lengthFrames: timing),
+          const Track(channel: 1),
+          const Track(channel: 2),
         ],
       );
-      expect(cleared.isSection(1), isFalse);
-      expect(cleared.isSection(2), isFalse);
+      List<bool> starts(LooperState state) => [
+        for (var c = 0; c < 3; c++) state.takeStartsAtLoopTop(c),
+      ];
+      expect(starts(on(LooperMode.band)), [false, false, true]);
+      expect(starts(on(LooperMode.band, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.band, timing: 200)), [false, false, true]);
+      expect(starts(on(LooperMode.sync, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.multi, timing: 100)), [false, false, false]);
     });
 
     test('no other mode has sections', () {

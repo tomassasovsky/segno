@@ -558,24 +558,7 @@ class _Drive extends StatelessWidget {
       ),
       RemovableVolumeStatus.mountFailed => (label, l10n.storageUsbMountFailed),
     };
-    final warning = switch (generation) {
-      _ when state.ejectFailed == generation => (
-        const Key('storage_eject_failed'),
-        switch (state.ejectBlockedBy) {
-          final kind? => l10n.operationBusy(kind.name),
-          null => l10n.storageEjectFailed,
-        },
-      ),
-      _ when state.ejectStuck == generation => (
-        const Key('storage_eject_stuck'),
-        l10n.storageEjectStuck,
-      ),
-      _
-          when state.ejectTaken &&
-              volume.status == RemovableVolumeStatus.ejecting =>
-        (const Key('storage_eject_underway'), l10n.storageEjectUnderway),
-      _ => null,
-    };
+    final warning = ejectWarning(l10n, state, volume);
     // Eject is unavailable while something writes to the drive; the title
     // names the work.
     final action = switch (volume.status) {
@@ -624,6 +607,7 @@ class _Drive extends StatelessWidget {
   static String _readWords(AppLocalizations l10n, ReadPurpose purpose) =>
       switch (purpose) {
         ReadPurpose.presetScan => l10n.storagePurposePresetScan,
+        ReadPurpose.audioCopy => l10n.storagePurposeAudioCopy,
       };
 
   static String _purposeWords(AppLocalizations l10n, WritePurpose purpose) =>
@@ -745,6 +729,9 @@ class _FreeUpBlock extends StatelessWidget {
     return SetupBlock(
       key: const Key('storage_free_up'),
       title: l10n.setupStorageFreeUp,
+      // The gap a block's help has, so the sentence shares a line with the USB
+      // block's.
+      gap: 4,
       children: [
         Text(
           // Nothing claimed while the read is in flight: an answer that has
@@ -759,6 +746,7 @@ class _FreeUpBlock extends StatelessWidget {
           key: const Key('storage_captures_sentence'),
           style: _sentence(context),
         ),
+        const SizedBox(height: 6),
         SetupLinkRow(
           key: const Key('storage_open_library'),
           label: l10n.storageSessionsTitle,

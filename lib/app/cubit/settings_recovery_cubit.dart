@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart' show EngineResult;
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_owner.dart';
@@ -69,10 +70,15 @@ final class MixRecoveryRequired extends SettingsRecoveryNotice {
 }
 
 /// The mix refused a change: it was not saved ([notSaved]) or not applied.
-/// [recoveryRequired] says whether a recovery still stands.
+/// [recoveryRequired] says whether a recovery still stands, [overBudget]
+/// whether it was refused because its effects do not fit.
 final class MixRefused extends SettingsRecoveryNotice {
   /// Creates a [MixRefused].
-  const new({required this.notSaved, required this.recoveryRequired});
+  const new({
+    required this.notSaved,
+    required this.recoveryRequired,
+    this.overBudget = false,
+  });
 
   /// Whether the change was not saved, rather than not applied.
   final bool notSaved;
@@ -80,8 +86,11 @@ final class MixRefused extends SettingsRecoveryNotice {
   /// Whether a mix recovery still stands.
   final bool recoveryRequired;
 
+  /// Whether the effects the change would run do not fit (SEG-256).
+  final bool overBudget;
+
   @override
-  List<Object?> get props => [notSaved, recoveryRequired];
+  List<Object?> get props => [notSaved, recoveryRequired, overBudget];
 }
 
 /// A Retry resolved the mix's recovery.
@@ -163,6 +172,7 @@ class SettingsRecoveryCubit extends Cubit<SettingsRecoveryState> {
           : MixRefused(
               notSaved: outcome.status == MixSettingsStatus.storageFailed,
               recoveryRequired: _mix.recoveryRequired,
+              overBudget: outcome.engineResult == EngineResult.capacity,
             ),
     );
   }

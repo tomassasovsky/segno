@@ -25,6 +25,9 @@ enum FootFxRefusal {
   /// The bound effect or chain is no longer in the rig.
   unavailable,
 
+  /// The chain is held off, and there is no room to switch it on.
+  noRoom,
+
   /// The rig refused the write.
   failed,
 }
@@ -272,20 +275,22 @@ FootFxPedal _project(
               FxAddress(stage: FxStage.track, index: channel),
             ),
             entries: track.effects,
-            reading: (on: track.chainEnabled, sounds: chainOn),
+            reading: (on: chainOn, sounds: chainOn),
           ),
     channel: channel,
     effects: track?.effects ?? const [],
   );
 }
 
-/// Whether every track's chain is switched the same way in [a] and [b], and
-/// is empty in both or in neither: what the words of an unbound pedal
-/// ([FootFxRole.trackChain]) depend on.
+/// Whether every track's chain is switched the same way in [a] and [b], held
+/// off for room in both or in neither, and empty in both or in neither: what
+/// the words of an unbound pedal ([FootFxRole.trackChain]) depend on.
 bool sameTrackChains(LooperState a, LooperState b) {
   if (a.tracks.length != b.tracks.length) return false;
   for (final (i, track) in a.tracks.indexed) {
+    final address = FxAddress(stage: FxStage.track, index: track.channel);
     if (track.chainEnabled != b.tracks[i].chainEnabled ||
+        a.fxHeld.contains(address) != b.fxHeld.contains(address) ||
         track.effects.isEmpty != b.tracks[i].effects.isEmpty) {
       return false;
     }

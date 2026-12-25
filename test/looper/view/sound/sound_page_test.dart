@@ -1,17 +1,23 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_popovers.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
@@ -342,6 +348,238 @@ void main() {
       ).called(1);
     });
 
+    testSound('only a track’s own board has Monitor through track', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      expect(key('board_through'), findsOneWidget);
+      for (final other in [
+        const FxDestination.liveInput(0),
+        const FxDestination.allTracks(),
+        const FxDestination.output(0),
+      ]) {
+        await tester.ensureVisible(tile(other));
+        await tap(tester, tile(other));
+        expect(key('board_through'), findsNothing, reason: '$other');
+      }
+    });
+
+    testSound('Monitor through track says it has no room beside the setting, '
+        'until the menu closes', (tester, sound) async {
+      when(
+        () => sound.repository.setMonitorThrough(
+          channel: 0,
+          mode: MonitorThrough.armed,
+        ),
+      ).thenReturn(EngineResult.capacity);
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      await tap(tester, key('board_through'));
+      final menu = tester.getSize(find.byType(BoardThroughMenu));
+      await tap(tester, find.byKey(const ValueKey(MonitorThrough.armed)));
+      expect(
+        find.text('Not enough processing left to turn this on'),
+        findsOneWidget,
+      );
+      expect(key('board_through_mark'), findsOneWidget);
+      expect(tester.getSize(find.byType(BoardThroughMenu)), menu);
+      expect(find.byType(Dialog), findsNothing);
+      await tap(tester, key('board_through'));
+      expect(
+        find.text('Not enough processing left to turn this on'),
+        findsNothing,
+      );
+      expect(key('board_through_mark'), findsNothing);
+    });
+
+    testSound('Monitor through track at rest shows its choice alone, marked '
+        'while it does nothing', (tester, sound) async {
+      await sound.pump(tester, rig: soundThroughRig(), cursor: 0);
+      Finder inLine(Finder finder) =>
+          find.descendant(of: key('board_through'), matching: finder);
+      expect(inLine(find.text('When armed')), findsOneWidget);
+      expect(find.textContaining('Starts when'), findsNothing);
+      expect(key('board_through_mark'), findsNothing);
+
+      sound.changes.add(soundThroughRig(armedTrack: 0, held: true));
+      await tester.pumpAndSettle();
+      expect(key('board_through_mark'), findsOneWidget);
+      expect(find.textContaining('Ignored for now'), findsNothing);
+      await tap(tester, key('board_through'));
+      expect(find.textContaining('Ignored for now'), findsOneWidget);
+    });
+
+    for (final (locale, large) in [
+      (const Locale('en'), false),
+      (const Locale('en'), true),
+      (const Locale('es'), false),
+      (const Locale('es'), true),
+    ]) {
+      testSound('the menu of Monitor through track has one margin and one '
+          'size in $locale${large ? ', large text' : ''}', (
+        tester,
+        sound,
+      ) async {
+        await sound.pump(
+          tester,
+          rig: soundThroughRig(armedTrack: 0),
+          cursor: 0,
+          locale: locale,
+          largeText: large,
+        );
+        await tap(tester, key('board_through'));
+        final l10n = lookupAppLocalizations(locale);
+        final menu = find.ancestor(
+          of: find.byType(BoardThroughMenu),
+          matching: find.byType(BoardPopover),
+        );
+        final box = tester.getRect(menu);
+        Rect words(String text) => tester.getRect(
+          find.descendant(of: menu, matching: find.text(text)),
+        );
+        final title = words(l10n.monitorThrough);
+        expect(title.left - box.left, moreOrLessEquals(34, epsilon: 1));
+        final cells = [
+          for (final mode in MonitorThrough.values)
+            tester.getRect(find.byKey(ValueKey(mode))),
+        ];
+        expect(cells.first.left, moreOrLessEquals(title.left, epsilon: 1));
+        expect(box.right - cells.last.right, moreOrLessEquals(34, epsilon: 1));
+        for (final (i, mode) in MonitorThrough.values.indexed) {
+          final label = words(monitorThroughLabel(l10n, mode));
+          expect(cells[i].width, moreOrLessEquals(cells.first.width));
+          expect(label.height, lessThan(large ? 48 : 40), reason: mode.name);
+          expect(label.left - cells[i].left, greaterThanOrEqualTo(8));
+          expect(cells[i].right - label.right, greaterThanOrEqualTo(8));
+        }
+        for (final (rig, sentence) in [
+          (soundThroughRig(armedTrack: 0), l10n.monitorThroughActive),
+          (soundThroughRig(), l10n.monitorThroughUntilSelected),
+          (soundPedalRig(), l10n.monitorThroughIsOff),
+          (
+            soundThroughRig(
+              armedTrack: 0,
+              change: (track) => soundTrackWith(track, chainOn: false),
+            ),
+            l10n.monitorThroughEffectsOff,
+          ),
+        ]) {
+          sound.changes.add(rig);
+          await tester.pumpAndSettle();
+          final said = words(sentence);
+          expect(tester.getRect(menu), box, reason: sentence);
+          expect(said.left, moreOrLessEquals(title.left, epsilon: 1));
+          expect(said.right, lessThanOrEqualTo(cells.last.right + 1));
+          expect(
+            box.bottom - said.bottom,
+            moreOrLessEquals(title.top - box.top, epsilon: 3),
+            reason: sentence,
+          );
+        }
+        expect(box.left, greaterThan(0));
+        expect(box.right, lessThan(tester.getRect(key('board_through')).left));
+        expect(box.bottom, lessThan(tester.getRect(trackTile(0)).top));
+      });
+
+      testSound('the line of Monitor through track ends inside the tiles in '
+          '$locale${large ? ', large text' : ''}', (tester, sound) async {
+        await sound.pump(
+          tester,
+          rig: soundPedalRig(),
+          cursor: 0,
+          locale: locale,
+          largeText: large,
+        );
+        final l10n = lookupAppLocalizations(locale);
+        final edge = tester.getRect(tile(const FxDestination.output(1))).right;
+        final middle = tester.getCenter(key('board_speaker')).dx;
+        Rect line(MonitorThrough mode) => tester
+            .getRect(
+              find.descendant(
+                of: key('board_through'),
+                matching: find.text(l10n.monitorThroughShort),
+              ),
+            )
+            .expandToInclude(
+              tester.getRect(
+                find.descendant(
+                  of: key('board_through'),
+                  matching: find.text(monitorThroughLabel(l10n, mode)),
+                ),
+              ),
+            );
+        expect(
+          line(MonitorThrough.off).center.dx,
+          moreOrLessEquals(middle, epsilon: 1),
+        );
+        for (final (mode, held) in [
+          (MonitorThrough.armed, false),
+          (MonitorThrough.recording, false),
+          (MonitorThrough.recording, true),
+        ]) {
+          sound.changes.add(
+            soundThroughRig(mode: mode, armedTrack: 0, held: held),
+          );
+          await tester.pumpAndSettle();
+          expect(line(mode).right, lessThanOrEqualTo(edge + 0.5));
+          expect(line(mode).left, greaterThanOrEqualTo(1535.5));
+        }
+      });
+    }
+
+    testSound('the menu of Monitor through track names every input in full', (
+      tester,
+      sound,
+    ) async {
+      when(sound.repository.allMonitors)
+          .thenReturn({for (var i = 0; i < 4; i++) i: InputMonitor(input: i)});
+      await sound.pump(
+        tester,
+        rig: soundThroughRig(
+          armedTrack: 0,
+          change: (track) => soundTrackWith(track, inputs: const [0, 1, 2, 3]),
+        ),
+        cursor: 0,
+        locale: const Locale('es'),
+      );
+      final names = tester.element(find.byType(SoundPage)).read<InputsCubit>();
+      for (var i = 0; i < 4; i++) {
+        await names.rename(i, 'Vocal microphone ${i + 1}');
+      }
+      await tap(tester, key('board_through'));
+      expect(
+        find.descendant(
+          of: find.byType(BoardThroughMenu),
+          matching: find.textContaining('Vocal microphone 4'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        clippedTexts(tester, within: find.byType(BoardThroughMenu)),
+        isEmpty,
+      );
+    });
+
+    testSound('Monitor through track is read out with what it does now', (
+      tester,
+      sound,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await sound.pump(
+        tester,
+        rig: soundThroughRig(armedTrack: 0, held: true),
+        cursor: 0,
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Monitor through track, When armed. '
+          'Ignored for now: not enough processing left',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     testSound('the speaker lists the outputs, and its opener closes it', (
       tester,
       sound,
@@ -354,6 +592,27 @@ void main() {
       expect(key('board_output_1').hitTestable(), findsOneWidget);
       await tap(tester, key('board_outputs'));
       expect(key('board_output_1').hitTestable(), findsNothing);
+    });
+
+    testSound('the outputs of an input stand clear of its cable', (
+      tester,
+      sound,
+    ) async {
+      when(sound.repository.allMonitors).thenReturn({
+        0: const InputMonitor(input: 0, outputMask: 0xF, mode: MonitorMode.on),
+      });
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(),
+        page: const SoundPage(initial: FxDestination.liveInput(0)),
+        named: false,
+      );
+      expect(find.text('Outputs 1–2\nOutputs 3–4'), findsOneWidget);
+      // The splitter reaches from 1554 to 1600 of the board.
+      final speaker = tester.getRect(key('board_speaker'));
+      final outputs = tester.getRect(key('board_outputs'));
+      expect(outputs.center.dx, moreOrLessEquals(speaker.center.dx));
+      expect(outputs.width / speaker.width * 280 / 2, lessThan(1722 - 1600));
     });
 
     testSound('an input the interface lacks is named where a track records '
@@ -638,6 +897,194 @@ void main() {
       expect(pedal('t0-0 Overdrive'), findsOneWidget);
     });
 
+    testLive('Hear it live sets both inputs of a stereo pair, and one undo '
+        'puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setMode(1, MonitorMode.auto);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      // Linking alone changes nothing that is heard.
+      expect(repository.monitorMode(0), MonitorMode.off);
+      expect(repository.monitorMode(1), MonitorMode.auto);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(find.byKey(const ValueKey(MonitorMode.on)));
+      await sound.settle(tester);
+      for (final input in [0, 1]) {
+        expect(repository.monitorMode(input), MonitorMode.on);
+        expect(await sound.settings.loadMonitorInputMode(input), 'on');
+      }
+      expect(repository.monitorMode(2), MonitorMode.off);
+      await undo(tester, sound);
+      expect(repository.monitorMode(0), MonitorMode.off);
+      expect(repository.monitorMode(1), MonitorMode.auto);
+      expect(await sound.settings.loadMonitorInputMode(0), 'off');
+      expect(await sound.settings.loadMonitorInputMode(1), 'auto');
+    });
+
+    testLive('a pedal switched off on a stereo pair is off for both inputs, '
+        'and one undo puts both back (SEG-256)', (tester, sound) async {
+      final repository = sound.repository
+        ..setMonitorEffects(
+          input: 0,
+          effects: [soundPedal('i0 Overdrive', 'Overdrive')],
+        )
+        ..setMonitorEffects(
+          input: 1,
+          effects: [soundPedal('i1 Delay', 'Delay')],
+        );
+      final own = repository.monitorEffects(1);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      List<(le.TrackEffectType, bool)> plays(int input) => [
+        for (final (index, slot)
+            in sound
+                .engine
+                .fxRecipes[(le.FxOwner.monitor, input, 0)]!
+                .slots
+                .indexed)
+          (
+            slot.type,
+            sound.engine.monitorFxEnabled[(input, index)] ?? slot.enabled,
+          ),
+      ];
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      final art = tester.getRect(soundPedalArt('i0 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, false)]);
+      }
+      sound.engine.monitorFxEnabled.clear();
+      await undo(tester, sound);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, true)]);
+      }
+      expect(repository.monitorEffects(1), own);
+    });
+
+    testLive('an output chosen for a stereo pair is both inputs’, and one '
+        'undo puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setOutputMask(1, 0x1);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      // It was never heard, so it plays through the one chosen alone.
+      for (final input in [0, 1]) {
+        expect(repository.monitorOutput(input), 0xC);
+        expect(repository.monitorMode(input), MonitorMode.on);
+      }
+      expect(repository.monitorOutput(2), 0x3);
+      await undo(tester, sound);
+      expect(repository.monitorOutput(0), 0x3);
+      expect(repository.monitorOutput(1), 0x1);
+      for (final input in [0, 1]) {
+        expect(repository.monitorMode(input), MonitorMode.off);
+      }
+    });
+
+    testLive('an output taken from a stereo pair wakes neither', (
+      tester,
+      sound,
+    ) async {
+      final repository = sound.repository;
+      await sound.monitors.setMode(0, MonitorMode.on);
+      await sound.monitors.setOutputMask(0, 0xF);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tap(tester, key('board_outputs'));
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorOutput(0), 0x3);
+      expect(repository.monitorOutput(1), 0x3);
+      expect(repository.monitorMode(1), MonitorMode.off);
+      await tester.tap(key('board_output_1'));
+      await sound.settle(tester);
+      expect(repository.monitorMode(1), MonitorMode.on);
+    });
+
+    testLive('a level turned on a stereo pair is both inputs’, and one undo '
+        'puts back what each had', (tester, sound) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tester.drag(key('board_speaker'), const Offset(-100, 0));
+      await sound.settle(tester);
+      expect(repository.monitorVolume(0), inExclusiveRange(0.2, 1));
+      expect(repository.monitorVolume(1), repository.monitorVolume(0));
+      expect(repository.monitorVolume(2), 1);
+      await undo(tester, sound);
+      expect(repository.monitorVolume(0), 1);
+      expect(repository.monitorVolume(1), 0.2);
+    });
+
+    for (final levels in [false, true]) {
+      testLive('a double tap on ${levels ? 'the fader' : 'the speaker'} of a '
+          'stereo pair resets both inputs, and one undo puts back what each '
+          'had', (tester, sound) async {
+        final repository = sound.repository;
+        await sound.monitors.setVolume(1, 0.2);
+        repository.setInputPair(input: 0, paired: true);
+        await sound.settle(tester);
+        final input = tile(const FxDestination.liveInput(0));
+        if (levels) {
+          await tap(tester, key('board_levels'));
+        } else {
+          await tap(tester, input);
+        }
+        final on = levels ? input : key('board_speaker');
+        await tester.tap(on);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(on);
+        await sound.settle(tester);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 1);
+        await undo(tester, sound);
+        expect(repository.monitorVolume(0), 1);
+        expect(repository.monitorVolume(1), 0.2);
+      });
+    }
+
+    testLive('undo of a level turned before linking leaves the other input', (
+      tester,
+      sound,
+    ) async {
+      final repository = sound.repository;
+      await sound.monitors.setVolume(1, 0.2);
+      await sound.settle(tester);
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      await tester.drag(key('board_speaker'), const Offset(-100, 0));
+      await sound.settle(tester);
+      repository.setInputPair(input: 0, paired: true);
+      await sound.settle(tester);
+      await undo(tester, sound);
+      expect(repository.monitorVolume(0), 1);
+      expect(repository.monitorVolume(1), 0.2);
+    });
+
+    testLive('Monitor through track is set and saved, ends no take, and undo '
+        'takes it back', (tester, sound) async {
+      await sound.monitors.setMode(0, MonitorMode.on);
+      final records = sound.engine.recordCalls;
+      await tap(tester, key('board_through'));
+      await tester.tap(find.byKey(const ValueKey(MonitorThrough.recording)));
+      await sound.settle(tester);
+      expect(sound.repository.monitorThrough(0), MonitorThrough.recording);
+      expect(await sound.settings.loadTrackMonitorThrough(0), 'recording');
+      expect(find.text('Starts when this track records'), findsOneWidget);
+      expect(sound.engine.recordCalls, records);
+      await undo(tester, sound);
+      expect(sound.repository.monitorThrough(0), MonitorThrough.off);
+      expect(await sound.settings.loadTrackMonitorThrough(0), isNull);
+    });
+
     testLive('a pedal goes where it is dropped, and undo puts it back', (
       tester,
       sound,
@@ -661,6 +1108,109 @@ void main() {
       await undo(tester, sound);
       expect(sound.own(0, 0), hasLength(2));
       expect(pedal('t0-0 Compressor'), findsOneWidget);
+    });
+
+    testLive('dropped between pedals of a preset that is off it stays on, a '
+        'tap there changes it alone, and undo takes both back', (
+      tester,
+      sound,
+    ) async {
+      const off = FxRack(id: 'preset', name: 'Preset', bypassed: true);
+      const loud = FxChannels(level: 4);
+      final before = [
+        soundPedal('gate', 'Compressor').inRack(off),
+        soundPedal('other', 'Delay').inRack(off),
+        soundPedal('last', 'Chorus').copyWith(channels: loud).inRack(off),
+        soundPedal('mine', 'Delay'),
+      ];
+      sound.repository.setLaneEffects(channel: 0, lane: 0, effects: before);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      List<String?> lit() => [
+        for (final fx in chain())
+          if (fx.effectiveEnabled) fx.slotId,
+      ];
+      Future<void> press(String id) async {
+        final art = tester.getRect(soundPedalArt(id));
+        await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+        await sound.settle(tester);
+      }
+
+      expect(lit(), ['mine']);
+      await carry(
+        tester,
+        sound,
+        'mine',
+        tester.getRect(soundPedalArt('last')).centerLeft,
+      );
+      expect(chain().map((fx) => fx.slotId), ['gate', 'other', 'mine', 'last']);
+      expect(lit(), ['mine']);
+      expect(chain().map((fx) => fx.channels.level), everyElement(1));
+      await press('mine');
+      expect(lit(), isEmpty);
+      await press('mine');
+      expect(lit(), ['mine']);
+      await undo(tester, sound);
+      await undo(tester, sound);
+      await undo(tester, sound);
+      expect(chain(), before);
+
+      await press('other');
+      expect(lit(), ['other', 'mine']);
+      await undo(tester, sound);
+      expect(chain(), before);
+    });
+
+    testLive('a tap with effects off lights the pedal tapped alone', (
+      tester,
+      sound,
+    ) async {
+      final before = [
+        soundPedal('a', 'Compressor').copyWith(enabled: false),
+        soundPedal('b', 'Delay'),
+        soundPedal('c', 'Chorus'),
+      ];
+      const own = FxAddress(stage: FxStage.loop, lane: 0);
+      sound.repository.setLaneEffects(channel: 0, lane: 0, effects: before);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      bool on() => fxChainOnAt(sound.repository.state, own);
+      await tester.tap(key('board_effects'));
+      await sound.settle(tester);
+      expect(on(), isFalse);
+
+      final art = tester.getRect(soundPedalArt('a'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      expect(on(), isTrue);
+      expect(
+        [for (final fx in chain()) fx.effectiveEnabled],
+        [true, false, false],
+      );
+      await undo(tester, sound);
+      expect(on(), isFalse);
+      expect(chain(), before);
+    });
+
+    testLive('a preset that is off reads as effects off, and comes back as '
+        'it was', (tester, sound) async {
+      const off = FxRack(id: 'preset', name: 'Preset', bypassed: true);
+      final before = [
+        soundPedal('a', 'Compressor').inRack(off),
+        soundPedal('b', 'Delay').copyWith(enabled: false).inRack(off),
+      ];
+      sound.repository
+        ..setLaneEffects(channel: 0, lane: 0, effects: before)
+        ..setTrackEffects(channel: 0, effects: const []);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      expect(find.text('Effects are off'), findsOneWidget);
+      await tester.tap(key('board_effects'));
+      await sound.settle(tester);
+      expect([for (final fx in chain()) fx.effectiveEnabled], [true, false]);
+      expect(find.text('Effects off'), findsOneWidget);
+      await undo(tester, sound);
+      expect(chain(), before);
     });
 
     testLive('dropped on another track it is copied there', (

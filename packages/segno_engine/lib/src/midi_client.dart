@@ -56,6 +56,9 @@ abstract interface class MidiBindings {
   /// `le_midi_close`.
   int le_midi_close(Pointer<le_midi> m);
 
+  /// `le_midi_set_serial_port`.
+  int le_midi_set_serial_port(Pointer<Char> path);
+
   /// `le_midi_connected`.
   int le_midi_connected(Pointer<le_midi> m);
 }
@@ -87,13 +90,23 @@ class NativeMidiBindings implements MidiBindings {
   int le_midi_close(Pointer<le_midi> m) => native.le_midi_close(m);
 
   @override
+  int le_midi_set_serial_port(Pointer<Char> path) =>
+      native.le_midi_set_serial_port(path);
+
+  @override
   int le_midi_connected(Pointer<le_midi> m) => native.le_midi_connected(m);
 }
 
 /// A [MidiClient] bound to the engine library's MIDI capture, recording its
-/// open capture in [captures] when given.
-MidiClient openNativeMidiClient({OpenMidiCaptures? captures}) =>
-    MidiClient(bindings: const NativeMidiBindings(), captures: captures);
+/// open capture in [captures] when given. [serialPort] is as in [MidiClient].
+MidiClient openNativeMidiClient({
+  OpenMidiCaptures? captures,
+  String? serialPort,
+}) => MidiClient(
+  bindings: const NativeMidiBindings(),
+  captures: captures,
+  serialPort: serialPort,
+);
 
 /// One open MIDI capture, as [OpenMidiCaptures] lists it.
 @immutable
@@ -171,9 +184,18 @@ class OpenMidiCaptures {
 class MidiClient {
   /// Creates a [MidiClient], allocating the native MIDI handle.
   ///
+  /// [serialPort] is the device file of the serial port behind the console's
+  /// DIN sockets. The engine library keeps it, so that its input is listed
+  /// first by every client from here on, as "MIDI In". Null leaves what is set.
+  ///
   /// Throws a [MidiException] when the platform has no MIDI backend or the
   /// handle cannot be allocated.
-  new({required this._bindings, this._captures}) {
+  new({required this._bindings, this._captures, String? serialPort}) {
+    if (serialPort != null) {
+      final path = serialPort.toNativeUtf8();
+      _bindings.le_midi_set_serial_port(path.cast<Char>());
+      calloc.free(path);
+    }
     _handle = _bindings.le_midi_create();
     if (_handle == nullptr) {
       throw const MidiException('failed to allocate native MIDI handle');

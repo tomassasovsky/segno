@@ -4,15 +4,24 @@
 
 /* Silence in 64-frame blocks with control's poll and a breath for the cache
  * worker between them, until track [t]'s tail is rendered, added and let go
- * of, or [max] frames pass. Returns the frames run. */
+ * of, or [max] frames pass. Returns the frames run. Those that pass while the
+ * worker has the tail do not count: how long it renders depends on the machine
+ * (it runs at low priority), not on the engine's clock. A worker that takes a
+ * minute is stuck. */
 static int32_t tail_settle(le_engine* e, int t, int32_t max) {
   int32_t ran = 0;
+  int32_t rendering = 0;
   int seen = 0;
-  for (; ran < max; ran += 64) {
+  while (ran < max) {
     heard_silence(e, 64, 64, NULL);
     le_engine_drain_events(e);
     if (e->heard_tail_ctl[t] != NULL) seen = 1;
     if (seen && e->heard_tail_ctl[t] == NULL) break;
+    if (e->heard_tail_ctl[t] != NULL && e->heard_tail[t] == NULL) {
+      if (++rendering > 60000) return max;
+    } else {
+      ran += 64;
+    }
     test_sleep_ms(1);
   }
   return ran;

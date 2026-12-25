@@ -20,6 +20,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart'
     show SessionConversionChange;
 
@@ -144,6 +145,7 @@ class TracksCommands {
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
       InteractionMode.bounce => l10n.actionModeBounce,
+      InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -299,6 +301,7 @@ class TracksCommands {
         mode == InteractionMode.speed ||
         mode == InteractionMode.transpose ||
         mode == InteractionMode.bounce ||
+        mode == InteractionMode.backing ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -386,7 +389,12 @@ class TracksCommands {
             final button =
                 PedalButton.values[PedalButton.track1.index + channel % 4];
             final bank = channel ~/ ControlState.tracksPerBank;
-            if (overlay.state.bindings.lookup(button, bank: bank) != null) {
+            // A chain held off for room is refused with a notice there.
+            final held = bloc.state.fxHeld.contains(
+              FxAddress(stage: FxStage.track, index: channel),
+            );
+            if (held ||
+                overlay.state.bindings.lookup(button, bank: bank) != null) {
               overlay.activateFootFxPedal(button);
               break;
             }
@@ -401,6 +409,7 @@ class TracksCommands {
           case InteractionMode.speed:
           case InteractionMode.transpose:
           case InteractionMode.bounce:
+          case InteractionMode.backing:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -467,6 +476,15 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   final session = state.droppedAudio == DroppedAudio.undoable
       ? context.read<SessionCubit>()
       : null;
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
+  if (state.status == SessionStatus.failure &&
+      state.error == SessionError.saveFailed) {
+    unawaited(_showSaveFailed(notices, context.read<StorageCubit>(), state));
+    return;
+  }
   final notice = sessionOutcomeNotice(
     state,
     holdsBounce: context.read<LooperRepository>().holdsBounce,
@@ -477,11 +495,24 @@ void showSessionOutcome(BuildContext context, SessionState state) {
             unawaited(session.undoDroppedAudio());
           },
   );
-  // First, so the outcome goes up over it and this is said whole after it: a
-  // detailed message another one covers waits its turn.
-  final keptApart = sessionKeptApartNotice(state);
-  if (keptApart != null) notices.show(keptApart);
   if (notice != null) notices.show(notice);
+}
+
+/// Says that a save failed at once, and that Internal is nearly full with it
+/// (SEG-174). Its space is read on occasions only, so it is read now, and the
+/// message still on screen is said again when the reading changes it.
+Future<void> _showSaveFailed(
+  NoticesCubit notices,
+  StorageCubit storage,
+  SessionState state,
+) async {
+  final low = storage.state.lowInternalSpace;
+  final notice = sessionOutcomeNotice(state, lowInternalSpace: low)!;
+  notices.show(notice);
+  await storage.refresh();
+  if (notices.isClosed || storage.state.lowInternalSpace == low) return;
+  if (!identical(notices.state.message?.notice, notice)) return;
+  notices.show(sessionOutcomeNotice(state, lowInternalSpace: !low)!);
 }
 
 /// The message for an action that left the outgoing session as it was, since
@@ -503,11 +534,13 @@ Notice? sessionKeptApartNotice(SessionState state) {
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
 /// [undoDroppedAudio] as its Undo while the takes can still come back. With
-/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it.
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it. A
+/// failed save says with [lowInternalSpace] that Internal is nearly full.
 Notice? sessionOutcomeNotice(
   SessionState state, {
   bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
+  bool lowInternalSpace = false,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
@@ -629,9 +662,16 @@ Notice? sessionOutcomeNotice(
           loadFailed,
           body: (l10n) => l10n.sessionLoadModeMismatch,
         ),
+        SessionError.audioDamaged => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadAudioDamaged,
+        ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),
+        SessionError.saveFailed when lowInternalSpace => refuse(
+          (l10n) => l10n.sessionSaveFailedLowSpace,
+        ),
         SessionError.saveFailed => refuse((l10n) => l10n.librarySaveFailed),
         SessionError.currentSessionProtected => refuse(
           (l10n) => l10n.libraryDeleteCurrentRefused,

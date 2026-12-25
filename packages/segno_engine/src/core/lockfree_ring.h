@@ -93,8 +93,11 @@ typedef struct le_command {
               * events.log helpers that key off arg_i keep working unchanged;
               * `take_id` is the monotonic per-track counter (le_track.take_seq)
               * the offline renderer matches against the disarm manifest's
-              * `takeId` to anchor the settled image by identity, not ordinal. */
-      int32_t channel, take_id;
+              * `takeId` to anchor the settled image by identity, not ordinal.
+              * A take over a master also says where it began (SEG-276): its
+              * first frame is `lead` frames before the entry's, at position
+              * `start` of the loop. `lead` 0: a take that defined the loop. */
+      int32_t channel, take_id, lead, start;
     } take;
     struct { /* LE_PLOG_PERF_ARMED (#262): the master loop phase at the exact
               * audio-thread frame LE_CMD_PERF_ARM applied. `master_len` == 0
@@ -181,7 +184,7 @@ typedef struct le_command {
     } clock_transport_log;
     struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
               * tracks whose take or overdub it ended, those it stopped (with
-              * Stop loops), and the frames no length could hold. */
+              * Stop loops), and 0: no take is cut. */
       int32_t policy;
       uint32_t takes, stopped, cut_frames;
     } clock_lost_log;
@@ -199,6 +202,11 @@ typedef struct le_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

@@ -610,10 +610,25 @@ void main() {
   });
 
   group('track names', () {
-    test('round-trips a saved name', () async {
-      await repository.saveTrackName(2, 'VOX');
-      expect(await repository.loadTrackName(2), 'VOX');
-      expect(await repository.loadTrackName(0), isNull);
+    test('are null until written, then come back whole', () async {
+      expect(await repository.loadTrackNames(), isNull);
+      await repository.saveTrackNames({2: 'VOX', 0: 'Bass'});
+      expect(await repository.loadTrackNames(), {2: 'VOX', 0: 'Bass'});
+      await repository.saveTrackNames(const {});
+      expect(await repository.loadTrackNames(), isEmpty);
+    });
+
+    test('that cannot be read as names are as good as none', () async {
+      await store.setString('track_names', '[1]');
+      expect(await repository.loadTrackNames(), isNull);
+    });
+
+    test("the console's names from before sessions carried them are read and "
+        'never written (SEG-252)', () async {
+      await store.setString('track_name.1', 'GUITAR');
+      await store.setString('track_name.3', '');
+      await repository.saveTrackNames({1: 'VOX'});
+      expect(await repository.loadConsoleTrackNames(8), {1: 'GUITAR'});
     });
   });
 
@@ -675,12 +690,12 @@ void main() {
 
     test('a name is kept per SOCKET, independent of the track keys', () async {
       await repository.saveInputName(device: 'Scarlett', input: 0, name: 'mic');
-      await repository.saveTrackName(0, 'DRUMS');
+      await repository.saveTrackNames({0: 'DRUMS'});
       expect(
         await repository.loadInputName(device: 'Scarlett', input: 0),
         'mic',
       );
-      expect(await repository.loadTrackName(0), 'DRUMS');
+      expect(await repository.loadTrackNames(), {0: 'DRUMS'});
     });
   });
 
@@ -831,6 +846,19 @@ void main() {
       await repository.clearTrackFxChain(2);
       expect(await repository.loadTrackFxChain(2), isNull);
     });
+  });
+
+  test("when a track's effects are heard on its inputs is unset at first, "
+      'round-trips per track and clears with null (SEG-125)', () async {
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    await repository.saveTrackMonitorThrough(1, 'armed');
+    await repository.saveTrackMonitorThrough(2, 'recording');
+    expect(await repository.loadTrackMonitorThrough(1), 'armed');
+
+    await repository.saveTrackMonitorThrough(1, null);
+
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    expect(await repository.loadTrackMonitorThrough(2), 'recording');
   });
 
   group('monitor (single chain)', () {
@@ -1224,6 +1252,68 @@ void main() {
         throwsStateError,
       );
       expect(await repository.loadMidiDevice(), (id: 'port-1', name: 'Pedal'));
+    });
+  });
+
+  group('MIDI clock settings', () {
+    const settings = MidiSyncSettings(
+      source: (id: 'a', name: 'Drum machine'),
+      followTransport: true,
+      stopLoopsOnLoss: true,
+      outputs: {
+        'b': MidiSyncOutput(
+          name: 'Synth',
+          clock: true,
+          playStop: true,
+          offsetMs: -7,
+        ),
+      },
+      thru: true,
+    );
+
+    test('default to the internal clock, sent nowhere', () async {
+      final loaded = await repository.loadMidiSync();
+      expect(loaded, const MidiSyncSettings());
+      expect(loaded.source, isNull);
+      expect(loaded.outputs, isEmpty);
+      expect(loaded.thru, isFalse);
+    });
+
+    test('come back as they were saved', () async {
+      await repository.saveMidiSync(settings);
+      expect(await repository.loadMidiSync(), settings);
+      await repository.saveMidiSync(settings.withSource(null));
+      expect(await repository.loadMidiSync(), settings.withSource(null));
+    });
+
+    test('are refused when they cannot be read', () async {
+      final saved = settings.encode();
+      for (final raw in [
+        'x',
+        '{}',
+        saved.replaceFirst('"a"', '""'),
+        saved.replaceFirst('-7', '-11'),
+        saved.replaceFirst('"clock":true', '"clock":1'),
+      ]) {
+        store.values['midi.sync'] = raw;
+        await expectLater(repository.loadMidiSync(), throwsFormatException);
+      }
+    });
+
+    test('a refused write keeps the ones before it', () async {
+      await repository.saveMidiSync(settings);
+      store.failAfterWriteKey = 'midi.sync';
+      await expectLater(
+        repository.saveMidiSync(const MidiSyncSettings()),
+        throwsA(
+          isA<MidiSettingsSaveException>().having(
+            (error) => error.checkpointRestored,
+            'restored',
+            isTrue,
+          ),
+        ),
+      );
+      expect(await repository.loadMidiSync(), settings);
     });
   });
 
@@ -1783,6 +1873,12 @@ void main() {
   });
 
   group('record options', () {
+    test("Band's rhythm tracks default to track 1 and round-trip", () async {
+      expect(await repository.loadRhythmTracks(), 1);
+      await repository.saveRhythmTracks(0x5);
+      expect(await repository.loadRhythmTracks(), 0x5);
+    });
+
     test('rec/dub default and exact Sound membership round-trip', () async {
       expect(await repository.loadRecDub(), isFalse);
       expect((await repository.readRecordStartCheckpoint()).soundStart, isNull);
