@@ -43,12 +43,13 @@ void main() {
     String name,
     Future<void> Function(WidgetTester tester, SaveAudioRig rig) body, {
     LooperState? looper,
+    int seconds = 16,
   }) {
     for (final language in ['en', 'es']) {
       testWidgets('${name}_$language', (tester) async {
         final rig = SaveAudioRig(rig: looper)
           ..files = [
-            SaveAudioRig.file('Evening loop'),
+            SaveAudioRig.file('Evening loop', seconds: seconds),
             SaveAudioRig.file('Evening loop, no voice', seconds: 32),
             SaveAudioRig.file(
               'Ambient set',
@@ -75,6 +76,18 @@ void main() {
   shoot('list', (tester, rig) async {
     await pressKey(tester, 'library_audio_folder_saved');
     await pressKey(tester, 'library_audio_row_/saved/Evening loop.wav');
+  });
+
+  shoot('backing_loaded', (tester, rig) async {
+    await pressKey(tester, 'library_audio_folder_saved');
+    await pressKey(tester, 'library_audio_row_/saved/Evening loop.wav');
+    await pressKey(tester, 'library_audio_use_as_backing');
+  });
+
+  shoot('backing_too_long', seconds: 15 * 60 + 1, (tester, rig) async {
+    await pressKey(tester, 'library_audio_folder_saved');
+    await pressKey(tester, 'library_audio_row_/saved/Evening loop.wav');
+    await pressKey(tester, 'library_audio_use_as_backing');
   });
 
   shoot('sheet', (tester, rig) => pressKey(tester, 'library_save_audio'));
