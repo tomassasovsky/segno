@@ -218,6 +218,63 @@ void main() {
     });
   });
 
+  group('a tap on a pedal of a chain that is off', () {
+    const applied = FxEditResult(FxEditStatus.applied);
+    BuiltInEffect pedal(String slot, {bool on = true}) =>
+        BuiltInEffect(type: TrackEffectType.delay, slotId: slot, enabled: on);
+    void chainSwitches(FxEditResult result) => when(
+      () => fx.setChainEnabled(home.address!, enabled: any(named: 'enabled')),
+    ).thenReturn(result);
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(
+              effects: [pedal('a'), pedal('b', on: false)],
+              chainEnabled: false,
+            ),
+          ],
+        ),
+      );
+      when(
+        () => fx.setEffectEnabled(
+          home.address!,
+          any(),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+    });
+
+    test('lights it alone, and one undo puts all back', () async {
+      chainSwitches(applied);
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: true),
+      ]);
+      await edits.undo();
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('leaves every switch as it was when there is no room', () {
+      chainSwitches(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+  });
+
   test('an undo with no room stays to be tried again', () async {
     await remove();
     restores(FxEditStatus.overBudget);

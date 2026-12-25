@@ -100,11 +100,15 @@ void main() {
       String name, {
       FxDestination on = const FxDestination.recordedTrack(0),
       LooperState Function() rig = soundPedalRig,
+      Map<int, InputMonitor>? monitors,
+      bool named = true,
       Future<void> Function(WidgetTester tester)? then,
     }) => scene(
       '$name$suffix',
       page: SoundPage(initial: on),
       rig: rig,
+      monitors: monitors,
+      named: named,
       locale: locale,
       largeText: large,
       then: then,
@@ -152,6 +156,20 @@ void main() {
     );
     page('sound_track_empty', on: const FxDestination.recordedTrack(4));
     page('sound_input', on: const FxDestination.liveInput(0));
+    // Two outputs with no names of their own, clear of the cable.
+    page(
+      'sound_input_two_outputs',
+      on: const FxDestination.liveInput(0),
+      monitors: {
+        0: InputMonitor(
+          input: 0,
+          outputMask: 0xF,
+          mode: MonitorMode.on,
+          effects: [soundPedal('m1', 'Overdrive')],
+        ),
+      },
+      named: false,
+    );
     page('sound_output', on: const FxDestination.output(0));
     page('sound_all', on: const FxDestination.allTracks());
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));

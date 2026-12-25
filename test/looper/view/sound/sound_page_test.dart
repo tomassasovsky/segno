@@ -92,7 +92,7 @@ void main() {
       ),
     ]) {
       testSound('the pedals of $what held off for room are off, and a tap on '
-          'one stores nothing', (tester, sound) async {
+          'one leaves the chain off', (tester, sound) async {
         final rig = soundPedalRig();
         when(sound.repository.allMonitors).thenReturn({
           0: InputMonitor(
@@ -107,6 +107,14 @@ void main() {
         when(() => sound.repository.laneEffects(address.index, 0))
             .thenReturn(chain);
         when(() => sound.repository.fxHeldChainFits(address)).thenReturn(false);
+        when(
+          () => sound.repository.setLaneEffectEnabled(
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+            index: any(named: 'index'),
+            enabled: any(named: 'enabled'),
+          ),
+        ).thenReturn(EngineResult.ok);
         await sound.pump(
           tester,
           rig: LooperState(
@@ -160,7 +168,7 @@ void main() {
           () => sound.repository.setLaneEffectEnabled(
             channel: any(named: 'channel'),
             lane: any(named: 'lane'),
-            index: any(named: 'index'),
+            index: 1,
             enabled: any(named: 'enabled'),
           ),
         );
@@ -592,6 +600,27 @@ void main() {
       expect(key('board_output_1').hitTestable(), findsOneWidget);
       await tap(tester, key('board_outputs'));
       expect(key('board_output_1').hitTestable(), findsNothing);
+    });
+
+    testSound('the outputs of an input stand clear of its cable', (
+      tester,
+      sound,
+    ) async {
+      when(sound.repository.allMonitors).thenReturn({
+        0: const InputMonitor(input: 0, outputMask: 0xF, mode: MonitorMode.on),
+      });
+      await sound.pump(
+        tester,
+        rig: soundPedalRig(),
+        page: const SoundPage(initial: FxDestination.liveInput(0)),
+        named: false,
+      );
+      expect(find.text('Outputs 1–2\nOutputs 3–4'), findsOneWidget);
+      // The splitter reaches from 1554 to 1600 of the board.
+      final speaker = tester.getRect(key('board_speaker'));
+      final outputs = tester.getRect(key('board_outputs'));
+      expect(outputs.center.dx, moreOrLessEquals(speaker.center.dx));
+      expect(outputs.width / speaker.width * 280 / 2, lessThan(1722 - 1600));
     });
 
     testSound('an input the interface lacks is named where a track records '
@@ -1136,6 +1165,58 @@ void main() {
 
       await press('other');
       expect(lit(), ['other', 'mine']);
+      await undo(tester, sound);
+      expect(chain(), before);
+    });
+
+    testLive('a tap with effects off lights the pedal tapped alone', (
+      tester,
+      sound,
+    ) async {
+      final before = [
+        soundPedal('a', 'Compressor').copyWith(enabled: false),
+        soundPedal('b', 'Delay'),
+        soundPedal('c', 'Chorus'),
+      ];
+      const own = FxAddress(stage: FxStage.loop, lane: 0);
+      sound.repository.setLaneEffects(channel: 0, lane: 0, effects: before);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      bool on() => fxChainOnAt(sound.repository.state, own);
+      await tester.tap(key('board_effects'));
+      await sound.settle(tester);
+      expect(on(), isFalse);
+
+      final art = tester.getRect(soundPedalArt('a'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      expect(on(), isTrue);
+      expect(
+        [for (final fx in chain()) fx.effectiveEnabled],
+        [true, false, false],
+      );
+      await undo(tester, sound);
+      expect(on(), isFalse);
+      expect(chain(), before);
+    });
+
+    testLive('a preset that is off reads as effects off, and comes back as '
+        'it was', (tester, sound) async {
+      const off = FxRack(id: 'preset', name: 'Preset', bypassed: true);
+      final before = [
+        soundPedal('a', 'Compressor').inRack(off),
+        soundPedal('b', 'Delay').copyWith(enabled: false).inRack(off),
+      ];
+      sound.repository
+        ..setLaneEffects(channel: 0, lane: 0, effects: before)
+        ..setTrackEffects(channel: 0, effects: const []);
+      await sound.settle(tester);
+      List<TrackEffect> chain() => sound.repository.laneEffects(0, 0);
+      expect(find.text('Effects are off'), findsOneWidget);
+      await tester.tap(key('board_effects'));
+      await sound.settle(tester);
+      expect([for (final fx in chain()) fx.effectiveEnabled], [true, false]);
+      expect(find.text('Effects off'), findsOneWidget);
       await undo(tester, sound);
       expect(chain(), before);
     });
