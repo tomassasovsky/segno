@@ -2171,6 +2171,39 @@ void main() {
     });
   });
 
+  testWidgets('a refused Tempo pedal says why, and a refused Clear tempo that '
+      'it was not cleared', (tester) async {
+    seed(
+      const LooperState(
+        tracks: [Track()],
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tempoFollow: TempoFollowState.busy,
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.tempo);
+    await tester.pump();
+    control.activateFootTempoPedal(PedalButton.undo);
+    await tester.pump();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final why = l10n.readoutPanelBusy;
+    var notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.footTempoRefused);
+    expect(notice.title(l10n), why);
+
+    control.activateFootTempoPedal(PedalButton.clear, hold: true);
+    await tester.pump();
+    notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.tempoClearRefused);
+    expect(notice.title(l10n), l10n.loopTempoClearRefused);
+    expect(notice.body!(l10n), why);
+    notices.clear(AppNoticeId.tempoClearRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   for (final activation in [
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.space,
@@ -2183,9 +2216,8 @@ void main() {
         control.setMode(InteractionMode.mixer);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        Focus.of(
-          tester.element(find.byKey(const Key('foot_cell_mode'))),
-        ).requestFocus();
+        Focus.of(tester.element(find.byKey(const Key('foot_cell_mode'))))
+            .requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(activation);
         await tester.pump();

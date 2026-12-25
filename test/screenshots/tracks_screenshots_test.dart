@@ -760,6 +760,7 @@ void main() {
     ('clock', 'en'),
     ('limit', 'en'),
     ('loop_colours', 'en'),
+    ('beat', 'en'),
     ('large', 'en'),
     ('playing', 'es'),
     ('empty', 'es'),
@@ -831,7 +832,12 @@ void main() {
         );
       }
       control.setMode(InteractionMode.tempo);
-      await pump(tester, locale: Locale(locale), largeText: scene == 'large');
+      await pump(
+        tester,
+        locale: Locale(locale),
+        animations: scene == 'beat',
+        largeText: scene == 'large',
+      );
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),
