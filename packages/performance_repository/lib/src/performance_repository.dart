@@ -365,6 +365,11 @@ class PerformanceRepository {
   /// The directory of the in-progress capture, or `null` when not armed.
   String? get armedDirectory => _armedDir;
 
+  /// The directory of the last take armed, kept once it has ended; null
+  /// before the first of this run.
+  String? get lastTake => _lastTake;
+  String? _lastTake;
+
   /// The offline renderer's current progress — dry stems (part 7), wet
   /// (FX-applied) stems, and the reconstructed master bus (both part 8) all
   /// run within the same render session, so one progress value covers all of
@@ -421,6 +426,7 @@ class PerformanceRepository {
   }
 
   void _setStatus(PerformanceCaptureStatus status) {
+    if (status == PerformanceCaptureStatus.armed) _lastTake = _armedDir;
     _status = status;
     if (!_statusController.isClosed) _statusController.add(status);
   }

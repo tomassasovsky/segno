@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
@@ -33,6 +34,8 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
+
+class _MockPerformance extends Mock implements PerformanceRepository;
 
 class _MockPedalRepository extends Mock implements PedalRepository;
 
@@ -64,6 +67,7 @@ void main() {
     late _MockSessionCubit session;
     late _MockRecorder recorder;
     late _MockPedalRepository pedal;
+    late _MockPerformance performance;
     late StreamController<PedalEvent> pedalEvents;
     late List<String> log;
     late PowerStorage storage;
@@ -103,6 +107,8 @@ void main() {
       session = _MockSessionCubit();
       recorder = _MockRecorder();
       pedal = _MockPedalRepository();
+      performance = _MockPerformance();
+      when(() => performance.lastTake).thenReturn('/take');
       pedalEvents = StreamController<PedalEvent>.broadcast();
       whenListen(
         looper,
@@ -143,7 +149,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         MultiRepositoryProvider(
-          providers: [RepositoryProvider<PedalRepository>.value(value: pedal)],
+          providers: [
+            RepositoryProvider<PedalRepository>.value(value: pedal),
+            RepositoryProvider<PerformanceRepository>.value(value: performance),
+          ],
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
@@ -638,7 +647,7 @@ void main() {
 
       testWidgets('one the full drive stopped is told of with its length, then '
           'Shut down saves the session and halts', (tester) async {
-        when(() => recorder.stoppedEarlyAt)
+        when(() => performance.stoppedEarlyAt('/take'))
             .thenReturn(const Duration(minutes: 12, seconds: 8));
         await openOptions(tester);
         // It stops by itself under the question.

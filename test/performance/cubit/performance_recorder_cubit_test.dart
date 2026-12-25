@@ -1564,16 +1564,17 @@ void main() {
           'once it is saved: $field', () async {
         final cubit = build();
         addTearDown(cubit.close);
-        expect(cubit.stoppedEarlyAt, isNull);
         final dir = await armWithLog(performance);
         await pumpEventQueue();
         writeManifest(dir, stoppedEarly: field, finalized: false);
+        expect(performance.stoppedEarlyAt(dir), isNull);
 
         await cubit.finishTake();
-        expect(cubit.stoppedEarlyAt, length);
+        expect(performance.stoppedEarlyAt(dir), length);
         await cubit.takeDelivered();
         await waitForCompleted(cubit);
-        expect(cubit.stoppedEarlyAt, length);
+        expect(performance.stoppedEarlyAt(dir), length);
+        expect(performance.lastTake, dir, reason: 'kept once it has ended');
       });
     }
 

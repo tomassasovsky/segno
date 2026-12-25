@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
@@ -95,10 +96,11 @@ Future<void> Function() saveOpenSession(BuildContext context) {
 /// [PerformanceRecorderCubit], for a commit that chose to.
 PowerRecording finishOpenRecording(BuildContext context) {
   final recorder = context.read<PerformanceRecorderCubit>();
+  final performance = context.read<PerformanceRepository>();
   return PowerRecording(
     finish: () async {
       await recorder.finishTake();
-      return recorder.stoppedEarlyAt;
+      return performance.stoppedEarlyAt(performance.lastTake!);
     },
     deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
   );

@@ -617,13 +617,6 @@ class PerformanceRecorderCubit({
     }
   }
 
-  /// How long the last take is, when it stopped by itself and is finished;
-  /// null otherwise. A power off says so before it goes on (SEG-275).
-  Duration? get stoppedEarlyAt => switch (_takeDir) {
-    final dir? => _performance.stoppedEarlyAt(dir),
-    null => null,
-  };
-
   /// Completes once the take [finishTake] ended has its stems and its DAW
   /// project, or none are coming: a start finishes neither for a take that
   /// was saved, only the Library does, when asked for its DAW project.
