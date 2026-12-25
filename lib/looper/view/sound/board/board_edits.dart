@@ -241,6 +241,13 @@ class BoardEdits extends ChangeNotifier {
     }
 
     final chainOff = !_chainOn(address);
+    if (chainOff && _chainSwitch(address)) {
+      // Only held off for room. It has to fit with all its pedals, or an undo
+      // could not switch them on again. Its own switch is on: undo leaves it.
+      final result = _fx.setChainEnabled(address, enabled: true);
+      _say(result, FxEditAction.turnOn);
+      if (!result.committed) return;
+    }
     final held = switch (entry.rack) {
       FxRack(:final id, bypassed: true) => id,
       _ => null,
@@ -256,14 +263,10 @@ class BoardEdits extends ChangeNotifier {
         () => _fx.setEffectEnabled(address, slot, enabled: true),
       );
     }
-    if (!refused && chainOff) {
-      final saved = _chainSwitch(address);
+    if (!refused && chainOff && !_chainSwitch(address)) {
       step(
         _fx.setChainEnabled(address, enabled: true),
-        // One that was only held off was on already: undo leaves it on.
-        () => saved
-            ? const FxEditResult(FxEditStatus.unchanged)
-            : _fx.setChainEnabled(address, enabled: false),
+        () => _fx.setChainEnabled(address, enabled: false),
       );
     }
     if (!refused && held != null) {
@@ -312,29 +315,31 @@ class BoardEdits extends ChangeNotifier {
   /// on comes back.
   void allEffects(Iterable<FxDestination> homes, {required bool on}) {
     final back = <FxEditResult Function()>[];
+    // Whether a chain that is on has a pedal lit.
+    var lit = false;
     for (final home in homes) {
       final address = home.address!;
       // Off is for good: a chain held off for room is switched off too, so
       // it does not come back when there is room.
       final saved = _chainSwitch(address);
-      if ((on ? _chainOn(address) : saved) == on) continue;
+      final sounds = _entriesAt(address).any((fx) => fx.effectiveEnabled);
+      if ((on ? _chainOn(address) : saved) == on) {
+        lit |= on && sounds;
+        continue;
+      }
       final result = _fx.setChainEnabled(address, enabled: on);
       _say(result, FxEditAction.turnOn);
+      lit |= on && sounds && result.committed;
       // Undo leaves one that was only held off switched on, as it was.
       if (result.committed && saved != on) {
         back.add(() => _fx.setChainEnabled(address, enabled: !on));
       }
     }
-    final entries = {
-      for (final home in homes) home.address!: _entriesAt(home.address!),
-    };
-    final dark = !entries.values.any(
-      (chain) => chain.any((fx) => fx.effectiveEnabled),
-    );
-    if (on && dark) {
-      for (final MapEntry(key: address, value: chain) in entries.entries) {
+    if (on && !lit) {
+      for (final home in homes) {
+        final address = home.address!;
         final racks = {
-          for (final fx in chain)
+          for (final fx in _entriesAt(address))
             if (fx.enabled) ?fx.rack?.id,
         };
         for (final rack in racks) {

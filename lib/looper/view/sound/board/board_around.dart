@@ -237,6 +237,8 @@ class BoardAround extends StatelessWidget {
           key: ValueKey(spot),
           spot: spot,
           top: input == null ? 300 : 150,
+          // An input's cable splits on the left of the words.
+          width: input == null ? 360 : 236,
           shown: shown,
           onLevel: (level) => edits.setLevel(spot, level),
           onLevelKept: (before) => edits.keepLevel(spot, before, at: here),

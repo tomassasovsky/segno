@@ -92,7 +92,7 @@ void main() {
       ),
     ]) {
       testSound('the pedals of $what held off for room are off, and a tap on '
-          'one leaves the chain off', (tester, sound) async {
+          'one stores nothing', (tester, sound) async {
         final rig = soundPedalRig();
         when(sound.repository.allMonitors).thenReturn({
           0: InputMonitor(
@@ -107,14 +107,6 @@ void main() {
         when(() => sound.repository.laneEffects(address.index, 0))
             .thenReturn(chain);
         when(() => sound.repository.fxHeldChainFits(address)).thenReturn(false);
-        when(
-          () => sound.repository.setLaneEffectEnabled(
-            channel: any(named: 'channel'),
-            lane: any(named: 'lane'),
-            index: any(named: 'index'),
-            enabled: any(named: 'enabled'),
-          ),
-        ).thenReturn(EngineResult.ok);
         await sound.pump(
           tester,
           rig: LooperState(
@@ -168,7 +160,7 @@ void main() {
           () => sound.repository.setLaneEffectEnabled(
             channel: any(named: 'channel'),
             lane: any(named: 'lane'),
-            index: 1,
+            index: any(named: 'index'),
             enabled: any(named: 'enabled'),
           ),
         );

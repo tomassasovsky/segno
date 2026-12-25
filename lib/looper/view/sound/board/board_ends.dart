@@ -225,6 +225,7 @@ class BoardSpeaker extends StatefulWidget {
     required this.onLevelKept,
     required this.outputs,
     required this.onOutputs,
+    this.width = 360,
     super.key,
   });
 
@@ -249,6 +250,9 @@ class BoardSpeaker extends StatefulWidget {
 
   /// Opens the outputs, or null.
   final VoidCallback? onOutputs;
+
+  /// The most room [outputs] can take.
+  final double width;
 
   @override
   State<BoardSpeaker> createState() => _BoardSpeakerState();
@@ -447,8 +451,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
               onTap: widget.onOutputs,
               child: Container(
                 height: 64,
-                // Clear of the cable that comes up on its left.
-                constraints: const BoxConstraints(maxWidth: 236),
+                constraints: BoxConstraints(maxWidth: widget.width),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 alignment: Alignment.center,
                 child: FittedBox(
