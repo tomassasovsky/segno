@@ -2018,6 +2018,39 @@
     "@powerSaveFailedNote": {
         "description": "Second line of Segno is staying on, under the body."
     },
+    "powerShutDownWithoutSaving": "Shut down without saving",
+    "@powerShutDownWithoutSaving": {
+        "description": "Power options, only while something is unsaved: switches off without saving the session, after asking once more. Also the red answer to that question."
+    },
+    "powerDiscardTitle": "Shut down without saving?",
+    "@powerDiscardTitle": {
+        "description": "Title of the question that Shut down without saving asks."
+    },
+    "powerDiscardNamed": "Changes to {session} since it was last saved are lost.",
+    "@powerDiscardNamed": {
+        "description": "Under Shut down without saving?, for a session that has been saved: its saved version stays.",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "powerDiscardUnnamed": "This session was never saved, and it will be lost.",
+    "@powerDiscardUnnamed": {
+        "description": "Under Shut down without saving?, for a session that was never saved."
+    },
+    "powerDiscardFinal": "This cannot be undone.",
+    "@powerDiscardFinal": {
+        "description": "Last line under Shut down without saving?."
+    },
+    "powerDiscardBack": "Go back",
+    "@powerDiscardBack": {
+        "description": "Shut down without saving?: returns to Power options."
+    },
+    "powerSettingsFailedBody": "Saving did not finish, so nothing was switched off.",
+    "@powerSettingsFailedBody": {
+        "description": "Under Segno is staying on, when there was no session to save (an empty one, or Shut down without saving): the settings or the storage did not finish."
+    },
     "powerRestartFailedBody": "Segno could not restart.",
     "@powerRestartFailedBody": {
         "description": "Under Segno is staying on: the session is saved, but the restart itself failed."
@@ -2025,6 +2058,84 @@
     "powerShutDownFailedBody": "Segno could not switch off.",
     "@powerShutDownFailedBody": {
         "description": "Under Segno is staying on: the session is saved, but switching off itself failed."
+    },
+    "powerRecordingTitle": "A performance is recording",
+    "@powerRecordingTitle": {
+        "description": "Title of the question the power button asks while a performance is being recorded."
+    },
+    "powerRecordingBody": "Finish and save it, then switch off?",
+    "@powerRecordingBody": {
+        "description": "The question, before a shutdown."
+    },
+    "powerRecordingBodyRestart": "Finish and save it, then restart?",
+    "@powerRecordingBodyRestart": {
+        "description": "The question, before a restart."
+    },
+    "powerRecordingKeep": "Keep recording",
+    "@powerRecordingKeep": {
+        "description": "Closes the question; the recording goes on."
+    },
+    "powerRecordingSaveShutDown": "Save and shut down",
+    "@powerRecordingSaveShutDown": {
+        "description": "Finishes and saves the recording and the session, then switches off."
+    },
+    "powerRecordingSaveRestart": "Save and restart",
+    "@powerRecordingSaveRestart": {
+        "description": "Finishes and saves the recording and the session, then restarts."
+    },
+    "powerRecordingStoppedTitle": "The recording stopped early",
+    "@powerRecordingStoppedTitle": {
+        "description": "Power off, after Save and shut down: the performance had stopped recording by itself before the answer."
+    },
+    "powerRecordingStoppedBody": "It is {length} long, and it is saved.",
+    "@powerRecordingStoppedBody": {
+        "description": "How long the recording that stopped by itself is, as 12:08, in bold. The button under it shuts down or restarts.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "powerRecordingFailedBody": "The recording could not be saved, so nothing was switched off.",
+    "@powerRecordingFailedBody": {
+        "description": "First line of Segno is staying on, when the performance recording could not be finished."
+    },
+    "powerRecordingDriveLostBody": "The USB drive was removed before the recording was saved.",
+    "@powerRecordingDriveLostBody": {
+        "description": "First line of Segno is staying on, when the USB drive the performance was recorded to is gone."
+    },
+    "powerRecordingSlowBody": "The recording is still being saved, so nothing was switched off.",
+    "@powerRecordingSlowBody": {
+        "description": "First line of Segno is staying on, when the performance recording takes too long to save."
+    },
+    "powerRecordingIncompleteBody": "The drive could not write the whole recording.",
+    "@powerRecordingIncompleteBody": {
+        "description": "First line of Segno is staying on, when the drive reported that it did not write all of the performance recording."
+    },
+    "powerStepFinishRecording": "Saving the recording",
+    "@powerStepFinishRecording": {
+        "description": "Saving face step while the performance recording is stopped and saved."
+    },
+    "powerStepFinishRecordingDone": "Recording saved",
+    "@powerStepFinishRecordingDone": {
+        "description": "The same step, done."
+    },
+    "powerStepRenderStems": "Making the stems",
+    "@powerStepRenderStems": {
+        "description": "Saving face step while the recording's stems are rendered."
+    },
+    "powerStepRenderStemsDone": "Stems made",
+    "@powerStepRenderStemsDone": {
+        "description": "The same step, done."
+    },
+    "powerStepRenderStemsPercent": "Making the stems · {percent}%",
+    "@powerStepRenderStemsPercent": {
+        "description": "Saving face step while the recording's stems are rendered, with how far they are.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
@@ -2432,7 +2543,6 @@
     "@libraryPreviewUnreadable": {
         "description": "Preview card when the manifest does not decode."
     },
-    "stageSettings": "Settings",
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
     "@stageBarsUnit": {
         "placeholders": {
@@ -2993,7 +3103,7 @@
     "@loopClickOff": {
         "description": "Click policy choice."
     },
-    "loopClickFirst": "First recording",
+    "loopClickFirst": "First loop",
     "@loopClickFirst": {
         "description": "Click policy choice."
     },
@@ -3001,7 +3111,7 @@
     "@loopClickRecording": {
         "description": "Click policy choice."
     },
-    "loopClickAlways": "Play & record",
+    "loopClickAlways": "Always",
     "@loopClickAlways": {
         "description": "Click policy choice."
     },
@@ -3239,7 +3349,7 @@
     "@routingGainNote": {
         "description": "Under the input meter: how to set the interface's hardware gain against the meter's target band."
     },
-    "routingTrimNote": "New recordings only. Live level stays in Mixer.",
+    "routingTrimNote": "New recordings only. Set the live level in Sound.",
     "@routingTrimNote": {
         "description": "Note under the recording trim."
     },
@@ -3968,7 +4078,7 @@
             }
         }
     },
-    "routingHearMuted": "Muted in Mixer · nothing is heard",
+    "routingHearMuted": "Muted in Foot Mixer · nothing is heard",
     "@routingHearMuted": {
         "description": "The input monitor is muted, so the choice above changes nothing."
     },
@@ -5563,22 +5673,6 @@
                 "type": "int"
             }
         }
-    },
-    "footMixerBank": "BANK",
-    "@footMixerBank": {
-        "description": "Foot Mixer performance surface: footMixerBank."
-    },
-    "footMixerMode": "MODE",
-    "@footMixerMode": {
-        "description": "Foot Mixer performance surface: footMixerMode."
-    },
-    "footMixerClear": "CLEAR",
-    "@footMixerClear": {
-        "description": "Foot Mixer performance surface: footMixerClear."
-    },
-    "footMixerUndo": "UNDO",
-    "@footMixerUndo": {
-        "description": "Foot Mixer performance surface: footMixerUndo."
     },
     "footMixerFailure": "The Mixer change could not be completed. Try again.",
     "@footMixerFailure": {
@@ -7820,7 +7914,7 @@
     "@instrumentsReasonMonitoringOff": {
         "description": "Silent reason: Hear live is Off."
     },
-    "instrumentsReasonMuted": "Muted in Mixer",
+    "instrumentsReasonMuted": "Muted in Foot Mixer",
     "@instrumentsReasonMuted": {
         "description": "Silent reason: the live monitor is muted."
     },
@@ -9015,22 +9109,6 @@
     "@actionModeSpeed": {
         "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
     },
-    "footSpeedAllRecorded": "All recorded tracks",
-    "@footSpeedAllRecorded": {
-        "description": "Heading of the Speed face: the factor applies to every recorded track."
-    },
-    "footSpeedPitch": "Pitch",
-    "@footSpeedPitch": {
-        "description": "Label before the pitch change the speed factor brings."
-    },
-    "footSpeedLoopDuration": "Loop duration",
-    "@footSpeedLoopDuration": {
-        "description": "Label before how long the loop lasts at the factor, against its recorded length."
-    },
-    "footSpeedNoRecordedAudio": "No recorded audio",
-    "@footSpeedNoRecordedAudio": {
-        "description": "The Speed face with no recorded track."
-    },
     "footSpeedHalf": "Half speed",
     "@footSpeedHalf": {
         "description": "Pedal caption and action: play at half speed."
@@ -9067,9 +9145,97 @@
     "@speedRecordRefused": {
         "description": "A record or punch-in refused while Speed is not 1x."
     },
-    "footSpeedBank": "Bank",
-    "@footSpeedBank": {
-        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    "actionModeTranspose": "Transpose",
+    "@actionModeTranspose": {
+        "description": "The Transpose mode: each track's pitch moves by semitones, its timing unchanged."
+    },
+    "footTransposeBypassed": "Bypassed",
+    "@footTransposeBypassed": {
+        "description": "Under a track's pitch in the Transpose foot mode: Transpose is off, the pitch is kept."
+    },
+    "footTransposeUp": "+1 semitone",
+    "@footTransposeUp": {
+        "description": "Pedal caption and action: raise by one semitone."
+    },
+    "footTransposeDown": "−1 semitone",
+    "@footTransposeDown": {
+        "description": "Pedal caption and action: lower by one semitone."
+    },
+    "footTransposeHoldReset": "Reset",
+    "@footTransposeHoldReset": {
+        "description": "Beside the HOLD tag of a semitone pedal: holding it returns the selected tracks to their recorded pitch."
+    },
+    "footTransposeLimit": "Limit",
+    "@footTransposeLimit": {
+        "description": "Under a track's pitch in the Transpose foot mode: 12 semitones, the furthest it goes."
+    },
+    "footTransposeHoldBypass": "Bypass",
+    "@footTransposeHoldBypass": {
+        "description": "Beside the HOLD tag of Rec/Play: holding it turns every track's Transpose off."
+    },
+    "footTransposeHoldEnable": "Enable",
+    "@footTransposeHoldEnable": {
+        "description": "Beside the HOLD tag of Rec/Play: holding it turns every track's Transpose back on."
+    },
+    "footTransposeBankSelected": "{bank} · {count} selected",
+    "@footTransposeBankSelected": {
+        "description": "The Bank pedal's card in the Transpose foot mode: the letter of the bank it shows, and how many selected tracks are in it.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footTransposeSwitchBank": "Switch bank",
+    "@footTransposeSwitchBank": {
+        "description": "The Bank pedal in Transpose, on the 7-inch readout."
+    },
+    "footTransposeUnit": "st",
+    "@footTransposeUnit": {
+        "description": "Semitones, after a pitch figure."
+    },
+    "footTransposeRendering": "Rendering",
+    "@footTransposeRendering": {
+        "description": "Under a track's pitch in the Transpose foot mode: the new pitch is being made and is not heard yet."
+    },
+    "footTransposeUnavailable": "Unavailable",
+    "@footTransposeUnavailable": {
+        "description": "Under a track's pitch in the Transpose foot mode: the pitch cannot be made (it does not fit the memory), so the recorded one stays."
+    },
+    "footTransposeRefusedEmpty": "There is no recording to transpose.",
+    "@footTransposeRefusedEmpty": {
+        "description": "An assigned Transpose step aimed only at empty tracks."
+    },
+    "footTransposeRefusedLimit": "Transpose is already at its limit of 12 semitones.",
+    "@footTransposeRefusedLimit": {
+        "description": "An assigned Transpose step on a track at the limit."
+    },
+    "footTransposeRefusedBusy": "The pitch did not change. It changes once no track records or is armed.",
+    "@footTransposeRefusedBusy": {
+        "description": "A refused Transpose change."
+    },
+    "transposeRecordRefused": "Overdub is unavailable while the track is transposed",
+    "@transposeRecordRefused": {
+        "description": "A punch-in refused on a track with a Transpose pitch."
+    },
+    "a11yTransposeMarker": "{status, select, sounding{Transposed {semitones} semitones} bypassed{Transpose {semitones} semitones, bypassed} pending{Transpose {semitones} semitones, rendering} other{Transpose {semitones} semitones, unavailable}}",
+    "@a11yTransposeMarker": {
+        "description": "The stage's Transpose marker on a track, for a screen reader.",
+        "placeholders": {
+            "status": {
+                "type": "String"
+            },
+            "semitones": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalHelpTranspose": "Press track pedals to pick tracks. Undo and Clear lower and raise them a semitone; hold either to reset.",
+    "@readoutPedalHelpTranspose": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
     "instrumentsClose": "Close Instruments",
     "@instrumentsClose": {
@@ -11209,7 +11375,7 @@
             }
         }
     },
-    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Record or Mute, whichever you were in last.",
+    "setupPedalsModeHelp": "FX exits to the mode it was opened from. Other modes exit to Custom if you opened them there, or else to Record or Mute, whichever you were in last.",
     "@setupPedalsModeHelp": {
         "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
     },
@@ -11349,14 +11515,6 @@
     "@setupLoopClickTitle": {
         "description": "Setup > Loop: the block that says when the click sounds"
     },
-    "setupLoopClickFirst": "First loop",
-    "@setupLoopClickFirst": {
-        "description": "Setup > Loop: the click sounds while the first loop records"
-    },
-    "setupLoopClickAlways": "Always",
-    "@setupLoopClickAlways": {
-        "description": "Setup > Loop: the click sounds while playing and recording"
-    },
     "setupLoopTakesTitle": "New takes start",
     "@setupLoopTakesTitle": {
         "description": "Setup > Loop: the block that says when a record or overdub press starts the take"
@@ -11409,7 +11567,7 @@
     "@setupLoopLengthSet": {
         "description": "Setup > Loop: the first loop has a set length in bars"
     },
-    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: recording stops by itself after 1 bar.} other{Set: recording stops by itself after {bars} bars.}}",
+    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: the first loop ends by itself after 1 bar.} other{Set: the first loop ends by itself after {bars} bars.}}",
     "@setupLoopLengthHelpSet": {
         "description": "Setup > Loop: the help under First loop length when it is set",
         "placeholders": {
@@ -11740,14 +11898,6 @@
     "stageTempoClear": "Clear",
     "@stageTempoClear": {
         "description": "Tempo panel button: back to no tempo. Fits a 156 px button."
-    },
-    "stageClickFirstTake": "First take",
-    "@stageClickFirstTake": {
-        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
-    },
-    "stageClickAlways": "Always",
-    "@stageClickAlways": {
-        "description": "Hear click choice on the tempo panel: the click always plays."
     },
     "stageTempoFoot": "{signature} · {allSettings} ›",
     "@stageTempoFoot": {
@@ -13588,17 +13738,17 @@
     },
     "monitorThroughShort": "Monitor through",
     "@monitorThroughShort": {
-        "description": "monitorThrough on the one line under a track's speaker, before its choice, as in Monitor through When armed. Very short."
+        "description": "monitorThrough on the one line under a track's speaker, before its choice, as in Monitor through Armed. Very short."
     },
     "monitorThroughOff": "Off",
     "@monitorThroughOff": {
         "description": "A choice of monitorThrough."
     },
-    "monitorThroughArmed": "When armed",
+    "monitorThroughArmed": "Armed",
     "@monitorThroughArmed": {
         "description": "A choice of monitorThrough: while the track is selected in Record mode."
     },
-    "monitorThroughRecording": "When recording",
+    "monitorThroughRecording": "Recording",
     "@monitorThroughRecording": {
         "description": "A choice of monitorThrough: only while the track records."
     },
@@ -13616,11 +13766,11 @@
     },
     "monitorThroughUntilRecording": "Starts when this track records",
     "@monitorThroughUntilRecording": {
-        "description": "In the menu of monitorThrough, at When recording, before a take."
+        "description": "In the menu of monitorThrough, at Recording, before a take."
     },
-    "monitorThroughUntilSelected": "Starts when this track is selected in Record mode",
-    "@monitorThroughUntilSelected": {
-        "description": "In the menu of monitorThrough, at When armed, while the track is not selected in Record mode."
+    "monitorThroughWhileArmed": "On in Record mode while selected, off in Mute mode",
+    "@monitorThroughWhileArmed": {
+        "description": "In the menu of monitorThrough, at Armed, when nothing more urgent is to be said: the track's effects are heard on the live input while the track is selected in Record mode, and not in Mute mode, where the input has its normal sound."
     },
     "monitorThroughOther": "Your live input goes through track {number} now",
     "@monitorThroughOther": {
@@ -13696,7 +13846,7 @@
     },
     "monitorThroughNeedsAlways": "To hear it before recording, set Hear it live to Always",
     "@monitorThroughNeedsAlways": {
-        "description": "In the menu of monitorThrough, at When armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
+        "description": "In the menu of monitorThrough, at Armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
     },
     "monitorThroughSomeNever": "Never heard live: {inputs}",
     "@monitorThroughSomeNever": {
@@ -13859,5 +14009,170 @@
     "readoutPedalHelpBacking": "Press a track pedal to select a file, then Rec/Play to play it. Hold Undo or Clear to move 10 s.",
     "@readoutPedalHelpBacking": {
         "description": "The 7-inch readout's Pedals view."
+    },
+    "explainSetting": "About {setting}",
+    "@explainSetting": {
+        "description": "What a screen reader calls the ? after a setting's title, which opens a bubble that explains it.",
+        "placeholders": {
+            "setting": {
+                "type": "String"
+            }
+        }
+    },
+    "explainClick": "When you hear the metronome. First loop: only while you record the first one.",
+    "@explainClick": {
+        "description": "The bubble behind the ? after Hear the click."
+    },
+    "explainTakes": "Once a loop is running, a new recording waits for this moment after you press.",
+    "@explainTakes": {
+        "description": "The bubble behind the ? after New takes start."
+    },
+    "explainStarts": "First sound: you press, and recording waits until you play.",
+    "@explainStarts": {
+        "description": "The bubble behind the ? after Recording starts on."
+    },
+    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop.",
+    "@explainSecondPress": {
+        "description": "The bubble behind the ? after Second Rec/Play press."
+    },
+    "explainLength": "With a tempo set and the click on, the first loop ends by itself after these bars and starts overdubbing. Otherwise, you end it.",
+    "@explainLength": {
+        "description": "The bubble behind the ? after First loop length."
+    },
+    "explainLayers": "How much each overdub pass turns down what's already in the loop. Playing alone never fades it.",
+    "@explainLayers": {
+        "description": "The bubble behind the ? after Older layers when overdubbing."
+    },
+    "explainBars": "Use this if Segno guessed half or double your real tempo. The loop sounds the same.",
+    "@explainBars": {
+        "description": "The bubble behind the ? after Bars and tempo."
+    },
+    "explainTimingSource": "New recordings on other tracks are fitted to this track's length.",
+    "@explainTimingSource": {
+        "description": "The bubble behind the ? after Timing source."
+    },
+    "explainMonitorThrough": "Hear yourself through this track's effects while you play. The recording stays clean.",
+    "@explainMonitorThrough": {
+        "description": "The bubble behind the ? after Monitor through track."
+    },
+    "explainHearLive": "Whether you hear this input through Segno as you play. It records either way.",
+    "@explainHearLive": {
+        "description": "The bubble behind the ? after Hear it live."
+    },
+    "explainInst": "Inst: a guitar or bass plugged straight in.",
+    "@explainInst": {
+        "description": "The bubble behind the ? after Interface: its Line / Inst switch, where the input has one."
+    },
+    "explainPad": "Pad: turns down a very loud source.",
+    "@explainPad": {
+        "description": "The bubble behind the ? after Interface: its Pad switch, where the input has one."
+    },
+    "explainAir": "Air: a brighter top end.",
+    "@explainAir": {
+        "description": "The bubble behind the ? after Interface: its Air switch, where the input has one."
+    },
+    "explainSampleRate": "Higher captures more detail but leaves less room for effects.",
+    "@explainSampleRate": {
+        "description": "The bubble behind the ? after Sample rate."
+    },
+    "explainMidiFormat": "Leave this on the first choice unless your controller's manual names another.",
+    "@explainMidiFormat": {
+        "description": "The bubble behind the ? after the MIDI Message format."
+    },
+    "setupLoopLengthHelpNoTempo": "Set: with no tempo yet, press Rec/Play to end it.",
+    "@setupLoopLengthHelpNoTempo": {
+        "description": "Setup > Loop: the help under First loop length when it is set and no tempo is, so the loop does not end by itself"
+    },
+    "setupLoopLengthHelpNoClick": "Set: with the click off, press Rec/Play to end it.",
+    "@setupLoopLengthHelpNoClick": {
+        "description": "Setup > Loop: the help under First loop length when it is set and the click is off, so the loop does not end by itself"
+    },
+    "setupLoopLengthHelpPress": "Set: press Rec/Play again to end the first loop.",
+    "@setupLoopLengthHelpPress": {
+        "description": "Setup > Loop: the help under First loop length when it is set in a session whose loops do not follow the tempo"
+    },
+    "actionHelpExit": "Leaves the current mode",
+    "@actionHelpExit": {
+        "description": "The line under Exit in the pedal action chooser."
+    },
+    "actionHelpMuteMode": "Track pedals record, or mute tracks",
+    "@actionHelpMuteMode": {
+        "description": "The line under Record / Mute in the pedal action chooser."
+    },
+    "actionHelpFx": "Each pedal runs its own effect",
+    "@actionHelpFx": {
+        "description": "The line under FX in the pedal action chooser."
+    },
+    "actionHelpCustom": "Each pedal does what you gave it",
+    "@actionHelpCustom": {
+        "description": "The line under Custom in the pedal action chooser."
+    },
+    "actionHelpMixer": "Volume and mute of tracks and inputs",
+    "@actionHelpMixer": {
+        "description": "The line under Foot Mixer in the pedal action chooser."
+    },
+    "actionHelpFadeMode": "Track pedals fade tracks in or out",
+    "@actionHelpFadeMode": {
+        "description": "The line under the Fade mode in the pedal action chooser."
+    },
+    "actionHelpBounce": "Mixes tracks down into one",
+    "@actionHelpBounce": {
+        "description": "The line under Bounce in the pedal action chooser."
+    },
+    "actionHelpPeel": "Takes off the newest overdub",
+    "@actionHelpPeel": {
+        "description": "The line under Peel in the pedal action chooser."
+    },
+    "actionHelpMultiply": "Doubles a track's length",
+    "@actionHelpMultiply": {
+        "description": "The line under Multiply in the pedal action chooser."
+    },
+    "actionHelpDivide": "Keeps one half of a track",
+    "@actionHelpDivide": {
+        "description": "The line under Divide in the pedal action chooser."
+    },
+    "actionHelpDivideFirst": "Cuts the loop to its first half",
+    "@actionHelpDivideFirst": {
+        "description": "The line under Divide: first half in the pedal action chooser."
+    },
+    "actionHelpDivideLast": "Cuts the loop to its last half",
+    "@actionHelpDivideLast": {
+        "description": "The line under Divide: last half in the pedal action chooser."
+    },
+    "actionHelpFade": "Fades out, or back in",
+    "@actionHelpFade": {
+        "description": "The line under a track's Fade in the pedal action chooser."
+    },
+    "actionHelpCutSound": "Stops tracks, backing and effect tails",
+    "@actionHelpCutSound": {
+        "description": "The line under Cut all sound in the pedal action chooser."
+    },
+    "actionHelpRecordPerformance": "Starts or stops recording the whole set",
+    "@actionHelpRecordPerformance": {
+        "description": "The line under Record performance in the pedal action chooser."
+    },
+    "actionHelpNextBank": "Track pedals reach the other four tracks",
+    "@actionHelpNextBank": {
+        "description": "The line under Next bank in the pedal action chooser."
+    },
+    "actionHelpNewSession": "Saves this session and starts an empty one",
+    "@actionHelpNewSession": {
+        "description": "The line under New session in the pedal action chooser."
+    },
+    "actionHelpBackingEnd": "Changes it: stop, repeat or next file",
+    "@actionHelpBackingEnd": {
+        "description": "The line under Backing at the end in the pedal action chooser."
+    },
+    "actionHelpTrackPedal": "Does what that track's pedal does",
+    "@actionHelpTrackPedal": {
+        "description": "The line under a track's pedal in the pedal action chooser."
+    },
+    "actionHelpLatch": "One press turns it on, the next off",
+    "@actionHelpLatch": {
+        "description": "The line under an instrument's Latch actions in the pedal action chooser."
+    },
+    "actionHelpArmOverdub": "Starts overdubbing on that track",
+    "@actionHelpArmOverdub": {
+        "description": "The line under Arm overdub in the picker for what a held track pedal does."
     }
 }

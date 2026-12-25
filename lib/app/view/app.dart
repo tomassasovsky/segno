@@ -514,6 +514,8 @@ class _AppState extends State<App> {
             _showTrackRefused(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
             _showTrackRefused(channel, _speedRecordRefused);
+          case TrackNoticeKind.transposeRecordRefused:
+            _showTrackRefused(channel, _transposeRecordRefused);
           case TrackNoticeKind.fxTakePrinted:
             _showTrackRefused(channel, _fxTakePrinted);
           case TrackNoticeKind.lengthHistoryRefused:
@@ -609,6 +611,13 @@ class _AppState extends State<App> {
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeRecRefused,
     title: (l10n) => l10n.speedRecordRefused,
+  );
+
+  static final Notice _transposeRecordRefused = Notice(
+    id: AppNoticeId.transposeRecordRefused,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeOverdubRefused,
+    title: (l10n) => l10n.transposeRecordRefused,
   );
 
   static final Notice _fxTakePrinted = Notice(

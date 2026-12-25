@@ -40,6 +40,48 @@ String controlActionLabel(
   ),
 };
 
+/// A short line on what [action] does, or null where its name says it.
+String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
+    switch (action) {
+      ModeAction(:final mode) => switch (mode) {
+        InteractionMode.record => l10n.actionHelpExit,
+        InteractionMode.mute => l10n.actionHelpMuteMode,
+        InteractionMode.fx => l10n.actionHelpFx,
+        InteractionMode.custom => l10n.actionHelpCustom,
+        InteractionMode.mixer => l10n.actionHelpMixer,
+        InteractionMode.fade => l10n.actionHelpFadeMode,
+        InteractionMode.bounce => l10n.actionHelpBounce,
+        InteractionMode.peel => l10n.actionHelpPeel,
+        InteractionMode.multiply => l10n.actionHelpMultiply,
+        InteractionMode.divide => l10n.actionHelpDivide,
+        InteractionMode.reverse ||
+        InteractionMode.speed ||
+        InteractionMode.transpose ||
+        InteractionMode.backing ||
+        InteractionMode.tuner ||
+        InteractionMode.sessions => null,
+      },
+      CommandAction(:final command) => switch (command) {
+        ControlCommand.cutSound => l10n.actionHelpCutSound,
+        ControlCommand.recordPerformance => l10n.actionHelpRecordPerformance,
+        ControlCommand.nextBank => l10n.actionHelpNextBank,
+        ControlCommand.newLoop => l10n.actionHelpNewSession,
+        ControlCommand.backingEnd => l10n.actionHelpBackingEnd,
+        _ => null,
+      },
+      TrackPedalAction() => l10n.actionHelpTrackPedal,
+      TrackOperationAction(:final operation) => switch (operation) {
+        TrackOperation.fade => l10n.actionHelpFade,
+        TrackOperation.peel => l10n.actionHelpPeel,
+        TrackOperation.multiply => l10n.actionHelpMultiply,
+        TrackOperation.divideFirstHalf => l10n.actionHelpDivideFirst,
+        TrackOperation.divideLastHalf => l10n.actionHelpDivideLast,
+        _ => null,
+      },
+      InstrumentAction(hold: InstrumentHold.latch) => l10n.actionHelpLatch,
+      InstrumentAction() || SelectTrackAction() || UnavailableAction() => null,
+    };
+
 /// The selected track as Custom's pedals name it: its channel, and whether
 /// an Undo or a Redo there changes that track alone. After a Clear all, or a
 /// Bounce that cleared its sources, they change others, so they name none.
@@ -132,6 +174,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.transpose => l10n.actionModeTranspose,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
@@ -179,6 +222,8 @@ String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>
       TrackOperation.fade => l10n.actionOperationFade,
       TrackOperation.redo => l10n.actionOperationRedo,
       TrackOperation.reverse => l10n.actionOperationReverse,
+      TrackOperation.transposeUp => l10n.footTransposeUp,
+      TrackOperation.transposeDown => l10n.footTransposeDown,
       TrackOperation.peel => l10n.actionOperationPeel,
       TrackOperation.multiply => l10n.actionOperationMultiply,
       TrackOperation.divideFirstHalf => l10n.actionOperationDivideFirstHalf,

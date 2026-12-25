@@ -2503,6 +2503,32 @@ void main() {
   });
 
   group('looperState stream', () {
+    test('a state published as a listener subscribes reaches it', () async {
+      // The listener kept the state it was handed until the next change, so
+      // the pedals saw an empty rig and Clear all refused (SEG-294).
+      engine.nextSnapshot = _playingTracksSnapshot(0);
+      final repo = buildRepo();
+      addTearDown(repo.dispose);
+      final first = repo.looperState.listen((_) {});
+      addTearDown(first.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      final states = <LooperState>[];
+      final late = repo.looperState.listen(states.add);
+      addTearDown(late.cancel);
+      engine.nextSnapshot = _playingTracksSnapshot(3);
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        [
+          for (final state in states)
+            state.tracks.where((track) => track.hasContent).length,
+        ],
+        [0, 3],
+      );
+    });
+
     test(
       'a level-only poll moves the meters and leaves the state alone',
       () async {
@@ -2513,8 +2539,9 @@ void main() {
         addTearDown(repo.dispose);
         final states = <LooperState>[];
         final levels = <MeterLevels>[];
-        final stateSub = repo.looperState.listen(states.add);
+        // The levels first: the state's first listener starts the poll.
         final levelSub = repo.meterLevels.listen(levels.add);
+        final stateSub = repo.looperState.listen(states.add);
         addTearDown(stateSub.cancel);
         addTearDown(levelSub.cancel);
         await Future<void>.delayed(Duration.zero);
@@ -2542,8 +2569,9 @@ void main() {
       addTearDown(repo.dispose);
       final states = <LooperState>[];
       final playheads = <Playhead>[];
-      final stateSub = repo.looperState.listen(states.add);
+      // The playheads first: the state's first listener starts the poll.
       final playheadSub = repo.playheads.listen(playheads.add);
+      final stateSub = repo.looperState.listen(states.add);
       addTearDown(stateSub.cancel);
       addTearDown(playheadSub.cancel);
       await Future<void>.delayed(Duration.zero);

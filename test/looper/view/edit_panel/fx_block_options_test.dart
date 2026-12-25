@@ -86,6 +86,29 @@ void main() {
     expect(closed, 1);
   });
 
+  for (final (placement, line) in const [
+    (FxPlacement.pre, 'Recorded into loop'),
+    (FxPlacement.post, 'Can ring after Stop'),
+  ]) {
+    testWidgets('Placement says what ${placement.name} does (SEG-290)', (
+      tester,
+    ) async {
+      final delay = BuiltInEffect(
+        type: TrackEffectType.delay,
+        slotId: 'd',
+        placement: placement,
+      );
+      await pump(tester, delay, [delay]);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('fx_option_placement')),
+          matching: find.text(line),
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('a module of a rack removes itself or the whole rack', (
     tester,
   ) async {

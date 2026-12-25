@@ -4,6 +4,8 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _stateWith(
   List<Track> tracks, {
   int masterLengthFrames = 48000,
@@ -488,7 +490,7 @@ void main() {
         pressed: const {PedalButton.track1, PedalButton.track2},
         clearFilling: const {PedalButton.track1, PedalButton.track2},
       );
-      expect(frame.isLit(PedalButton.track1), isTrue);
+      expect(frame.isOn(PedalButton.track1), isTrue);
       expect(frame.colorFor(PedalButton.track1), ledRed);
       expect(frame.colorFor(PedalButton.track2), ledRed);
     });
@@ -500,7 +502,7 @@ void main() {
         pressed: const {PedalButton.track4},
         clearFilling: const {PedalButton.track4},
       );
-      expect(frame.isLit(PedalButton.track4), isTrue);
+      expect(frame.isOn(PedalButton.track4), isTrue);
       expect(frame.colorFor(PedalButton.track4), ledWhite);
     });
 
@@ -546,7 +548,7 @@ void main() {
       expect(frame.trackLeds[5], PedalTrackLed.red);
       expect(frame.queuedButton, PedalButton.track2);
       expect(frame.queuedProgress, 127);
-      expect(frame.isLit(PedalButton.track2), isTrue);
+      expect(frame.isOn(PedalButton.track2), isTrue);
       expect(frame.colorFor(PedalButton.track2), ledGreen);
       // On the cursor itself the wait wins until the section starts.
       final onCursor = projectFrame(song(), const ControlState(cursor: 1));

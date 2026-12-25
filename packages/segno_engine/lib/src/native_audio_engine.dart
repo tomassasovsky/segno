@@ -2397,6 +2397,14 @@ class NativeAudioEngine implements AudioEngine {
     return states;
   }
 
+  @override
+  LaneCacheState transposeCacheState({required int channel}) {
+    _checkAlive();
+    final result = le_engine_get_transpose_cache(_engine, channel, _cachesPtr);
+    if (!EngineResult.fromCode(result).isOk) return LaneCacheState.live;
+    return LaneCacheState.fromNative(_cachesPtr.ref.state);
+  }
+
   // ---- Track-stage (per-track stereo bus) chain (FX v3 part 1b) ----
 
   @override

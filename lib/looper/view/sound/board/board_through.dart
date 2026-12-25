@@ -83,9 +83,10 @@ String _watchWords(BuildContext context, MonitorThroughStatus status) {
   return switch (status.state) {
     MonitorThroughState.off => l10n.monitorThroughIsOff,
     MonitorThroughState.active => l10n.monitorThroughActive,
+    MonitorThroughState.activeArmed ||
+    MonitorThroughState.untilSelected => l10n.monitorThroughWhileArmed,
     MonitorThroughState.activeStopped => l10n.monitorThroughActiveStopped,
     MonitorThroughState.untilRecording => l10n.monitorThroughUntilRecording,
-    MonitorThroughState.untilSelected => l10n.monitorThroughUntilSelected,
     MonitorThroughState.otherTrack => l10n.monitorThroughOther(number),
     MonitorThroughState.otherRecords => l10n.monitorThroughOtherRecords(number),
     MonitorThroughState.noRoom => l10n.monitorThroughHeld,
@@ -256,7 +257,10 @@ class BoardThroughMenu extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BoardPopoverTitle(l10n.monitorThrough),
+        BoardPopoverTitle(
+          l10n.monitorThrough,
+          explain: l10n.explainMonitorThrough,
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: BoardPicks<MonitorThrough>(

@@ -4,13 +4,23 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 
 void main() {
   group(PowerState, () {
-    test('a saved session runs every step', () {
+    test('a saved session after a recording runs every step; the stems move '
+        'the progress within theirs', () {
       const state = PowerState(
         phase: PowerPhase.saving,
         step: PowerStep.stopPlayback,
         session: 'set',
+        recording: true,
       );
       expect(state.steps, PowerStep.values);
+      const stems = PowerState(
+        phase: PowerPhase.saving,
+        step: PowerStep.renderStems,
+        session: 'set',
+        recording: true,
+        stemsPercent: 50,
+      );
+      expect(stems.progress, 4.5 / 6);
     });
 
     test('nothing to write skips the session step', () {
@@ -31,6 +41,8 @@ void main() {
         PowerState(),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.update),
         PowerState(phase: PowerPhase.options),
+        PowerState(phase: PowerPhase.confirmDiscard),
+        PowerState(phase: PowerPhase.confirmRecording),
         PowerState(phase: PowerPhase.saving, step: PowerStep.stopPlayback),
         PowerState(phase: PowerPhase.saveFailed),
         PowerState(phase: PowerPhase.goodbye),
@@ -44,6 +56,8 @@ void main() {
         [
           PowerPhase.refuse,
           PowerPhase.options,
+          PowerPhase.confirmDiscard,
+          PowerPhase.confirmRecording,
           PowerPhase.saveFailed,
           PowerPhase.resetFailed,
         ],

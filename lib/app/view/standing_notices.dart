@@ -158,12 +158,18 @@ class _StandingNoticesState extends State<StandingNotices> {
 
   /// Opens [where]. The click and the backing choose their outputs in their
   /// own panels.
-  static void _openMissingPorts(SoundSpot? where) => unawaited(switch (where) {
-    PlayerSpot(player: SoundPlayer.click) => openTempoPanel(),
-    PlayerSpot(player: SoundPlayer.backing) => openBackingPanel(),
-    ChainSpot(:final destination) => openSound(item: destination),
-    null => openSound(),
-  });
+  static void _openMissingPorts(SoundSpot? where) {
+    switch (where) {
+      case PlayerSpot(player: SoundPlayer.click):
+        openTempoPanel();
+      case PlayerSpot(player: SoundPlayer.backing):
+        openBackingPanel();
+      case ChainSpot(:final destination):
+        unawaited(openSound(item: destination));
+      case null:
+        unawaited(openSound());
+    }
+  }
 
   /// Whether what uses the missing ports is no longer where the notice's
   /// button leads, as when a track is taken off one.

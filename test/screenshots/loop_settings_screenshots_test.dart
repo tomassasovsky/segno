@@ -28,6 +28,7 @@ import '../helpers/helpers.dart';
 import '../helpers/mock_decay_playback_settings.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -299,6 +300,7 @@ void main() {
     InheritSnapshot<PitchMode>? pitchMode,
     Locale? locale,
     bool sheet = false,
+    bool largeText = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -382,28 +384,31 @@ void main() {
             BlocProvider.value(value: timing),
             BlocProvider.value(value: tracks),
           ],
-          child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            locale: locale,
-            localizationsDelegates: appLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            builder: (context, child) => BlocProvider.value(
-              value: notices,
-              child: sheet ? SetupSheetPage(child: child!) : child,
+          child: textSized(
+            large: largeText,
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              locale: locale,
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) => BlocProvider.value(
+                value: notices,
+                child: sheet ? SetupSheetPage(child: child!) : child,
+              ),
+              theme: ThemeData(
+                fontFamily: SurfaceTheme.displayFont,
+                splashFactory: NoSplash.splashFactory,
+                extensions: [
+                  ...standardPalettes,
+                  SurfaceTheme.dark,
+                  SpacingTheme.standard,
+                  NoticeTheme.standard,
+                  // The tempo keypad's Cancel is a console tap target.
+                  routingGraphThemeFromSurface(SurfaceTheme.dark),
+                ],
+              ),
+              home: LoopSettingsPage(initial: page),
             ),
-            theme: ThemeData(
-              fontFamily: SurfaceTheme.displayFont,
-              splashFactory: NoSplash.splashFactory,
-              extensions: [
-                ...standardPalettes,
-                SurfaceTheme.dark,
-                SpacingTheme.standard,
-                NoticeTheme.standard,
-                // The tempo keypad's Cancel is a console tap target.
-                routingGraphThemeFromSurface(SurfaceTheme.dark),
-              ],
-            ),
-            home: LoopSettingsPage(initial: page),
           ),
         ),
       ),
@@ -413,6 +418,44 @@ void main() {
 
   /// The whole screen: the page and any sheet over it.
   final screen = find.byType(Navigator);
+
+  // The ? after a setting's title, and its bubble (SEG-290).
+  for (final (suffix, locale, large) in const [
+    ('', Locale('en'), false),
+    ('_es', Locale('es'), false),
+    ('_es_large', Locale('es'), true),
+    ('_large', Locale('en'), true),
+  ]) {
+    testWidgets('explained$suffix', (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        largeText: large,
+        prepare: (_, options) => options.setDefaultLengthBars(4),
+      );
+      final l10n = lookupAppLocalizations(locale);
+      for (final (name, title) in [
+        ('layers', l10n.setupLoopLayersTitle),
+        ('click', l10n.setupLoopClickTitle),
+        ('length', l10n.setupLoopLengthTitle),
+        ('bars', l10n.setupLoopTempoToolsTitle),
+      ]) {
+        final mark = find.byKey(Key('explain_$title'));
+        await tester.ensureVisible(mark);
+        await tester.pumpAndSettle();
+        await tester.tap(mark);
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_explain_$name$suffix.png'),
+        );
+        await tester.tapAt(const Offset(960, 20));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('explain_bubble')), findsNothing);
+      }
+    }, skip: !rendersScreenshots);
+  }
 
   // Rhythm tracks (SEG-203), over the Timing source, in Band.
   for (final locale in const [Locale('en'), Locale('es')]) {

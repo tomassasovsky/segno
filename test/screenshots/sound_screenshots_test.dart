@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -282,6 +283,28 @@ void main() {
       'sound_outputs',
       on: const FxDestination.liveInput(0),
       then: (tester) => tapOn(tester, 'board_outputs'),
+    );
+    // The ? after a setting's title (SEG-290).
+    Future<void> explain(
+      WidgetTester tester,
+      String menu,
+      String Function(AppLocalizations l10n) title,
+    ) async {
+      await tapOn(tester, menu);
+      final l10n = lookupAppLocalizations(locale ?? const Locale('en'));
+      await tapOn(tester, 'explain_${title(l10n)}');
+    }
+
+    page(
+      'sound_outputs_explain',
+      on: const FxDestination.liveInput(0),
+      then: (tester) =>
+          explain(tester, 'board_outputs', (l10n) => l10n.soundHearLive),
+    );
+    page(
+      'sound_through_explain',
+      then: (tester) =>
+          explain(tester, 'board_through', (l10n) => l10n.monitorThrough),
     );
     page(
       'sound_missing_input',

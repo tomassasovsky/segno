@@ -365,6 +365,11 @@ class PerformanceRepository {
   /// The directory of the in-progress capture, or `null` when not armed.
   String? get armedDirectory => _armedDir;
 
+  /// The directory of the last take armed, kept once it has ended; null
+  /// before the first of this run.
+  String? get lastTake => _lastTake;
+  String? _lastTake;
+
   /// The offline renderer's current progress — dry stems (part 7), wet
   /// (FX-applied) stems, and the reconstructed master bus (both part 8) all
   /// run within the same render session, so one progress value covers all of
@@ -421,6 +426,7 @@ class PerformanceRepository {
   }
 
   void _setStatus(PerformanceCaptureStatus status) {
+    if (status == PerformanceCaptureStatus.armed) _lastTake = _armedDir;
     _status = status;
     if (!_statusController.isClosed) _statusController.add(status);
   }
@@ -799,6 +805,11 @@ class PerformanceRepository {
   /// and drain thread are retracted-but-running per its own contract, so
   /// finalizing now would race the still-writing drain thread.
   ///
+  /// The result is the engine's stop. When the take could not be finalized,
+  /// [captureStatus] goes to idle, not done, and every file is kept for the
+  /// next start's recovery or [finalizeStopped]; an error of the finalize
+  /// itself is thrown too.
+  ///
   /// Once the bundle is finalized, starts the offline render (dry stems,
   /// wet/FX-applied stems, and the reconstructed master bus — parts 7-8) in
   /// the background — this method returns as soon as the bundle itself is
@@ -848,6 +859,11 @@ class PerformanceRepository {
         ),
       );
 
+  /// The stop in flight. A second one that comes meanwhile (the drive pulled
+  /// while the player stops the take) shares it: the engine stops once and
+  /// one finalize writes the bundle.
+  Future<EngineResult>? _stopping;
+
   /// [_disarmSnapshot], or null when the take's directory is gone: the drive
   /// was pulled. The loops then have nowhere to go, and the take must still
   /// stop; what reached the drive is finished when it comes back.
@@ -865,6 +881,14 @@ class PerformanceRepository {
   Future<EngineResult> _finalizeArmed(
     String dir, {
     bool sessionChange = false,
+  }) => _stopping ??= _stopArmed(
+    dir,
+    sessionChange: sessionChange,
+  ).whenComplete(() => _stopping = null);
+
+  Future<EngineResult> _stopArmed(
+    String dir, {
+    required bool sessionChange,
   }) async {
     // Set before the status is published: the recorder reads it there.
     _endedBySessionChange = sessionChange;
@@ -894,8 +918,10 @@ class PerformanceRepository {
     if (_captureGuard?.operation.scope.generation == null) {
       _releaseCaptureGuard();
     }
+    _stopped = (dir: dir, arm: _armSnapshot, disarm: disarmSnapshot);
+    final bool finalized;
     try {
-      await _finalize(
+      finalized = await _finalize(
         dir,
         armSnapshot: _armSnapshot,
         disarmSnapshot: disarmSnapshot,
@@ -904,7 +930,8 @@ class PerformanceRepository {
     } on Object {
       // The engine has stopped: the take is no longer live, whatever the
       // finalize did. It stays unfinalized on disk for the next start's
-      // recovery, and the repository is free to record again.
+      // recovery or [finalizeStopped], and the repository is free to record
+      // again.
       _armedDir = null;
       _armSnapshot = null;
       _armedAt = null;
@@ -917,9 +944,98 @@ class PerformanceRepository {
     _armedDir = null;
     _armSnapshot = null;
     _armedAt = null;
-    _setStatus(PerformanceCaptureStatus.done);
+    // Not done when nothing readable says what the take holds (SEG-289): it
+    // waits, as after a finalize that threw.
+    _setStatus(
+      finalized ? PerformanceCaptureStatus.done : PerformanceCaptureStatus.idle,
+    );
     return EngineResult.ok;
   }
+
+  /// The take the engine stopped last and what it was finalized with, for
+  /// [finalizeStopped].
+  ({
+    String dir,
+    PerformanceArmSnapshot? arm,
+    PerformanceDisarmSnapshot? disarm,
+  })?
+  _stopped;
+
+  /// Finalizes the take in [dir] again, after a finalize that failed. One
+  /// this run stopped is finalized as it was the first time: every frame on
+  /// its drive counts, with the loops and the tempo of its end.
+  /// [recoverCapture] would trust a USB drive's files only as far as the last
+  /// checkpoint and cut the rest.
+  ///
+  /// [captureStatus] goes through finalizing to done, as after a stop, so the
+  /// take is delivered; to idle when it is still not finalized.
+  Future<void> finalizeStopped(String dir) async {
+    final stopped = _stopped;
+    if (stopped == null || stopped.dir != dir) return await recoverCapture(dir);
+    _setStatus(PerformanceCaptureStatus.finalizing);
+    var finalized = false;
+    try {
+      finalized = await _finalize(
+        dir,
+        armSnapshot: stopped.arm,
+        disarmSnapshot: stopped.disarm,
+        live: true,
+      );
+    } finally {
+      _setStatus(
+        finalized
+            ? PerformanceCaptureStatus.done
+            : PerformanceCaptureStatus.idle,
+      );
+    }
+  }
+
+  /// The takes a sync failed on. The system reports a failed write-back once
+  /// and then drops the data, so a later sync that succeeds says nothing.
+  final _writeFailed = <String>{};
+
+  /// Completes once the finished take in [dir] is whole on its drive: its
+  /// sidecar reads as finalized, every part it lists is there at its size,
+  /// and the volume has written everything back. A restart or a shutdown asks
+  /// this before it goes on, as a stop alone does not say so: a finalize that
+  /// cannot tell what the take holds leaves it for the next start, and one
+  /// whose last sync failed still ends (#1801). Throws
+  /// [PerformanceTakeNotSaved] otherwise; once a sync of the take failed, every
+  /// time.
+  Future<void> confirmTake(String dir) async {
+    final manifest = readManifest(dir);
+    if (manifest == null || !manifest.finalized) {
+      throw PerformanceTakeNotSaved(dir);
+    }
+    final parts = _partsOf(dir, manifest);
+    // A take the drain wrote always holds its main output.
+    final whole =
+        (manifest.native['take_id'] == null || parts.any((p) => p.isMaster)) &&
+        parts.every((part) {
+          final file = File('$dir/${part.file}');
+          return file.existsSync() && file.lengthSync() == part.bytes;
+        });
+    if (!whole) throw PerformanceTakeNotSaved(dir);
+    final storageIo = _storageIo;
+    if (_writeFailed.contains(dir)) {
+      throw PerformanceTakeNotSaved(dir, writeFailed: true);
+    }
+    try {
+      // Off the UI isolate: a slow stick takes seconds.
+      await Isolate.run(() => storageIo().syncVolume(dir));
+    } on Object catch (error) {
+      _warn(dir, 'not confirmed on its drive: $error');
+      _writeFailed.add(dir);
+      throw PerformanceTakeNotSaved(dir, writeFailed: true);
+    }
+  }
+
+  /// How long the finished take in [dir] is, as the Library lists it, when it
+  /// stopped by itself; null when it was stopped, or is not finished.
+  Duration? stoppedEarlyAt(String dir) =>
+      readManifest(dir)?.stoppedEarly == null
+      ? null
+      : _readCapture(dir, recovered: false)?.duration;
 
   /// Scans the exports root for capture directories whose sidecar lacks
   /// `finalized: true` — evidence of a crash while armed (D-SALVAGE). An
@@ -2117,7 +2233,9 @@ class PerformanceRepository {
     return out;
   }
 
-  Future<void> _finalize(
+  /// Finalizes the take in [dir]. False when nothing readable says what it
+  /// holds: it is then left as it is, every file kept.
+  Future<bool> _finalize(
     String dir, {
     required PerformanceArmSnapshot? armSnapshot,
     required PerformanceDisarmSnapshot? disarmSnapshot,
@@ -2156,10 +2274,10 @@ class PerformanceRepository {
         if (streams == null) {
           // A layout no conversion can trust.
           _warn(dir, 'not finalized: its channel layout does not read');
-          return;
+          return false;
         }
         final converted = await _convertLegacy(dir, native, streams);
-        if (converted == null) return; // said by the conversion
+        if (converted == null) return false; // said by the conversion
         native = converted;
       }
 
@@ -2171,7 +2289,7 @@ class PerformanceRepository {
       final sidecar = native;
       if (onDrive == null && sidecar?[convertedFromRawKey] == true) {
         await _publishFinalized(dir, sidecar!, armSnapshot, disarmSnapshot);
-        return;
+        return true;
       }
       final storageIo = _storageIo;
       final bootId = _bootId();
@@ -2192,7 +2310,7 @@ class PerformanceRepository {
           'take holds (missing or unreadable, a take id that does not match, '
           'or a stream the checkpoint does not list)',
         );
-        return;
+        return false;
       }
       final durable = await _publishFinalized(
         dir,
@@ -2206,6 +2324,7 @@ class PerformanceRepository {
       if (durable && onDrive == null && takeId != null) {
         await _forgetDriveTake(takeId);
       }
+      return true;
     } finally {
       // Decremented only after renderBegin: the render poll takes over
       // [arm]'s refusal from here with no uncovered gap between the two.
@@ -2262,6 +2381,7 @@ class PerformanceRepository {
       _deleteEndLoops(dir);
       durable = await _publishManifest(dir, manifest);
     }
+    if (!durable) _writeFailed.add(dir);
     if (armFile.existsSync()) armFile.deleteSync();
 
     // Kick off the offline render (dry stems, wet stems, master

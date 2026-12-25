@@ -144,6 +144,13 @@ void main() {
       expect(pedal(speed, 'track4').job, l10n.footSpeedEightfold);
     });
 
+    test('Transpose steps the picked tracks', () {
+      final transpose = of(InteractionMode.transpose)!;
+      expect(pedal(transpose, 'undo').job, l10n.footTransposeDown);
+      expect(pedal(transpose, 'clear').job, l10n.footTransposeUp);
+      expect(pedal(transpose, 'track1').job, startsWith('Select '));
+    });
+
     test("Custom's Stop, Undo and Rec/Play name the selected track "
         '(SEG-167)', () {
       ReadoutPedals custom(int selected) => readoutPedalsOf(
@@ -201,6 +208,7 @@ void main() {
       InteractionMode.fade,
       InteractionMode.reverse,
       InteractionMode.speed,
+      InteractionMode.transpose,
       InteractionMode.bounce,
       InteractionMode.backing,
       InteractionMode.peel,

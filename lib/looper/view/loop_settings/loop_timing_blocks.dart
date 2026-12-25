@@ -128,6 +128,7 @@ class LoopTimingSourceBlock extends StatelessWidget {
           ].join(' ');
     return SetupBlock(
       title: l10n.loopTimingSourceTitle,
+      explain: l10n.explainTimingSource,
       help: help,
       children: [
         LoopBlockFoot(

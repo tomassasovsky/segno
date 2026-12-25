@@ -1523,6 +1523,203 @@ void main() {
       expect(statuses.last, PerformanceCaptureStatus.done);
     });
 
+    test('a stop whose take says nowhere what it holds is not done: it ends '
+        'on idle with every file kept, and the next take can start '
+        '(SEG-289)', () async {
+      for (final stop in <Future<EngineResult> Function()>[
+        repo.disarmAndFinalize,
+        repo.disarmForSessionChange,
+        () {
+          clock = clock.add(const Duration(minutes: 1));
+          return repo.disarm();
+        },
+      ]) {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        File('$dir/performance.json').writeAsStringSync('{');
+        final files = Directory(dir).listSync().map((f) => f.path).toSet();
+        final statuses = <PerformanceCaptureStatus>[];
+        final sub = repo.captureStatus.skip(1).listen(statuses.add);
+        await pumpEventQueue();
+
+        expect(await stop(), EngineResult.ok);
+        await pumpEventQueue();
+        await sub.cancel();
+
+        expect(statuses, [
+          PerformanceCaptureStatus.finalizing,
+          PerformanceCaptureStatus.idle,
+        ]);
+        expect(
+          Directory(dir).listSync().map((f) => f.path).toSet(),
+          containsAll(files),
+        );
+        expect(repo.armedDirectory, isNull);
+        expect(repo.armBusy, isNull);
+        clock = clock.add(const Duration(minutes: 1));
+      }
+    });
+
+    test('two stops at once stop the engine once and finalize once '
+        '(SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final results = await Future.wait([
+        repo.disarmAndFinalize(),
+        repo.disarmAndFinalize(),
+      ]);
+      await pumpEventQueue();
+
+      expect(results, [EngineResult.ok, EngineResult.ok]);
+      expect(engine.perfDisarmCalls, 1);
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
+    });
+
+    test('finalizeStopped finishes a take whose finalize failed with all its '
+        'audio, past the last checkpoint too (SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      // Nothing readable says what the take holds.
+      final sidecar = File('$dir/performance.json');
+      final kept = sidecar.readAsStringSync();
+      sidecar.writeAsStringSync('{');
+      await repo.disarmAndFinalize();
+      expect(repo.readManifest(dir)?.finalized ?? false, isFalse);
+
+      // Still nothing: the second try is not a finished take.
+      final again = <PerformanceCaptureStatus>[];
+      final failed = repo.captureStatus.skip(1).listen(again.add);
+      await pumpEventQueue();
+      await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      await failed.cancel();
+      expect(again, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.idle,
+      ]);
+
+      // As on a USB drive: one of the two frames is in the checkpoint.
+      sidecar.writeAsStringSync(kept);
+      writeCheckpointSlot(
+        dir,
+        digest: fakeDigest,
+        volumeGeneration: 3,
+        streams: [
+          for (final (stream, file) in [
+            (0, 'master-001.wav'),
+            (1, 'input-0-001.wav'),
+          ])
+            (
+              stream: stream,
+              channels: 2,
+              parts: [
+                {
+                  'index': 1,
+                  'file': file,
+                  'frames': 1,
+                  'bytes': 92,
+                  'overs': 0,
+                },
+              ],
+            ),
+        ],
+      );
+
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
+      final manifest = repo.readManifest(dir)!;
+      expect(manifest.finalized, isTrue);
+      expect(manifest.disarmSnapshot, isNotNull);
+      expect(partSizes('$dir/master-001.wav').$2, 16);
+    });
+
+    group('confirmTake (SEG-275)', () {
+      final notSaved = throwsA(isA<PerformanceTakeNotSaved>());
+
+      test('passes a finished take, and only a finished one', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await expectLater(repo.confirmTake(dir), notSaved);
+        await repo.disarmAndFinalize();
+        await repo.confirmTake(dir);
+      });
+
+      test('refuses a take with a part missing or short, or gone', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await repo.disarmAndFinalize();
+        final part = File('$dir/master-001.wav');
+        final bytes = part.readAsBytesSync();
+
+        part.writeAsBytesSync(bytes.sublist(0, bytes.length - 4));
+        await expectLater(repo.confirmTake(dir), notSaved);
+        part.deleteSync();
+        await expectLater(repo.confirmTake(dir), notSaved);
+        Directory(dir).deleteSync(recursive: true);
+        await expectLater(repo.confirmTake(dir), notSaved);
+      });
+
+      test('refuses a take whose drive did not write back, also once a sync '
+          'succeeds: the system reports it once', () async {
+        final flag = File('${tempDir.path}/failed-once').path;
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: () => _FailVolumeSyncOnce(flag),
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await armAndSeedNative(engine, broken);
+        final dir = broken.armedDirectory!;
+        await broken.disarmAndFinalize();
+        final writeFailed = throwsA(
+          isA<PerformanceTakeNotSaved>().having(
+            (e) => e.writeFailed,
+            'writeFailed',
+            isTrue,
+          ),
+        );
+        await expectLater(broken.confirmTake(dir), writeFailed);
+        await expectLater(broken.confirmTake(dir), writeFailed);
+      });
+
+      test('refuses a take whose finalize could not sync', () async {
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: _syncAlwaysFails,
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await broken.arm();
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        final dir = broken.armedDirectory!;
+        writeNativeSidecar(dir, takeId: null);
+        await broken.disarmAndFinalize();
+        expect(broken.readManifest(dir)!.finalized, isTrue);
+        await expectLater(broken.confirmTake(dir), notSaved);
+      });
+    });
+
     test('an arm while the take is still finalizing is refused as a take '
         'being saved, not taken for the same press twice (#1638)', () async {
       await armAndSeedNative(engine, repo);
@@ -4464,6 +4661,17 @@ class _FailSecondSync extends FakeStorageIo {
     calls++;
     if (calls == 2) throw FileSystemException('sync failed', path);
     super.syncDirectory(path);
+  }
+}
+
+/// Fails the first volume sync, on any isolate: [flag] is the file that says
+/// it did.
+class _FailVolumeSyncOnce(final String flag) extends FakeStorageIo {
+  @override
+  void syncVolume(String path) {
+    if (File(flag).existsSync()) return;
+    File(flag).createSync();
+    throw FileSystemException('sync failed', path);
   }
 }
 

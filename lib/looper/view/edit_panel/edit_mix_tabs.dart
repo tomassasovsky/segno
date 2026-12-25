@@ -281,10 +281,13 @@ EditControl _onOff(
 /// its pan.
 class InputMixTab extends StatelessWidget {
   /// Creates an [InputMixTab].
-  const new({required this.input, super.key});
+  const new({required this.input, this.onMenu, super.key});
 
   /// The input.
   final int input;
+
+  /// Told whether a `?` bubble is open in the tab.
+  final ValueChanged<bool>? onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -366,6 +369,8 @@ class InputMixTab extends StatelessWidget {
               child: EditChoiceSection(
                 key: const Key('edit_hear_live'),
                 title: l10n.soundHearLive,
+                explain: l10n.explainHearLive,
+                onExplain: onMenu,
                 hint: muted ? l10n.routingHearMuted : null,
                 columns: 3,
                 choices: [
