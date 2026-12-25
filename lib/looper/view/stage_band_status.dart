@@ -846,8 +846,8 @@ typedef StageBackingRoom = ({
 /// The loaded backing file as the band shows it.
 typedef _Backing = ({String? name, bool playing, Duration at, Duration length});
 
-/// `m:ss`.
-String _time(Duration d) =>
+/// `m:ss`, as the backing's times are written.
+String backingTime(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
 /// The backing pill (`Backing: playing on the stage`): play or stopped, the
@@ -895,7 +895,7 @@ class StageBackingPill extends StatefulWidget {
       });
 
   static String _timeOf(_Backing backing) =>
-      '${_time(backing.at)} / ${_time(backing.length)}';
+      '${backingTime(backing.at)} / ${backingTime(backing.length)}';
 
   /// The room the pill takes; null with no file loaded.
   static StageBackingRoom? roomOf(BuildContext context) {
@@ -943,8 +943,8 @@ class _StageBackingPillState extends State<StageBackingPill> {
               radius: 30,
               semanticLabel: l10n.a11yStageBacking(
                 name,
-                _time(backing.at),
-                _time(length),
+                backingTime(backing.at),
+                backingTime(length),
               ),
               onTap: () => unawaited(openBackingPanel()),
               child: _FillPill(

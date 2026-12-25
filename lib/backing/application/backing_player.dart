@@ -148,7 +148,7 @@ class BackingPlayer {
       if (_repository.state.playing) {
         _repository.pause();
       } else {
-        _repository.play();
+        await _repository.play();
       }
       return;
     }
@@ -163,6 +163,9 @@ class BackingPlayer {
 
   /// Seeks the loaded file, playing or paused as it was.
   void seek(Duration position) => _repository.seek(position);
+
+  /// Moves the loaded file by [offset], playing or paused as it was.
+  void seekBy(Duration offset) => _repository.seekBy(offset);
 
   /// Clear backing: unloads; the prepared list stays. The confirmation is
   /// the surface's.

@@ -247,7 +247,7 @@ void main() {
     final second = take('Second');
     final using = cubit.use(second);
     await decoding.future;
-    f.repository.play();
+    await f.repository.play();
     gate.complete();
     await using;
 

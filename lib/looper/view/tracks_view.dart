@@ -15,6 +15,7 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
@@ -239,6 +240,19 @@ class _TracksBody extends StatelessWidget {
             onRefused(
               AppNoticeId.footBounce,
               (l10n) => footBounceNoticeText(l10n, notice),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A backing file that did not play, from the Backing face or an
+          // assigned control.
+          listenWhen: (before, after) =>
+              before.footBackingFailures != after.footBackingFailures,
+          listener: (_, state) {
+            final failure = state.footBackingFailure!;
+            onRefused(
+              AppNoticeId.footBackingFailed,
+              (l10n) => footBackingFailureText(l10n, failure),
             );
           },
         ),

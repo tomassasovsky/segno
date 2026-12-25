@@ -58,6 +58,10 @@ String footCustomActionLabel(
   ModeAction(mode: InteractionMode.mixer) => l10n.stageFootModeChip(
     l10n.footCustomMixer,
   ),
+  // Nor does "Modo Acompañamiento".
+  ModeAction(mode: InteractionMode.backing) => l10n.stageFootModeChip(
+    l10n.footCustomBacking,
+  ),
   // "Selected track · Clear" does not fit a shared pedal's cell, and its cut
   // end is the verb.
   TrackOperationAction(
