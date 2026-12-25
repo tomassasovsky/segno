@@ -1,0 +1,233 @@
+---
+issue: SEG-295
+date: 2026-12-25
+topic: companion-app
+status: draft, waiting on the owner's direction
+---
+
+<!-- cspell:words unquantised AWDL NODELAY setlist Bandmate Infineon Sweetwater NIME -->
+
+# A companion app for phones and tablets
+
+## What We're Building
+
+An app for phones and tablets that talks to the console over the local
+network. It shows what the console is doing and changes it: mix, sounds,
+sessions, takes. The console stays the instrument. It never needs the app, and
+losing the connection never changes what is playing.
+
+The reason to have one is where the console sits. It is on the floor, worked
+with the feet, and its 15.6" touch screen is down there too. Anything that
+needs a finger means bending down in the middle of a song. A tablet on a mic
+stand brings that screen up to the hands. A phone brings the takes, the
+keyboard and the camera a console does not have.
+
+This document is a proposal to react to. Nothing in it is decided.
+
+### What the console has today
+
+- **Commands already have stable names.** `ControlAction.key`
+  (`lib/control/binding/control_action.dart`) and `ControlValueTarget` name
+  what a pedal, a jack or a MIDI control can do. A remote can send the same
+  keys to the same dispatcher, so "Track 3 · Mute" means one thing everywhere.
+- **State already crosses a link.** The 7" readout is a second Flutter engine
+  fed with plain maps (`packages/readout_repository`), sent only when they
+  change, with the waveform sent once and the playhead apart from it. That is
+  the right shape for a network client. Its transport is not reusable: it is
+  isolate ports inside one process.
+- **The network basics are there.** NetworkManager, Avahi (the console answers
+  as `segno.local`) and dnsmasq as a program. There is no server in the app.
+- **Bluetooth is gone.** SEG-59 retired it and took BlueZ out of the image.
+- **The engine does not build for phones.** `segno_engine`'s build hook
+  refuses anything but Linux and macOS, and `looper_repository` depends on it.
+  The companion therefore needs its own small models, not the console's
+  repositories.
+- **Segno Transfer** already downloads takes, on a Mac, over SSH. A phone
+  should not hold SSH credentials to the console, so its transport does not
+  carry over.
+
+## Why This Approach
+
+### Latency: what has to be fast
+
+"Low latency" is four different problems. Only the first is hard.
+
+| Kind | Examples | What it needs |
+|---|---|---|
+| Played in time, unquantised | pads, notes, record with Immediate timing | about 10 ms and steady: Wi-Fi cannot promise it |
+| Launched on a boundary | record, mute or section change on the next bar | only to arrive before the boundary |
+| Continuous | faders, FX knobs, expression | about 50 ms, and no gaps |
+| Display | playhead, state, meters | smooth, not fast |
+
+So the design rule is: **the feet keep the first kind**. For the rest:
+
+- **Boundary actions** send early and let the engine fire them on the bar. The
+  delay disappears.
+- **Faders** draw at once on the tablet and send the latest value at a capped
+  rate. A late value is replaced, never queued.
+- **The playhead is not streamed.** The console sends position, length, speed
+  and time once per change. The app syncs its clock to the console's, as NTP
+  does, and draws the movement itself at the full frame rate.
+- **Every command carries the time of the touch** on that shared clock. This
+  makes delay measurable in the field. It could later let the engine place a
+  late record press where the finger landed, which needs engine work.
+
+Rough budget for a tap over good Wi-Fi. These are estimates, not measurements:
+
+| Step | Time |
+|---|---|
+| Touch sampling and the app's frame | 8 to 25 ms |
+| Network, one way | 1 to 5 ms, with spikes |
+| Console app to the engine's ring | 1 to 16 ms |
+| Audio callback at 32 frames, 48 kHz | under 1 ms |
+| **Total, typical** | **about 10 to 45 ms** |
+
+The average is fine. The spikes are the problem, and changing protocol does
+not remove them. Apple devices leave the Wi-Fi channel periodically to look
+for AirDrop peers (AWDL). One macOS report has pings going from 2-10 ms to
+nearly 200 ms [1]. The reported mitigation is to put the network on the
+channels AWDL itself uses: 44 or 149 on 5 GHz, 6 on 2.4 GHz [2].
+
+### How to connect
+
+| Link | Latency | What stands in the way |
+|---|---|---|
+| **Ethernet**: a USB-C adapter on the tablet, or a small travel router | best and steady | no Ethernet on the rear wall; SEG-82 already recommends adding it |
+| **Wi-Fi through a router** (home, rehearsal, own stage router) | good, some spikes | the closed aluminium box may block the Pi's antenna, never measured (SEG-82) |
+| **Wi-Fi made by the console** | good at close range | same antenna; one radio, so see below |
+| **USB-C cable to the Pi** | best and steady | the port is the Pi's power input, so it needs new wiring |
+| **Bluetooth LE** | 15 ms or slower per exchange | retired in SEG-59; too little data for state and takes |
+
+- **Ethernet solves three things with one hole.** It is the wired link, the
+  link to a router that reaches the stage, and the answer to SEG-82.
+- **The console's own Wi-Fi** should replace the joined network while it is
+  on, not run beside it. The Pi's radio reportedly does both only on one
+  channel [3], and its firmware is reported to crash doing both on
+  Raspberry Pi OS Trixie [4]. Owners of digital mixers report the built-in
+  hotspot as the weak point too, and are told to bring a router [5].
+- **USB-C** works between a Pi 5 and an iPad in several write-ups [6]: the Pi
+  appears as an Ethernet adapter. Here `BUCK_PI` feeds the Pi through that port,
+  and SEG-99 recorded what unplugging something on that path does: the console
+  loses power. It would need the Pi fed another way and a data-only socket.
+- **Bluetooth LE MIDI** asks for an interval of 15 ms or less, and one study
+  measured 19.1 ms end to end with a 2.7 ms deviation on its own hardware [7].
+  It is no faster than good Wi-Fi and does less.
+
+**Protocol.** One WebSocket for commands and state, with `TCP_NODELAY`, and
+HTTP on the same port for audio files. `dart:io` has both, so the console needs
+no new library. Avahi announces the service. UDP for meters and faders stays
+out unless the measurements ask for it.
+
+### Three ways to build it
+
+**A. One Flutter app, served by the console as a web page first** (recommended)
+
+The tablet scans a QR code on the readout and the app opens in its browser.
+The same code is packaged for iOS and Android when a feature needs it.
+
+- Pros: nothing to install, always the version the console speaks, works on
+  any tablet, no app store to start.
+- Cons: the page is plain HTTP, so the browser will not give it the microphone
+  or camera, or keep the screen awake. The tablet's auto-lock has to be off.
+- Best when: the first goal is the screen and the mixer in the hands.
+
+**B. Native iOS and Android apps from the start**
+
+- Pros: camera, files, share sheet, screen kept awake, finds the console by
+  itself.
+- Cons: two stores, an Apple developer account, and versions that drift from
+  the console's. iOS asks for local network permission. Segno is GPL-3.0, and
+  the FSF has held that App Store terms conflict with the GPL. The owner can
+  license his own code separately, but any outside contribution or GPL library
+  in the app has to allow it. This needs a proper check before any store.
+- Best when: video or take sharing is the first goal.
+
+**C. No app: MIDI over the network, with an existing controller app**
+
+- Pros: small, and the console's MIDI Learn already does the mapping.
+- Cons: no names, no waveforms, no sounds, no library; the player builds the
+  layout. It is a controller, not a companion.
+- Best when: only some extra faders are wanted.
+
+### What it could do
+
+Ordered by what I would build first. "Needs" says what is missing beyond the
+connection itself.
+
+| # | Function | Why it helps | Needs |
+|---|---|---|---|
+| 1 | **Stage view**: tracks, states, playhead, tempo, bar count | read the loop at eye level | |
+| 2 | **Mixer**: level, pan, mute, solo, inputs, outputs, backing, click | balance without bending down | |
+| 3 | **Takes**: listen, name, download, share | from the gig to a phone without a USB stick | file access over HTTP |
+| 4 | **Sounds**: the pedalboard, knobs, presets | tune a sound with the guitar on | |
+| 5 | **The phone's keyboard** for any name on the console | typing on a floor screen is slow | |
+| 6 | **Setlist and lyrics**: sessions in order, words and notes per song | the tablet is on the mic stand anyway | a setlist model |
+| 7 | **Send audio in**: backing tracks and loops from the phone | today it takes a USB drive | SEG-225 for loops |
+| 8 | **Film with the console's sound**: the phone films, the clip gets the recorded mix, already in sync | loop performances live on video; the shared clock makes it cheap | native app |
+| 9 | **Sound engineer's view**: levels and mix from the room, no transport | someone out front can help | roles |
+| 10 | **Setup and care**: pedal assignments, updates, storage, logs to send | long forms are easier in the hand | |
+| 11 | **Expression pad**: XY or tilt on any FX parameter | a second expression pedal for free | |
+| 12 | **Bandmate's monitor mix** | each player sets their own ears | per-output levels in the engine |
+| 13 | **Tempo shared with other apps** (Ableton Link) | play along with an iPad synth | licence check |
+| 14 | **Pads and keys** for the instruments | play without a MIDI keyboard | wired link only |
+
+Numbers 1 and 2 together are a useful product, and they exercise every part of
+the link. Number 8 is the one I would expect people to talk about.
+
+## Key Decisions
+
+Proposed, all open to change:
+
+- **The console never depends on the app.** A dropped link leaves the audio
+  and the pedals as they are. A control held on the app is released, as an
+  unplugged MIDI device's is.
+- **The app names its track.** It never moves the console's selected track, so
+  the foot and the hand do not fight. Where both change one value, the last
+  change wins and both screens show it.
+- **Pairing by code.** The console shows a code or QR once per device. Clear
+  all, delete and restart ask first on the app.
+- **Audio comes first on the console.** State goes out only on change, and
+  meters at 30 Hz at most. SEG-90 found the audio callback sensitive to memory
+  traffic, so the server's load is measured, not assumed.
+- **Shared code is a pure Dart protocol package**: messages and models, no
+  engine and no Flutter. The server is a data client behind a repository, per
+  the layer rules.
+
+## Before any of it
+
+1. **Measure Wi-Fi with the console closed** (SEG-82, option 1). If the box
+   blocks the radio, the plan becomes Ethernet first.
+2. **Measure the link.** A small echo service and a test page: 10 minutes each
+   over router Wi-Fi, the console's own Wi-Fi and Ethernet, on an iPad and an
+   Android device, while the console plays a full rig. Record median, 99th
+   percentile and worst delay, and the late audio callbacks. Proposed pass: 99%
+   of commands under 30 ms one way, and no added late callbacks.
+3. **Close the open SSH login.** The image enables root login over SSH with an
+   empty password (`segno-kiosk-image.bb`, marked as a bring-up convenience to
+   drop before production). Anyone on the same network can take the console.
+   A companion app puts more people on that network, and pairing means nothing
+   while this is open.
+
+## Open Questions
+
+1. **What is the app for first?** On stage in the hands (1, 2), after the gig
+   (3, 8), or setting up at home (4, 10)? This decides web or native.
+2. **Phone or tablet first?** The stage view and mixer want a tablet. Takes and
+   video want a phone.
+3. **Does the rear wall get Ethernet** before the metal is cut again?
+4. **One person or a band?** Roles, monitor mixes and the engineer's view only
+   matter for the second.
+5. **Is a store release wanted?** If so, the licence question comes early.
+
+## Sources
+
+The outside pages could not be opened from this session, only read as search
+summaries. Check these before relying on a figure.
+
+1. [Apple forums: macOS Wi-Fi ping spikes](https://developer.apple.com/forums/thread/97805?page=2)
+2. [The Register: AWDL latency research](https://www.theregister.com/2025/10/23/apple_airdrop_awdl_latency_research/)
+3. [Infineon forum: CYW43455 station and access point together](https://community.infineon.com/t5/Wi-Fi-Combo/Looking-for-details-regarding-CYW43455-concurrent-Station-and-AP/m-p/122653)
+4. [raspberrypi/linux issue 7092](https://github.com/raspberrypi/linux/issues/7092)
+5. [Sweetwater: X AIR troubleshooting](https://www.sweetwater.com/sweetcare/articles/x-air-troubleshooting-guide/)
+6. [Pi 5 to iPad over USB-C](https://dl1gkk.com/raspberry-pi-5-ipad-usb-c-gadget-ham-radio/)
+7. [NIME 2019: MIDI over Bluetooth Low Energy](https://nime.org/proceedings/2019/nime2019_paper006.pdf)
