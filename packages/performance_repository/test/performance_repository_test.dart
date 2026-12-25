@@ -1523,6 +1523,43 @@ void main() {
       expect(statuses.last, PerformanceCaptureStatus.done);
     });
 
+    test('a stop whose take says nowhere what it holds is not done: it ends '
+        'on idle with every file kept, and the next take can start '
+        '(SEG-289)', () async {
+      for (final stop in <Future<EngineResult> Function()>[
+        repo.disarmAndFinalize,
+        repo.disarmForSessionChange,
+        () {
+          clock = clock.add(const Duration(minutes: 1));
+          return repo.disarm();
+        },
+      ]) {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        File('$dir/performance.json').writeAsStringSync('{');
+        final files = Directory(dir).listSync().map((f) => f.path).toSet();
+        final statuses = <PerformanceCaptureStatus>[];
+        final sub = repo.captureStatus.skip(1).listen(statuses.add);
+        await pumpEventQueue();
+
+        expect(await stop(), EngineResult.ok);
+        await pumpEventQueue();
+        await sub.cancel();
+
+        expect(statuses, [
+          PerformanceCaptureStatus.finalizing,
+          PerformanceCaptureStatus.idle,
+        ]);
+        expect(
+          Directory(dir).listSync().map((f) => f.path).toSet(),
+          containsAll(files),
+        );
+        expect(repo.armedDirectory, isNull);
+        expect(repo.armBusy, isNull);
+        clock = clock.add(const Duration(minutes: 1));
+      }
+    });
+
     test('two stops at once stop the engine once and finalize once '
         '(SEG-275)', () async {
       await armAndSeedNative(engine, repo);

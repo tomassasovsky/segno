@@ -771,11 +771,31 @@ class PerformanceRecorderCubit({
   void _onStatus(PerformanceCaptureStatus status) {
     switch (status) {
       case PerformanceCaptureStatus.idle:
-        // The initial replay, or a finalize that failed: no delivery
-        // follows, the repository is free to record again, and the take
-        // stays on disk (#1638, #1639).
+        // The initial replay, or a take that could not be finalized: no
+        // delivery follows, the repository is free to record again, and the
+        // take stays on disk (#1638, #1639, SEG-289).
         _releaseDeliveryHold();
-        if (state is PerformanceRecorderFinalizing) {
+        if (state is! PerformanceRecorderFinalizing) break;
+        if (_captureDir case final dir?
+            when _stopReason == PerformanceStopReason.volumeLost ||
+                (_lease?.isLost ?? false)) {
+          // Expected without its drive, which is what to say: it is finished
+          // when the drive comes back.
+          _endTake(
+            PerformanceRecorderCompleted(
+              PerformanceRecordStoppedEarly(
+                dir,
+                PerformanceStopReason.volumeLost,
+              ),
+              duration: switch (_armedAt) {
+                final at? => _now().difference(at),
+                null => null,
+              },
+              hadGlitch: _sawOverrun,
+              endedBySessionChange: _endedBySessionChange,
+            ),
+          );
+        } else {
           _failTake(PerformanceTakeFailure.notSaved);
         }
       case PerformanceCaptureStatus.armed
@@ -978,7 +998,11 @@ class PerformanceRecorderCubit({
   /// Ends a take that could not be finalized or delivered on an idle that
   /// says so, so the recorder never stays on saving or rendering and
   /// Capture is available again (#1639).
-  void _failTake(PerformanceTakeFailure failure) {
+  void _failTake(PerformanceTakeFailure failure) =>
+      _endTake(PerformanceRecorderIdle(takeFailed: failure));
+
+  /// Ends on [settled] a take that is not delivered.
+  void _endTake(PerformanceRecorderState settled) {
     _armedTicker?.cancel();
     _armedTicker = null;
     _renderPoller?.cancel();
@@ -987,10 +1011,10 @@ class PerformanceRecorderCubit({
     _stopReason = null;
     _finishingSelfStop = false;
     _releaseLease();
-    // No delivery follows: Capture is available from the moment the
-    // failure shows (#1638).
+    // No delivery follows: Capture is available from the moment this shows
+    // (#1638).
     _releaseDeliveryHold();
-    _emit(PerformanceRecorderIdle(takeFailed: failure));
+    _emit(settled);
   }
 
   /// Delivers a finalized take; anything it throws ends the take as not
