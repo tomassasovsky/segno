@@ -92,11 +92,16 @@ class _Rig {
   /// Takes are locked: the power dialog is up.
   bool locked = false;
 
+  /// Presses and releases [button]. The board says hello first, as a real one
+  /// does every second: after three seconds of silence it reads as unplugged
+  /// and its presses are dropped.
   Future<void> stomp(
     PedalButton button, {
     Duration hold = Duration.zero,
   }) async {
-    link.press(button, down: true);
+    link
+      ..hello()
+      ..press(button, down: true);
     await _pump(const Duration(milliseconds: 30) + hold);
     link.press(button, down: false);
     await _pump(const Duration(milliseconds: 30));
