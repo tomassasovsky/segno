@@ -4,6 +4,7 @@ import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
 import 'package:segno_engine/src/bounce.dart';
+import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
@@ -95,7 +96,15 @@ enum EngineResult {
   /// A reopen with [EngineConfig.keepMaterial] that would have cleared the
   /// recorded loops (`LE_ERR_WOULD_CLEAR`, #1270): nothing was cleared and
   /// the device is closed again.
-  wouldClear;
+  wouldClear,
+
+  /// A tempo edit while an external MIDI clock owns the tempo
+  /// (`LE_ERR_EXTERNAL_CLOCK`, #1228).
+  externalClock,
+
+  /// A change of the clock source while a track records, overdubs or is
+  /// armed, or a count-in runs (`LE_ERR_SYNC_LOCKED`, #1228).
+  syncLocked;
 
   /// Maps a native `le_result` integer to an [EngineResult].
   ///
@@ -117,6 +126,8 @@ enum EngineResult {
     -17 => EngineResult.tracksChanged,
     -14 => EngineResult.noInstrument,
     -15 => EngineResult.unknownPatch,
+    -20 => EngineResult.externalClock,
+    -21 => EngineResult.syncLocked,
     -22 => EngineResult.wouldClear,
     _ => EngineResult.invalid,
   };
@@ -655,11 +666,16 @@ abstract interface class EngineRouting {
   /// `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   EngineResult setLaneVolume(double volume, {int channel = 0, int lane = 0});
 
-  /// Mutes or unmutes lane [lane] of track [channel].
+  /// Mutes or unmutes lane [lane] of track [channel]. [byStop] marks the mute
+  /// as the one Stop in Record mode sends: it silences the loop, and an input
+  /// heard through the track's effects
+  /// ([EffectsControl.setTrackMonitorThrough]) goes on being heard. A lane
+  /// that is muted already does not take the mark.
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   });
 
   /// Sets lane [lane] of track [channel]'s pan: `-1` is hard left, `1` hard
@@ -895,15 +911,30 @@ abstract interface class LooperModeControl {
   /// A refusal, including callback gate rejection, changes none of these.
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars);
 
+  /// What [crownPrimary] would do with [channel] right now: the same answers
+  /// as [looperModeGate]. [LooperModeGate.spans] when another take is not
+  /// half, one, two or four times this one, or this one holds a fraction of
+  /// a beat; [LooperModeGate.open] for today's timing track, for a track
+  /// with no take, and outside Sync and Band.
+  LooperModeGate timingTrackGate({required int channel});
+
   /// Crowns [channel] the primary track (Sync/Band, D18). Accepted in every
-  /// looper mode and NOT gated by the D4 content lock — the crown is a
-  /// persistent per-session designation, not content — though it is inert
-  /// outside Sync/Band. Persists through a track clear/undo-to-empty and
+  /// looper mode, though it is inert outside Sync/Band. There, a track with a
+  /// take becomes the shared loop: playing tracks stop and stay stopped,
+  /// every take keeps its audio and length, and the tempo stays. Refused with
+  /// [EngineResult.invalid] while [timingTrackGate] reads capturing, queued
+  /// or spans. Persists through a track clear/undo-to-empty and
   /// across mode switches; only an explicit re-crown moves it (no
   /// auto-reassignment, and no "un-crown" call exists — see
   /// [EngineSnapshot.primaryTrack]'s doc for the `-1` = none sentinel).
   /// Returns [EngineResult.invalid] for an out-of-range channel.
   EngineResult crownPrimary({required int channel});
+
+  /// Sets Band's rhythm tracks: bit n of [mask] marks track n. In Band they
+  /// play together, and every other track is a section, one at a time. Takes
+  /// effect at the next block, moves no take and starts or stops nothing.
+  /// Kept across a restart and a clear; the default is track 0.
+  EngineResult setRhythmTracks({required int mask});
 
   /// Sets track [channel]'s One Shot flag (song-mode-spec.md §2): when
   /// [oneShot] is `true`, the track plays once and then stops instead of
@@ -1339,6 +1370,18 @@ abstract interface class EffectsControl {
     required int channel,
     required bool enabled,
   });
+
+  /// Sets when the inputs track [channel] records are heard through its own
+  /// effect chain (SEG-125). Recordings do not change. A direct store, reset
+  /// to [MonitorThrough.off] by a (re)start.
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  });
+
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
+  EngineResult setArmedTrack(int? channel);
 }
 
 /// Per-input live monitoring: a single chain per hardware input — enable plus
@@ -1351,6 +1394,15 @@ abstract interface class MonitorControl {
   /// and is independent of any track's record/playback state; a loopback-
   /// excluded input is never monitored.
   EngineResult setMonitorInputEnabled({
+    required int input,
+    required bool enabled,
+  });
+
+  /// Tells the engine that [input] is monitored only while a track records it.
+  /// It matters only for an input that a track with a [MonitorThrough] setting
+  /// records: the engine then opens and closes it itself, instead of following
+  /// [setMonitorInputEnabled]. A direct store, reset by a (re)start.
+  EngineResult setMonitorWhileRecording({
     required int input,
     required bool enabled,
   });
@@ -2111,6 +2163,33 @@ abstract interface class MidiInputSink {
   EngineResult detachMidiInput(int port);
 }
 
+/// MIDI clock (#1228): which input port sets the tempo, and what each MIDI
+/// output is sent. The source's capture is attached through [MidiInputSink].
+///
+/// The engine keeps every setting here, and every attached output, through a
+/// stop, a start and a reopen; a new engine has none of them.
+abstract interface class ClockSync {
+  /// Asks for the clock vector [settings]. An admitted request's outcome is
+  /// published under its number ([ClockSyncSnapshot.receipt]).
+  /// [EngineResult.syncLocked] when it changes the source while a track
+  /// records, overdubs or is armed, or a count-in runs.
+  RequestAdmission setClockSync(ClockSyncVector settings);
+
+  /// Gives the open output [output] to the engine as output [slot]
+  /// (`0..kMaxMidiOutputs-1`). [EngineResult.device] when it is not open.
+  /// Closing the output takes it off again.
+  EngineResult attachMidiOutput(MidiOutputHandle output, {required int slot});
+
+  /// Takes the output off [slot], sending it the Stop it is owed.
+  /// [EngineResult.ok] also when nothing was attached.
+  EngineResult detachMidiOutput(int slot);
+
+  /// What output [slot] is sent. It can be set before an output is attached,
+  /// and outlives it. [EngineResult.invalid] for an offset outside
+  /// ±[kMaxClockOffsetMs].
+  EngineResult setClockOutput(int slot, ClockOutputConfig config);
+}
+
 /// The interface's own input switches (#1646): Inst or Line, Pad, Air and
 /// 48 V phantom power, read from and written to the card the engine records
 /// from. No engine handle is needed, and nothing is stored: the interface
@@ -2156,6 +2235,7 @@ abstract interface class AudioEngine
         MonitorControl,
         InstrumentHost,
         MidiInputSink,
+        ClockSync,
         EnginePluginHosting,
         EnginePerformanceCapture,
         EngineSelectedRender,

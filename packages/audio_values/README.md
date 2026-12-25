@@ -7,7 +7,7 @@ The values Segno's audio repositories share, so the app reads one
 - `TrackState` and the track history (`TrackHistory`, `HistoryEntry`,
   `HistoryKind`);
 - the looper's modes: `LooperMode`, `RecordTiming`, `GridDivision`,
-  `ClickMode`, `PitchMode` and `TempoSource`;
+  `ClickMode`, `PitchMode`, `SpeedFactor` and `TempoSource`;
 - `BackingEnd`, what the backing player does at the end of its file;
 - `AuditionStart`, a session audition's start.
 

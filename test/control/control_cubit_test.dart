@@ -330,6 +330,7 @@ void main() {
       when(() => looper.allMonitors()).thenReturn(const {});
       when(() => looper.allLaneChains()).thenReturn(const {});
       when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.inputChainRests(any())).thenReturn(false);
       when(() => looper.outputEffects(any())).thenReturn(const []);
       when(() => looper.masterGain).thenReturn(1);
       when(() => looper.clearAll(any())).thenReturn(EngineResult.ok);
@@ -363,6 +364,7 @@ void main() {
         () => looper.setMute(
           muted: any(named: 'muted'),
           channel: any(named: 'channel'),
+          byStop: any(named: 'byStop'),
         ),
       ).thenAnswer((call) {
         laneMutes[(call.namedArguments[#channel] as int, 0)] =
@@ -1995,6 +1997,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenAnswer((_) {
             anyMute = true;
@@ -2078,6 +2081,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           );
         });
@@ -2976,6 +2980,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenReturn(EngineResult.notReady);
           transport.press(PedalButton.stop, down: true);
@@ -2989,6 +2994,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           ).thenReturn(EngineResult.ok);
           transport.press(PedalButton.stop, down: true);
@@ -3092,6 +3098,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         // The pedal map is the console's, as before (SEG-197).
@@ -3317,7 +3324,7 @@ void main() {
           );
           transport.press(PedalButton.stop, down: true);
           await pumpEventQueue();
-          verify(() => looper.setMute(muted: true)).called(1);
+          verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         },
       );
 
@@ -3971,6 +3978,47 @@ void main() {
           verify(() => looper.setMute(muted: false, channel: 3)).called(1);
         });
 
+        test('marks changed while stopped: a new rhythm track resumes with '
+            'the others, and one section stays (SEG-203)', () {
+          void band(TrackState state, Set<int> rhythm) {
+            final rig = LooperState(
+              tracks: [
+                for (var i = 0; i < 4; i++)
+                  Track(
+                    channel: i,
+                    state: i < 2 ? state : TrackState.stopped,
+                    lengthFrames: 48000,
+                  ),
+              ],
+              transport: TransportState(
+                looperMode: LooperMode.band,
+                rhythmTracks: rhythm,
+              ),
+            );
+            when(() => looper.state).thenReturn(rig);
+            looperStates.add(rig);
+          }
+
+          band(TrackState.playing, {0});
+          cubit
+            ..toggleMode()
+            ..stop();
+          expect(cubit.state.parkedResume, {0, 1});
+          band(TrackState.stopped, {0});
+          band(TrackState.stopped, {0, 2});
+          expect(cubit.state.parkedResume, {0, 1, 2});
+          band(TrackState.stopped, {2});
+          expect(cubit.state.parkedResume.where((c) => c != 2), hasLength(1));
+          expect(cubit.state.parkedResume, contains(2));
+
+          // Marked from another mode, it is in the set Mute comes back with.
+          cubit.setMode(InteractionMode.peel);
+          band(TrackState.stopped, {2, 3});
+          cubit.setMode(InteractionMode.mute);
+          expect(cubit.state.parkedResume, containsAll(<int>{2, 3}));
+          expect(cubit.state.parkedResume, hasLength(3));
+        });
+
         test('a mute no poll has shown yet keeps the track out', () {
           setEngine(
             _tracksWith(const [
@@ -4148,7 +4196,7 @@ void main() {
           cubit.stop();
           verifyInOrder([
             () => looper.stopRecordControl(channel: 0),
-            () => looper.setMute(muted: true),
+            () => looper.setMute(muted: true, byStop: true),
           ]);
           verifyNever(() => looper.record(channel: any(named: 'channel')));
         },
@@ -4162,6 +4210,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
@@ -4205,7 +4254,7 @@ void main() {
           ]),
         );
         cubit.stop();
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         // It keeps playing, so its mute gates its tail (#1773).
         verifyNever(
           () => looper.spareTail(
@@ -4227,7 +4276,7 @@ void main() {
         setEngine(_tracksWith(const [Track(state: TrackState.recording)]));
         cubit.stop();
         verify(() => looper.stopRecordControl(channel: 0)).called(1);
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
       });
 
       // Records what ControlCubit.stop sends, in order.
@@ -4268,6 +4317,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         ).thenAnswer((i) {
           sent.add(
@@ -4350,6 +4400,7 @@ void main() {
             () => looper.setMute(
               muted: any(named: 'muted'),
               channel: any(named: 'channel'),
+              byStop: any(named: 'byStop'),
             ),
           );
         }
@@ -4365,7 +4416,7 @@ void main() {
         cubit.stop();
         // Room for the one lane mute; nothing to stop.
         verify(() => looper.spareTail(following: 1)).called(1);
-        verify(() => looper.setMute(muted: true)).called(1);
+        verify(() => looper.setMute(muted: true, byStop: true)).called(1);
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
         verifyNever(
           () => looper.stopRecordPark(
@@ -4615,6 +4666,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
@@ -4783,6 +4835,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
       });
@@ -4810,6 +4863,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
         verifyNever(() => looper.play(channel: 1));
@@ -4879,6 +4933,7 @@ void main() {
           () => looper.setMute(
             muted: any(named: 'muted'),
             channel: any(named: 'channel'),
+            byStop: any(named: 'byStop'),
           ),
         );
       });
@@ -6097,6 +6152,56 @@ void main() {
         );
 
         test(
+          'a pedal does nothing to a chain at rest, but ends what it held on '
+          'it (SEG-256)',
+          () async {
+            const chain = FxChainTarget(
+              FxAddress(stage: FxStage.input, index: 1),
+            );
+            var on = false;
+            var rests = true;
+            when(() => looper.allMonitors())
+                .thenReturn({1: const InputMonitor(input: 1)});
+            when(() => looper.monitorEffects(1)).thenReturn(const []);
+            when(() => looper.inputChainRests(1)).thenAnswer((_) => rests);
+            when(() => looper.monitorChainEnabled(1)).thenAnswer((_) => on);
+            when(
+              () => looper.setMonitorChainEnabled(
+                input: 1,
+                enabled: any(named: 'enabled'),
+              ),
+            ).thenAnswer((call) {
+              on = call.namedArguments[#enabled] as bool;
+              return EngineResult.ok;
+            });
+            await cubit.setGlobalBindings(
+              PedalBindingSet([
+                PedalBinding(
+                  key: const PedalBindingKey(
+                    button: PedalButton.track1,
+                    bank: 0,
+                  ),
+                  target: chain.canonicalString(),
+                  behavior: BindingBehavior.momentary,
+                ),
+              ]),
+            );
+            await press(PedalButton.track1);
+            expect(on, isFalse);
+            expect(cubit.state.heldMomentary, isEmpty);
+            await release(PedalButton.track1);
+            expect(on, isFalse);
+
+            rests = false;
+            await press(PedalButton.track1);
+            expect(on, isTrue);
+            rests = true;
+            await release(PedalButton.track1);
+            expect(on, isFalse);
+          },
+        );
+
+        test(
           'removed stable slot cannot block a replacement assignment',
           () async {
             trackChains[3] = [
@@ -6404,6 +6509,81 @@ void main() {
           await stomp(PedalButton.clear);
           expect(cubit.state.footFxFailure, before + 1);
           expect(cubit.state.footFxRefusal, FootFxRefusal.failed);
+        });
+
+        group('a chain held off for room', () {
+          const address = FxAddress(stage: FxStage.track, index: 3);
+          late bool held;
+          late bool fits;
+
+          setUp(() {
+            held = true;
+            fits = false;
+            when(() => looper.fxChainHeld(address)).thenAnswer((_) => held);
+            when(() => looper.fxHeldChainFits(address))
+                .thenAnswer((_) => !held || fits);
+            when(
+              () => looper.setTrackChainEnabled(
+                channel: 3,
+                enabled: any(named: 'enabled'),
+              ),
+            ).thenAnswer((call) {
+              final enabled = call.namedArguments[#enabled] as bool;
+              if (enabled && held && !fits) return EngineResult.capacity;
+              if (enabled) held = false;
+              chainEnabled[3] = enabled;
+              return EngineResult.ok;
+            });
+          });
+
+          for (final (what, behavior) in [
+            ('an unbound track switch', null),
+            ('a bound toggle', BindingBehavior.toggle),
+            ('a bound momentary', BindingBehavior.momentary),
+          ]) {
+            test('$what asks for on: refused without room, and never stored '
+                'as off', () async {
+              await cubit.setGlobalBindings(
+                PedalBindingSet([
+                  if (behavior != null)
+                    bind(PedalButton.track4, bank: 0, behavior: behavior),
+                ]),
+              );
+              final before = cubit.state.footFxFailure;
+              await press(PedalButton.track4);
+              await release(PedalButton.track4);
+              expect(cubit.state.footFxFailure, before + 1);
+              expect(cubit.state.footFxRefusal, FootFxRefusal.noRoom);
+              expect(cubit.state.heldMomentary, isEmpty);
+
+              // With room it comes back, and its own switch stays on.
+              fits = true;
+              await press(PedalButton.track4);
+              await release(PedalButton.track4);
+              expect(held, isFalse);
+              expect(chainEnabled[3], isTrue);
+              expect(cubit.state.footFxFailure, before + 1);
+              verifyNever(
+                () => looper.setTrackChainEnabled(channel: 3, enabled: false),
+              );
+            });
+          }
+
+          test(
+            'its bound switch is dark and says a press turns it on',
+            () async {
+              await cubit.setGlobalBindings(
+                PedalBindingSet([bind(PedalButton.clear)]),
+              );
+              await pumpEventQueue();
+              expect(cubit.state.fxSwitches[PedalButton.clear], (
+                lit: false,
+                stale: false,
+                press: (on: false, sounds: false),
+                hold: null,
+              ));
+            },
+          );
         });
 
         test('an on-screen contact runs a binding and a cancelled one '

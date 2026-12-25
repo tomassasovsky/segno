@@ -158,6 +158,7 @@ class LooperTheme extends ThemeExtension<LooperTheme> {
         InteractionMode.speed ||
         InteractionMode.transpose ||
         InteractionMode.bounce ||
+        InteractionMode.backing ||
         InteractionMode.peel ||
         InteractionMode.tuner => muteMeterColors,
         InteractionMode.multiply ||

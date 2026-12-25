@@ -14,9 +14,10 @@
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
 /// not wired to a control yet are absent here, and the part that wires each
-/// one adds its entries with it. Bounce is in as its mode. Reverse, Fade,
-/// Transpose, Multiply and Divide are in (see [TrackOperation]), and Speed is
-/// in as [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
+/// one adds its entries with it. Bounce is in as its mode, and Backing as its
+/// mode and its commands. Reverse, Fade, Transpose, Multiply and Divide are in
+/// (see [TrackOperation]), and Speed is in as [ControlCommand]s.
+/// [ControlActionGroup] carries the accepted headings,
 /// including the ones no entry sits under yet, so a later part adds actions
 /// rather than re-deciding the shape of the picker.
 ///
@@ -69,7 +70,7 @@ enum ControlActionGroup {
   /// live on the FX-mode Stop (#1229).
   fx,
 
-  /// Backing-track playback. Empty until the audio library part.
+  /// Backing-track playback (SEG-60).
   backing,
 
   /// Session commands: New session and Save.
@@ -293,7 +294,28 @@ enum ControlCommand {
   speedFourfold('speed:fourfold'),
 
   /// Play every recorded track at eight times the speed.
-  speedEightfold('speed:eightfold');
+  speedEightfold('speed:eightfold'),
+
+  /// Play or pause the backing file, or play the one just selected (SEG-60).
+  backingPlay('backing:play'),
+
+  /// Stop the backing and go back to its start.
+  backingStop('backing:stop'),
+
+  /// Select the backing file before the selected one.
+  backingPrevious('backing:previous'),
+
+  /// Select the backing file after the selected one.
+  backingNext('backing:next'),
+
+  /// Move the loaded backing file ten seconds back.
+  backingRewind('backing:rewind'),
+
+  /// Move the loaded backing file ten seconds on.
+  backingForward('backing:forward'),
+
+  /// Change what happens at the end of the file: Stop, Repeat, Next.
+  backingEnd('backing:end');
 
   new(this.key);
 
@@ -441,6 +463,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.speed => 'speed',
     InteractionMode.transpose => 'transpose',
     InteractionMode.bounce => 'bounce',
+    InteractionMode.backing => 'backing',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',
@@ -476,6 +499,13 @@ final class CommandAction extends ControlAction {
     ControlCommand.trackFxOn => ControlActionGroup.fx,
     ControlCommand.newLoop ||
     ControlCommand.saveSession => ControlActionGroup.sessions,
+    ControlCommand.backingPlay ||
+    ControlCommand.backingStop ||
+    ControlCommand.backingPrevious ||
+    ControlCommand.backingNext ||
+    ControlCommand.backingRewind ||
+    ControlCommand.backingForward ||
+    ControlCommand.backingEnd => ControlActionGroup.backing,
     // Speed applies to every recorded track at once.
     _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,

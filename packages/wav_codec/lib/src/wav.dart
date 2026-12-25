@@ -61,7 +61,30 @@ abstract final class WavCodec {
   }) {
     final dataBytes = samples.length * 4;
     checkDataSize(dataBytes);
-    final out = Uint8List(headerBytes + dataBytes);
+    final out = Uint8List(headerBytes + dataBytes)
+      ..setAll(
+        0,
+        float32Header(
+          dataBytes: dataBytes,
+          sampleRate: sampleRate,
+          channels: channels,
+        ),
+      );
+    final bd = ByteData.view(out.buffer);
+    for (var i = 0; i < samples.length; i++) {
+      bd.setFloat32(headerBytes + i * 4, samples[i], Endian.little);
+    }
+    return out;
+  }
+
+  /// The [headerBytes] bytes [encodeFloat32] writes before [dataBytes] of
+  /// samples.
+  static Uint8List float32Header({
+    required int dataBytes,
+    required int sampleRate,
+    required int channels,
+  }) {
+    final out = Uint8List(headerBytes);
     final bd = ByteData.view(out.buffer);
 
     _writeTag(out, 0, 'RIFF');
@@ -80,9 +103,6 @@ abstract final class WavCodec {
 
     _writeTag(out, 36, 'data');
     bd.setUint32(40, dataBytes, Endian.little);
-    for (var i = 0; i < samples.length; i++) {
-      bd.setFloat32(headerBytes + i * 4, samples[i], Endian.little);
-    }
     return out;
   }
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno_engine/segno_engine.dart';
 
@@ -22,5 +24,24 @@ void main() {
     expect(client.close(), 0);
     client.dispose();
     expect(client.isDisposed, isTrue);
+  });
+
+  test('a serial port is listed first, only while it is named', () {
+    // Any file stands in for the port: listing it only looks that it is there.
+    final file = File('pubspec.yaml').absolute.path;
+    final client = openNativeMidiClient(serialPort: file);
+    addTearDown(() => openNativeMidiClient(serialPort: '').dispose());
+    addTearDown(client.dispose);
+
+    final first = client.enumerate().first;
+    expect(first.id, 'din:$file');
+    expect(first.name, 'MIDI In');
+    expect(client.open(first.id, (_, _, _, _) {}), isNot(0));
+
+    openNativeMidiClient(serialPort: '').dispose();
+    expect(
+      client.enumerate().map((port) => port.id),
+      isNot(contains(startsWith('din:'))),
+    );
   });
 }

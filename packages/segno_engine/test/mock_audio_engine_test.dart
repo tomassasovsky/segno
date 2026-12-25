@@ -672,6 +672,23 @@ void main() {
       });
     });
 
+    test("takes a track's own chain on the live input for a track there is, "
+        'and the armed track or none (SEG-125)', () {
+      for (final mode in MonitorThrough.values) {
+        expect(
+          engine.setTrackMonitorThrough(channel: 7, mode: mode),
+          EngineResult.ok,
+        );
+        expect(
+          engine.setTrackMonitorThrough(channel: 8, mode: mode),
+          EngineResult.invalid,
+        );
+      }
+      expect(engine.setArmedTrack(7), EngineResult.ok);
+      expect(engine.setArmedTrack(null), EngineResult.ok);
+      expect(engine.setArmedTrack(-1), EngineResult.invalid);
+    });
+
     group('performance recording capture', () {
       test('requires the engine to be running', () {
         expect(
@@ -1381,6 +1398,12 @@ void main() {
         engine.start(engine.defaultConfig);
         expect(engine.crownPrimary(channel: 2), EngineResult.ok);
         expect(engine.snapshot().primaryTrack, 2);
+      });
+
+      test('setRhythmTracks surfaces in the snapshot', () {
+        expect(engine.snapshot().rhythmMask, 1);
+        expect(engine.setRhythmTracks(mask: 0x6), EngineResult.ok);
+        expect(engine.snapshot().rhythmMask, 0x6);
       });
 
       test('crownPrimary rejects an out-of-range channel', () {

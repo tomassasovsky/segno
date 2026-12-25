@@ -26,6 +26,10 @@
     "@updateReadyOpen": {
         "description": "Opens the Updates page (settingsUpdatesTitle) from the message that an update is ready to install."
     },
+    "usbUpdateFailedTitle": "USB update failed",
+    "@usbUpdateFailedTitle": {
+        "description": "The message when an update from a USB drive fails while neither Updates nor Install from USB is open. Its button opens Install from USB (setupInstallFromUsb), which says why."
+    },
     "updateBannerNotNow": "Not now",
     "@updateBannerNotNow": {
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
@@ -1061,7 +1065,7 @@
     "looperModeSongLabel": "Song",
     "looperModeSongSub": "Independent sections",
     "looperModeBandLabel": "Band",
-    "looperModeBandSub": "Primary + sections",
+    "looperModeBandSub": "Rhythm + sections",
     "looperModeFreeLabel": "Free",
     "looperModeFreeSub": "Un-synced tracks",
     "modeChangeStopTitle": "Switch to {mode}?",
@@ -1771,9 +1775,17 @@
     "@updatesUsbCopying": {
         "description": "While the package is copied off the drive."
     },
+    "updatesUsbWaiting": "Waiting for the recording to end.",
+    "@updatesUsbWaiting": {
+        "description": "Shown while a USB update that is copied waits for a recording to end. The install then goes on by itself."
+    },
     "updatesUsbInstalling": "Installing the package…",
     "@updatesUsbInstalling": {
         "description": "While the helper verifies and stages the package."
+    },
+    "updatesUsbRemoveDrive": "You can remove the drive.",
+    "@updatesUsbRemoveDrive": {
+        "description": "Follows Ready to install when the update came from a USB drive."
     },
     "updatesUsbUnverified": "This package could not be verified. Nothing was changed.",
     "@updatesUsbUnverified": {
@@ -2162,22 +2174,18 @@
     "@libraryNewLoopEdsNoInputs": {
         "description": "The New session sheet with Ed's setup chosen and no input to record: usually no audio interface is connected."
     },
-    "libraryNewLoopNamesShared": "Track names are shared by every session.",
-    "@libraryNewLoopNamesShared": {
-        "description": "The New session sheet with Ed's setup chosen: the track names it writes also show in every other session."
-    },
-    "libraryNewLoopNameReplaced": "{name} is replaced.",
+    "libraryNewLoopNameReplaced": "The name {name} is replaced.",
     "@libraryNewLoopNameReplaced": {
-        "description": "Follows libraryNewLoopNamesShared when one custom track name is replaced.",
+        "description": "The New session sheet with Ed's setup chosen, when it replaces one custom track name.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "libraryNewLoopNamesReplaced": "{names} and {last} are replaced.",
+    "libraryNewLoopNamesReplaced": "The names {names} and {last} are replaced.",
     "@libraryNewLoopNamesReplaced": {
-        "description": "Follows libraryNewLoopNamesShared when several custom track names are replaced: all but the last, comma separated, then the last.",
+        "description": "The New session sheet with Ed's setup chosen, when it replaces several custom track names: all but the last, comma separated, then the last.",
         "placeholders": {
             "names": {
                 "type": "String"
@@ -2303,6 +2311,10 @@
                 "type": "String"
             }
         }
+    },
+    "sessionSaveFailedLowSpace": "Could not save. Storage is nearly full.",
+    "@sessionSaveFailedLowSpace": {
+        "description": "Main screen message for a failed save while Internal is nearly full. One short line: the top band has no room for more."
     },
     "librarySaveFailed": "Could not save your current session. Nothing was changed.",
     "@librarySaveFailed": {
@@ -3470,9 +3482,17 @@
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
     },
-    "fxOverBudget": "Not enough processing left to add this",
-    "@fxOverBudget": {
-        "description": "Shown when adding an effect would overload the audio processing, so the add was refused."
+    "fxNoRoomToAdd": "No processing left to add this",
+    "@fxNoRoomToAdd": {
+        "description": "Shown when adding an effect or a sound would overload the audio processing, so it was refused."
+    },
+    "fxNoRoomToTurnOn": "No processing left to turn this on",
+    "@fxNoRoomToTurnOn": {
+        "description": "Shown when switching an effect, a rack or a whole chain on would overload the audio processing, so it was refused."
+    },
+    "fxNoRoomForSetting": "No processing left for this setting",
+    "@fxNoRoomForSetting": {
+        "description": "Shown when a setting that costs more, such as the octaver's mode, would overload the audio processing, so it was refused."
     },
     "fxTakePrintedTitle": "This take's Post effects are recorded into it",
     "@fxTakePrintedTitle": {
@@ -3486,21 +3506,104 @@
     "@fxBindOverBudget": {
         "description": "Shown when saving a pedal, MIDI or external switch assignment is refused: the effects it could switch on would not fit the audio processing, so nothing was saved."
     },
-    "outputFxWaitingTitle": "Effects kept for a missing output",
-    "@outputFxWaitingTitle": {
-        "description": "Notice title when an output destination holds effects but the open interface has no such output (#1421)."
-    },
-    "outputFxWaitingBody": "{outputs} {count, plural, =1{isn't} other{aren't}} on this interface. {count, plural, =1{Its effects are} other{Their effects are}} kept and apply when an interface with {count, plural, =1{it} other{them}} is connected.",
-    "@outputFxWaitingBody": {
-        "description": "Notice body for outputFxWaitingTitle. outputs is a list of output names such as 'Output 3 and Output 4'; their effects are kept and apply when an interface with those outputs is connected (#1421).",
+    "outputFaultTitle": "Damaged signal on {outputs}",
+    "@outputFaultTitle": {
+        "description": "Top bar warning when an output met samples that are not numbers, which were played as silence.",
         "placeholders": {
             "outputs": {
                 "type": "String"
+            }
+        }
+    },
+    "outputTwoPairsLabel": "Outputs {a}–{b} and {c}–{d}",
+    "@outputTwoPairsLabel": {
+        "description": "Two unnamed output pairs by their jack numbers, as outputPairLabel names one.",
+        "placeholders": {
+            "a": {
+                "type": "int"
             },
+            "b": {
+                "type": "int"
+            },
+            "c": {
+                "type": "int"
+            },
+            "d": {
+                "type": "int"
+            }
+        }
+    },
+    "outputFaultTitleMany": "Damaged signal on {count} outputs",
+    "@outputFaultTitleMany": {
+        "description": "outputFaultTitle for three outputs or more, whose names do not fit on one line.",
+        "placeholders": {
             "count": {
                 "type": "int"
             }
         }
+    },
+    "missingInput": "Input {number} is missing",
+    "@missingInput": {
+        "description": "Notice when a track, a live input or effects use an input the open audio interface does not have, and it is the only one.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "missingInputs": "Inputs {first}–{second} are missing",
+    "@missingInputs": {
+        "description": "As missingInput, for a stereo pair of inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingOutputs": "Outputs {first}–{second} are missing",
+    "@missingOutputs": {
+        "description": "As missingInput, for a stereo pair of outputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortNamed": "{name} is missing",
+    "@missingPortNamed": {
+        "description": "As missingInput, for an input or output the player gave a name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "missingPorts": "{count} connections are missing",
+    "@missingPorts": {
+        "description": "As missingInput, for more than one. An output pair counts as one connection.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "missingPortsOpen": "Open Sound",
+    "@missingPortsOpen": {
+        "description": "Action on missingInput: opens the Sound page at a track that uses one of them."
+    },
+    "missingPortsOpenClick": "Open click",
+    "@missingPortsOpenClick": {
+        "description": "As missingPortsOpen, when only the click uses it: opens the tempo panel, where the click's outputs are."
+    },
+    "missingPortsOpenBacking": "Open backing",
+    "@missingPortsOpenBacking": {
+        "description": "As missingPortsOpen, when only the backing track uses it: opens the backing panel."
     },
     "fxHeldTitle": "Effects off",
     "@fxHeldTitle": {
@@ -6263,6 +6366,14 @@
             }
         }
     },
+    "libraryDriveTitle": "Which drive?",
+    "@libraryDriveTitle": {
+        "description": "The sheet before a copy or a backup when two or more USB drives are in."
+    },
+    "libraryDriveContinue": "Continue",
+    "@libraryDriveContinue": {
+        "description": "Goes on with the copy or the backup, on the chosen drive."
+    },
     "libraryAudioCopyTitle": "Copy to {drive}",
     "@libraryAudioCopyTitle": {
         "description": "The copy sheet's title (LibAudioCopy).",
@@ -6410,6 +6521,176 @@
     "@libraryAudioSessionKept": {
         "description": "Under a session export's waveform."
     },
+    "librarySaveAudio": "Save audio",
+    "@librarySaveAudio": {
+        "description": "Library > Audio: the button that saves chosen tracks as one WAV file, the sheet's title and its main button."
+    },
+    "librarySavedAudio": "Saved audio",
+    "@librarySavedAudio": {
+        "description": "Library > Audio: the list of files Save audio made."
+    },
+    "librarySaveAudioHelp": "One audio file, with the selected tracks and their effects.",
+    "@librarySaveAudioHelp": {
+        "description": "Under the Save audio sheet's title."
+    },
+    "librarySaveAudioAll": "Select all",
+    "@librarySaveAudioAll": {
+        "description": "Save audio: chooses every recorded track, or none when all are chosen."
+    },
+    "librarySaveAudioLength": "Length",
+    "@librarySaveAudioLength": {
+        "description": "Save audio: how long the file is."
+    },
+    "librarySaveAudioCommonCycle": "Common cycle",
+    "@librarySaveAudioCommonCycle": {
+        "description": "Save audio: the file runs until every chosen loop starts together again."
+    },
+    "librarySaveAudioShorter": "One bar shorter",
+    "@librarySaveAudioShorter": {
+        "description": "Save audio: what a screen reader calls the minus button."
+    },
+    "librarySaveAudioLonger": "One bar longer",
+    "@librarySaveAudioLonger": {
+        "description": "Save audio: what a screen reader calls the plus button."
+    },
+    "librarySaveAudioBeats": "{count, plural, =1{1 beat} other{{count} beats}}",
+    "@librarySaveAudioBeats": {
+        "description": "Save audio: a length that is no whole number of bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySaveAudioMixFx": "All tracks effects",
+    "@librarySaveAudioMixFx": {
+        "description": "Save audio: whether the effects on All tracks are in the file."
+    },
+    "librarySaveAudioTails": "Tails",
+    "@librarySaveAudioTails": {
+        "description": "Save audio: what becomes of the effects' tails at the file's end."
+    },
+    "librarySaveAudioWrap": "Wrap",
+    "@librarySaveAudioWrap": {
+        "description": "Save audio: the tails go on at the file's start, so it loops."
+    },
+    "librarySaveAudioCut": "Cut",
+    "@librarySaveAudioCut": {
+        "description": "Save audio: the tails end with the file."
+    },
+    "librarySaveAudioName": "Name",
+    "@librarySaveAudioName": {
+        "description": "Save audio: the file's name."
+    },
+    "librarySaveAudioNameTaken": "That name is already used.",
+    "@librarySaveAudioNameTaken": {
+        "description": "Save audio: a file already has the name."
+    },
+    "librarySaveAudioSaving": "Saving",
+    "@librarySaveAudioSaving": {
+        "description": "Save audio: over the bar while the file is written."
+    },
+    "librarySaveAudioPurpose": "Saving {name}",
+    "@librarySaveAudioPurpose": {
+        "description": "What a save is called to what it holds up.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioChoose": "Choose at least one track.",
+    "@librarySaveAudioChoose": {
+        "description": "Save audio: no track is chosen."
+    },
+    "librarySaveAudioNoCycle": "These tracks never line up. Choose a length.",
+    "@librarySaveAudioNoCycle": {
+        "description": "Save audio: the chosen loops have no common cycle."
+    },
+    "librarySaveAudioNoCycleNoTempo": "These tracks never line up. Set a tempo to choose a length.",
+    "@librarySaveAudioNoCycleNoTempo": {
+        "description": "Save audio: no common cycle, and no tempo to choose bars by."
+    },
+    "librarySaveAudioTooLong": "Too long for one file. Choose a shorter length or fewer tracks.",
+    "@librarySaveAudioTooLong": {
+        "description": "Save audio: over the file or memory limit."
+    },
+    "librarySaveAudioChanged": "A track changed while it was being saved. Nothing was saved.",
+    "@librarySaveAudioChanged": {
+        "description": "Save audio: a chosen track was edited as the save read it."
+    },
+    "librarySaveAudioBusy": "The tracks are in use. Try again in a moment.",
+    "@librarySaveAudioBusy": {
+        "description": "Save audio: another operation holds the tracks."
+    },
+    "librarySaveAudioNoDevice": "Connect an audio device to save.",
+    "@librarySaveAudioNoDevice": {
+        "description": "Save audio: the audio device is not running."
+    },
+    "librarySaveAudioNoSpace": "Not enough space on this console. Nothing was saved.",
+    "@librarySaveAudioNoSpace": {
+        "description": "Save audio: internal storage is too full."
+    },
+    "librarySaveAudioFailed": "Could not save. Nothing was saved.",
+    "@librarySaveAudioFailed": {
+        "description": "Save audio: any other failure."
+    },
+    "librarySaveAudioPlugins": "Plug-ins not included: {tracks}",
+    "@librarySaveAudioPlugins": {
+        "description": "Save audio: tracks whose plug-ins the file leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioTransposed": "Transpose not included: {tracks}",
+    "@librarySaveAudioTransposed": {
+        "description": "Save audio: tracks whose Transpose the file leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioFaded": "Faded, so quiet or silent: {tracks}",
+    "@librarySaveAudioFaded": {
+        "description": "Save audio: tracks saved at their faded level.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioOnceCut": "Plays once and is cut short: {tracks}",
+    "@librarySaveAudioOnceCut": {
+        "description": "Save audio: Once tracks longer than the chosen length.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioSpeed": "Saved at normal speed.",
+    "@librarySaveAudioSpeed": {
+        "description": "Save audio: Speed is not at normal, and the file leaves it out."
+    },
+    "librarySavedAudioKept": "The file stays on this console when you copy it.",
+    "@librarySavedAudioKept": {
+        "description": "Under a saved file's waveform."
+    },
+    "librarySavedAudioDeleteBody": "The file is removed from this console. Your tracks and copies on USB drives are not touched.",
+    "@librarySavedAudioDeleteBody": {
+        "description": "Asks before a saved file is deleted."
+    },
+    "librarySavedAudioDeleteFailed": "Could not delete the file.",
+    "@librarySavedAudioDeleteFailed": {
+        "description": "A saved file could not be deleted."
+    },
+    "librarySavedAudioNoSelection": "Choose a file to listen to it.",
+    "@librarySavedAudioNoSelection": {
+        "description": "No saved file is selected."
+    },
     "libraryAudioDone": "Done",
     "@libraryAudioDone": {
         "description": "Closes the finished copy (LibAudioCopied)."
@@ -6453,6 +6734,92 @@
     "libraryAudioDeleteBusy": "Not while a performance is recording or rendering.",
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
+    },
+    "libraryUseAsBacking": "Use as backing",
+    "@libraryUseAsBacking": {
+        "description": "Library > Audio: loads the selected file in the backing player."
+    },
+    "libraryBackingAdding": "Adding {name} to Backing…",
+    "@libraryBackingAdding": {
+        "description": "Library > Audio: the file is being copied for the backing player.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingLoaded": "Loaded in Backing.",
+    "@libraryBackingLoaded": {
+        "description": "Library > Audio: Use as backing is done."
+    },
+    "libraryBackingAdded": "Added to Backing, not loaded.",
+    "@libraryBackingAdded": {
+        "description": "Library > Audio: something else took the backing player meanwhile, so this file is not loaded."
+    },
+    "libraryBackingAddedNoDevice": "Added to Backing, but not loaded: no audio interface is running.",
+    "@libraryBackingAddedNoDevice": {
+        "description": "Library > Audio: Use as backing without audio."
+    },
+    "libraryBackingAddedNoMemory": "Added to Backing, but there is not enough memory to load it.",
+    "@libraryBackingAddedNoMemory": {
+        "description": "Library > Audio: Use as backing without memory."
+    },
+    "libraryBackingAddedNotLoaded": "Added to Backing, but it could not be loaded.",
+    "@libraryBackingAddedNotLoaded": {
+        "description": "Library > Audio: Use as backing, the load failed."
+    },
+    "libraryBackingTooLong": "Too long for Backing: a file can be up to 15 minutes.",
+    "@libraryBackingTooLong": {
+        "description": "Library > Audio: Use as backing refused a long file."
+    },
+    "libraryBackingNotCopied": "Could not copy the file to Backing.",
+    "@libraryBackingNotCopied": {
+        "description": "Library > Audio: Use as backing could not write its copy."
+    },
+    "libraryBackingFailed": "This file cannot be used as backing.",
+    "@libraryBackingFailed": {
+        "description": "Library > Audio: Use as backing refused the file."
+    },
+    "libraryBackingReplaceTitle": "Replace the backing?",
+    "@libraryBackingReplaceTitle": {
+        "description": "Question before Use as backing stops a backing file that plays."
+    },
+    "libraryBackingReplaceBody": "{playing} is playing. It stops, and {name} is loaded in its place, stopped.",
+    "@libraryBackingReplaceBody": {
+        "description": "Body of the question before Use as backing stops a backing file that plays.",
+        "placeholders": {
+            "playing": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackingReplace": "Replace",
+    "@libraryBackingReplace": {
+        "description": "Confirms that Use as backing stops the backing file that plays."
+    },
+    "libraryAudioName": "Recording name",
+    "@libraryAudioName": {
+        "description": "Title and field label of the keyboard sheet that renames a performance recording in Library > Audio."
+    },
+    "libraryAudioNameInvalid": "Enter a valid recording name.",
+    "@libraryAudioNameInvalid": {
+        "description": "On the rename sheet: the name has no letters or digits."
+    },
+    "libraryAudioNameTaken": "A recording named “{name}” already exists.",
+    "@libraryAudioNameTaken": {
+        "description": "On the rename sheet: another recording has the name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioRenameFailed": "Could not rename the recording.",
+    "@libraryAudioRenameFailed": {
+        "description": "On the rename sheet: the rename failed and the recording is as it was."
     },
     "libraryAudioDeleteFailed": "Could not delete the recording.",
     "@libraryAudioDeleteFailed": {
@@ -7340,7 +7707,7 @@
     "@readoutPanelBusy": {
         "description": "Why the tempo is locked: a take is armed, counting in or recording."
     },
-    "readoutPanelClock": "MIDI clock sets the tempo.",
+    "readoutPanelClock": "MIDI clock sets the tempo. See Setup › MIDI.",
     "@readoutPanelClock": {
         "description": "Why the tempo is locked: an external MIDI clock sets it."
     },
@@ -11157,6 +11524,55 @@
     "@setupLoopFollowOff": {
         "description": "Setup > Loop: loops keep their recorded speed"
     },
+    "loopRhythmTracksTitle": "Rhythm tracks",
+    "@loopRhythmTracksTitle": {
+        "description": "Setup > Loop, Band: the block that marks the tracks that play under every section."
+    },
+    "loopRhythmTracksHelp": "Rhythm tracks always play together. The other tracks are sections and play one at a time.",
+    "@loopRhythmTracksHelp": {
+        "description": "Setup > Loop, Band: under loopRhythmTracksTitle."
+    },
+    "loopRhythmTrack": "Rhythm",
+    "@loopRhythmTrack": {
+        "description": "Setup > Loop, Band: under the name of a track marked as a rhythm track."
+    },
+    "loopSectionTrack": "Section",
+    "@loopSectionTrack": {
+        "description": "Setup > Loop, Band: under the name of a track that plays as a section."
+    },
+    "loopTimingSourceTitle": "Timing source",
+    "@loopTimingSourceTitle": {
+        "description": "Setup > Loop, Sync and Band: the block that picks the track the others follow."
+    },
+    "loopTimingSourceHelp": "Sync and Band follow this recorded track. Recordings keep their length.",
+    "@loopTimingSourceHelp": {
+        "description": "Setup > Loop: the help under Timing source."
+    },
+    "loopTimingSourceRecordFirst": "Record an empty track before using it for timing.",
+    "@loopTimingSourceRecordFirst": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track is empty."
+    },
+    "loopTimingSourceUnfitWhy": "A dimmed recording doesn’t line up with the others.",
+    "@loopTimingSourceUnfitWhy": {
+        "description": "Setup > Loop: follows loopTimingSourceHelp while a track cannot set the timing."
+    },
+    "loopTimingSwitchTitle": "Use {track} for timing?",
+    "@loopTimingSwitchTitle": {
+        "description": "The question before the timing source moves while loops play.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopTimingSwitchBody": "Stop playing tracks and switch the timing source. Recordings keep their length.",
+    "@loopTimingSwitchBody": {
+        "description": "Under loopTimingSwitchTitle."
+    },
+    "loopTimingSwitchConfirm": "Stop and switch",
+    "@loopTimingSwitchConfirm": {
+        "description": "The button that stops the loops and moves the timing source."
+    },
     "setupLoopTracksTitle": "Each track",
     "@setupLoopTracksTitle": {
         "description": "Setup > Loop: the block that opens one track's own settings"
@@ -12752,5 +13168,754 @@
     "stagePanelPlaysOn": "Plays on",
     "@stagePanelPlaysOn": {
         "description": "Heading over the outputs the backing or the click plays on, in their panels."
+    },
+    "sessionLoadAudioDamaged": "Audio is missing or damaged. Open it in the Library.",
+    "@sessionLoadAudioDamaged": {
+        "description": "Why a session did not load: recordings are missing or damaged. The Library helps to find copies (SEG-58)."
+    },
+    "sessionErrorAudioDamaged": "Couldn't load the session: some of its audio is missing or damaged. Load it again to find a copy. The session is unchanged.",
+    "sessionRepairTitle": "Open session",
+    "@sessionRepairTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title, and the button that opens it."
+    },
+    "sessionRepairToFind": "{count, plural, =1{1 audio file to find} other{{count} audio files to find}}",
+    "@sessionRepairToFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): how many recordings still need a copy.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairReady": "Audio ready",
+    "@sessionRepairReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): every recording has a copy."
+    },
+    "sessionRepairStays": "Your current session stays open until everything is ready.",
+    "@sessionRepairStays": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairCopyGone": "A copy is no longer there. Find it again. Nothing was changed.",
+    "@sessionRepairCopyGone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a chosen copy left with its drive."
+    },
+    "sessionRepairFailed": "The copies could not be saved. Nothing was opened.",
+    "@sessionRepairFailed": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): Internal could not be written."
+    },
+    "sessionRepairMissing": "The recording is missing",
+    "@sessionRepairMissing": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairDamaged": "The recording is damaged",
+    "@sessionRepairDamaged": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording."
+    },
+    "sessionRepairUnverified": "Missing. It was saved before Segno could check copies.",
+    "@sessionRepairUnverified": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording no copy can be checked against. One line."
+    },
+    "sessionRepairFind": "Find audio",
+    "@sessionRepairFind": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording's button."
+    },
+    "sessionRepairRowReady": "Ready",
+    "@sessionRepairRowReady": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a recording that has a copy."
+    },
+    "sessionRepairCopying": "Copying…",
+    "@sessionRepairCopying": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button while the copies are put in place."
+    },
+    "sessionRepairFindTitle": "Find original recording",
+    "@sessionRepairFindTitle": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the title over the copies."
+    },
+    "sessionRepairSearching": "Looking in Internal and in the backups on USB…",
+    "@sessionRepairSearching": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58)."
+    },
+    "sessionRepairNone": "No intact copy was found. Connect the USB drive that has a backup of this session.",
+    "@sessionRepairNone": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): no copy found."
+    },
+    "sessionRepairChoose": "Choose an intact copy of this recording. Loop length stays the same.",
+    "@sessionRepairChoose": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): over the copies."
+    },
+    "sessionRepairUnfinished": "Unfinished save",
+    "@sessionRepairUnfinished": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy found in a save that never finished."
+    },
+    "sessionRepairOnUsb": "USB backup · {length}",
+    "@sessionRepairOnUsb": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairOnInternal": "Internal · {length}",
+    "@sessionRepairOnInternal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): where a copy is, and how long.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionRepairUse": "Use",
+    "@sessionRepairUse": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a copy's button."
+    },
+    "sessionRepairOriginal": "Original",
+    "@sessionRepairOriginal": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a track's first recording."
+    },
+    "sessionRepairLayer": "Layer {number}",
+    "@sessionRepairLayer": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): an overdub.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairLane": "Lane {number}",
+    "@sessionRepairLane": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): a lane past the first.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "sessionRepairHeard": "with effects",
+    "@sessionRepairHeard": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the recording as heard through its effects."
+    },
+    "storagePurposeAudioCopy": "looking for session audio",
+    "@storagePurposeAudioCopy": {
+        "description": "What reads a drive without holding it: looking for a copy of a session's missing recording (SEG-58)."
+    },
+    "sessionRepairLost": "No copy found. Connect a USB backup.",
+    "@sessionRepairLost": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): under a recording that was looked for everywhere. One line."
+    },
+    "sessionRepairOpenWithout": "Open without them",
+    "@sessionRepairOpenWithout": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the button that opens a new session without the recordings that have no copy."
+    },
+    "sessionRepairEmptyTracks": "{count, plural, =1{Track {tracks} will be empty.} other{Tracks {tracks} will be empty.}}",
+    "@sessionRepairEmptyTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks with nothing left to play, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairLessTracks": "{count, plural, =1{Track {tracks} will be incomplete.} other{Tracks {tracks} will be incomplete.}}",
+    "@sessionRepairLessTracks": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): the tracks that lose a lane or their last overdubs, by number.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String",
+                "example": "2, 3"
+            }
+        }
+    },
+    "sessionRepairAllPlay": "Every track still plays.",
+    "@sessionRepairAllPlay": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): only Undo steps or recorded effects are lost."
+    },
+    "sessionRepairNewSession": "Opens as a new session. This one stays as it is.",
+    "@sessionRepairNewSession": {
+        "description": "Repair sheet for a session whose recordings are missing or damaged (SEG-58): after the tracks that play less."
+    },
+    "setupMidiClock": "MIDI clock",
+    "@setupMidiClock": {
+        "description": "MIDI page: the block that leads to Clock & sync. The usual name on other loopers."
+    },
+    "setupMidiClockHelp": "Keeps Segno and drum machines, synths or other loopers in time.",
+    "@setupMidiClockHelp": {
+        "description": "MIDI page: what the MIDI clock is for, for a performer who does not know MIDI."
+    },
+    "midiSyncTitle": "Clock & sync",
+    "@midiSyncTitle": {
+        "description": "Title of Setup > MIDI > Clock & sync, and the row that opens it."
+    },
+    "midiSyncInternalTitle": "Segno sets the tempo",
+    "@midiSyncInternalTitle": {
+        "description": "Clock & sync: the tempo comes from Segno itself, not from another device."
+    },
+    "midiSyncInternalHelp": "Other devices can follow it.",
+    "@midiSyncInternalHelp": {
+        "description": "Clock & sync: under 'Segno sets the tempo'."
+    },
+    "midiSyncTempoSettings": "Tempo & click",
+    "@midiSyncTempoSettings": {
+        "description": "Clock & sync: the button that opens the tempo settings."
+    },
+    "midiSyncSendTitle": "Send MIDI clock",
+    "@midiSyncSendTitle": {
+        "description": "Clock & sync: the list of devices the clock can be sent to."
+    },
+    "midiSyncSendHelp": "Turn on Clock for each device that should play at Segno's tempo, and set that device to follow MIDI clock (often called External sync). The clock is sent while the loops play.",
+    "@midiSyncSendHelp": {
+        "description": "Clock & sync: how to make another device follow Segno."
+    },
+    "midiSyncSilentMode": "Song and Free modes don't send a clock. Choose Multi, Sync or Band in Setup › Loop.",
+    "@midiSyncSilentMode": {
+        "description": "Clock & sync: shown in place of the help while the loop mode sends no clock."
+    },
+    "midiSyncNoOutputs": "Plug in a MIDI device to send it the tempo.",
+    "@midiSyncNoOutputs": {
+        "description": "Clock & sync: no MIDI output is there."
+    },
+    "midiSyncOutputBlocked": "Nothing is sent: the device can't be used now",
+    "@midiSyncOutputBlocked": {
+        "description": "Clock & sync: under a MIDI output that is plugged in and turned on but would not open."
+    },
+    "midiSyncClock": "Clock",
+    "@midiSyncClock": {
+        "description": "Clock & sync: the switch that sends the MIDI clock to a device. The name other loopers use."
+    },
+    "midiSyncPlayStop": "Play/Stop",
+    "@midiSyncPlayStop": {
+        "description": "Clock & sync: the switch that also starts and stops the device with the loops."
+    },
+    "midiSyncOffset": "Offset",
+    "@midiSyncOffset": {
+        "description": "Clock & sync: how much earlier or later a device gets the clock. Read by a screen reader."
+    },
+    "midiSyncEarlier": "Earlier, if the device sounds late",
+    "@midiSyncEarlier": {
+        "description": "Clock & sync: under the left end of the offset slider."
+    },
+    "midiSyncLater": "Later, if it sounds early",
+    "@midiSyncLater": {
+        "description": "Clock & sync: under the right end of the offset slider."
+    },
+    "midiSyncOffsetReset": "Set to 0",
+    "@midiSyncOffsetReset": {
+        "description": "Clock & sync: the button that puts an offset back to 0."
+    },
+    "midiSyncThru": "MIDI Thru",
+    "@midiSyncThru": {
+        "description": "Clock & sync: the switch that passes MIDI In on to MIDI Out. The usual name."
+    },
+    "midiSyncThruHelp": "Passes everything that arrives at MIDI In on to MIDI Out, for a chain of devices.",
+    "@midiSyncThruHelp": {
+        "description": "Clock & sync: what MIDI Thru does, while it is off."
+    },
+    "midiSyncThruOnHelp": "Everything that arrives at MIDI In goes on to MIDI Out. Segno's own clock on MIDI Out is paused meanwhile.",
+    "@midiSyncThruOnHelp": {
+        "description": "Clock & sync: what MIDI Thru does, while it is on."
+    },
+    "midiSyncThruRoute": "MIDI In → MIDI Out",
+    "@midiSyncThruRoute": {
+        "description": "Clock & sync: under the DIN output's name while MIDI Thru is on."
+    },
+    "midiSyncSaveFailedTitle": "MIDI clock setting not saved",
+    "@midiSyncSaveFailedTitle": {
+        "description": "Notice: a change on Clock & sync could not be saved."
+    },
+    "midiSyncSaveFailedBody": "The earlier setting still applies. Try again.",
+    "@midiSyncSaveFailedBody": {
+        "description": "Notice body: a change on Clock & sync could not be saved."
+    },
+    "midiSyncUnreadableTitle": "MIDI clock settings could not be read",
+    "@midiSyncUnreadableTitle": {
+        "description": "Notice: the saved Clock & sync settings are damaged."
+    },
+    "midiSyncUnreadableBody": "No clock is sent. Set it again in Setup › MIDI.",
+    "@midiSyncUnreadableBody": {
+        "description": "Notice body: the saved Clock & sync settings are damaged."
+    },
+    "midiSyncExternalTitle": "{device} sets the tempo",
+    "@midiSyncExternalTitle": {
+        "description": "Clock & sync: the title while another device sets the tempo.",
+        "placeholders": {
+            "device": {
+                "type": "String",
+                "example": "Drum machine"
+            }
+        }
+    },
+    "midiSyncSyncedHelp": "The loops follow it. To change the tempo, change it on that device.",
+    "@midiSyncSyncedHelp": {
+        "description": "Clock & sync: the clock arrives and is followed."
+    },
+    "midiSyncWaitingHelp": "Waiting for its clock. Press Play on it, and check that it sends MIDI clock.",
+    "@midiSyncWaitingHelp": {
+        "description": "Clock & sync: the device is connected but sends no clock."
+    },
+    "midiSyncAwayHelp": "It is disconnected. Reconnect it, or choose Segno below.",
+    "@midiSyncAwayHelp": {
+        "description": "Clock & sync: the device that sets the tempo is unplugged."
+    },
+    "midiSyncLostHelp": "Its clock was lost. The loops keep the last tempo until it is back.",
+    "@midiSyncLostHelp": {
+        "description": "Clock & sync: the clock stopped arriving. Whether the loops play on is not said: the player may have changed that since."
+    },
+    "midiSyncRangeHelp": "Its tempo is outside 30 to 300 BPM, so the loops do not follow it.",
+    "@midiSyncRangeHelp": {
+        "description": "Clock & sync: the clock is too slow or too fast."
+    },
+    "midiSyncHeldHelp": "It is at {bpm} BPM. The loops change once nothing records or waits to, if they can play at that tempo.",
+    "@midiSyncHeldHelp": {
+        "description": "Clock & sync: the loops do not run at the clock tempo yet.",
+        "placeholders": {
+            "bpm": {
+                "type": "String",
+                "example": "124"
+            }
+        }
+    },
+    "midiSyncSource": "Tempo comes from",
+    "@midiSyncSource": {
+        "description": "Clock & sync: the choice of what sets the tempo."
+    },
+    "midiSyncSourceHelp": "Choose a device to make the loops follow its MIDI clock.",
+    "@midiSyncSourceHelp": {
+        "description": "Clock & sync: help under Tempo comes from."
+    },
+    "midiSyncSourceLockedHelp": "End the recording first: a track is recording or waiting to.",
+    "@midiSyncSourceLockedHelp": {
+        "description": "Clock & sync: why the source cannot change now."
+    },
+    "midiSyncSourceSegno": "Segno",
+    "@midiSyncSourceSegno": {
+        "description": "Clock & sync: the choice that Segno sets its own tempo."
+    },
+    "midiSyncSourceSegnoSub": "Its own tempo",
+    "@midiSyncSourceSegnoSub": {
+        "description": "Clock & sync: under Segno, the choice."
+    },
+    "midiSyncFollow": "Follow its Play and Stop",
+    "@midiSyncFollow": {
+        "description": "Clock & sync: whether the other device starts and stops the loops."
+    },
+    "midiSyncFollowHelp": "They start and stop the loops. They also end a recording, which is kept.",
+    "@midiSyncFollowHelp": {
+        "description": "Clock & sync: help under Follow its Play and Stop."
+    },
+    "midiSyncLoss": "If its clock is lost",
+    "@midiSyncLoss": {
+        "description": "Clock & sync: what the loops do when the clock is lost."
+    },
+    "midiSyncLossHelp": "A recording ends either way, and is kept.",
+    "@midiSyncLossHelp": {
+        "description": "Clock & sync: help under If its clock is lost."
+    },
+    "midiSyncLossKeep": "Keep playing",
+    "@midiSyncLossKeep": {
+        "description": "Clock & sync: the loops play on when the clock is lost."
+    },
+    "midiSyncLossStop": "Stop the loops",
+    "@midiSyncLossStop": {
+        "description": "Clock & sync: the loops stop when the clock is lost."
+    },
+    "midiSyncRelayHelp": "{device}'s clock is passed on to each device with Clock on, as it arrives. The offsets apply only when Segno sets the tempo.",
+    "@midiSyncRelayHelp": {
+        "description": "Clock & sync: help under Send MIDI clock while another device sets the tempo.",
+        "placeholders": {
+            "device": {
+                "type": "String",
+                "example": "Drum machine"
+            }
+        }
+    },
+    "midiSyncOutputSource": "Sets the tempo, so nothing is sent to it",
+    "@midiSyncOutputSource": {
+        "description": "Clock & sync: under the output of the device that sets the tempo."
+    },
+    "midiClockLostTitle": "MIDI clock lost",
+    "@midiClockLostTitle": {
+        "description": "Notice: the clock that set the tempo stopped arriving."
+    },
+    "midiClockLostEnded": "The recording ended and was kept",
+    "@midiClockLostEnded": {
+        "description": "Notice body: the lost clock ended a recording."
+    },
+    "midiClockLostCancelled": "The recording did not start",
+    "@midiClockLostCancelled": {
+        "description": "Notice body: the lost clock cancelled a recording that was waiting to start."
+    },
+    "midiClockLostNotPlayed": "The loops did not start",
+    "@midiClockLostNotPlayed": {
+        "description": "Notice body: the lost clock cancelled the count-in to Play."
+    },
+    "midiClockLostPlaying": "The loops keep the last tempo",
+    "@midiClockLostPlaying": {
+        "description": "Notice body: the loops play on."
+    },
+    "midiClockLostStopped": "The loops stopped",
+    "@midiClockLostStopped": {
+        "description": "Notice body: the loops stopped."
+    },
+    "midiSyncSourceKeptTitle": "The tempo source did not change",
+    "@midiSyncSourceKeptTitle": {
+        "description": "Notice: another device could not be chosen to set the tempo."
+    },
+    "midiSyncSourceLockedBody": "End the recording first",
+    "@midiSyncSourceLockedBody": {
+        "description": "Notice body: a track records or waits to."
+    },
+    "midiSyncSourceRefusedBody": "That device can't be used now",
+    "@midiSyncSourceRefusedBody": {
+        "description": "Notice body: the engine refused the device."
+    },
+    "midiSyncSessionTempoTitle": "The session plays at the MIDI clock's tempo",
+    "@midiSyncSessionTempoTitle": {
+        "description": "Notice: a session opened while another device sets the tempo."
+    },
+    "midiSyncSessionTempoBody": "It was saved at {bpm} BPM",
+    "@midiSyncSessionTempoBody": {
+        "description": "Notice body: the tempo the session was saved at.",
+        "placeholders": {
+            "bpm": {
+                "type": "String",
+                "example": "96"
+            }
+        }
+    },
+    "midiClockDetachedTitle": "The MIDI clock changed the tempo",
+    "@midiClockDetachedTitle": {
+        "description": "Notice: a track that does not follow the tempo is now off it."
+    },
+    "midiClockDetachedBody": "A track set to keep its speed did not follow",
+    "@midiClockDetachedBody": {
+        "description": "Notice body: a track that does not follow the tempo is now off it."
+    },
+    "stageClock": "MIDI",
+    "@stageClock": {
+        "description": "Stage band: over what the other device's clock is doing."
+    },
+    "stageClockSynced": "Sets the tempo",
+    "@stageClockSynced": {
+        "description": "Stage band, under MIDI: another device sets the tempo."
+    },
+    "stageClockWaiting": "Waiting for clock",
+    "@stageClockWaiting": {
+        "description": "Stage band, under MIDI, and a track's cue: no clock arrives yet."
+    },
+    "stageClockLost": "Clock lost",
+    "@stageClockLost": {
+        "description": "Stage band, under MIDI: the clock stopped arriving."
+    },
+    "stageQueueClockPlay": "Waiting for Play",
+    "@stageQueueClockPlay": {
+        "description": "A track's cue: it records when the other device starts."
+    },
+    "loopModeChipClock": "{track} · Record on the MIDI clock",
+    "@loopModeChipClock": {
+        "description": "Loop mode panel: the chip for a record waiting for the MIDI clock.",
+        "placeholders": {
+            "track": {
+                "type": "String",
+                "example": "Track 1"
+            }
+        }
+    },
+    "setupLoopTempoClockHelp": "Another device sets the tempo by MIDI clock. Change it there, or in Setup › MIDI.",
+    "@setupLoopTempoClockHelp": {
+        "description": "Setup > Loop: why the tempo cannot be changed here."
+    },
+    "midiSyncOffsetValue": "{offset} ms",
+    "@midiSyncOffsetValue": {
+        "description": "Clock & sync: an output's offset, signed.",
+        "placeholders": {
+            "offset": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThrough": "Monitor through track",
+    "@monitorThrough": {
+        "description": "The setting of a track on the Sound page: when its effects are heard on the live input it records (SEG-125). Also the menu's title."
+    },
+    "monitorThroughShort": "Monitor through",
+    "@monitorThroughShort": {
+        "description": "monitorThrough on the one line under a track's speaker, before its choice, as in Monitor through When armed. Very short."
+    },
+    "monitorThroughOff": "Off",
+    "@monitorThroughOff": {
+        "description": "A choice of monitorThrough."
+    },
+    "monitorThroughArmed": "When armed",
+    "@monitorThroughArmed": {
+        "description": "A choice of monitorThrough: while the track is selected in Record mode."
+    },
+    "monitorThroughRecording": "When recording",
+    "@monitorThroughRecording": {
+        "description": "A choice of monitorThrough: only while the track records."
+    },
+    "monitorThroughIsOff": "Your live input keeps its normal sound",
+    "@monitorThroughIsOff": {
+        "description": "In the menu of monitorThrough, at Off."
+    },
+    "monitorThroughActive": "Your live input goes through this track now",
+    "@monitorThroughActive": {
+        "description": "In the menu of monitorThrough, while it is heard."
+    },
+    "monitorThroughActiveStopped": "Still on while the loop is stopped",
+    "@monitorThroughActiveStopped": {
+        "description": "In the menu of monitorThrough, after a Stop in Record mode."
+    },
+    "monitorThroughUntilRecording": "Starts when this track records",
+    "@monitorThroughUntilRecording": {
+        "description": "In the menu of monitorThrough, at When recording, before a take."
+    },
+    "monitorThroughUntilSelected": "Starts when this track is selected in Record mode",
+    "@monitorThroughUntilSelected": {
+        "description": "In the menu of monitorThrough, at When armed, while the track is not selected in Record mode."
+    },
+    "monitorThroughOther": "Your live input goes through track {number} now",
+    "@monitorThroughOther": {
+        "description": "In the menu of monitorThrough, while another track's effects are heard.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "monitorThroughOtherRecords": "Waits while track {number} records",
+    "@monitorThroughOtherRecords": {
+        "description": "In the menu of monitorThrough, while another track records with its own setting Off.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "monitorThroughRefused": "Not enough processing left to turn this on",
+    "@monitorThroughRefused": {
+        "description": "In the menu of monitorThrough, after a choice was refused."
+    },
+    "monitorThroughHeld": "Ignored for now: not enough processing left",
+    "@monitorThroughHeld": {
+        "description": "In the menu of monitorThrough, while it is set but there is no room for it. It applies again when there is."
+    },
+    "monitorThroughNoEffects": "No effect: this track has no effects of its own",
+    "@monitorThroughNoEffects": {
+        "description": "In the menu of monitorThrough, on a track with no effects."
+    },
+    "monitorThroughEffectsOff": "No effect: this track's effects are off",
+    "@monitorThroughEffectsOff": {
+        "description": "In the menu of monitorThrough, while every effect of the track is off."
+    },
+    "monitorThroughNoInput": "No effect: this track records no input",
+    "@monitorThroughNoInput": {
+        "description": "In the menu of monitorThrough, on a track that records nothing."
+    },
+    "monitorThroughMuted": "No effect: this track is muted",
+    "@monitorThroughMuted": {
+        "description": "In the menu of monitorThrough, while the player muted the track."
+    },
+    "monitorThroughSoloed": "No effect: another track is soloed",
+    "@monitorThroughSoloed": {
+        "description": "In the menu of monitorThrough, while another track is soloed."
+    },
+    "monitorThroughFaded": "No effect: this track is faded out",
+    "@monitorThroughFaded": {
+        "description": "In the menu of monitorThrough, on a faded-out track."
+    },
+    "monitorThroughNoOutput": "No effect: this track plays through no output",
+    "@monitorThroughNoOutput": {
+        "description": "In the menu of monitorThrough, on a track sent nowhere."
+    },
+    "monitorThroughNever": "Not heard: Hear it live is Never for {inputs}",
+    "@monitorThroughNever": {
+        "description": "In the menu of monitorThrough, when the inputs of the track are never heard live. inputs is one name or a list. Uses the words of soundHearLive and soundHearNever.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughInputMuted": "Not heard: {inputs} is muted",
+    "@monitorThroughInputMuted": {
+        "description": "In the menu of monitorThrough, while the live input is muted. inputs is one name or a list.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughNeedsAlways": "To hear it before recording, set Hear it live to Always",
+    "@monitorThroughNeedsAlways": {
+        "description": "In the menu of monitorThrough, at When armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
+    },
+    "monitorThroughSomeNever": "Never heard live: {inputs}",
+    "@monitorThroughSomeNever": {
+        "description": "In the menu of monitorThrough while some inputs of the track are never heard live. inputs is one name or a list.",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "monitorThroughDelay": "The effects add up to {ms} ms of delay",
+    "@monitorThroughDelay": {
+        "description": "In the menu of monitorThrough while it is heard and the effects add a delay the player can feel.",
+        "placeholders": {
+            "ms": {
+                "type": "int"
+            }
+        }
+    },
+    "actionModeBacking": "Backing",
+    "@actionModeBacking": {
+        "description": "Foot mode: play and choose backing files by foot (SEG-60). Also its assignable action."
+    },
+    "actionBackingPlay": "Backing play / pause",
+    "@actionBackingPlay": {
+        "description": "Assignable action: play or pause the backing file, or play the selected one."
+    },
+    "actionBackingStop": "Backing stop",
+    "@actionBackingStop": {
+        "description": "Assignable action."
+    },
+    "actionBackingPrevious": "Previous backing file",
+    "@actionBackingPrevious": {
+        "description": "Assignable action: select the file before the selected one."
+    },
+    "actionBackingNext": "Next backing file",
+    "@actionBackingNext": {
+        "description": "Assignable action: select the file after the selected one."
+    },
+    "actionBackingRewind": "Backing back 10 s",
+    "@actionBackingRewind": {
+        "description": "Assignable action: move the backing file ten seconds back."
+    },
+    "actionBackingForward": "Backing forward 10 s",
+    "@actionBackingForward": {
+        "description": "Assignable action: move the backing file ten seconds on."
+    },
+    "actionBackingEnd": "Backing at the end",
+    "@actionBackingEnd": {
+        "description": "Assignable action: change what happens at the end of the file (Stop, Repeat, Next)."
+    },
+    "footCustomBacking": "Backing",
+    "@footCustomBacking": {
+        "description": "The Backing mode's short name on a Custom pedal's card."
+    },
+    "footBackingPlay": "Play",
+    "@footBackingPlay": {
+        "description": "Rec/Play in the Backing foot mode."
+    },
+    "footBackingPause": "Pause",
+    "@footBackingPause": {
+        "description": "Rec/Play in the Backing foot mode."
+    },
+    "footBackingPlaySelected": "Play selected",
+    "@footBackingPlaySelected": {
+        "description": "Rec/Play in the Backing foot mode while another file is in the player."
+    },
+    "footBackingPrevious": "Previous",
+    "@footBackingPrevious": {
+        "description": "Undo in the Backing foot mode: select the file before."
+    },
+    "footBackingNextPage": "Next page",
+    "@footBackingNextPage": {
+        "description": "Bank in the Backing foot mode; Clear beside it says Next, so it must not read the same."
+    },
+    "footBackingBack": "−10 s",
+    "@footBackingBack": {
+        "description": "Undo's Hold in the Backing foot mode."
+    },
+    "footBackingForward": "+10 s",
+    "@footBackingForward": {
+        "description": "Clear's Hold in the Backing foot mode."
+    },
+    "footBackingPlaying": "Playing",
+    "@footBackingPlaying": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingPaused": "Paused",
+    "@footBackingPaused": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingStopped": "Stopped",
+    "@footBackingStopped": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingLoading": "Loading",
+    "@footBackingLoading": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingSelected": "Selected",
+    "@footBackingSelected": {
+        "description": "A file's state in the Backing foot mode."
+    },
+    "footBackingNothing": "No file loaded",
+    "@footBackingNothing": {
+        "description": "The Backing foot mode with files in the session and none in the player."
+    },
+    "footBackingFiles": "Files",
+    "@footBackingFiles": {
+        "description": "Heading over the backing files in the Backing foot mode, before the page."
+    },
+    "footBackingFailed": "Couldn't play {name}: {reason}",
+    "@footBackingFailed": {
+        "description": "Notice: a backing file did not play. The reason is one of the footBackingReason texts.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "reason": {
+                "type": "String"
+            }
+        }
+    },
+    "footBackingReasonMissing": "the file is missing",
+    "@footBackingReasonMissing": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonDamaged": "the file is damaged",
+    "@footBackingReasonDamaged": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonUnsupported": "this kind of file is not supported",
+    "@footBackingReasonUnsupported": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonTooLong": "it is longer than 15 minutes",
+    "@footBackingReasonTooLong": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonNoMemory": "not enough memory",
+    "@footBackingReasonNoMemory": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonStorage": "the file could not be read",
+    "@footBackingReasonStorage": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonNotRunning": "no audio interface is running",
+    "@footBackingReasonNotRunning": {
+        "description": "Reason in footBackingFailed."
+    },
+    "footBackingReasonBusy": "try again",
+    "@footBackingReasonBusy": {
+        "description": "Reason in footBackingFailed."
+    },
+    "readoutPedalBackingFile": "Select file",
+    "@readoutPedalBackingFile": {
+        "description": "What a track pedal does in Backing mode, on the 7-inch readout."
+    },
+    "readoutPedalHelpBacking": "Press a track pedal to select a file, then Rec/Play to play it. Hold Undo or Clear to move 10 s.",
+    "@readoutPedalHelpBacking": {
+        "description": "The 7-inch readout's Pedals view."
     }
 }

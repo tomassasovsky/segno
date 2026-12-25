@@ -17,6 +17,8 @@
  * in CMake; the two that don't match the build target compile to near-empty
  * objects (like engine_{linux,apple,windows}.c), and le_midi_select_backend
  * references only the matching one, so the others' factories need not link.
+ * midi_backend_serial.c, the console's DIN sockets, is there on every host and
+ * takes the ids that begin with "din:".
  *
  * Purely internal: NOT part of the FFI surface (segno_engine_api.h) or ffigen.
  */
@@ -83,6 +85,9 @@ void le_midi_input(le_midi* m, uint8_t status, uint8_t data1, uint8_t data2,
  * dropped. Used by the CoreMIDI backend. */
 void le_midi_split(le_midi* m, const uint8_t* data, size_t len, uint64_t t_ns);
 
+/* The data-byte count of a status byte below 0xF8; 0 for SysEx. */
+int le_midi_data_len(uint8_t status);
+
 /* Marks a gap on the bound engine port: the OS dropped messages before the
  * backend could read them (ALSA's -ENOSPC input overrun). Safe from the
  * backend's own thread. */
@@ -105,10 +110,21 @@ void le_midi_drain(le_midi* m);
 void le_midi_set_backend_state(le_midi* m, void* state);
 void* le_midi_get_backend_state(le_midi* m);
 
+/* Names the physical device behind the handle being opened, where an input's
+ * id is not also its output's. A device's input and output must get the same
+ * text, and two devices different ones: the engine never sends clock to the
+ * device it follows (#1228 D6). Called from open(); without it the id is the
+ * name. */
+void le_midi_set_device(le_midi* m, const char* device);
+void le_midi_out_set_device(le_midi_out* m, const char* device);
+
 /* ---- per-OS backend factories (each defined only in its matching TU) ---- */
 const le_midi_backend* le_midi_apple_backend(void);
 const le_midi_backend* le_midi_linux_backend(void);
 const le_midi_backend* le_midi_windows_backend(void);
+
+/* The serial (DIN) port, on every host: midi_backend_serial.c. */
+const le_midi_backend* le_midi_serial_backend(void);
 
 /* ---- MIDI output backend seam --------------------------------------------- *
  *
@@ -133,7 +149,13 @@ typedef struct le_midi_out_backend {
   /* Sends `len` raw bytes (short message or complete SysEx) to the open port.
    * Returns LE_OK, or LE_ERR_DEVICE when nothing is open / the OS rejects it. */
   int32_t (*send)(le_midi_out* m, const uint8_t* data, int32_t len);
+  /* 1 while the open port still reaches its device. NULL for a port that
+   * cannot be unplugged. Called while another thread may be in send. */
+  int32_t (*connected)(le_midi_out* m);
 } le_midi_out_backend;
+
+/* The serial port's output (midi_backend_serial.c). */
+const le_midi_out_backend* le_midi_serial_out_backend(void);
 
 /* Per-handle output backend state slot (the backend's own OS structs). */
 void le_midi_out_set_backend_state(le_midi_out* m, void* state);

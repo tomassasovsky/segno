@@ -94,7 +94,7 @@ What a standalone tool should conclude from each combination:
 | `slug` | string | The bundle directory's own name (D-NAME); redundant with the path but kept so the file is self-describing if moved. |
 | `sample_rate` | int | Negotiated device sample rate at arm time. Every PCM file in the bundle shares this rate (D-RATE — no resampling). |
 | `channel_layout.master_channels` | int | Channel count of the master parts (D-MASTER: stereo, or mono on a mono device). |
-| `channel_layout.captured_inputs` | int[] | Hardware input indices monitored at arm time (frozen for the session, D-INPUT), loopback channels aside; each has its own `input-<n>-NNN.wav` parts, stereo. An input is recorded as its monitor plays it, after its chain, volume and pan (`mix_monitors_frame`), and as silence while its monitor is off or muted. |
+| `channel_layout.captured_inputs` | int[] | Hardware input indices monitored at arm time (frozen for the session, D-INPUT), loopback channels aside; each has its own `input-<n>-NNN.wav` parts, stereo. An input is recorded as its monitor plays it, after its chain, volume and pan (`mix_monitors_frame`), and as silence while its monitor is off or muted. While the player hears it through a track's effects (SEG-125) it is still recorded this way, without them; `LE_PLOG_LIVE_TRACK` in `events.log` says when. |
 | `channel_layout.raw_inputs` | int[] | The inputs recorded raw (#1805), each in its own `input-raw-<n>-NNN.wav` parts, mono: the clean sample (the device's, or an instrument source's), before the monitor's chain, on/off and mute, volume and pan, every frame of the take. Every input the device has (loopback channels aside) and every instrument with a patch at arm, monitored or not, so it is a superset of `captured_inputs`. Absent from a capture written before #1805, which has no raw streams. |
 | `capture_frames` | int | Total frames elapsed since arm, regardless of any ring drop. In a MID-CAPTURE sidecar this is elapsed *as of that cycle's start*, not as of the moment the file was written (the cycle samples the frame count before it drains a single ring — see #710 — so audio produced while the cycle was writing is counted next cycle instead). The final sidecar is unaffected, since no audio is produced after it; only a crash-recovered bundle, whose newest sidecar is a mid-capture one, ever sees the difference. |
 | `overrun_count` | int | Capture-ring overruns (frames the audio thread could not enqueue) since arm. Not the whole story — see `zero_filled_frames`. |
@@ -589,19 +589,21 @@ writes `finalized: true`, on a background isolate:
 
 - **How much counts.** At a Stop (the drain has just stopped, in this boot)
   every whole frame the files hold. At recovery after a crash, the same only
-  when the trust rule above holds (recovery runs only for takes under the
-  Internal exports root and this build has no mirror, so: the newest slot's
+  when the trust rule above holds for a take on Internal (the newest slot's
   `boot_id` is this boot and its `volume_generation` is -1); otherwise only
-  the checkpoint's per-stream frames. A take recorded to a USB drive is not
-  recovered yet; that is Part 10, which also records the drive's
-  generation. A take with no valid slot (cut in its first five seconds) has
+  the checkpoint's per-stream frames. A take on a USB drive counts only
+  those, always (see "A take on a USB drive"). A take with no valid slot (cut in its first five seconds) has
   nothing better than its files, and they count. A part counts only while
   its header reads as this take's (`take_id`, stream, index, format); the
   first one that does not ends its stream, and it is never touched.
 - **Every stream ends together**, at the fewest frames any stream with a
   part holds, the raw inputs' included. A stream with no part of the take is left out rather than
   shortening the others to nothing.
-- **Sealing.** Parts past that frame are deleted. The last kept part of each
+- **Sealing.** At a Stop, parts past that frame are deleted. A recovery
+  deletes nothing: before it cuts anything, it copies the audio past that
+  frame, as playable parts, and the whole `events.log` when it is to be cut,
+  into the take's `after-checkpoint/` folder, and moves whole parts there. If
+  the volume has no room for the copy, the take is left as it is. The last kept part of each
   stream is truncated to its share, its RIFF and data sizes patched, and its
   `sha256` and `overs` computed from what it now holds. A part the drain
   sealed with exactly these contents (the sidecar's record at a Stop, the
@@ -630,5 +632,21 @@ writes `finalized: true`, on a background isolate:
   take, a stream the slot does not list when only the slot is trusted, or a
   sidecar with no `take_id` beside part files. A sidecar with no
   `take_id` and no part (a take that captured no audio) finalizes as it was.
+- **A take on a USB drive** (SEG-58). From its arm until its finalized
+  manifest is durable, Internal keeps `exports/.takes/<take_id>/`: the copy of
+  the checkpoint slots, and `drive.json` with the drive's `fingerprint`
+  (serial and filesystem id), its `label`, and the take's `path` on it. When a
+  drive with that fingerprint is mounted for writing, at a start or on a plug,
+  the take is finalized there without asking, from the later of Internal's
+  slots and its own. Before
+  any file is changed, each part the checkpoint names must be there with this
+  take's id and hold its frames, and each sealed one must match its `sha256`.
+  Anything else (another take in its place, a missing or changed part) leaves
+  the drive as it is, and it is tried again the next time the drive is
+  mounted. The folder on Internal goes once the take is durable on the drive;
+  a recovery also renders its stems first, holding the drive. `recovery-attempt`
+  there counts the recoveries the app did not survive: after two the take is
+  left as it is, or without its stems when it is already finalized. A take
+  pulled before its first checkpoint counts its files, as on Internal.
 - A capture converted from raw streams (`converted_from_raw: true`, below)
   is already sealed and is kept as converted.

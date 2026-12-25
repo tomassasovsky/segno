@@ -85,6 +85,13 @@ enum InteractionMode {
   /// whole Bounce back (hold for Redo). Never a boot mode.
   bounce,
 
+  /// Foot-controlled Backing (SEG-60): the track pedals pick a backing file,
+  /// four to a page, without interrupting the one playing; Rec/Play plays and
+  /// pauses, Stop rewinds, Undo and Clear pick the file before and after
+  /// (hold to jump 10 s), and Bank turns the page (hold for what happens at
+  /// the end). Exit leaves the backing playing. Never a boot mode.
+  backing,
+
   /// The Sessions face (#1910): it lists the saved sessions four to a
   /// page. A press on a track switch shows its session and a Hold opens it,
   /// Clear and Bank turn the page, Undo saves and a held Undo starts a new

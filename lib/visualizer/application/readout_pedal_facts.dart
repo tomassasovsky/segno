@@ -160,6 +160,13 @@ ReadoutPedals? readoutPedalsOf(
         _ when track => l10n.actionSelectTrack(trackName(button)),
         _ => '',
       },
+      InteractionMode.backing => switch (button) {
+        PedalButton.undo => l10n.footBackingPrevious,
+        PedalButton.clear => l10n.stageBackingNext,
+        PedalButton.bank => l10n.footBackingNextPage,
+        _ when track => l10n.readoutPedalBackingFile,
+        _ => '',
+      },
       InteractionMode.peel => switch (button) {
         PedalButton.undo => l10n.readoutPedalUndo,
         PedalButton.bank => l10n.footPeelSwitchBank,
@@ -235,6 +242,7 @@ ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
   InteractionMode.speed ||
   InteractionMode.transpose ||
   InteractionMode.bounce ||
+  InteractionMode.backing ||
   InteractionMode.peel ||
   InteractionMode.tuner ||
   InteractionMode.multiply ||
@@ -252,6 +260,7 @@ String _modeName(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
   InteractionMode.speed => l10n.actionModeSpeed,
   InteractionMode.transpose => l10n.actionModeTranspose,
   InteractionMode.bounce => l10n.actionModeBounce,
+  InteractionMode.backing => l10n.actionModeBacking,
   InteractionMode.peel => l10n.actionModePeel,
   InteractionMode.tuner => l10n.actionModeTuner,
   InteractionMode.multiply => l10n.actionModeMultiply,
@@ -270,6 +279,7 @@ String _help(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
   InteractionMode.speed => l10n.readoutPedalHelpSpeed,
   InteractionMode.transpose => l10n.readoutPedalHelpTranspose,
   InteractionMode.bounce => l10n.readoutPedalHelpBounce,
+  InteractionMode.backing => l10n.readoutPedalHelpBacking,
   InteractionMode.peel => l10n.readoutPedalHelpPeel,
   InteractionMode.tuner => l10n.readoutPedalHelpTuner,
   InteractionMode.multiply => l10n.readoutPedalHelpMultiply,

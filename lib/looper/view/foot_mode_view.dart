@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
@@ -67,6 +68,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.divide => const FootLengthView(),
     InteractionMode.fx => const FootFxView(),
     InteractionMode.bounce => const FootBounceView(),
+    InteractionMode.backing => const FootBackingView(),
     InteractionMode.custom => const FootCustomView(),
     InteractionMode.sessions => const FootSessionsView(),
     InteractionMode.tuner => const FootTunerView(),
