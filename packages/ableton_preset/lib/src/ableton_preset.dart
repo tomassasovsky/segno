@@ -85,6 +85,7 @@ final class AbletonPreset {
   /// would share their names. Empty for other devices.
   final List<Map<String, StoredValue>> sampleParts;
 
-  /// What a rack holds; null for one device.
+  /// What a rack holds; null for one device, and for a rack read without its
+  /// contents.
   final RackContents? rack;
 }

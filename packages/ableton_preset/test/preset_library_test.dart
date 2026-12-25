@@ -70,6 +70,8 @@ void main() {
     );
     final entry = (await PresetLibrary.scan(root)).entries.single;
     expect(entry.kind, PresetKind.rack);
+    // Only named: a library's racks hold over a million values.
+    expect(entry.preset!.rack, isNull);
     expect(entry.device, 'DrumGroupDevice');
     expect(entry.name, 'Kit');
   });
