@@ -79,6 +79,7 @@ FootPedal _factorPedal(
 ) {
   final factor = FootSpeedProjection.pedalRoles[button]!.factor!;
   final on = factor == projection.speed;
+  final usable = projection.usable(button);
   final words = switch (factor) {
     SpeedFactor.half => l10n.footSpeedHalf,
     SpeedFactor.normal => l10n.footSpeedNormal,
@@ -89,8 +90,8 @@ FootPedal _factorPedal(
   return FootPedal(
     button: button,
     press: on ? '$words, ${l10n.footFxOn}' : words,
-    kind: projection.recorded ? FootPedalKind.lit : FootPedalKind.inert,
-    enabled: projection.recorded,
+    kind: usable ? FootPedalKind.lit : FootPedalKind.inert,
+    enabled: usable,
     switched: (name: speedFactorLabel(factor), state: '', on: on, held: false),
     centred: true,
   );

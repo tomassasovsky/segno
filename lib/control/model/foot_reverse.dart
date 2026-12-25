@@ -60,6 +60,9 @@ class FootReverseTrack extends Equatable {
   /// Callback-published direction.
   final bool reversed;
 
+  /// Whether the track can turn around now.
+  bool get usable => recorded && !busy;
+
   @override
   List<Object?> get props => [channel, recorded, busy, reversed];
 }
@@ -106,6 +109,14 @@ class FootReverseProjection extends Equatable {
 
   /// The track shown in visible [slot].
   FootReverseTrack trackAt(int slot) => tracks[channelAt(slot)];
+
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here ([usablePedals]).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!) {
+    FootReversePedal(:final slot?) => trackAt(slot).usable,
+    FootReversePedal(:final press) => press != FootReverseAction.none,
+  };
 
   @override
   List<Object?> get props => [bank, tracks];

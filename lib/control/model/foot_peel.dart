@@ -165,6 +165,15 @@ class FootPeelProjection extends Equatable {
   /// The track shown in visible [slot].
   FootPeelTrack trackAt(int slot) => tracks[channelAt(slot)];
 
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here ([usablePedals]).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!) {
+    FootPeelPedal(:final slot?) => trackAt(slot).available,
+    FootPeelPedal(press: FootPeelAction.undo) => undoChannel != null,
+    FootPeelPedal(:final press) => press != FootPeelAction.none,
+  };
+
   @override
   List<Object?> get props => [bank, tracks, undoChannel];
 }
