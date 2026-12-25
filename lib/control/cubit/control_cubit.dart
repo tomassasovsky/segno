@@ -5559,11 +5559,11 @@ class ControlCubit({
     }
     final assigned = pair.press ?? pair.hold;
     if (assigned == null || assigned is UnavailableAction) return false;
-    final own = _customActionIsOn(
-      assigned,
-      _channelsForAction(assigned),
-      looper,
-    );
+    bool? isOn(ControlAction? action) => action == null
+        ? null
+        : _customActionIsOn(action, _channelsForAction(action), looper);
+    // A Press with no on and off, such as Stop, leaves the light to the Hold.
+    final own = isOn(assigned) ?? isOn(pair.hold);
     // Nothing to be on or off: the pedal only glows, as one that can be used.
     if (own == null) return false;
     final last = _customLastActions[key];

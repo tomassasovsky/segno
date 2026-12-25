@@ -2907,6 +2907,25 @@ void main() {
         expect(transport.lastFrame!.isOn(PedalButton.track1), isFalse);
       });
 
+      test('a Press with no on and off leaves the light to the Hold', () async {
+        await assign(
+          PedalButton.track1,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.tapTempo),
+            hold: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: FixedTrackScope(0),
+            ),
+          ),
+        );
+        setEngine(_tracksWith(const [Track(muted: true)]));
+        await pumpEventQueue();
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
+        setEngine(_tracksWith(const [Track()]));
+        await pumpEventQueue();
+        expect(transport.lastFrame!.isDim(PedalButton.track1), isTrue);
+      });
+
       test('a refused Custom Record/Play goes back to its glow', () async {
         await assign(
           PedalButton.stop,
