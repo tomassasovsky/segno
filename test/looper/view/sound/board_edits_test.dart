@@ -34,7 +34,10 @@ void main() {
   late List<FxEditAction> asked;
   const home = FxDestination(kind: FxDestinationKind.recordedTrack, index: 0);
 
-  setUpAll(() => registerFallbackValue(MonitorThrough.off));
+  setUpAll(() {
+    registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(const FxAddress(stage: FxStage.track));
+  });
 
   setUp(() {
     fx = _MockFx();
@@ -215,6 +218,114 @@ void main() {
       );
       expect(said.last, FxEditStatus.overBudget);
       expect(edits.canUndo, isFalse);
+    });
+  });
+
+  group('a tap on a pedal of a chain that is off', () {
+    const applied = FxEditResult(FxEditStatus.applied);
+    BuiltInEffect pedal(String slot, {bool on = true}) =>
+        BuiltInEffect(type: TrackEffectType.delay, slotId: slot, enabled: on);
+    void chainSwitches(FxEditResult result) => when(
+      () => fx.setChainEnabled(home.address!, enabled: any(named: 'enabled')),
+    ).thenReturn(result);
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(
+              effects: [pedal('a'), pedal('b', on: false)],
+              chainEnabled: false,
+            ),
+          ],
+        ),
+      );
+      when(
+        () => fx.setEffectEnabled(
+          home.address!,
+          any(),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+    });
+
+    test('lights it alone, and one undo puts all back', () async {
+      chainSwitches(applied);
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: true),
+      ]);
+      await edits.undo();
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('leaves every switch as it was when there is no room', () {
+      chainSwitches(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+  });
+
+  group('a chain held off for room', () {
+    const shared = FxDestination(
+      kind: FxDestinationKind.recordedTrack,
+      index: 1,
+    );
+    const off = FxRack(id: 'r', name: 'Clean', bypassed: true);
+    final a = BuiltInEffect(type: TrackEffectType.delay, slotId: 'a');
+
+    void comesOn(FxEditStatus status) =>
+        when(() => fx.setChainEnabled(home.address!, enabled: true))
+            .thenReturn(FxEditResult(status));
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(effects: [a]),
+            Track(channel: 1, effects: [a.inRack(off)]),
+          ],
+          fxHeld: {home.address!},
+        ),
+      );
+    });
+
+    test('that does not fit is refused with nothing written', () {
+      comesOn(FxEditStatus.overBudget);
+      edits.toggle(home, a, shownOn: false);
+      expect(said, [FxEditStatus.overBudget]);
+      expect(edits.canUndo, isFalse);
+      verifyNever(
+        () => fx.setEffectEnabled(any(), any(), enabled: any(named: 'enabled')),
+      );
+    });
+
+    test('that comes back with nothing else changed leaves no step', () {
+      comesOn(FxEditStatus.applied);
+      edits.toggle(home, a, shownOn: false);
+      expect(said, [FxEditStatus.applied]);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('does not keep a preset beside it off', () {
+      comesOn(FxEditStatus.overBudget);
+      when(() => fx.setGroupEnabled(shared.address!, 'r', enabled: true))
+          .thenReturn(const FxEditResult(FxEditStatus.applied));
+      edits.allEffects([home, shared], on: true);
+      expect(said, [FxEditStatus.overBudget, FxEditStatus.applied]);
+      expect(edits.canUndo, isTrue);
     });
   });
 
