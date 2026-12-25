@@ -1639,25 +1639,27 @@ class ControlCubit({
   final _recordHoldGesture = _HoldGesture();
   final _trackHoldGestures = <PedalButton, _HoldGesture>{};
 
-  // Record or Mute, whichever the player was in last: where the other modes
-  // leave to (SEG-148).
+  // Record or Mute, whichever the player was in last: where Custom leaves to
+  // (SEG-148).
   InteractionMode _tracksMode = InteractionMode.record;
+
+  // Record, Mute or Custom, whichever the player was in last: where the foot
+  // modes leave to, however many of them were opened in between (SEG-292).
+  InteractionMode _footReturn = InteractionMode.record;
 
   // The resume set of a stopped Mute the player left, for the way back.
   // Empty once the rig runs again, or after Record.
   Set<int> _mutedResume = const {};
 
-  // The current FX door returns to the mode that entered it. Every entry
-  // through setMode updates this latch.
+  // FX alone returns to the mode that entered it, another foot mode
+  // included. Every entry through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
 
   // Whether Custom or FX was entered from Record, directly or through the
-  // other (SEG-125). Sessions keeps it for the mode it returns to.
+  // other (SEG-125). The other foot modes keep it for the mode they return
+  // to.
   // [_fxReturn] cannot say: a new pedal setup resets it.
   bool _reachedFromRecord = false;
-
-  // The Sessions face returns to the mode that entered it (#1910).
-  InteractionMode _sessionsReturn = InteractionMode.record;
 
   // The face's last projection and what it was made from: the LED frame
   // asks for it on every push, and ordering the catalogue is not free.
@@ -1980,28 +1982,18 @@ class ControlCubit({
     InteractionMode.mute => InteractionMode.fx,
     InteractionMode.fx => InteractionMode.custom,
     InteractionMode.custom => InteractionMode.record,
-    InteractionMode.mixer ||
-    InteractionMode.fade ||
-    InteractionMode.reverse ||
-    InteractionMode.speed ||
-    InteractionMode.transpose ||
-    InteractionMode.bounce ||
-    InteractionMode.backing ||
-    InteractionMode.peel ||
-    InteractionMode.tuner ||
-    InteractionMode.multiply ||
-    InteractionMode.divide ||
-    InteractionMode.sessions => _tracksMode,
+    _ => _footReturn,
   });
 
-  /// Leaves the current mode, as its MODE pedal does: for the player's Record
-  /// or Mute, whichever they were in last (SEG-148). Mute itself leaves to
-  /// Record, and FX and Sessions to the mode they were entered from.
+  /// Leaves the current mode, as its MODE pedal does: a foot mode for the
+  /// Record, Mute or Custom the player was in last (SEG-148, SEG-292), and FX
+  /// for the mode it was entered from. Custom leaves to the player's Record or
+  /// Mute, and Mute to Record.
   void exitMode() => setMode(switch (state.mode) {
     InteractionMode.record || InteractionMode.mute => InteractionMode.record,
     InteractionMode.fx => _fxReturn,
-    InteractionMode.sessions => _sessionsReturn,
-    _ => _tracksMode,
+    InteractionMode.custom => _tracksMode,
+    _ => _footReturn,
   });
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
@@ -2135,7 +2127,7 @@ class ControlCubit({
       _retireAllExternal();
       _invalidateGestures();
       _customLastActions.clear();
-      _fxReturn = _tracksMode;
+      _fxReturn = _footReturn;
     }
     emit(
       state.copyWith(
@@ -2194,11 +2186,11 @@ class ControlCubit({
     _invalidateGestures();
     switch (next) {
       case InteractionMode.record:
-        _tracksMode = next;
+        _tracksMode = _footReturn = next;
         _mutedResume = const {};
         emit(state.entering(next));
       case InteractionMode.mute:
-        _tracksMode = next;
+        _tracksMode = _footReturn = next;
         final song = _l.transport.looperMode == LooperMode.song;
         final latched = song && isParked(_l) && state.parkedResume.isNotEmpty;
         // On the way back from another mode, a stopped rig keeps the tracks
@@ -2254,7 +2246,6 @@ class ControlCubit({
         emit(state.entering(next));
         _enterTuner();
       case InteractionMode.sessions:
-        _sessionsReturn = _sessionsReturnFor(state.mode);
         emit(state.entering(next));
         _enterSessions();
       case InteractionMode.fade:
@@ -2274,6 +2265,7 @@ class ControlCubit({
         // SWITCHES mean and nothing else — it arms nothing, cancels nothing
         // and moves no transport, so there is nothing here for a mode
         // change to undo later.
+        _footReturn = next;
         emit(state.entering(next));
       case InteractionMode.fx:
         // Cancel arms BEFORE the emit so the projection that rides it already
@@ -3050,7 +3042,7 @@ class ControlCubit({
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
     _dropBounceRun();
-    _tracksMode = InteractionMode.record;
+    _tracksMode = _footReturn = InteractionMode.record;
     emit(
       // The selected track and the tracks' bank stay as they were (#1960); a
       // foot mode's page is dropped, as on any exit.
@@ -5672,11 +5664,13 @@ class ControlCubit({
   /// in Record mode, and in Custom and FX reached from it, also while the
   /// Sessions face is open over those two. The repository
   /// passes on only a change, and repeats it after a restart.
-  void _sendArmedTrack() => _looper.setArmedTrack(
-    state.mode == InteractionMode.record || _reachedFromRecord
-        ? state.cursor
-        : null,
-  );
+  void _sendArmedTrack() => _looper.setArmedTrack(switch (state.mode) {
+    InteractionMode.record => state.cursor,
+    InteractionMode.custom ||
+    InteractionMode.fx ||
+    InteractionMode.sessions when _reachedFromRecord => state.cursor,
+    _ => null,
+  });
 
   @override
   void emit(ControlState state) {
@@ -5693,8 +5687,8 @@ class ControlCubit({
       _reachedFromRecord = switch (state.mode) {
         InteractionMode.custom || InteractionMode.fx =>
           from == InteractionMode.record || _reachedFromRecord,
-        InteractionMode.sessions => _reachedFromRecord,
-        _ => false,
+        InteractionMode.record || InteractionMode.mute => false,
+        _ => _reachedFromRecord,
       };
     }
     _sendArmedTrack();

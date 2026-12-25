@@ -1010,6 +1010,17 @@ void main() {
       expect(told(), [3]);
     });
 
+    test('is none in a foot mode opened from Custom, and the selected track '
+        'again on the way back (SEG-292)', () {
+      rig.control.setMode(InteractionMode.custom);
+      expect(told(), isEmpty);
+      rig.control.setMode(InteractionMode.mixer);
+      expect(told(), [null]);
+      rig.control.exitMode();
+      expect(rig.control.state.mode, InteractionMode.custom);
+      expect(told(), [0]);
+    });
+
     test('stays through Custom and FX reached from Record, and back, by the '
         'pedals as they come', () async {
       await hold(PedalButton.mode);

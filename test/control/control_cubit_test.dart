@@ -981,6 +981,8 @@ void main() {
           ..setMode(InteractionMode.custom)
           ..setMode(InteractionMode.fade)
           ..exitMode();
+        expect(cubit.state.mode, InteractionMode.custom);
+        cubit.exitMode();
         expect(cubit.state.mode, InteractionMode.mute);
         cubit.exitMode();
         expect(cubit.state.mode, InteractionMode.record);
@@ -988,6 +990,91 @@ void main() {
           ..setMode(InteractionMode.fade)
           ..exitMode();
         expect(cubit.state.mode, InteractionMode.record);
+      });
+
+      // Every mode, so a new one cannot be forgotten (SEG-292). Mute is one of
+      // the two basic states, not a foot mode.
+      for (final mode in InteractionMode.values) {
+        if (mode.isPlateState || mode == InteractionMode.custom) continue;
+
+        test('${mode.name} opened from Custom leaves for the Custom bank it '
+            'was opened from, by foot and by touch, and Custom for Mute '
+            '(SEG-292)', () async {
+          when(() => looper.setTunerInput(input: any(named: 'input')))
+              .thenReturn(EngineResult.ok);
+          await cubit.setPedalSetup(
+            cubit.state.pedalSetup.withCustom(
+              PedalButton.clear,
+              bank: 1,
+              pair: ControlGesturePair(press: ModeAction(mode)),
+            ),
+          );
+          cubit
+            ..setMode(InteractionMode.mute)
+            ..setMode(InteractionMode.custom)
+            ..toggleBank();
+
+          transport.press(PedalButton.clear, down: true);
+          await pumpEventQueue();
+          transport.press(PedalButton.clear, down: false);
+          await pumpEventQueue();
+          expect(cubit.state.mode, mode);
+          transport.press(PedalButton.mode, down: true);
+          await pumpEventQueue();
+          transport.press(PedalButton.mode, down: false);
+          await pumpEventQueue();
+          expect(cubit.state.mode, InteractionMode.custom);
+          expect(cubit.state.activeBank, 1);
+
+          cubit.activateFootCustomPedal(PedalButton.clear);
+          expect(cubit.state.mode, mode);
+          cubit.exitMode();
+          expect(cubit.state.mode, InteractionMode.custom);
+          expect(cubit.state.activeBank, 1);
+
+          cubit.exitMode();
+          expect(cubit.state.mode, InteractionMode.mute);
+        });
+
+        test('${mode.name} opened from a mode that Custom opened still finds '
+            'its way back to Custom (SEG-292)', () {
+          when(() => looper.setTunerInput(input: any(named: 'input')))
+              .thenReturn(EngineResult.ok);
+          final between = mode == InteractionMode.mixer
+              ? InteractionMode.fade
+              : InteractionMode.mixer;
+          cubit
+            ..setMode(InteractionMode.custom)
+            ..setMode(between)
+            ..setMode(mode)
+            ..exitMode();
+          // FX goes back one mode at a time.
+          if (mode == InteractionMode.fx) {
+            expect(cubit.state.mode, between);
+            cubit.exitMode();
+          }
+          expect(cubit.state.mode, InteractionMode.custom);
+          cubit.exitMode();
+          expect(cubit.state.mode, InteractionMode.record);
+          // Custom is not remembered past it.
+          cubit
+            ..setMode(mode)
+            ..exitMode();
+          expect(cubit.state.mode, InteractionMode.record);
+        });
+      }
+
+      test('a new pedal setup keeps the way back from FX to Custom '
+          '(SEG-292)', () async {
+        await cubit.load();
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.fx);
+        await cubit.setPedalSetup(
+          cubit.state.pedalSetup.copyWith(modeHold: InteractionMode.mixer),
+        );
+        cubit.exitMode();
+        expect(cubit.state.mode, InteractionMode.custom);
       });
 
       test("back from another mode, a stopped rig keeps the player's Mute "
