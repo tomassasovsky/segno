@@ -4,15 +4,20 @@ import 'package:segno/audio_setup/view/level_labels.dart'
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/view/gain_readout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// The unit a saved normalized endpoint represents on its actual control.
-/// The same text is used by MIDI and External rows and endpoint editors.
+/// The same text is used by MIDI and External rows and endpoint editors. A
+/// Fade time reads in [fadeUnit], the one in use: the same travel is another
+/// time in the other.
 String controlValueReadout(
   AppLocalizations l10n,
   ControlValueTarget target,
-  double normalized,
-) => switch (target) {
+  double normalized, {
+  required FadeUnit fadeUnit,
+}) => switch (target) {
   TrackVolumeTarget() || LaneVolumeTarget() => gainReadout(
     (target as MixValueTarget).toDomain(normalized),
   ),
@@ -43,8 +48,10 @@ String controlValueReadout(
     l10n,
     target.toDomain(normalized),
   ),
-  FadeValueTarget() => l10n.fadeDurationReadout(
-    (target.toDomain(normalized) / 1000).toStringAsFixed(1),
+  FadeValueTarget() => fadeTimeLabel(
+    l10n,
+    fadeUnit,
+    target.toDomain(normalized, fadeUnit),
   ),
   MasterGainTarget() => gainReadout(normalized),
   BackingLevelTarget() => gainReadout(target.toDomain(normalized)),

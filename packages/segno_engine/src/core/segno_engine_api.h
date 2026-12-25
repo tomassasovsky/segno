@@ -5004,7 +5004,9 @@ LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
                                            int32_t loop_beats);
 
 /* Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
- * the opposite target on the callback, with a 0.5..30 second full traversal.
+ * the opposite target on the callback, with a full traversal of [seconds]:
+ * finite, at least 0.01 and as long as asked, so a fade over several passes
+ * of a long loop is never cut short.
  * Install accepts amount/target 0..1; zero seconds requires amount == target.
  * Both use bounded receipt storage and leave the image unchanged on refusal. */
 LE_EXPORT int32_t le_engine_toggle_fade(le_engine* engine, int32_t channel,

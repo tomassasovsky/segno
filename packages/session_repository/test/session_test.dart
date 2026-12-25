@@ -508,6 +508,30 @@ void main() {
       },
     );
 
+    test('Fade times in loop passes keep the six times and their tracks', () {
+      final json = session.toJson()
+        ..['defaultFadePasses'] = 0.25
+        ..['trackFadePassOverrides'] = {'0': 1, '7': 8.0};
+      final decoded = Session.fromJson(json);
+      expect(decoded.defaultFadePasses, 0.25);
+      expect(decoded.trackFadePassOverrides, {0: 1.0, 7: 8.0});
+      expect(Session.fromJson(decoded.toJson()), decoded);
+      expect(decoded, isNot(session));
+      for (final invalid in [0, 0.3, 3, 16, '1', null]) {
+        expect(
+          () => Session.fromJson({...json, 'defaultFadePasses': invalid}),
+          throwsFormatException,
+        );
+        expect(
+          () => Session.fromJson({
+            ...json,
+            'trackFadePassOverrides': {'0': invalid},
+          }),
+          throwsFormatException,
+        );
+      }
+    });
+
     test('requires exact Fade fields and preserves Custom membership', () {
       final json = session.toJson()
         ..['defaultFadeDurationMs'] = 8000
@@ -556,10 +580,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v27) and the grid in beats', () {
+    test('serializes the manifest version (v28) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 27);
+      expect(json['version'], 28);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);

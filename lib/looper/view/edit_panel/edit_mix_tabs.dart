@@ -19,6 +19,9 @@ import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/edit_choices.dart';
 import 'package:segno/looper/view/edit_panel/edit_controls_view.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
+import 'package:segno/looper/view/fade_unit_choice.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// A track's level as it reads: `+2.9 dB`, `0.0 dB`, or `-∞ dB`.
 String editLevelText(AppLocalizations l10n, double volume) {
@@ -43,10 +46,6 @@ String editPanText(AppLocalizations l10n, double pan) {
       ? l10n.editPanelPanLeft(percent)
       : l10n.editPanelPanRight(percent);
 }
-
-/// The fade time's range, as the fade settings keep it.
-const int _fadeMinMs = 500;
-const int _fadeMaxMs = 30000;
 
 /// How far one step of the encoder moves a level or a pan.
 const double _step = 0.05;
@@ -128,8 +127,12 @@ class TrackMixTab extends StatelessWidget {
     final name = context.select<TracksCubit, String>(
       (c) => l10n.trackName(c.state.names, channel),
     );
-    final fadeMs = context.select<FadeDurationsCubit, int?>(
-      (c) => c.state?.effectiveMs(channel),
+    // Null while the saved times need recovery.
+    final fade = context.select<FadeDurationsCubit, (FadeUnit, num)?>(
+      (c) => switch (c.state) {
+        null => null,
+        final durations => (durations.unit, durations.valueOf(channel)),
+      },
     );
     if (track == null) return const SizedBox.shrink();
     // The device's sources, then any this track still records that the
@@ -236,16 +239,25 @@ class TrackMixTab extends StatelessWidget {
         EditControl(
           tile: EditTileData(
             name: l10n.editPanelFadeTime,
-            value: fadeMs == null
-                ? l10n.editPanelNothing
-                : l10n.editPanelSeconds(_seconds(fadeMs)),
-            fraction: fadeMs == null
-                ? 0
-                : (fadeMs - _fadeMinMs) / (_fadeMaxMs - _fadeMinMs),
-            off: fadeMs == null,
+            value: switch (fade) {
+              null => l10n.editPanelNothing,
+              (FadeUnit.loops, final passes) => fadePassesLabel(passes),
+              (FadeUnit.seconds, final ms) => l10n.editPanelSeconds(
+                _seconds(ms.toInt()),
+              ),
+            },
+            fraction: switch (fade) {
+              null => 0,
+              (final unit, final time) => unit.stepOf(time) / (unit.steps - 1),
+            },
+            off: fade == null,
+            choice: switch (fade) {
+              null => null,
+              (final unit, _) => FadeUnitChoice(unit: unit),
+            },
           ),
           onStep: (delta) =>
-              context.read<FadeDurationsCubit>().step(channel, delta * 500),
+              context.read<FadeDurationsCubit>().step(channel, delta),
           onReset: () => context.read<FadeDurationsCubit>().reset(channel),
         ),
         _onOff(l10n, l10n.soundMute, on: track.muted, onTap: mute),

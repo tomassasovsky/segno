@@ -6,6 +6,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
@@ -15,7 +16,13 @@ void main() {
 
   ({String title, String? body, List<ExternalFeedbackRow> rows}) text(
     ExternalFeedback feedback,
-  ) => externalFeedbackText(l10n, names, rig, feedback);
+  ) => externalFeedbackText(
+    l10n,
+    names,
+    rig,
+    feedback,
+    fadeUnit: FadeUnit.loops,
+  );
 
   group('externalFeedbackText (SEG-116)', () {
     test('an action reads as its assignment does', () {
