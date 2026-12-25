@@ -48,7 +48,8 @@ typedef enum le_result {
   LE_ERR_CAPACITY = -6,      /* a requested allocation would exceed engine
                               * capacity (A6, D17): N bars of the current
                               * signature at the slowest possible tempo (30
-                              * BPM) would not fit in max_loop_frames */
+                              * BPM) would not fit in max_loop_frames; or a
+                              * tempo at which the loops would not */
   LE_ERR_MODE_MISMATCH = -7, /* history would not fit the current mode/clock */
   LE_ERR_NOT_READY = -8,     /* a pending command/report prevents a safe decision */
   LE_ERR_REVERSED = -9,      /* a punch-in on a reversed track (#1162): overdub
@@ -3117,7 +3118,9 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
 
 /* Sets the tempo in denominator-note beats per minute, clamped to 30..300.
- * Sets tempo_source = manual; ignored while the tempo is locked. */
+ * Sets tempo_source = manual; ignored while the tempo is locked. While it
+ * would retime the recorded tracks, a tempo so slow that their loop would
+ * pass max_loop_frames is refused with LE_ERR_CAPACITY, nothing posted. */
 LE_EXPORT int32_t le_engine_set_tempo(le_engine* engine, float bpm);
 /* Restores a session's exact musical tempo and its source while stopped.
  * NONE requires BPM 0; MANUAL/TAPPED/DERIVED require finite BPM in 30..300.

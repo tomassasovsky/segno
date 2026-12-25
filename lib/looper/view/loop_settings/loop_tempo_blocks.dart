@@ -46,6 +46,19 @@ typedef _TempoLock = ({
   TempoFollowState follow,
 });
 
+/// Sets [bpm], or raises the notice saying why the tempo stays.
+Future<void> _setTempo(
+  TempoCubit tempo,
+  NoticesCubit notices,
+  double bpm,
+) async {
+  final why = tempoRefusalReason(await tempo.setTempo(bpm));
+  if (why == null) return;
+  notices.show(
+    Notice(id: AppNoticeId.tempoRefused, tone: NoticeTone.warning, title: why),
+  );
+}
+
 /// The Tempo block: the tempo in large figures (a tap types an exact tempo
 /// on the keypad), Tap tempo, and the time signature, which asks in a
 /// sheet.
@@ -63,10 +76,11 @@ class LoopTempoBlock extends StatelessWidget {
 
   Future<void> _enterTempo(BuildContext context, double current) async {
     final tempo = context.read<TempoCubit>();
+    final notices = context.read<NoticesCubit>();
     final looper = context.read<LooperBloc>();
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || tempoLocked(looper.state)) return;
-    await tempo.setTempo(bpm);
+    await _setTempo(tempo, notices, bpm);
   }
 
   Future<void> _chooseSignature(BuildContext context) async {
@@ -416,7 +430,9 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     setState(() => _draft = null);
     final looper = context.read<LooperBloc>().state;
     if (bpm == null || tempoLocked(looper)) return;
-    unawaited(context.read<TempoCubit>().setTempo(bpm));
+    unawaited(
+      _setTempo(context.read<TempoCubit>(), context.read<NoticesCubit>(), bpm),
+    );
   }
 
   @override

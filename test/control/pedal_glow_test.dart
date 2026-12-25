@@ -15,14 +15,24 @@ import '../helpers/pedal_lights.dart';
 
 /// Nothing recorded.
 final LooperState _empty = LooperState(
-  status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+  status: const EngineStatus(
+    sampleRate: 48000,
+    inputChannels: 2,
+    isConnected: true,
+    devicePresent: true,
+  ),
   tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
 );
 
 /// Track 1 plays with an effect and a layer to undo, 2 is muted with its
 /// effect off, 3 is stopped, 4 is empty.
 final LooperState _recorded = LooperState(
-  status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+  status: const EngineStatus(
+    sampleRate: 48000,
+    inputChannels: 2,
+    isConnected: true,
+    devicePresent: true,
+  ),
   tracks: [
     Track(
       state: TrackState.playing,
@@ -139,7 +149,9 @@ void main() {
 
   test('Tempo: the click and the count-in are on, and a locked tempo or '
       'setting is dark', () {
+    const running = EngineStatus(isConnected: true, devicePresent: true);
     LooperState at(double bpm, [TempoFollowState? follow]) => LooperState(
+      status: running,
       transport: TransportState(
         tempoBpm: bpm,
         tempoSource: TempoSource.manual,
@@ -159,9 +171,28 @@ void main() {
     );
     expect(
       _floor(
-        _frame(const LooperState(), overlay, tempoSettings: const TempoState()),
+        _frame(
+          const LooperState(status: running),
+          overlay,
+          tempoSettings: const TempoState(),
+        ),
       ),
       'o.o#o...o.',
+    );
+    // Stopped, only what the app itself keeps still changes.
+    expect(
+      _floor(
+        _frame(
+          const LooperState(
+            transport: TransportState(
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+            ),
+          ),
+          overlay,
+        ),
+      ),
+      'o..#.oo...',
     );
   });
 

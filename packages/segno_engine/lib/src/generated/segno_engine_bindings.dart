@@ -3267,7 +3267,9 @@ external int le_engine_set_take_snap(
 );
 
 /// Sets the tempo in denominator-note beats per minute, clamped to 30..300.
-/// Sets tempo_source = manual; ignored while the tempo is locked.
+/// Sets tempo_source = manual; ignored while the tempo is locked. While it
+/// would retime the recorded tracks, a tempo so slow that their loop would
+/// pass max_loop_frames is refused with LE_ERR_CAPACITY, nothing posted.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Float)>()
 external int le_engine_set_tempo(ffi.Pointer<le_engine> engine, double bpm);
 
@@ -8778,7 +8780,8 @@ enum le_result {
   /// a requested allocation would exceed engine
   /// capacity (A6, D17): N bars of the current
   /// signature at the slowest possible tempo (30
-  /// BPM) would not fit in max_loop_frames
+  /// BPM) would not fit in max_loop_frames; or a
+  /// tempo at which the loops would not
   LE_ERR_CAPACITY(-6),
 
   /// history would not fit the current mode/clock

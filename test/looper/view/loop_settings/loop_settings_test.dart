@@ -2108,6 +2108,26 @@ void main() {
       expect(await settings.loadTempoBpm(), 128.47);
     });
 
+    testWidgets('a tempo too slow for the loops is refused with why, and is '
+        'not saved', (tester) async {
+      when(() => repository.setTempo(any())).thenReturn(EngineResult.capacity);
+      final saved = await settings.loadTempoBpm();
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_entry')));
+      await tester.pumpAndSettle();
+      await type(tester, '40');
+      await set(tester);
+      final notice = notices.state.message!.notice;
+      expect(notice.id, AppNoticeId.tempoRefused);
+      expect(
+        notice.title(lookupAppLocalizations(const Locale('en'))),
+        'Too slow: the loops would be too long.',
+      );
+      expect(await settings.loadTempoBpm(), saved);
+      notices.clear(AppNoticeId.tempoRefused);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('the time signature sheet sets a signature', (tester) async {
       await pump(tester, initial: LoopSettingsTab.tempo);
       await tapIn(tester, find.byKey(const Key('loop_tempo_signature')));

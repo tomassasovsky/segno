@@ -204,7 +204,7 @@ void main() {
         clickModeReady: true,
       ),
     );
-    when(() => tempo.setTempo(any())).thenAnswer((_) async {});
+    when(() => tempo.setTempo(any())).thenAnswer((_) async => EngineResult.ok);
     when(() => tempo.setCountInBars(any())).thenAnswer((_) async {});
     when(() => tempo.setClickMode(any())).thenAnswer((_) async {});
     tracks = TracksCubit(settings: settings);
@@ -575,12 +575,20 @@ void main() {
     for (final (rig, state) in [
       (
         'empty',
-        LooperState(tracks: [for (var i = 0; i < 8; i++) Track(channel: i)]),
+        LooperState(
+          status: const EngineStatus(isConnected: true, devicePresent: true),
+          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
+        ),
       ),
       (
         'recorded',
         LooperState(
-          status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+          status: const EngineStatus(
+            sampleRate: 48000,
+            inputChannels: 2,
+            isConnected: true,
+            devicePresent: true,
+          ),
           tracks: [
             Track(
               state: TrackState.playing,
@@ -2312,6 +2320,7 @@ void main() {
       'it was not cleared', (tester) async {
     seed(
       const LooperState(
+        status: EngineStatus(isConnected: true, devicePresent: true),
         tracks: [Track()],
         transport: TransportState(
           tempoBpm: 120,
@@ -2328,7 +2337,7 @@ void main() {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final why = l10n.readoutPanelBusy;
     var notice = notices.state.message!.notice;
-    expect(notice.id, AppNoticeId.footTempoRefused);
+    expect(notice.id, AppNoticeId.tempoRefused);
     expect(notice.title(l10n), why);
 
     control.activateFootTempoPedal(PedalButton.clear, hold: true);
@@ -3208,6 +3217,36 @@ void main() {
       verify(() => tempo.setTempo(86)).called(1);
       await tester.tap(key('stage_tempo_minus'));
       verify(() => tempo.setTempo(85)).called(1);
+    });
+
+    testWidgets('a tempo too slow for the loops is refused on the line', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.capacity);
+      seed(
+        const LooperState(
+          transport: manual,
+          tracks: [Track()],
+          tempoFollow: TempoFollowState.retimes,
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+      final size = tester.getSize(key('stage_tempo_panel'));
+
+      await tester.tap(key('stage_tempo_half'));
+      await tester.pump();
+      const why = 'Too slow: the loops would be too long.';
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, why);
+      expect(tester.getSize(key('stage_tempo_panel')), size);
+      // A refused step does not count towards the next.
+      await tester.tap(key('stage_tempo_minus'));
+      await tester.pump();
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(83)).called(2);
+      await tester.pump(const Duration(seconds: 7));
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, isNot(why));
     });
 
     testWidgets('a step whose result never arrives stops standing in after '

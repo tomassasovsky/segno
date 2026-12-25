@@ -357,6 +357,8 @@ void main() {
     );
     final tempo = _MockTempoCubit();
     when(tempo.clearTempo).thenAnswer((_) async => EngineResult.notReady);
+    when(() => tempo.setTempo(any()))
+        .thenAnswer((_) async => EngineResult.capacity);
     whenListen(
       tempo,
       const Stream<TempoState>.empty(),
@@ -751,14 +753,15 @@ void main() {
   }
 
   // Tempo in the track columns (SEG-293): a tempo with the click and the
-  // count-in on, none, locked, a clock's, the limit, Loop colours, Large
-  // text, and the Spanish words.
+  // count-in on, none, locked, a clock's, the limit, the audio stopped, Loop
+  // colours, Large text, and the Spanish words.
   for (final (scene, locale) in [
     ('playing', 'en'),
     ('empty', 'en'),
     ('locked', 'en'),
     ('clock', 'en'),
     ('limit', 'en'),
+    ('stopped', 'en'),
     ('loop_colours', 'en'),
     ('beat', 'en'),
     ('beat_loop_colours', 'en'),
@@ -781,14 +784,16 @@ void main() {
       );
       seed(
         LooperState(
-          status: const EngineStatus(
-            isConnected: true,
-            devicePresent: true,
-            deviceName: 'Segno',
-            sampleRate: 48000,
-            inputChannels: 2,
-            outputChannels: 2,
-          ),
+          status: scene == 'stopped'
+              ? const EngineStatus(sampleRate: 48000)
+              : const EngineStatus(
+                  isConnected: true,
+                  devicePresent: true,
+                  deviceName: 'Segno',
+                  sampleRate: 48000,
+                  inputChannels: 2,
+                  outputChannels: 2,
+                ),
           tempoFollow: locked ? TempoFollowState.busy : TempoFollowState.free,
           transport: empty
               ? const TransportState()
@@ -2485,6 +2490,8 @@ void main() {
     'unset',
     'refused',
     'refused_es',
+    'too_slow',
+    'too_slow_es',
   ]) {
     testWidgets('the tempo panel: $scene', (tester) async {
       seed(
@@ -2508,9 +2515,13 @@ void main() {
           // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
+              : scene.startsWith('too_slow')
+              ? TempoFollowState.retimes
               : TempoFollowState.free,
           tracks: [
-            if (scene == 'locked' || scene == 'first')
+            if (scene == 'locked' ||
+                scene == 'first' ||
+                scene.startsWith('too_slow'))
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
@@ -2549,6 +2560,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       if (scene.startsWith('refused')) {
         await tester.tap(find.byKey(const Key('stage_tempo_clear')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      if (scene.startsWith('too_slow')) {
+        await tester.tap(find.byKey(const Key('stage_tempo_half')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
       }

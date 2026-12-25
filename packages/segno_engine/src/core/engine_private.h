@@ -56,6 +56,7 @@ typedef enum le_midi_dispatch_kind {
 #include "instrument_devices.h" /* LE_INST_DEVICE_COUNT */
 #include "miniaudio.h"         /* ma_device, ma_context, ma_device_id */
 #include "perf_log_ring.h"     /* le_perf_log_ring (performance event log) */
+#include "tempo_grid.h"        /* le_grid_frames_per_bar (le_retime_length) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -4935,6 +4936,51 @@ static inline int le_tempo_held(le_engine* e) {
     }
   }
   return content && used;
+}
+
+/* What a song-tempo change does now (#1179 Part 4a), from the published
+ * state: the callback's le_tempo_follow_open, which also waits out a punch
+ * tail or a seam deferral this view cannot see (engine_snapshot.c). */
+int32_t le_tempo_follow_now(le_engine* e);
+
+/* The shared clock's length retimed from [len] to [bpm], or 0 when it would
+ * leave 1..max_loop_frames. [ref_bpm] and [ref_len] are
+ * the recorded reference; near it [bpm] becomes the recorded tempo. Reads
+ * only published state otherwise, so either thread may ask. */
+static inline int32_t le_retime_length(le_engine* e, float* bpm,
+                                       float ref_bpm, int32_t ref_len,
+                                       int32_t len) {
+  if (ref_len <= 0 || !(ref_bpm > 0.0f)) {
+    ref_bpm = load_f32(&e->a_tempo_bpm_bits);
+    ref_len = len;
+  }
+  /* Plan 4.2 (4a M2): the new length is the bar count at the new tempo,
+   * round(bars x frames_per_bar), so an external clock (#1228) finds the
+   * loop on its bars. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
+   * rounded display value, a tap pair, a MIDI tempo; 4a M1) the song
+   * returns to the recorded tempo and length exactly, every take on its
+   * span again. */
+  const float off = *bpm > ref_bpm ? *bpm - ref_bpm : ref_bpm - *bpm;
+  int64_t to;
+  if (off < LE_TEMPO_SNAP_BPM) {
+    *bpm = ref_bpm;
+    to = ref_len;
+  } else {
+    int32_t num = load_i32(&e->a_ts_num);
+    if (num <= 0) num = 4;
+    const le_tempo_grid g = {*bpm, num, load_i32(&e->a_ts_den),
+                             e->sample_rate > 0 ? e->sample_rate : 48000};
+    to = llround((double)load_i32(&e->a_loop_bars) * le_grid_frames_per_bar(&g));
+  }
+  int32_t whole = 1;
+  for (int c = 0; c < e->track_count; ++c) {
+    const int32_t n = load_i32(&e->tracks[c].a_sync_divisor);
+    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY && n > whole) {
+      whole = n;
+    }
+  }
+  to = (to + whole - 1) / whole * whole;
+  return to < 1 || to > e->max_loop_frames ? 0 : (int32_t)to;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */

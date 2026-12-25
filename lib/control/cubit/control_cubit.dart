@@ -67,6 +67,8 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/model/pending_step.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/model/tempo_step.dart';
@@ -1537,6 +1539,10 @@ class ControlCubit({
 
   /// The Tempo mode's steps, so quick ones add up.
   final _tempoSteps = TempoSteps();
+
+  /// The Tempo foot mode's quick presses on Hear click and Count-in.
+  final _clickSteps = PendingStep<ClickMode>();
+  final _countInSteps = PendingStep<int>();
 
   /// The Bounce being made from its face.
   BounceRun? _bounceRun;

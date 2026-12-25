@@ -141,20 +141,20 @@ class _TempoControls extends StatefulWidget {
 class _TempoControlsState extends State<_TempoControls> {
   final _steps = TempoSteps();
 
-  /// Why the last Clear was refused, on the line under the number until the
+  /// Why the last change was refused, on the line under the number until the
   /// next change of the tempo or [_refusedFor].
-  EngineResult? _refused;
+  String Function(AppLocalizations l10n)? _refused;
   Timer? _refusedTimer;
 
   /// How long a refusal stays, as a warning in the band does.
   static const Duration _refusedFor = Duration(seconds: 6);
 
-  void _setRefused(EngineResult? result) {
+  void _setRefused(String Function(AppLocalizations l10n)? why) {
     _refusedTimer?.cancel();
-    _refusedTimer = result == null
+    _refusedTimer = why == null
         ? null
         : Timer(_refusedFor, () => _setRefused(null));
-    if (_refused != result) setState(() => _refused = result);
+    if (_refused != why) setState(() => _refused = why);
   }
 
   @override
@@ -169,21 +169,30 @@ class _TempoControlsState extends State<_TempoControls> {
     _setRefused(null);
     final result = await context.read<TempoCubit>().clearTempo();
     if (!mounted || result.isOk) return;
-    _setRefused(result);
+    _setRefused(
+      tempoClearRefusalReason(result) ?? (l10n) => l10n.loopTempoClearRefused,
+    );
+  }
+
+  /// Sets [bpm], or says on the line why the tempo stays.
+  Future<void> _change(double bpm) async {
+    _setRefused(null);
+    final result = await context.read<TempoCubit>().setTempo(bpm);
+    if (!mounted || result.isOk) return;
+    _steps.reset();
+    _setRefused(tempoRefusalReason(result));
   }
 
   void _step(double delta) {
-    _setRefused(null);
     final looper = context.read<LooperBloc>().state;
     if (tempoLocked(looper)) return;
     final target = _steps.step(liveTempoOf(looper), delta);
-    unawaited(context.read<TempoCubit>().setTempo(target));
+    unawaited(_change(target));
   }
 
   void _set(double bpm) {
     _steps.reset();
-    _setRefused(null);
-    unawaited(context.read<TempoCubit>().setTempo(bpm));
+    unawaited(_change(bpm));
   }
 
   void _tap() {
@@ -195,12 +204,10 @@ class _TempoControlsState extends State<_TempoControls> {
 
   /// The number pad's exact tempo, applied as typed.
   Future<void> _type(double current) async {
-    final tempo = context.read<TempoCubit>();
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || !mounted) return;
     _steps.reset();
-    _setRefused(null);
-    await tempo.setTempo(bpm);
+    await _change(bpm);
   }
 
   @override
@@ -222,8 +229,7 @@ class _TempoControlsState extends State<_TempoControls> {
     // line that says how to type one.
     final refused = _refused;
     final note = refused != null
-        ? tempoClearRefusalReason(refused)?.call(l10n) ??
-              l10n.loopTempoClearRefused
+        ? refused(l10n)
         : tempoLockLine(l10n, clockOwns: tempo.clockOwns, follow: tempo.follow);
     final warns =
         refused != null ||
@@ -301,7 +307,7 @@ class _TempoControlsState extends State<_TempoControls> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             // Amber for what a change is about to do and for a
-                            // refused Clear; a lock is a plain statement.
+                            // refused one; a lock is a plain statement.
                             color: warns
                                 ? context.surface.warning
                                 : context.stagePanelPalette.faint,

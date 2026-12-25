@@ -11761,6 +11761,8 @@ class LooperRepository {
 
   /// Sets the tempo in denominator-note beats per minute. Accepted edits are
   /// remembered for restart; the live engine owns any timing-lock decision.
+  /// It answers [EngineResult.capacity], and nothing changes, when the loops
+  /// that follow the tempo would grow past the longest loop.
   EngineResult setTempo(double bpm) {
     if (_intendRunning) {
       final result = _engine.setTempo(bpm);

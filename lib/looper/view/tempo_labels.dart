@@ -20,6 +20,16 @@ String Function(AppLocalizations l10n)? tempoClearRefusalReason(
   _ => null,
 };
 
+/// Why the engine refused a new tempo, or null when [result] says no more
+/// than that it did.
+String Function(AppLocalizations l10n)? tempoRefusalReason(
+  EngineResult result,
+) => switch (result) {
+  EngineResult.capacity => (l10n) => l10n.loopTempoTooSlow,
+  EngineResult.externalClock => (l10n) => l10n.readoutPanelClock,
+  _ => null,
+};
+
 /// Why the tempo can't move, or what moving it does to the recorded loops;
 /// null while it moves freely.
 String? tempoLockLine(

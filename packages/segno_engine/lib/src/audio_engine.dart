@@ -54,7 +54,7 @@ enum EngineResult {
 
   /// A requested allocation would exceed engine capacity (A6, D17): e.g. a
   /// track length preset that would not fit `max_loop_frames` even at the
-  /// slowest possible tempo.
+  /// slowest possible tempo, or a tempo at which the loops would not.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.

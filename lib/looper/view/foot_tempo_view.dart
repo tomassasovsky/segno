@@ -21,25 +21,32 @@ import 'package:segno/notices/notices.dart';
   FootTempoRefusal refusal, {
   required bool clearing,
 }) {
-  final why = _why(refusal);
+  final why = _why(refusal, clearing: clearing);
   return clearing || why == null
       ? (title: (l10n) => l10n.loopTempoClearRefused, body: why)
       : (title: why, body: null);
 }
 
-NoticeText? _why(FootTempoRefusal refusal) => switch (refusal) {
-  FootTempoRefusal.clock => (l10n) => l10n.readoutPanelClock,
-  FootTempoRefusal.noGrid => (l10n) => l10n.readoutPanelNoGrid,
-  FootTempoRefusal.noFollower => (l10n) => l10n.readoutPanelNoFollower,
-  FootTempoRefusal.busy => (l10n) => l10n.readoutPanelBusy,
-  FootTempoRefusal.clickLocked => (l10n) => l10n.clickModeCaptureLocked,
-  FootTempoRefusal.clickUnavailable => (l10n) => l10n.clickModeUnavailable,
-  FootTempoRefusal.countInLocked => (l10n) => l10n.recordStartCaptureLocked,
-  FootTempoRefusal.countInUnavailable => (l10n) => l10n.recordStartUnavailable,
-  FootTempoRefusal.held => tempoClearRefusalReason(EngineResult.notReady),
-  FootTempoRefusal.stopped => tempoClearRefusalReason(EngineResult.notRunning),
-  FootTempoRefusal.failed => null,
-};
+NoticeText? _why(FootTempoRefusal refusal, {required bool clearing}) =>
+    switch (refusal) {
+      FootTempoRefusal.clock => (l10n) => l10n.readoutPanelClock,
+      FootTempoRefusal.noGrid => (l10n) => l10n.readoutPanelNoGrid,
+      FootTempoRefusal.noFollower => (l10n) => l10n.readoutPanelNoFollower,
+      FootTempoRefusal.busy => (l10n) => l10n.readoutPanelBusy,
+      FootTempoRefusal.clickLocked => (l10n) => l10n.clickModeCaptureLocked,
+      FootTempoRefusal.clickUnavailable => (l10n) => l10n.clickModeUnavailable,
+      FootTempoRefusal.countInLocked => (l10n) => l10n.recordStartCaptureLocked,
+      FootTempoRefusal.countInUnavailable => (
+        l10n,
+      ) => l10n.recordStartUnavailable,
+      FootTempoRefusal.held => tempoClearRefusalReason(EngineResult.notReady),
+      FootTempoRefusal.stopped =>
+        clearing
+            ? tempoClearRefusalReason(EngineResult.notRunning)
+            : (l10n) => l10n.footTempoStopped,
+      FootTempoRefusal.tooSlow => tempoRefusalReason(EngineResult.capacity),
+      FootTempoRefusal.failed => null,
+    };
 
 /// The Tempo foot mode on the stage: the tempo, when the click is heard and
 /// the count-in, each over the track pedal that sets it, and the fourth pedal
@@ -192,6 +199,7 @@ class _TempoColumn extends StatelessWidget {
           unit: l10n.stageBpmUnit,
           note: switch (projection.lock) {
             FootTempoRefusal.clock => l10n.setupMidiClock,
+            FootTempoRefusal.stopped ||
             null => projection.bpm > 0 ? '' : l10n.footSessionsNoTempo,
             _ => l10n.footTempoLocked,
           },

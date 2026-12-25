@@ -454,10 +454,7 @@ uint64_t le_engine_monitor_fx_fingerprint(le_engine* engine, int32_t input) {
                                  &m->a_fx_chain_enabled);
 }
 
-/* What a song-tempo change does now (#1179 Part 4a), from the published
- * state: the callback's le_tempo_follow_open, which also waits out a punch
- * tail or a seam deferral this view cannot see. */
-static int32_t le_tempo_follow_now(le_engine* e) {
+int32_t le_tempo_follow_now(le_engine* e) {
   const int counting_in = load_i32(&e->a_counting_in) != 0;
   int capturing = 0, follower = 0, busy = counting_in;
   const int32_t fallback = load_i32(&e->a_follow_tempo);

@@ -1,5 +1,5 @@
-import 'package:clock/clock.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/looper/model/pending_step.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 
 /// Where a tempo change starts when no tempo is set.
@@ -19,37 +19,22 @@ String tempoFigure(double bpm) => bpm <= 0
     ? bpm.toStringAsFixed(0)
     : bpm.toStringAsFixed(1);
 
-/// Steps the tempo from the live one, held inside [kTempoRange].
-///
-/// The live tempo lags a set by one engine snapshot, so while it still reads
-/// what the last step replaced, the next step adds to that step's result:
-/// every quick step counts.
+/// Steps the tempo from the live one, held inside [kTempoRange]. Every quick
+/// step counts ([PendingStep]).
 class TempoSteps {
-  /// How long a step's result stands in for a live tempo that has not caught
-  /// up with it.
-  static const Duration _pendingFor = Duration(seconds: 1);
-
-  /// The tempo the last step asked for, the live tempo it replaced, and a
-  /// stopwatch running since.
-  ({double target, double from, Stopwatch age})? _pending;
+  final _pending = PendingStep<double>();
 
   /// The tempo [delta] BPM away from [live], to be set now.
   double step(double live, double delta) {
-    final pending = _pending;
-    final base =
-        pending != null &&
-            pending.from == live &&
-            pending.age.elapsed < _pendingFor
-        ? pending.target
-        : live > 0
-        ? live
-        : kStartingTempo;
+    final from = _pending.from(live);
+    final base = from > 0 ? from : kStartingTempo;
     final (min, max) = kTempoRange;
     final target = ((base + delta).clamp(min, max) * 100).round() / 100;
-    _pending = (target: target, from: live, age: clock.stopwatch()..start());
+    _pending.ask(live, target);
     return target;
   }
 
-  /// Forgets the last step: the tempo changed another way.
-  void reset() => _pending = null;
+  /// Forgets the last step: the tempo changed another way, or the step was
+  /// refused.
+  void reset() => _pending.reset();
 }

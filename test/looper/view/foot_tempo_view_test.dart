@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -29,6 +32,8 @@ const _manual = TransportState(
   clickMode: ClickMode.playRec,
 );
 
+const _running = EngineStatus(isConnected: true, devicePresent: true);
+
 void main() {
   late _Control control;
 
@@ -44,11 +49,12 @@ void main() {
     LooperState state, {
     TempoState settings = _ready,
     bool still = true,
+    Stream<LooperState> states = const Stream.empty(),
   }) async {
     final looper = _Looper();
     final tracks = _Tracks();
     final tempo = _Tempo();
-    whenListen(looper, const Stream<LooperState>.empty(), initialState: state);
+    whenListen(looper, states, initialState: state);
     whenListen(
       tracks,
       const Stream<TracksState>.empty(),
@@ -116,7 +122,7 @@ void main() {
 
   testWidgets('says the tempo, the click and the count-in, and lights what '
       'is on', (tester) async {
-    await pump(tester, const LooperState(transport: _manual));
+    await pump(tester, const LooperState(status: _running, transport: _manual));
     expect(find.text('120'), findsOneWidget);
     expect(find.text('Always'), findsOneWidget);
     expect(find.text('Off'), findsOneWidget);
@@ -139,7 +145,7 @@ void main() {
   testWidgets('with no tempo, Clear, half and double are faint', (
     tester,
   ) async {
-    await pump(tester, const LooperState());
+    await pump(tester, const LooperState(status: _running));
     expect(find.text('—'), findsOneWidget);
     expect(find.text('No tempo'), findsOneWidget);
     expect(strength(tester, PedalButton.clear, '+1 BPM'), 1);
@@ -159,6 +165,7 @@ void main() {
     await pump(
       tester,
       const LooperState(
+        status: _running,
         transport: _manual,
         tempoFollow: TempoFollowState.retimes,
       ),
@@ -173,7 +180,11 @@ void main() {
   ) async {
     await pump(
       tester,
-      const LooperState(transport: _manual, tempoFollow: TempoFollowState.busy),
+      const LooperState(
+        status: _running,
+        transport: _manual,
+        tempoFollow: TempoFollowState.busy,
+      ),
       settings: const TempoState(
         clickModeReady: true,
         clickModeCaptureLocked: true,
@@ -202,7 +213,11 @@ void main() {
         .widget<FadeTransition>(find.byKey(const Key('beat_flash')))
         .opacity
         .value;
-    await pump(tester, const LooperState(transport: _manual), still: false);
+    await pump(
+      tester,
+      const LooperState(status: _running, transport: _manual),
+      still: false,
+    );
     expect(flash(), greaterThan(0.3));
     await tester.pump(const Duration(milliseconds: 300));
     expect(flash(), 0);
@@ -212,13 +227,65 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the flash leaves nothing behind on the beat it follows', (
+    tester,
+  ) async {
+    final states = StreamController<LooperState>.broadcast();
+    addTearDown(states.close);
+    LooperState at(int beat) => LooperState(
+      status: _running,
+      transport: TransportState(
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        currentBeat: beat,
+      ),
+    );
+    await pump(tester, at(0), still: false, states: states.stream);
+    final kept = <Object>{};
+    void track(ObjectEvent event) {
+      if (event.object is! CurvedAnimation) return;
+      if (event is ObjectCreated) kept.add(event.object);
+      if (event is ObjectDisposed) kept.remove(event.object);
+    }
+
+    FlutterMemoryAllocations.instance.addListener(track);
+    addTearDown(() => FlutterMemoryAllocations.instance.removeListener(track));
+    for (var beat = 1; beat < 8; beat++) {
+      states.add(at(beat % 4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(kept, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('stopped, the tempo pedals are faint and say why; the click and '
+      'the count-in still change', (tester) async {
+    await pump(tester, const LooperState(transport: _manual));
+    for (final (button, text) in [
+      (PedalButton.undo, '−1 BPM'),
+      (PedalButton.clear, '+1 BPM'),
+      (PedalButton.clear, 'Clear tempo'),
+      (PedalButton.track1, 'Tap tempo'),
+      (PedalButton.track4, 'Half the tempo'),
+      (PedalButton.track4, 'Double the tempo'),
+    ]) {
+      expect(strength(tester, button, text), lessThan(1), reason: text);
+    }
+    expect(strength(tester, PedalButton.track2, 'Hear click'), 1);
+    expect(strength(tester, PedalButton.track3, 'Count-in'), 1);
+    expect(find.text('Locked'), findsNothing);
+    await tester.tap(pedal(PedalButton.track1));
+    verify(() => control.footTempoPressed(PedalButton.track1, any())).called(1);
+  });
+
   testWidgets('no flash with no tempo, nor with reduced motion', (
     tester,
   ) async {
-    await pump(tester, const LooperState(), still: false);
+    await pump(tester, const LooperState(status: _running), still: false);
     expect(find.byKey(const Key('beat_flash')), findsNothing);
     await tester.pumpWidget(const SizedBox());
-    await pump(tester, const LooperState(transport: _manual));
+    await pump(tester, const LooperState(status: _running, transport: _manual));
     expect(find.byKey(const Key('beat_flash')), findsNothing);
   });
 }

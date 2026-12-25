@@ -14,7 +14,9 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, TrackSnapshot;
@@ -59,8 +61,13 @@ class _Engine extends FakeAudioEngine {
     ],
   );
 
+  /// The tempo under which the loops would be too long, as the engine
+  /// refuses it.
+  double slowest = 0;
+
   @override
   le.EngineResult setTempo(double bpm) {
+    if (bpm < slowest) return le.EngineResult.capacity;
     tempos.add(bpm);
     if (!lags) tempo(bpm);
     return super.setTempo(bpm);
@@ -76,6 +83,10 @@ class _Engine extends FakeAudioEngine {
 
 class _Rig {
   new() {
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      isRunning: true,
+      devicePresent: true,
+    );
     looper = LooperRepository(engine: engine, ticker: ticks.stream)
       ..startEngine(const EngineConfig());
     settings = SettingsRepository(store: FakeKeyValueStore());
@@ -310,6 +321,76 @@ void main() {
     const order = [0, 1, 2, 4];
     final from = order.indexOf(start);
     expect(asked, [for (var i = 1; i <= 4; i++) order[(from + i) % 4]]);
+  });
+
+  test('quick presses on the click and the count-in each step on', () async {
+    // The first press on each: from here every write is one step further.
+    TransportState transport() => rig.looper.state.transport;
+    final click = kHearClickChoices.indexOf(transport().clickMode);
+    final count = kCountInBarOptions.indexOf(transport().countInBars);
+    for (final button in [PedalButton.track2, PedalButton.track3]) {
+      for (var press = 0; press < 3; press++) {
+        rig.link
+          ..press(button, down: true)
+          ..press(button, down: false);
+      }
+      await rig.settle();
+    }
+    expect(transport().clickMode, kHearClickChoices[(click + 3) % 4]);
+    expect(transport().countInBars, kCountInBarOptions[(count + 3) % 4]);
+    // The next press goes on from there.
+    await rig.tap(PedalButton.track2);
+    expect(transport().clickMode, kHearClickChoices[click]);
+  });
+
+  test('a tempo too slow for the loops is refused and not saved', () async {
+    rig.engine
+      ..follow(le.TempoFollowState.retimes)
+      ..slowest = 100;
+    await rig.poll();
+    await rig.tap(PedalButton.clear);
+    expect(rig.engine.tempos, [101]);
+    for (final button in [PedalButton.track4, PedalButton.undo]) {
+      rig.engine.slowest = 101;
+      final failures = rig.control.state.footTempoFailure;
+      await rig.tap(button);
+      expect(rig.control.state.footTempoFailure, failures + 1);
+      expect(rig.control.state.footTempoRefusal, FootTempoRefusal.tooSlow);
+    }
+    expect(rig.engine.tempos, [101]);
+    expect(rig.tempo.state.bpm, 101);
+    expect(await rig.settings.loadTempoBpm(), 101);
+    // The refused step does not count: the next one steps from 101.
+    await rig.tap(PedalButton.clear);
+    expect(rig.engine.tempos, [101, 102]);
+  });
+
+  test('stopped, the tempo pedals say so and the click still steps', () async {
+    rig.looper.stopEngine();
+    rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+      isRunning: false,
+    );
+    await rig.settle();
+    var failures = 0;
+    for (final (stomp, clear) in [
+      (() => rig.tap(PedalButton.track1), false),
+      (() => rig.tap(PedalButton.undo), false),
+      (() => rig.tap(PedalButton.clear), false),
+      (() => rig.hold(PedalButton.clear), true),
+      (() => rig.tap(PedalButton.track4), false),
+    ]) {
+      await stomp();
+      expect(rig.control.state.footTempoFailure, ++failures);
+      expect(rig.control.state.footTempoRefusal, FootTempoRefusal.stopped);
+      expect(rig.control.state.footTempoRefusedClear, clear);
+    }
+    expect(rig.engine.tempos, isEmpty);
+    expect(rig.engine.tapTempoCallCount, 0);
+    expect(rig.link.lastFrame!.isOn(PedalButton.track1), isFalse);
+    final click = rig.looper.state.transport.clickMode;
+    await rig.tap(PedalButton.track2);
+    expect(rig.looper.state.transport.clickMode, isNot(click));
+    expect(rig.control.state.footTempoFailure, failures);
   });
 
   test('Track 4 halves on release and doubles on hold, in range', () async {

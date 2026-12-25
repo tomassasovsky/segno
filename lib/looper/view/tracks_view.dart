@@ -247,7 +247,7 @@ class _TracksBody extends StatelessWidget {
             onRefused(
               state.footTempoRefusedClear
                   ? AppNoticeId.tempoClearRefused
-                  : AppNoticeId.footTempoRefused,
+                  : AppNoticeId.tempoRefused,
               text.title,
               body: text.body,
             );

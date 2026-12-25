@@ -79,34 +79,41 @@ extension _FootTempoControl on ControlCubit {
     if (!projection.available(action)) return false;
     switch (action) {
       case FootTempoAction.slower:
-        unawaited(tempo.setTempo(_tempoSteps.step(bpm, -1)));
+        unawaited(_setTempo(tempo, _tempoSteps.step(bpm, -1)));
       case FootTempoAction.faster:
-        unawaited(tempo.setTempo(_tempoSteps.step(bpm, 1)));
+        unawaited(_setTempo(tempo, _tempoSteps.step(bpm, 1)));
       case FootTempoAction.tap:
         _tempoSteps.reset();
         return tempo.tapTempo().isOk;
       case FootTempoAction.halve:
         _tempoSteps.reset();
-        unawaited(tempo.setTempo(bpm / 2));
+        unawaited(_setTempo(tempo, bpm / 2));
       case FootTempoAction.double:
         _tempoSteps.reset();
-        unawaited(tempo.setTempo(bpm * 2));
-      // Both step from the value in force when the write runs, so a second
-      // quick press moves on from the first. A refused write raises the
+        unawaited(_setTempo(tempo, bpm * 2));
+      // A write waiting behind another is replaced by the next one, so each
+      // press sends the choice it steps to. A refused write raises the
       // setting's own notice.
       case FootTempoAction.nextClick:
-        unawaited(
-          tempo.clickModeOwner.update(
-            (live) => nextChoice(kHearClickChoices, live),
-          ),
+        final next = nextChoice(
+          kHearClickChoices,
+          _clickSteps.from(projection.click),
         );
+        _clickSteps.ask(projection.click, next);
+        unawaited(_settle(_clickSteps, tempo.clickModeOwner.set(next)));
       case FootTempoAction.nextCountIn:
+        final next = nextChoice(
+          kCountInBarOptions,
+          _countInSteps.from(projection.countInBars),
+        );
+        _countInSteps.ask(projection.countInBars, next);
         unawaited(
-          tempo.recordStartOwner.update(
-            (live) => live.withCountIn(
-              nextChoice(kCountInBarOptions, live.countInBars),
+          _settle(
+            _countInSteps,
+            tempo.recordStartOwner.update(
+              (live) => live.withCountIn(next),
+              edit: RecordStartEditKind.countIn,
             ),
-            edit: RecordStartEditKind.countIn,
           ),
         );
       case FootTempoAction.clear:
@@ -117,6 +124,29 @@ extension _FootTempoControl on ControlCubit {
         return false;
     }
     return true;
+  }
+
+  /// Forgets [steps] when their last [write] was refused.
+  Future<void> _settle<T>(
+    PendingStep<T> steps,
+    Future<SettingOutcome> write,
+  ) async {
+    final outcome = await write;
+    if (!outcome.isOk && outcome.status != SettingStatus.superseded) {
+      steps.reset();
+    }
+  }
+
+  Future<void> _setTempo(TempoSettings tempo, double bpm) async {
+    final result = await tempo.setTempo(bpm);
+    if (result.isOk) return;
+    _tempoSteps.reset();
+    if (isClosed) return;
+    _reportTempoRefusal(switch (result) {
+      EngineResult.capacity => FootTempoRefusal.tooSlow,
+      EngineResult.externalClock => FootTempoRefusal.clock,
+      _ => FootTempoRefusal.failed,
+    }, clearing: false);
   }
 
   Future<void> _clearTempo(TempoSettings tempo) async {

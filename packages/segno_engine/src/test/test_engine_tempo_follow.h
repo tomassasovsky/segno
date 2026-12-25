@@ -248,7 +248,7 @@ static void test_follow_guards(void) {
   le_engine_destroy(e);
   /* 10667 frames do not fit a 10000-frame rig: nothing changes. */
   e = tf_fixture(1, 1, 10000);
-  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_ERR_CAPACITY);
   tf_process(e, NULL, 64, 0.0f);
   s = tf_snap(e);
   CHECK(s.tempo_bpm == 120.0f && s.master_length_frames == TF_LEN);
@@ -1277,7 +1277,31 @@ static void test_follow_redo_beside_a_new_loop(void) {
   }
 }
 
+/* A tempo at which the loop would pass the longest loop is refused before it
+ * is posted, and one that just fits is taken. */
+static void test_follow_too_slow_is_refused(void) {
+  printf("test_follow_too_slow_is_refused\n");
+  /* 8000 frames at 120: 80 BPM needs 12000, 60 needs 16000. */
+  le_engine* e = tf_fixture(1, 1, 12000);
+  CHECK(le_engine_set_tempo(e, 60.0f) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_tempo(e, 79.0f) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_tempo(e, 0.0f) == LE_ERR_CAPACITY); /* clamps to 30 */
+  drain(e);
+  CHECK(tf_snap(e).tempo_bpm == 120.0f);
+  CHECK(tf_snap(e).master_length_frames == TF_LEN);
+  tf_tempo(e, 80.0f, 12000);
+  CHECK(le_engine_set_tempo(e, 79.0f) == LE_ERR_CAPACITY);
+  tf_tempo(e, 120.0f, TF_LEN);
+  /* With no loop to retime any tempo goes. */
+  tf_clear(e, 0);
+  CHECK(le_engine_set_tempo(e, 60.0f) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tempo_bpm == 60.0f);
+  le_engine_destroy(e);
+}
+
 static void run_tempo_follow_tests(void) {
+  test_follow_too_slow_is_refused();
   test_follow_undo_at_half_tempo();
   test_follow_undo_from_a_third_tempo();
   test_follow_redo_keeps_ratio();

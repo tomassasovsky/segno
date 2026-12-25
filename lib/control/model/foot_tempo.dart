@@ -78,6 +78,9 @@ enum FootTempoRefusal {
   /// The audio interface is stopped.
   stopped,
 
+  /// The loops that follow the tempo would grow past the longest loop.
+  tooSlow,
+
   /// The engine refused with nothing more to say.
   failed,
 }
@@ -244,7 +247,13 @@ FootTempoProjection projectFootTempo(LooperState looper, TempoState settings) =>
       },
     );
 
+/// Stopped, the engine hears no tap and shows no new tempo; the click and the
+/// count-in are the app's own settings and still change.
 FootTempoRefusal? _lockOf(LooperState looper) {
+  final LooperState(:status) = looper;
+  if (!status.isConnected || !status.devicePresent) {
+    return FootTempoRefusal.stopped;
+  }
   if (!tempoLocked(looper)) return null;
   if (clockOwnsTempo(looper)) return FootTempoRefusal.clock;
   return switch (looper.tempoFollow) {

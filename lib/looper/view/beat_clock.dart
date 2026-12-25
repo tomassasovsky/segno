@@ -103,6 +103,11 @@ class BeatFlash extends StatelessWidget {
   /// How strong the flash starts.
   static const double _peak = 0.6;
 
+  static final Animatable<double> _fall = Tween<double>(
+    begin: _peak,
+    end: 0,
+  ).chain(CurveTween(curve: const Interval(0, 0.5, curve: Curves.easeOut)));
+
   @override
   Widget build(BuildContext context) {
     final flashes =
@@ -115,12 +120,7 @@ class BeatFlash extends StatelessWidget {
       child: BeatClock(
         builder: (context, beat) => FadeTransition(
           key: const Key('beat_flash'),
-          opacity: Tween<double>(begin: _peak, end: 0).animate(
-            CurvedAnimation(
-              parent: beat,
-              curve: const Interval(0, 0.5, curve: Curves.easeOut),
-            ),
-          ),
+          opacity: beat.drive(_fall),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colour,
