@@ -23,6 +23,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Accepts every toggle and records exactly what Control asked for.
@@ -349,7 +350,7 @@ void main() {
       _publish(rig.engine, recorded: {0, 1, 4}, faded: {1});
       rig.ticks.add(null);
       await _pump();
-      final mask = rig.link.lastFrame!.activeButtonMask;
+      final mask = rig.link.lastFrame!.onMask;
       expect(mask & (1 << PedalButton.track2.index), isNonZero);
       expect(mask & (1 << PedalButton.track1.index), 0);
     } finally {
@@ -493,7 +494,7 @@ void main() {
       rig.ticks.add(null);
       await _pump();
       expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
+        rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index),
         isNonZero,
       );
     } finally {

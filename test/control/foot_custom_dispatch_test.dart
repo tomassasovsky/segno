@@ -26,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
@@ -241,7 +242,7 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     unawaited(_notices?.cancel());
@@ -529,7 +530,6 @@ void main() {
         rig.press(PedalButton.recPlay);
         await _pump();
         expect(rig.engine.recordCalls, 1);
-        expect(rig.control.state.customLit[PedalButton.recPlay], isTrue);
         expect(rig.lit(PedalButton.recPlay), isTrue);
         rig.release(PedalButton.recPlay);
       } finally {

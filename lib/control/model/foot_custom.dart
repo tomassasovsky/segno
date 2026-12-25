@@ -40,7 +40,7 @@ class FootCustomPedal extends Equatable {
   /// The action a hold runs; null when none is assigned.
   final ControlAction? hold;
 
-  /// Whether the switch LED is lit: the value the plate shows.
+  /// Whether what the switch controls is on: its LED is at full.
   final bool lit;
 
   /// A switch with an assignment takes contacts even when the action cannot
@@ -88,7 +88,7 @@ class FootCustomProjection extends Equatable {
 }
 
 /// Reads the Custom setup for the bank in view. The lit switches come from
-/// [ControlState.customLit], the value the cubit sends to the LEDs. A setup
+/// [ControlState.customLit], the value the LEDs project. A setup
 /// that could not be loaded assigns nothing, so every assignable switch reads
 /// as unassigned and is inert.
 FootCustomProjection projectFootCustom(ControlState control) {

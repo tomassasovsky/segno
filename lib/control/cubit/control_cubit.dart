@@ -5442,21 +5442,17 @@ class ControlCubit({
       physicalCustomStates: physicalCustom,
       tunerStates: _tunerStates(),
       sessionStates: _sessionsStates(),
-      backingLights: state.mode == InteractionMode.backing
-          ? _projectBacking().lights
-          : const {},
+      backing: state.mode == InteractionMode.backing ? _projectBacking() : null,
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
-      pressed: _pressedButtons.keys.toSet(),
+      pressed: {..._pressedButtons.keys, if (_floorPickLit) ?_floorPicked},
       clearFilling: _clearFills.keys.toSet(),
+      fadeDurations: _footFadeActions.durations,
       overdubRed: _overdubRed,
     );
-    if (_floorPicked case final picked?) {
-      final bit = 1 << picked.index;
+    if (_floorPicked case final picked? when !_floorPickLit) {
       frame = frame.copyWith(
-        activeButtonMask: _floorPickLit
-            ? frame.activeButtonMask | bit
-            : frame.activeButtonMask & ~bit,
+        activeButtonMask: frame.activeButtonMask & ~(1 << picked.index),
       );
     }
     _pedal.pushState(frame);
@@ -5557,8 +5553,8 @@ class ControlCubit({
       _channelsForAction(assigned),
       looper,
     );
-    // Nothing to be on or off: the pedal lights because it has a function.
-    if (own == null) return true;
+    // Nothing to be on or off: the pedal only glows, as one that can be used.
+    if (own == null) return false;
     final last = _customLastActions[key];
     if (last == null ||
         (last.action != pair.press && last.action != pair.hold)) {

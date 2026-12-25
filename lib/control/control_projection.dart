@@ -12,10 +12,11 @@ library;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
+import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
-import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
+import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_custom.dart';
 import 'package:segno/control/model/foot_fade.dart';
@@ -217,7 +218,7 @@ PedalTrackLed projectTrackLed(
           ? PedalTrackLed.blue
           : PedalTrackLed.off;
     case InteractionMode.backing:
-      // The track switches pick files here (`backingLights`).
+      // The track switches pick files here (`FootBackingProjection.lights`).
       return PedalTrackLed.off;
     case InteractionMode.tuner:
       // The track switches pick inputs here, not tracks: their light is the
@@ -278,7 +279,7 @@ PedalStateFrame projectFrame(
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
-  Map<PedalButton, PedalLedState> backingLights = const {},
+  FootBackingProjection? backing,
   Set<PedalButton> sessionHeld = const {},
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
@@ -328,13 +329,18 @@ PedalStateFrame projectFrame(
     physicalCustomStates: physicalCustomStates,
     tunerStates: tunerStates,
     sessionStates: sessionStates,
-    backingLights: backingLights,
+    backing: backing,
     sessionHeld: onSessions ? sessionHeld : const {},
     boundSwitches: boundSwitches,
     pressed: pressed,
     clearFilling: clearFilling,
   );
-  final usable = usablePedals(looper, overlay, fadeDurations: fadeDurations);
+  final usable = usablePedals(
+    looper,
+    overlay,
+    fadeDurations: fadeDurations,
+    backing: backing,
+  );
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
     if (lights[button.index] != null || usable.contains(button)) {
@@ -446,7 +452,7 @@ List<PedalLedState?> projectPedalLights(
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
-  Map<PedalButton, PedalLedState> backingLights = const {},
+  FootBackingProjection? backing,
   Set<PedalButton> sessionHeld = const {},
   Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Set<PedalButton> pressed = const {},
@@ -503,13 +509,21 @@ List<PedalLedState?> projectPedalLights(
     };
   }
 
-  // Record / Play shows the loop wherever Custom puts it, as in Tracks.
-  // A pedal left at its usual job is never on for it, only usable.
-  PedalLedState? customState(PedalButton button, ControlGesturePair pair) {
-    if (pair.press == const CommandAction(ControlCommand.recordPlay)) {
-      if (loopState() case final loop?) return loop;
-    }
-    return pair.isUsualFor(button) ? null : PedalLedState.lit;
+  late final fxFace = projectFootFx(
+    overlay,
+    looper,
+    chainAt: overlay.rig.chainEntriesAt,
+  );
+
+  // Record / Play shows the loop wherever Custom puts it, as in Tracks. Any
+  // other pedal is on only while what it switches is.
+  PedalLedState? customState(PedalButton button) {
+    final loop =
+        !overlay.pedalSetupUnavailable && _recordsInCustom(overlay, button)
+        ? loopState()
+        : null;
+    return loop ??
+        ((physicalCustomStates[button] ?? false) ? PedalLedState.lit : null);
   }
 
   PedalLedState? own(PedalButton button) => switch (button) {
@@ -559,7 +573,7 @@ List<PedalLedState?> projectPedalLights(
           : null,
     // The Backing face's own lights: Rec/Play and the file's switch while it
     // plays, the selected file's, and Bank past the first page.
-    _ when mode == InteractionMode.backing => backingLights[button],
+    _ when mode == InteractionMode.backing => backing?.lights[button],
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&
               overlay.footMixer.channel != null &&
@@ -576,13 +590,7 @@ List<PedalLedState?> projectPedalLights(
     // Slot-less pedals on the hold-less performance surfaces light only
     // while held.
     _ when _slotless(mode, button) => null,
-    _ when mode == InteractionMode.custom =>
-      (physicalCustomStates[button] ?? false)
-          ? customState(
-              button,
-              overlay.pedalSetup.customFor(button, bank: overlay.activeBank),
-            )
-          : null,
+    _ when mode == InteractionMode.custom => customState(button),
     // FX mode (#1229): Clear lights only for what its binding drives, as
     // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
     // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
@@ -590,6 +598,16 @@ List<PedalLedState?> projectPedalLights(
     // stay dark.
     PedalButton.clear when mode == InteractionMode.fx =>
       (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
+    // A track chain with no effects in it has nothing to be on, as on its
+    // face.
+    PedalButton.track1 ||
+    PedalButton.track2 ||
+    PedalButton.track3 ||
+    PedalButton.track4
+        when mode == InteractionMode.fx &&
+            fxFace[button].emptyChain &&
+            fxFace[button].hold?.reading == null =>
+      null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
@@ -645,15 +663,16 @@ PedalLedState _wouldShow(ControlState overlay, PedalButton button) {
     InteractionMode.record || InteractionMode.mute || InteractionMode.fx
         when button == PedalButton.recPlay =>
       PedalLedState.recording,
-    InteractionMode.custom
-        when overlay.pedalSetup
-                .customFor(button, bank: overlay.activeBank)
-                .press ==
-            const CommandAction(ControlCommand.recordPlay) =>
+    InteractionMode.custom when _recordsInCustom(overlay, button) =>
       PedalLedState.recording,
     _ => PedalLedState.lit,
   };
 }
+
+/// Whether Custom puts Record / Play on [button]'s press.
+bool _recordsInCustom(ControlState overlay, PedalButton button) =>
+    overlay.pedalSetup.customFor(button, bank: overlay.activeBank).press ==
+    const CommandAction(ControlCommand.recordPlay);
 
 /// [colour] at half its value, about a fifth of the light once the board
 /// applies its gamma.
@@ -663,11 +682,13 @@ PedalColor _dimmed(PedalColor colour) =>
 /// The pedals a press or a hold of does something now, by the same rules the
 /// on-screen cards read (each face's `usable`), so the screen and the pedal
 /// cannot disagree. [fadeDurations] are the confirmed Fade times, null while
-/// the settings need recovery.
+/// the settings need recovery, and [backing] is the Backing face, in Backing
+/// mode.
 Set<PedalButton> usablePedals(
   LooperState looper,
   ControlState overlay, {
   FadeDurations? fadeDurations,
+  FootBackingProjection? backing,
 }) {
   final mode = overlay.mode;
   final bank = overlay.activeBank;
@@ -743,6 +764,10 @@ Set<PedalButton> usablePedals(
       looper,
       bank: bank,
     ).enabled,
+    InteractionMode.backing =>
+      (PedalButton button) =>
+          backing != null &&
+          (backing.pressable(button) || backing.holdable(button)),
     InteractionMode.multiply || InteractionMode.divide => () {
       final face = projectFootLength(
         looper,

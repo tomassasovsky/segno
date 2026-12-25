@@ -205,7 +205,7 @@ class FootMixerProjection extends Equatable {
 
   /// Whether a press or a hold of [button] does something now: the screen's
   /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here ([usablePedals]).
+  /// looper jobs here (`usablePedals`).
   bool usable(PedalButton button) => switch (pedalRoles[button]!) {
     FootMixerPedal(:final slot?) => channels[slot].available,
     FootMixerPedal(

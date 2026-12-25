@@ -218,7 +218,7 @@ class FootTransposeProjection extends Equatable {
 
   /// Whether a press or a hold of [button] does something now: the screen's
   /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here ([usablePedals]).
+  /// looper jobs here (`usablePedals`).
   bool usable(PedalButton button) => switch (pedalRoles[button]!) {
     FootTransposePedal(:final slot?) => trackAt(slot).available,
     // With no loop selected there is no pitch to move.
