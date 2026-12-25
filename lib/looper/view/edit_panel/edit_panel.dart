@@ -81,7 +81,8 @@ class EditPanel extends StatelessWidget {
   /// Closes the panel; null in the Sound page, where it stays open.
   final VoidCallback? onClose;
 
-  /// Told whether a menu is open in the chain ([FxChainEditor.onMenu]).
+  /// Told whether a menu is open in the chain ([FxChainEditor.onMenu]) or a
+  /// `?` bubble in the Mix tab ([InputMixTab.onMenu]).
   final ValueChanged<bool>? onMenu;
 
   /// The panel's height over the stage.
@@ -134,6 +135,7 @@ class EditPanel extends StatelessWidget {
           FxDestinationKind.liveInput => InputMixTab(
             key: ValueKey(('mix', destination.kind, destination.index)),
             input: destination.index,
+            onMenu: onMenu,
           ),
           FxDestinationKind.output => OutputMixTab(
             key: ValueKey(('mix', destination.kind, destination.index)),

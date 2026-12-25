@@ -2451,6 +2451,16 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_tempo_panel_$scene.png'),
       );
+      // The ? after Hear click (SEG-290).
+      if (scene != 'spanish') return;
+      final l10n = lookupAppLocalizations(const Locale('es'));
+      await tester.tap(find.byKey(Key('explain_${l10n.loopTempoHearClick}')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_tempo_panel_explain_$scene.png'),
+      );
     }, skip: !rendersScreenshots);
   }
 
@@ -4961,6 +4971,17 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_input$tag');
+        await tester.tap(
+          find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_input_mix$tag');
+        final l10n = lookupAppLocalizations(locale);
+        await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_input_mix_explain$tag');
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);

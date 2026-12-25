@@ -1633,6 +1633,48 @@ void main() {
       );
     });
 
+    for (final (name, transport, said) in [
+      (
+        'by itself',
+        const TransportState(tempoBpm: 90, tempoSource: TempoSource.manual),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpSet(4),
+      ),
+      (
+        'by a press with no tempo',
+        const TransportState(),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpNoTempo,
+      ),
+      (
+        'by a press in a session whose loops do not follow the tempo',
+        const TransportState(
+          tempoBpm: 90,
+          tempoSource: TempoSource.manual,
+          syncTempo: false,
+        ),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpPress,
+      ),
+    ]) {
+      testWidgets('a set length says the loop ends $name (SEG-290)', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          initial: LoopSettingsTab.recording,
+          state: LooperState(tracks: const [Track()], transport: transport),
+        );
+        await tapIn(tester, find.byKey(const Key('loop_length_bars')));
+        await tester.pumpAndSettle();
+        expect(find.text(said(l10nOf(tester))), findsOneWidget);
+        if (name != 'by itself') return;
+        await tapIn(tester, find.byKey(const Key('loop_click_off')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(l10nOf(tester).setupLoopLengthHelpNoClick),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('the timings and length write the defaults; a track writes '
         'its own on its page', (tester) async {
       await pump(tester, initial: LoopSettingsTab.recording);

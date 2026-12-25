@@ -2,8 +2,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/edit_panel/edit_controls_view.dart';
 import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
@@ -84,6 +87,36 @@ void main() {
     expect(repository.monitorMode(0), MonitorMode.on);
     expect(repository.monitorMode(1), MonitorMode.on);
     expect(repository.monitorMode(2), MonitorMode.off);
+  });
+
+  testWidgets('with a ? bubble open, a turn or a push of the encoder only '
+      'closes it (SEG-290)', (tester) async {
+    await pump(tester, const InputMixTab(input: 0));
+    final l10n = tester.element(find.byType(InputMixTab)).l10n;
+    final bubble = find.byKey(const Key('explain_bubble'));
+    void encoder(Intent intent) =>
+        Actions.invoke(FocusManager.instance.primaryFocus!.context!, intent);
+    double pan() => sound.bloc.state.inputSetup.panOf(0);
+
+    for (final intent in const [
+      StageEncoderTurnIntent(3),
+      StageEncoderPressIntent(),
+    ]) {
+      final before = FocusManager.instance.primaryFocus;
+      await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+      await sound.settle(tester);
+      expect(bubble, findsOneWidget);
+      encoder(intent);
+      await sound.settle(tester);
+      expect(bubble, findsNothing);
+      expect(pan(), 0);
+      expect(FocusManager.instance.primaryFocus, before);
+    }
+    // The next turn is the panel's again.
+    encoder(const StageEncoderTurnIntent(3));
+    await sound.settle(tester);
+    expect(pan(), isNot(0));
+    expect(find.byType(EditControlsView), findsOneWidget);
   });
 
   testWidgets("a double tap resets an output's level and balance", (

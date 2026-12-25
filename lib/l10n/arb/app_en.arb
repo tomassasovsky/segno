@@ -3095,7 +3095,7 @@
     "@loopClickOff": {
         "description": "Click policy choice."
     },
-    "loopClickFirst": "First recording",
+    "loopClickFirst": "First loop",
     "@loopClickFirst": {
         "description": "Click policy choice."
     },
@@ -3103,7 +3103,7 @@
     "@loopClickRecording": {
         "description": "Click policy choice."
     },
-    "loopClickAlways": "Play & record",
+    "loopClickAlways": "Always",
     "@loopClickAlways": {
         "description": "Click policy choice."
     },
@@ -3341,7 +3341,7 @@
     "@routingGainNote": {
         "description": "Under the input meter: how to set the interface's hardware gain against the meter's target band."
     },
-    "routingTrimNote": "New recordings only. Live level stays in Mixer.",
+    "routingTrimNote": "New recordings only. Set the live level in Sound.",
     "@routingTrimNote": {
         "description": "Note under the recording trim."
     },
@@ -4081,7 +4081,7 @@
             }
         }
     },
-    "routingHearMuted": "Muted in Mixer · nothing is heard",
+    "routingHearMuted": "Muted in Foot Mixer · nothing is heard",
     "@routingHearMuted": {
         "description": "The input monitor is muted, so the choice above changes nothing."
     },
@@ -7917,7 +7917,7 @@
     "@instrumentsReasonMonitoringOff": {
         "description": "Silent reason: Hear live is Off."
     },
-    "instrumentsReasonMuted": "Muted in Mixer",
+    "instrumentsReasonMuted": "Muted in Foot Mixer",
     "@instrumentsReasonMuted": {
         "description": "Silent reason: the live monitor is muted."
     },
@@ -11518,14 +11518,6 @@
     "@setupLoopClickTitle": {
         "description": "Setup > Loop: the block that says when the click sounds"
     },
-    "setupLoopClickFirst": "First loop",
-    "@setupLoopClickFirst": {
-        "description": "Setup > Loop: the click sounds while the first loop records"
-    },
-    "setupLoopClickAlways": "Always",
-    "@setupLoopClickAlways": {
-        "description": "Setup > Loop: the click sounds while playing and recording"
-    },
     "setupLoopTakesTitle": "New takes start",
     "@setupLoopTakesTitle": {
         "description": "Setup > Loop: the block that says when a record or overdub press starts the take"
@@ -11578,7 +11570,7 @@
     "@setupLoopLengthSet": {
         "description": "Setup > Loop: the first loop has a set length in bars"
     },
-    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: recording stops by itself after 1 bar.} other{Set: recording stops by itself after {bars} bars.}}",
+    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: the first loop ends by itself after 1 bar.} other{Set: the first loop ends by itself after {bars} bars.}}",
     "@setupLoopLengthHelpSet": {
         "description": "Setup > Loop: the help under First loop length when it is set",
         "placeholders": {
@@ -11909,14 +11901,6 @@
     "stageTempoClear": "Clear",
     "@stageTempoClear": {
         "description": "Tempo panel button: back to no tempo. Fits a 156 px button."
-    },
-    "stageClickFirstTake": "First take",
-    "@stageClickFirstTake": {
-        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
-    },
-    "stageClickAlways": "Always",
-    "@stageClickAlways": {
-        "description": "Hear click choice on the tempo panel: the click always plays."
     },
     "stageTempoFoot": "{signature} · {allSettings} ›",
     "@stageTempoFoot": {
@@ -14028,5 +14012,170 @@
     "readoutPedalHelpBacking": "Press a track pedal to select a file, then Rec/Play to play it. Hold Undo or Clear to move 10 s.",
     "@readoutPedalHelpBacking": {
         "description": "The 7-inch readout's Pedals view."
+    },
+    "explainSetting": "About {setting}",
+    "@explainSetting": {
+        "description": "What a screen reader calls the ? after a setting's title, which opens a bubble that explains it.",
+        "placeholders": {
+            "setting": {
+                "type": "String"
+            }
+        }
+    },
+    "explainClick": "When you hear the metronome. First loop: only while you record the first one.",
+    "@explainClick": {
+        "description": "The bubble behind the ? after Hear the click."
+    },
+    "explainTakes": "Once a loop is running, a new recording waits for this moment after you press.",
+    "@explainTakes": {
+        "description": "The bubble behind the ? after New takes start."
+    },
+    "explainStarts": "First sound: you press, and recording waits until you play.",
+    "@explainStarts": {
+        "description": "The bubble behind the ? after Recording starts on."
+    },
+    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop.",
+    "@explainSecondPress": {
+        "description": "The bubble behind the ? after Second Rec/Play press."
+    },
+    "explainLength": "With a tempo set and the click on, the first loop ends by itself after these bars and starts overdubbing. Otherwise, you end it.",
+    "@explainLength": {
+        "description": "The bubble behind the ? after First loop length."
+    },
+    "explainLayers": "How much each overdub pass turns down what's already in the loop. Playing alone never fades it.",
+    "@explainLayers": {
+        "description": "The bubble behind the ? after Older layers when overdubbing."
+    },
+    "explainBars": "Use this if Segno guessed half or double your real tempo. The loop sounds the same.",
+    "@explainBars": {
+        "description": "The bubble behind the ? after Bars and tempo."
+    },
+    "explainTimingSource": "New recordings on other tracks are fitted to this track's length.",
+    "@explainTimingSource": {
+        "description": "The bubble behind the ? after Timing source."
+    },
+    "explainMonitorThrough": "Hear yourself through this track's effects while you play. The recording stays clean.",
+    "@explainMonitorThrough": {
+        "description": "The bubble behind the ? after Monitor through track."
+    },
+    "explainHearLive": "Whether you hear this input through Segno as you play. It records either way.",
+    "@explainHearLive": {
+        "description": "The bubble behind the ? after Hear it live."
+    },
+    "explainInst": "Inst: a guitar or bass plugged straight in.",
+    "@explainInst": {
+        "description": "The bubble behind the ? after Interface: its Line / Inst switch, where the input has one."
+    },
+    "explainPad": "Pad: turns down a very loud source.",
+    "@explainPad": {
+        "description": "The bubble behind the ? after Interface: its Pad switch, where the input has one."
+    },
+    "explainAir": "Air: a brighter top end.",
+    "@explainAir": {
+        "description": "The bubble behind the ? after Interface: its Air switch, where the input has one."
+    },
+    "explainSampleRate": "Higher captures more detail but leaves less room for effects.",
+    "@explainSampleRate": {
+        "description": "The bubble behind the ? after Sample rate."
+    },
+    "explainMidiFormat": "Leave this on the first choice unless your controller's manual names another.",
+    "@explainMidiFormat": {
+        "description": "The bubble behind the ? after the MIDI Message format."
+    },
+    "setupLoopLengthHelpNoTempo": "Set: with no tempo yet, press Rec/Play to end it.",
+    "@setupLoopLengthHelpNoTempo": {
+        "description": "Setup > Loop: the help under First loop length when it is set and no tempo is, so the loop does not end by itself"
+    },
+    "setupLoopLengthHelpNoClick": "Set: with the click off, press Rec/Play to end it.",
+    "@setupLoopLengthHelpNoClick": {
+        "description": "Setup > Loop: the help under First loop length when it is set and the click is off, so the loop does not end by itself"
+    },
+    "setupLoopLengthHelpPress": "Set: press Rec/Play again to end the first loop.",
+    "@setupLoopLengthHelpPress": {
+        "description": "Setup > Loop: the help under First loop length when it is set in a session whose loops do not follow the tempo"
+    },
+    "actionHelpExit": "Leaves the current mode",
+    "@actionHelpExit": {
+        "description": "The line under Exit in the pedal action chooser."
+    },
+    "actionHelpMuteMode": "Track pedals record, or mute tracks",
+    "@actionHelpMuteMode": {
+        "description": "The line under Record / Mute in the pedal action chooser."
+    },
+    "actionHelpFx": "Each pedal runs its own effect",
+    "@actionHelpFx": {
+        "description": "The line under FX in the pedal action chooser."
+    },
+    "actionHelpCustom": "Each pedal does what you gave it",
+    "@actionHelpCustom": {
+        "description": "The line under Custom in the pedal action chooser."
+    },
+    "actionHelpMixer": "Volume and mute of tracks and inputs",
+    "@actionHelpMixer": {
+        "description": "The line under Foot Mixer in the pedal action chooser."
+    },
+    "actionHelpFadeMode": "Track pedals fade tracks in or out",
+    "@actionHelpFadeMode": {
+        "description": "The line under the Fade mode in the pedal action chooser."
+    },
+    "actionHelpBounce": "Mixes tracks down into one",
+    "@actionHelpBounce": {
+        "description": "The line under Bounce in the pedal action chooser."
+    },
+    "actionHelpPeel": "Takes off the newest overdub",
+    "@actionHelpPeel": {
+        "description": "The line under Peel in the pedal action chooser."
+    },
+    "actionHelpMultiply": "Doubles a track's length",
+    "@actionHelpMultiply": {
+        "description": "The line under Multiply in the pedal action chooser."
+    },
+    "actionHelpDivide": "Keeps one half of a track",
+    "@actionHelpDivide": {
+        "description": "The line under Divide in the pedal action chooser."
+    },
+    "actionHelpDivideFirst": "Cuts the loop to its first half",
+    "@actionHelpDivideFirst": {
+        "description": "The line under Divide: first half in the pedal action chooser."
+    },
+    "actionHelpDivideLast": "Cuts the loop to its last half",
+    "@actionHelpDivideLast": {
+        "description": "The line under Divide: last half in the pedal action chooser."
+    },
+    "actionHelpFade": "Fades out, or back in",
+    "@actionHelpFade": {
+        "description": "The line under a track's Fade in the pedal action chooser."
+    },
+    "actionHelpCutSound": "Stops tracks, backing and effect tails",
+    "@actionHelpCutSound": {
+        "description": "The line under Cut all sound in the pedal action chooser."
+    },
+    "actionHelpRecordPerformance": "Starts or stops recording the whole set",
+    "@actionHelpRecordPerformance": {
+        "description": "The line under Record performance in the pedal action chooser."
+    },
+    "actionHelpNextBank": "Track pedals reach the other four tracks",
+    "@actionHelpNextBank": {
+        "description": "The line under Next bank in the pedal action chooser."
+    },
+    "actionHelpNewSession": "Saves this session and starts an empty one",
+    "@actionHelpNewSession": {
+        "description": "The line under New session in the pedal action chooser."
+    },
+    "actionHelpBackingEnd": "Changes it: stop, repeat or next file",
+    "@actionHelpBackingEnd": {
+        "description": "The line under Backing at the end in the pedal action chooser."
+    },
+    "actionHelpTrackPedal": "Does what that track's pedal does",
+    "@actionHelpTrackPedal": {
+        "description": "The line under a track's pedal in the pedal action chooser."
+    },
+    "actionHelpLatch": "One press turns it on, the next off",
+    "@actionHelpLatch": {
+        "description": "The line under an instrument's Latch actions in the pedal action chooser."
+    },
+    "actionHelpArmOverdub": "Starts overdubbing on that track",
+    "@actionHelpArmOverdub": {
+        "description": "The line under Arm overdub in the picker for what a held track pedal does."
     }
 }

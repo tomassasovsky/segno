@@ -822,6 +822,16 @@ void main() {
     testWidgets('message formats', (tester) async {
       await pump(tester);
       await tap(tester, 'midi_add_mapping');
+      await tap(tester, 'explain_Message format');
+      await tester.pump(const Duration(milliseconds: 400));
+      // The bubble stands over the page.
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/midi_controls_format_explained.png'),
+      );
+      await tester.tapAt(const Offset(960, 20));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       await tap(tester, 'midi_format');
       await shot(tester, 'formats');
     });

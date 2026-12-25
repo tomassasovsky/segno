@@ -257,7 +257,10 @@ class BoardThroughMenu extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BoardPopoverTitle(l10n.monitorThrough),
+        BoardPopoverTitle(
+          l10n.monitorThrough,
+          explain: l10n.explainMonitorThrough,
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: BoardPicks<MonitorThrough>(

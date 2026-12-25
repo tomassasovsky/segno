@@ -297,6 +297,7 @@ class LoopClickBlock extends StatelessWidget {
     final canEdit = snapshot?.canEdit ?? false;
     return SetupBlock(
       title: l10n.setupLoopClickTitle,
+      explain: l10n.explainClick,
       help: canEdit
           ? null
           : snapshot == null
@@ -316,9 +317,9 @@ class LoopClickBlock extends StatelessWidget {
             size: 21,
             label: (mode) => switch (mode) {
               ClickMode.off => l10n.loopClickOff,
-              ClickMode.recFirst => l10n.setupLoopClickFirst,
+              ClickMode.recFirst => l10n.loopClickFirst,
               ClickMode.rec => l10n.loopClickRecording,
-              ClickMode.playRec => l10n.setupLoopClickAlways,
+              ClickMode.playRec => l10n.loopClickAlways,
             },
             keyOf: (mode) => Key('loop_click_${mode.name}'),
             onChanged: canEdit
@@ -513,6 +514,7 @@ class LoopTempoToolsBlock extends StatelessWidget {
     );
     return SetupBlock(
       title: l10n.setupLoopTempoToolsTitle,
+      explain: l10n.explainBars,
       help: l10n.setupLoopTempoToolsHelp,
       children: [
         LoopBlockFoot(
