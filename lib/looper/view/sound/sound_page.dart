@@ -1553,20 +1553,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             effects: behind || pedals.isEmpty
                                 ? null
                                 : (
-                                    off: homes.every(
-                                      (home) => !readFxChainOn(
-                                        context,
-                                        home.address!,
-                                      ),
-                                    ),
+                                    off: boardEffectsOff(pedals),
                                     onTap: () => _edits.allEffects(
                                       homes,
-                                      on: homes.every(
-                                        (home) => !readFxChainOn(
-                                          context,
-                                          home.address!,
-                                        ),
-                                      ),
+                                      on: boardEffectsOff(pedals),
                                     ),
                                   ),
                             onLevels: behind

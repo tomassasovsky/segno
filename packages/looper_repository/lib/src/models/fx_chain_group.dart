@@ -530,7 +530,8 @@ List<TrackEffect> _putAt(
 
 /// Returns [chain] with [entry] in the place of the entry [slotId]: in its
 /// rack, at its placement, with its channel handling. The rack's path modules
-/// stay one section. [chain] itself when it holds no such entry.
+/// stay one section. In a silent rack it sounds, alone and without the rack's
+/// level ([_opened]). [chain] itself when it holds no such entry.
 List<TrackEffect> fxSwapEntry(
   List<TrackEffect> chain,
   String slotId,
@@ -538,9 +539,13 @@ List<TrackEffect> fxSwapEntry(
 ) {
   final at = chain.indexWhere((fx) => fx.slotId == slotId);
   if (at < 0) return chain;
-  final old = chain[at];
+  final from = switch (chain[at].rack) {
+    final rack? => _opened(chain, rack.id),
+    null => chain,
+  };
+  final old = from[at];
   return _putAt(
-    fxRemoveRange(chain, at, at + 1),
+    fxRemoveRange(from, at, at + 1),
     at,
     [_withChannels(entry, old.channels)],
     rack: old.rack,

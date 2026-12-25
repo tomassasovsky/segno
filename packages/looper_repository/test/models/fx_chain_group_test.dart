@@ -929,6 +929,35 @@ void main() {
       expect(fxSwapEntry(from, 'gone', _fx('n')), same(from));
     });
 
+    test('a swap in a silent rack sounds, and nothing else does', () {
+      for (final bypassed in [true, false]) {
+        final rack = FxRack(id: 'R', name: 'R', bypassed: bypassed);
+        BuiltInEffect one(String slot, {bool on = true}) => BuiltInEffect(
+          type: TrackEffectType.delay,
+          slotId: slot,
+          enabled: on,
+          rack: rack,
+        );
+        // Silent by its switch, or by those of its modules.
+        final from = fxSetGroupChannels(
+          [one('a', on: bypassed), one('b', on: false), one('c', on: false)],
+          0,
+          3,
+          const FxChannels(level: 4),
+        );
+        final next = fxSwapEntry(from, 'c', _fx('n'));
+        expect(
+          [
+            for (final fx in next)
+              if (fx.effectiveEnabled) fx.slotId,
+          ],
+          ['n'],
+        );
+        expect(fxChainGroups(next).single.channels.level, 1);
+        expect(fxRestored(from, next, after: next), from);
+      }
+    });
+
     test('an undo puts the order back and keeps what was set since', () {
       final moved = fxMoveEntry(chain, 'b1', 4);
       final since = [
