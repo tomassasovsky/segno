@@ -761,7 +761,9 @@ class FootTrackCard extends StatelessWidget {
                   // Under the words, so they stay as they are.
                   if (pedal.onBeat)
                     BeatFlash(
-                      colour: outlined || ringed ? colour : Colors.white,
+                      colour: outlined || ringed
+                          ? colour
+                          : context.stagePalette.ink,
                       radius: outlined || ringed ? 12 : 14,
                     ),
                   Padding(
