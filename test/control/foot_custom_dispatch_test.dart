@@ -1271,6 +1271,44 @@ void main() {
       },
     );
 
+    test('from MIDI, a press that waits does not hold up the MIDI control '
+        'behind it', () async {
+      Future<void> bind(int number, String key) async {
+        final owner = Object();
+        rig.control.beginMidiEdit(device: 'test-midi', owner: owner);
+        final saved = await rig.control.saveMidiMapping(
+          MidiMapping(
+            id: 'draft',
+            source: MidiSource(
+              device: 'test-midi',
+              kind: ControllerSourceKind.midiCc,
+              number: number,
+            ),
+            behavior: MidiBehavior.momentary,
+            controls: [MidiActionControl(key: key)],
+          ),
+          owner: owner,
+          create: true,
+        );
+        expect(saved.saved, isTrue);
+        rig.control.endMidiEdit(owner);
+      }
+
+      await bind(21, clearAll.key);
+      await bind(22, const SelectTrackAction(2).key);
+      rig.engine.commandsAreSettled = false;
+      rig.midi
+        ..push(21, 127)
+        ..push(22, 127);
+      await _pump(const Duration(milliseconds: 30));
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.cursor, 2);
+
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+      expect(rig.engine.cleared, {0, 1});
+    });
+
     for (final mode in [
       InteractionMode.custom,
       InteractionMode.record,

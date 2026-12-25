@@ -2717,6 +2717,9 @@ class LooperRepository {
     _tickerSub = null;
     _pollTimer?.cancel();
     _pollTimer = null;
+    // Only a poll ends the wait, and none comes.
+    _clearAllWait?.ready.complete(false);
+    _clearAllWait = null;
   }
 
   /// The current snapshot-poll cadence.

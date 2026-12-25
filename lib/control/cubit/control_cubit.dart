@@ -3034,28 +3034,44 @@ class ControlCubit({
   void clearAll() => _clearAllAndReport();
 
   /// A Clear all that is not an assignment, which says a refusal itself.
-  FutureOr<bool> _clearAllAndReport() => _runAction(
-    const CommandAction(ControlCommand.clearAll),
-    const [],
-    control: ControlCommand.clearAll,
-  );
+  bool _clearAllAndReport() {
+    final noticed = _ownNotices;
+    final accepted = _requestClearAll();
+    if (!accepted && _ownNotices == noticed) {
+      _reportAssignedAction(_clearAllAction, _looper.sessionRevision);
+    }
+    return accepted;
+  }
 
-  Future<bool>? _waitingClearAll;
+  static const _clearAllAction = CommandAction(ControlCommand.clearAll);
 
-  FutureOr<bool> _requestClearAll() {
+  bool _clearAllWaiting = false;
+
+  /// Whether the press is accepted. One that waits is: the wait can last the
+  /// audio's start, and the queue MIDI and CTRL controls share runs on. It
+  /// says a refusal itself when it ends in one.
+  bool _requestClearAll() {
     if (_fxPersistence.sessionTransitionActive) {
       return _refuseClearAllForSession();
     }
     final ready = _looper.clearAllReady;
     if (ready == null) return _clearAllNow();
-    return _waitingClearAll ??= ready.then((ready) {
-      _waitingClearAll = null;
-      if (isClosed || _closing) return false;
-      if (_fxPersistence.sessionTransitionActive) {
-        return _refuseClearAllForSession();
-      }
-      return ready && _clearAllNow();
-    });
+    if (!_clearAllWaiting) {
+      _clearAllWaiting = true;
+      unawaited(_clearAllWhen(ready, _looper.sessionRevision));
+    }
+    return true;
+  }
+
+  Future<void> _clearAllWhen(Future<bool> ready, int session) async {
+    final clear = await ready;
+    _clearAllWaiting = false;
+    if (isClosed || _closing) return;
+    if (_fxPersistence.sessionTransitionActive) {
+      _refuseClearAllForSession();
+    } else if (!clear || !_clearAllNow()) {
+      _reportAssignedAction(_clearAllAction, session);
+    }
   }
 
   bool _refuseClearAllForSession() {
@@ -4627,7 +4643,7 @@ class ControlCubit({
   void _onClear() {
     final clears = _looper.state.tracks.any(_clearable);
     // A press that waits for the audio is accepted: only a refusal is dark.
-    if (_clearAllAndReport() == false || !clears) return;
+    if (!_clearAllAndReport() || !clears) return;
     _clearHeld = true;
     _pushProjected();
   }

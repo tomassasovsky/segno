@@ -565,6 +565,15 @@ void main() {
       expect(await ready, isFalse);
     });
 
+    test('gives up when nothing polls any more', () async {
+      final repo = warm();
+      final sub = repo.looperState.listen((_) {});
+      final ready = repo.clearAllReady;
+
+      await sub.cancel();
+      expect(await ready, isFalse);
+    });
+
     test('a callback that never answers holds it for four polls', () async {
       final repo = build();
       expect(repo.startEngine(player), EngineResult.ok);
