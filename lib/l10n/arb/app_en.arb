@@ -13685,10 +13685,6 @@
     "@monitorThroughOff": {
         "description": "A choice of monitorThrough."
     },
-    "monitorThroughSelected": "Selected",
-    "@monitorThroughSelected": {
-        "description": "A choice of monitorThrough: while the track is the selected one, in any mode. It stands for the track."
-    },
     "monitorThroughArmed": "Armed",
     "@monitorThroughArmed": {
         "description": "A choice of monitorThrough: while the track is selected in Record mode."
@@ -13713,13 +13709,9 @@
     "@monitorThroughUntilRecording": {
         "description": "In the menu of monitorThrough, at Recording, before a take."
     },
-    "monitorThroughUntilSelected": "Starts when this track is selected",
-    "@monitorThroughUntilSelected": {
-        "description": "In the menu of monitorThrough, at Selected, while another track is selected."
-    },
-    "monitorThroughUntilArmed": "Starts when this track is selected in Record mode",
-    "@monitorThroughUntilArmed": {
-        "description": "In the menu of monitorThrough, at Armed, while the track is not selected in Record mode."
+    "monitorThroughWhileArmed": "On in Record mode while selected, off in Mute mode",
+    "@monitorThroughWhileArmed": {
+        "description": "In the menu of monitorThrough, at Armed, when nothing more urgent is to be said: the track's effects are heard on the live input while the track is selected in Record mode, and not in Mute mode, where the input has its normal sound."
     },
     "monitorThroughOther": "Your live input goes through track {number} now",
     "@monitorThroughOther": {
@@ -13795,7 +13787,7 @@
     },
     "monitorThroughNeedsAlways": "To hear it before recording, set Hear it live to Always",
     "@monitorThroughNeedsAlways": {
-        "description": "In the menu of monitorThrough, at Selected or Armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
+        "description": "In the menu of monitorThrough, at Armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
     },
     "monitorThroughSomeNever": "Never heard live: {inputs}",
     "@monitorThroughSomeNever": {

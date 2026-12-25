@@ -106,7 +106,7 @@ import 'package:segno_engine/segno_engine.dart'
         kTrackEffectMax;
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show ClockState, EngineResult, MonitorThrough, TrackState;
+    show ClockState, EngineResult, TrackState;
 
 part 'looper_bounce.dart';
 
@@ -3336,7 +3336,6 @@ class LooperRepository {
     missingInputs: _missingInputs(s),
     missingOutputs: _missingOutputs(s),
     liveSources: _liveSources(s),
-    selectedTrack: _selectedTrack,
     armedTrack: _armedTrack,
     inputSetup: _inputSetup,
     outputSetup: _outputSetup,
@@ -3777,8 +3776,7 @@ class LooperRepository {
       // So is what a track's effects heard on its inputs need (SEG-125): a
       // (re)start reset it. [_admitRig] sends the settings themselves.
       _throughSent.clear();
-      _armedSent = null;
-      _sendArmedTrack();
+      if (_armedTrack != null) _engine.setArmedTrack(_armedTrack);
       // R2 (#1515): what the rig cannot run comes up held off, before any
       // chain is replayed.
       _admitRig();
@@ -11327,7 +11325,7 @@ class LooperRepository {
   final Set<int> _throughHeld = {};
 
   /// What the engine was last told for each track, since it started.
-  final Map<int, engine.MonitorThrough> _throughSent = {};
+  final Map<int, MonitorThrough> _throughSent = {};
 
   /// The tracks of [_monitorThrough] in force.
   Set<int> get _throughOn => _monitorThrough.isEmpty
@@ -11425,56 +11423,27 @@ class LooperRepository {
       ..addAll(held);
     for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
       final mode = _throughHeld.contains(channel)
-          ? engine.MonitorThrough.off
-          : monitorThrough(channel).toEngine;
-      if ((_throughSent[channel] ?? engine.MonitorThrough.off) == mode) {
-        continue;
-      }
+          ? MonitorThrough.off
+          : monitorThrough(channel);
+      if ((_throughSent[channel] ?? MonitorThrough.off) == mode) continue;
       final result = _engine.setTrackMonitorThrough(
         channel: channel,
-        mode: mode,
+        mode: mode.toEngine,
       );
       if (result.isOk) _throughSent[channel] = mode;
     }
-    _sendArmedTrack();
   }
 
-  /// The selected track, for [MonitorThrough.selected]; null until the control
-  /// layer names one.
-  int? _selectedTrack;
+  /// The armed track, for [MonitorThrough.armed]; null for none.
+  int? _armedTrack;
 
-  /// Whether [_selectedTrack] counts as armed, for [MonitorThrough.armed].
-  bool _selectedArmed = false;
-
-  int? get _armedTrack => _selectedArmed ? _selectedTrack : null;
-
-  /// The armed track the engine was last told, since it started.
-  int? _armedSent;
-
-  /// Sets the selected track, and whether it counts as [armed]: selected in
-  /// Record mode. The control layer owns the selection and the mode.
-  /// Remembered and re-applied on every (re)start.
-  void setSelectedTrack(int channel, {required bool armed}) {
-    _selectedTrack = channel;
-    _selectedArmed = armed;
-    _sendArmedTrack();
-  }
-
-  /// Tells the engine which track is armed, when that changes. A selected
-  /// track on [MonitorThrough.selected] is, in any mode. One value carries the
-  /// selection, so the live input goes from one track to the next in a single
-  /// fade, whichever of the two choices each has.
-  void _sendArmedTrack() {
-    if (!_intendRunning) return;
-    final selected = _selectedTrack;
-    final armed =
-        selected != null &&
-            (_selectedArmed ||
-                monitorThrough(selected) == MonitorThrough.selected)
-        ? selected
-        : null;
-    if (armed == _armedSent) return;
-    if (_engine.setArmedTrack(armed).isOk) _armedSent = armed;
+  /// Sets the armed track: the one selected in Record mode, null for none.
+  /// The control layer owns the selection and the mode. Remembered and
+  /// re-applied on every (re)start.
+  void setArmedTrack(int? channel) {
+    if (channel == _armedTrack) return;
+    _armedTrack = channel;
+    if (_intendRunning) _engine.setArmedTrack(channel);
   }
 
   /// The balance and pan of their input for each lane of [mix] that holds no

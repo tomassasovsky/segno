@@ -26,13 +26,11 @@ void main() {
   });
 
   test('is active on the track that is selected or records', () {
-    expect(of(soundThroughRig(armedTrack: 0)).isActive, isTrue);
-    expect(of(soundThroughRig()).state, MonitorThroughState.untilArmed);
-    expect(
-      of(soundThroughRig(selectedTrack: 0)).state,
-      MonitorThroughState.untilArmed,
-    );
-    for (final mode in MonitorThrough.values.skip(1)) {
+    final armed = of(soundThroughRig(armedTrack: 0));
+    expect(armed.state, MonitorThroughState.activeArmed);
+    expect(armed.isActive, isTrue);
+    expect(of(soundThroughRig()).state, MonitorThroughState.untilSelected);
+    for (final mode in [MonitorThrough.armed, MonitorThrough.recording]) {
       expect(
         of(
           soundThroughRig(
@@ -51,37 +49,11 @@ void main() {
     );
   });
 
-  test('is active in any mode on a selected track that is Selected', () {
-    LooperState rig({int? selected, int? armed}) => soundThroughRig(
-      mode: MonitorThrough.selected,
-      also: 1,
-      selectedTrack: selected,
-      armedTrack: armed,
-    );
-    expect(of(rig(selected: 0)).isActive, isTrue);
-    expect(of(rig(armed: 0)).isActive, isTrue);
-    // Another track selected, outside Record mode and in it.
-    final waits = of(rig(selected: 1));
-    expect(waits.state, MonitorThroughState.untilSelected);
-    expect(waits.doesNothing, isFalse);
-    expect(of(rig(armed: 1)).state, MonitorThroughState.otherTrack);
-    expect(
-      of(
-        rig(selected: 0),
-        monitors: const {0: InputMonitor(input: 0, mode: MonitorMode.auto)},
-      ).state,
-      MonitorThroughState.needsAlways,
-    );
-  });
-
   test('is active on a track that waits to record', () {
-    for (final mode in [MonitorThrough.selected, MonitorThrough.armed]) {
-      final waiting = soundThroughRig(
-        mode: mode,
-        change: (track) => soundTrackWith(track, pending: true),
-      );
-      expect(of(waiting).state, MonitorThroughState.active, reason: mode.name);
-    }
+    final waiting = soundThroughRig(
+      change: (track) => soundTrackWith(track, pending: true),
+    );
+    expect(of(waiting).state, MonitorThroughState.active);
   });
 
   test('names the track that takes the live input instead', () {
@@ -175,7 +147,7 @@ void main() {
       of(soundThroughRig(armedTrack: 0, other: soloed)).state,
       MonitorThroughState.soloedAway,
     );
-    expect(changed(soloed), MonitorThroughState.active);
+    expect(changed(soloed), MonitorThroughState.activeArmed);
   });
 
   test('says what keeps the live input from being heard', () {
@@ -216,7 +188,7 @@ void main() {
           soundTrackWith(track, lanes: [first, const Lane(inputChannel: 1)]),
     );
     for (final (lane, state) in const [
-      (Lane(inputChannel: 0), MonitorThroughState.active),
+      (Lane(inputChannel: 0), MonitorThroughState.activeArmed),
       (Lane(inputChannel: 0, muted: true), MonitorThroughState.neverHeard),
       (Lane(inputChannel: 0, outputMask: 0), MonitorThroughState.neverHeard),
     ]) {
@@ -234,7 +206,7 @@ void main() {
       ),
       monitors: const {1: InputMonitor(input: 1)},
     );
-    expect(status.state, MonitorThroughState.active);
+    expect(status.state, MonitorThroughState.activeArmed);
     expect(status.never, [1]);
     expect(status.delayMs, 25);
   });
@@ -249,7 +221,7 @@ void main() {
       monitors: {0: left, 1: const InputMonitor(input: 1)},
     );
     final heard = pair(const InputMonitor(input: 0, mode: MonitorMode.on));
-    expect(heard.state, MonitorThroughState.active);
+    expect(heard.state, MonitorThroughState.activeArmed);
     expect(heard.never, isEmpty);
     expect(
       pair(const InputMonitor(input: 0)).state,

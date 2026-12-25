@@ -1379,9 +1379,8 @@ abstract interface class EffectsControl {
     required MonitorThrough mode,
   });
 
-  /// Sets the armed track for [MonitorThrough.armed], null for none: the one
-  /// selected in Record mode, or in any mode when its effects are to be heard
-  /// whenever it is selected. A direct store, reset to none by a (re)start.
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
   EngineResult setArmedTrack(int? channel);
 }
 

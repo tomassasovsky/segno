@@ -77,7 +77,7 @@ void main() {
   test('MonitorThrough names are the persisted ones', () {
     expect(
       [for (final v in MonitorThrough.values) v.name],
-      ['off', 'selected', 'armed', 'recording'],
+      ['off', 'armed', 'recording'],
     );
   });
 

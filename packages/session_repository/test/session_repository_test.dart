@@ -847,7 +847,6 @@ void main() {
           trackMonitorThrough: {
             0: MonitorThrough.armed,
             1: MonitorThrough.recording,
-            2: MonitorThrough.selected,
           },
         ),
       );
@@ -863,7 +862,6 @@ void main() {
       expect(session.trackMonitorThrough, {
         0: MonitorThrough.armed,
         1: MonitorThrough.recording,
-        2: MonitorThrough.selected,
       });
     });
 

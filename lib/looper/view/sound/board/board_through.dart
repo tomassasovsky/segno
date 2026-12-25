@@ -30,7 +30,6 @@ const double boardThroughMenuWidth = 732;
 String monitorThroughLabel(AppLocalizations l10n, MonitorThrough mode) =>
     switch (mode) {
       MonitorThrough.off => l10n.monitorThroughOff,
-      MonitorThrough.selected => l10n.monitorThroughSelected,
       MonitorThrough.armed => l10n.monitorThroughArmed,
       MonitorThrough.recording => l10n.monitorThroughRecording,
     };
@@ -84,10 +83,10 @@ String _watchWords(BuildContext context, MonitorThroughStatus status) {
   return switch (status.state) {
     MonitorThroughState.off => l10n.monitorThroughIsOff,
     MonitorThroughState.active => l10n.monitorThroughActive,
+    MonitorThroughState.activeArmed ||
+    MonitorThroughState.untilSelected => l10n.monitorThroughWhileArmed,
     MonitorThroughState.activeStopped => l10n.monitorThroughActiveStopped,
     MonitorThroughState.untilRecording => l10n.monitorThroughUntilRecording,
-    MonitorThroughState.untilSelected => l10n.monitorThroughUntilSelected,
-    MonitorThroughState.untilArmed => l10n.monitorThroughUntilArmed,
     MonitorThroughState.otherTrack => l10n.monitorThroughOther(number),
     MonitorThroughState.otherRecords => l10n.monitorThroughOtherRecords(number),
     MonitorThroughState.noRoom => l10n.monitorThroughHeld,

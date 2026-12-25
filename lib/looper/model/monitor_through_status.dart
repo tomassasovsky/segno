@@ -8,8 +8,12 @@ enum MonitorThroughState {
   /// It is Off.
   off,
 
-  /// The live input goes through the track.
+  /// The live input goes through the track, which records or waits to.
   active,
+
+  /// The live input goes through the track, which is armed: selected in Record
+  /// mode.
+  activeArmed,
 
   /// The live input goes through the track, whose loop Stop silenced.
   activeStopped,
@@ -17,11 +21,8 @@ enum MonitorThroughState {
   /// It waits for the track to record.
   untilRecording,
 
-  /// It waits for the track to be selected.
-  untilSelected,
-
   /// It waits for the track to be selected in Record mode.
-  untilArmed,
+  untilSelected,
 
   /// The live input goes through another track.
   otherTrack,
@@ -156,13 +157,14 @@ class MonitorThroughStatus extends Equatable {
           never: never,
         );
       }
-      return MonitorThroughStatus(switch (track.monitorThrough) {
-        MonitorThrough.off ||
-        MonitorThrough.recording => MonitorThroughState.untilRecording,
-        _ when !ready => MonitorThroughState.needsAlways,
-        MonitorThrough.selected => MonitorThroughState.untilSelected,
-        MonitorThrough.armed => MonitorThroughState.untilArmed,
-      }, never: never);
+      return MonitorThroughStatus(
+        track.monitorThrough == MonitorThrough.recording
+            ? MonitorThroughState.untilRecording
+            : ready
+            ? MonitorThroughState.untilSelected
+            : MonitorThroughState.needsAlways,
+        never: never,
+      );
     }
     if (!ready) {
       return MonitorThroughStatus(
@@ -173,6 +175,9 @@ class MonitorThroughStatus extends Equatable {
     return MonitorThroughStatus(
       lanes.any((lane) => lane.mutedByStop && open.contains(lane.inputChannel))
           ? MonitorThroughState.activeStopped
+          : track.monitorThrough == MonitorThrough.armed &&
+                rig.armedTrack == channel
+          ? MonitorThroughState.activeArmed
           : MonitorThroughState.active,
       never: never,
       delayMs: rig.status.fxAddedLatencyMs.round(),
@@ -202,6 +207,7 @@ class MonitorThroughStatus extends Equatable {
   /// Whether the live input goes through the track now.
   bool get isActive =>
       state == MonitorThroughState.active ||
+      state == MonitorThroughState.activeArmed ||
       state == MonitorThroughState.activeStopped;
 
   /// Whether it is on and does nothing until the player changes something
@@ -210,10 +216,10 @@ class MonitorThroughStatus extends Equatable {
   bool get doesNothing => switch (state) {
     MonitorThroughState.off ||
     MonitorThroughState.active ||
+    MonitorThroughState.activeArmed ||
     MonitorThroughState.activeStopped ||
     MonitorThroughState.untilRecording ||
     MonitorThroughState.untilSelected ||
-    MonitorThroughState.untilArmed ||
     MonitorThroughState.otherTrack ||
     MonitorThroughState.otherRecords ||
     MonitorThroughState.needsAlways => false,
@@ -274,22 +280,18 @@ class MonitorThroughStatus extends Equatable {
   static Track? _liveTrack(LooperState rig, Track? recording) {
     bool on(Track track) =>
         track.monitorThrough != MonitorThrough.off && !track.monitorThroughHeld;
-    bool waits(Track track) =>
-        on(track) && track.monitorThrough != MonitorThrough.recording;
+    bool armed(Track track) =>
+        on(track) && track.monitorThrough == MonitorThrough.armed;
     if (recording != null) return on(recording) ? recording : null;
-    final selected = rig.tracks
-        .where((track) => track.channel == rig.selectedTrack)
-        .firstOrNull;
-    if (selected != null &&
-        waits(selected) &&
-        (selected.monitorThrough == MonitorThrough.selected ||
-            rig.armedTrack == selected.channel)) {
-      return selected;
+    final selected = rig.armedTrack;
+    if (selected != null) {
+      final track = _trackAt(rig, selected);
+      if (track != null && armed(track)) return track;
     }
     return rig.tracks
         .where(
           (track) =>
-              waits(track) &&
+              armed(track) &&
               (track.pending ||
                   track.pendingLaunch == PendingLaunchAction.record ||
                   track.pendingLaunch == PendingLaunchAction.overdub),

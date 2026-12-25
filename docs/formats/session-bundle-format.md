@@ -387,7 +387,7 @@ string per chain.
   "trackPitchModeOverrides": {},    // channel -> mode name
 
   // --- v25: a track's effects heard on the inputs it records (SEG-125) ---
-  "trackMonitorThrough": {},        // channel -> "selected", "armed" or "recording"
+  "trackMonitorThrough": {},        // channel -> "armed" or "recording"
 
   // --- v26: how the takes play (#1179) ---
   "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
@@ -608,8 +608,7 @@ envelope):
   as it always did, so a v18 bundle converts with nothing filled in.
 - **v25** — when each track's effects are heard on the inputs it records
   (`trackMonitorThrough`, SEG-125). They never were before, so an older bundle
-  loads with every track off. The value `selected` (SEG-291) came later without
-  a new version: nothing older needs converting. v20 to v23 (the instruments, a Live device's
+  loads with every track off. v20 to v23 (the instruments, a Live device's
   sound, the notes of the instruments' buttons, and no pedal map) and v24 (the
   tracks' names, SEG-252) are described at `Session.formatVersion`.
 - **v26** — how the takes play (#1179): the `speed`, each track's

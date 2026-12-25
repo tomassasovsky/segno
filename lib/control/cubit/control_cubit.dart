@@ -439,7 +439,7 @@ class ControlCubit({
         .distinct()
         .listen(_onBackingProjection);
     _looper.setFxReach(fxReachOf(state));
-    _sendSelectedTrack();
+    _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
@@ -2642,9 +2642,8 @@ class ControlCubit({
   /// Once end or a second Stop) only gets the spare
   /// ([LooperRepository.spareTail]) ahead of its mute. In Record mode, and in
   /// Custom reached from it, the mute is marked as Stop's, which leaves live
-  /// playing heard through the track's effects (SEG-125). An assigned Stop's
-  /// elsewhere is ordinary, except on a track whose effects are heard in any
-  /// mode.
+  /// playing heard through the track's effects (SEG-125); an assigned Stop's
+  /// elsewhere is ordinary.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2676,8 +2675,7 @@ class ControlCubit({
       channel: channel,
       byStop:
           state.mode == InteractionMode.record ||
-          (state.mode == InteractionMode.custom && _reachedFromRecord) ||
-          _looper.monitorThrough(channel) == MonitorThrough.selected,
+          (state.mode == InteractionMode.custom && _reachedFromRecord),
     ).isOk;
   }
 
@@ -5670,13 +5668,14 @@ class ControlCubit({
     }
   }
 
-  /// Tells the repository which track is selected and whether it counts as
-  /// armed (SEG-125): in Record mode, and in Custom and FX reached from it,
-  /// also while the Sessions face is open over those two. The repository
+  /// Tells the engine which track counts as armed (SEG-125): the selected one
+  /// in Record mode, and in Custom and FX reached from it, also while the
+  /// Sessions face is open over those two. The repository
   /// passes on only a change, and repeats it after a restart.
-  void _sendSelectedTrack() => _looper.setSelectedTrack(
-    state.cursor,
-    armed: state.mode == InteractionMode.record || _reachedFromRecord,
+  void _sendArmedTrack() => _looper.setArmedTrack(
+    state.mode == InteractionMode.record || _reachedFromRecord
+        ? state.cursor
+        : null,
   );
 
   @override
@@ -5698,7 +5697,7 @@ class ControlCubit({
         _ => false,
       };
     }
-    _sendSelectedTrack();
+    _sendArmedTrack();
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
     // What the controls can turn on is what the effects budget reserves room
