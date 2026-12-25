@@ -1,6 +1,6 @@
 # Ableton racks and audio effects on the pedal — plan
 
-<!-- cspell:words adg Redux Roar Spectral Erosion -->
+<!-- cspell:words adg Redux Roar Spectral Erosion Multiband Arpeggiator Simplers -->
 
 **Issue:** SEG-109. Follows `docs/plan/2026-11-25-feat-ableton-drift-plan.md`,
 whose boundaries stand: no Ableton code, presets or samples in the repo,

@@ -57,10 +57,11 @@ final class RackChain {
   /// [AbletonPreset.rack]. A device's `On` is among its values.
   final List<AbletonPreset> devices;
 
-  /// The MIDI note a Drum Rack's pad answers; null for another rack's chain.
+  /// The MIDI note a Drum Rack's pad answers; null for another rack's chain,
+  /// and for a stored value that is no note.
   /// Live stores pads from the top of the keyboard down.
   int? get padNote {
     final stored = int.tryParse(zone['ReceivingNote']?.raw ?? '');
-    return stored == null ? null : 128 - stored;
+    return stored == null || stored < 1 || stored > 128 ? null : 128 - stored;
   }
 }

@@ -120,12 +120,16 @@ abstract final class AbletonPresetReader {
 
   /// Reads a preset from the gzip-compressed bytes of its file.
   ///
+  /// Without [rackContents] a rack is only named: its [AbletonPreset.rack]
+  /// is null. A library's racks hold over a million values.
+  ///
   /// Throws an [AbletonPresetException] when the bytes are not a preset,
   /// or are more than [maxPresetFileBytes].
   static AbletonPreset decode(
     List<int> bytes, {
     required String name,
     List<String> folderPath = const [],
+    bool rackContents = true,
   }) {
     final root = _root(_gunzip(bytes));
     if (root.name.local != 'Ableton' ||
@@ -145,7 +149,7 @@ abstract final class AbletonPresetReader {
       );
     }
     return element.name.local == 'GroupDevicePreset'
-        ? _rack(element, name, folderPath, 0)
+        ? _rack(element, name, folderPath, 0, contents: rackContents)
         : _device(element, name, folderPath);
   }
 
@@ -178,8 +182,9 @@ abstract final class AbletonPresetReader {
     XmlElement element,
     String name,
     List<String> folderPath,
-    int depth,
-  ) {
+    int depth, {
+    bool contents = true,
+  }) {
     final rack = element.getElement('Device')?.childElements.firstOrNull;
     if (rack == null) {
       throw const AbletonPresetException(
@@ -205,11 +210,13 @@ abstract final class AbletonPresetReader {
       folderPath: folderPath,
       values: const {},
       unread: const [],
-      rack: RackContents(
-        values: _valuesOf(rack),
-        chains: chains('BranchPresets'),
-        returns: chains('ReturnBranchPresets'),
-      ),
+      rack: contents
+          ? RackContents(
+              values: _valuesOf(rack),
+              chains: chains('BranchPresets'),
+              returns: chains('ReturnBranchPresets'),
+            )
+          : null,
     );
   }
 
@@ -237,7 +244,8 @@ abstract final class AbletonPresetReader {
       mixer: mixer == null ? const {} : _valuesOf(mixer),
       devices: List.unmodifiable([
         for (final preset in presets ?? const <XmlElement>[])
-          if (preset.name.local == 'GroupDevicePreset')
+          if (preset.name.local == 'GroupDevicePreset' &&
+              preset.getElement('Device')?.childElements.firstOrNull != null)
             _rack(preset, '', const [], depth + 1)
           else
             _device(

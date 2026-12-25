@@ -296,10 +296,15 @@ void main() {
       final rack = _decode(
         document('''
 <GroupDevicePreset><Device><Rack /></Device><BranchPresets>
-<Chain><DevicePresets><Plugin /></DevicePresets></Chain><Chain />
-</BranchPresets></GroupDevicePreset>'''),
+<Chain><DevicePresets><Plugin /><GroupDevicePreset /></DevicePresets>
+<ZoneSettings><KeyRange /><ReceivingNote Value="0" /></ZoneSettings></Chain>
+<Chain /></BranchPresets></GroupDevicePreset>'''),
       ).rack!;
-      expect(rack.chains.first.devices.single.device, 'Plugin');
+      expect(rack.chains.first.devices.map((d) => d.device), [
+        'Plugin',
+        'GroupDevicePreset',
+      ]);
+      expect(rack.chains.first.padNote, isNull);
       expect(rack.chains.last.devices, isEmpty);
       expect(rack.chains.last.name, isEmpty);
       expect(rack.chains.last.zone, isEmpty);
