@@ -315,14 +315,15 @@ Track soundTrackWith(
 );
 
 /// [on], or [soundPedalRig], with Monitor through track at [mode] on [track],
-/// and on [also] at When armed. [change] is made to [track], [other] to track
-/// 2.
+/// and on [also] at Armed. [armedTrack] is selected in Record mode,
+/// [selectedTrack] in another. [change] is made to [track], [other] to track 2.
 LooperState soundThroughRig({
   LooperState? on,
   int track = 0,
   MonitorThrough mode = MonitorThrough.armed,
   int? also,
   int? armedTrack,
+  int? selectedTrack,
   bool held = false,
   int delayFrames = 0,
   InputSetup inputSetup = const InputSetup.empty(),
@@ -356,6 +357,7 @@ LooperState soundThroughRig({
     outputBusCount: 2,
     transport: rig.transport,
     inputSetup: inputSetup,
+    selectedTrack: selectedTrack ?? armedTrack,
     armedTrack: armedTrack,
   );
 }

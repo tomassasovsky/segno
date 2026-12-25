@@ -277,6 +277,11 @@ LooperState throughDeck() => soundThroughRig(
 /// Monitor through track at rest: the kind of board, its track and the rig.
 final List<(String, int, LooperState Function())> throughBoards = [
   ('off', 0, soundPedalRig),
+  (
+    'selected',
+    0,
+    () => soundThroughRig(mode: MonitorThrough.selected, selectedTrack: 0),
+  ),
   ('armed', 0, () => soundThroughRig(armedTrack: 0)),
   (
     'recording',
@@ -312,6 +317,16 @@ final List<(String, int, LooperState Function())> throughBoards = [
 final List<(String, LooperState Function(), Map<int, InputMonitor>?)>
 throughStates = [
   ('off', soundPedalRig, null),
+  (
+    'selected',
+    () => soundThroughRig(mode: MonitorThrough.selected, selectedTrack: 0),
+    null,
+  ),
+  (
+    'selected_waits',
+    () => soundThroughRig(mode: MonitorThrough.selected, selectedTrack: 1),
+    null,
+  ),
   ('armed', () => soundThroughRig(armedTrack: 0), null),
   ('armed_unselected', soundThroughRig, null),
   (

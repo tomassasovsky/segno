@@ -62,6 +62,7 @@ class LooperState extends Equatable {
     this.missingInputs = const [],
     this.missingOutputs = const [],
     this.liveSources = const [],
+    this.selectedTrack,
     this.armedTrack,
   });
 
@@ -122,6 +123,10 @@ class LooperState extends Equatable {
   /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
   /// not listed.
   final List<LiveSource> liveSources;
+
+  /// The selected track, whatever the mode. Null until the control layer names
+  /// one.
+  final int? selectedTrack;
 
   /// The track that counts as armed for [MonitorThrough.armed] (SEG-125): the
   /// one selected in Record mode, and in Custom and FX reached from it. Null
@@ -409,6 +414,7 @@ class LooperState extends Equatable {
     missingInputs,
     missingOutputs,
     liveSources,
+    selectedTrack,
     armedTrack,
   ];
 }

@@ -13646,17 +13646,21 @@
     },
     "monitorThroughShort": "Monitor through",
     "@monitorThroughShort": {
-        "description": "monitorThrough on the one line under a track's speaker, before its choice, as in Monitor through When armed. Very short."
+        "description": "monitorThrough on the one line under a track's speaker, before its choice, as in Monitor through Armed. Very short."
     },
     "monitorThroughOff": "Off",
     "@monitorThroughOff": {
         "description": "A choice of monitorThrough."
     },
-    "monitorThroughArmed": "When armed",
+    "monitorThroughSelected": "Selected",
+    "@monitorThroughSelected": {
+        "description": "A choice of monitorThrough: while the track is the selected one, in any mode. It stands for the track."
+    },
+    "monitorThroughArmed": "Armed",
     "@monitorThroughArmed": {
         "description": "A choice of monitorThrough: while the track is selected in Record mode."
     },
-    "monitorThroughRecording": "When recording",
+    "monitorThroughRecording": "Recording",
     "@monitorThroughRecording": {
         "description": "A choice of monitorThrough: only while the track records."
     },
@@ -13674,11 +13678,15 @@
     },
     "monitorThroughUntilRecording": "Starts when this track records",
     "@monitorThroughUntilRecording": {
-        "description": "In the menu of monitorThrough, at When recording, before a take."
+        "description": "In the menu of monitorThrough, at Recording, before a take."
     },
-    "monitorThroughUntilSelected": "Starts when this track is selected in Record mode",
+    "monitorThroughUntilSelected": "Starts when this track is selected",
     "@monitorThroughUntilSelected": {
-        "description": "In the menu of monitorThrough, at When armed, while the track is not selected in Record mode."
+        "description": "In the menu of monitorThrough, at Selected, while another track is selected."
+    },
+    "monitorThroughUntilArmed": "Starts when this track is selected in Record mode",
+    "@monitorThroughUntilArmed": {
+        "description": "In the menu of monitorThrough, at Armed, while the track is not selected in Record mode."
     },
     "monitorThroughOther": "Your live input goes through track {number} now",
     "@monitorThroughOther": {
@@ -13754,7 +13762,7 @@
     },
     "monitorThroughNeedsAlways": "To hear it before recording, set Hear it live to Always",
     "@monitorThroughNeedsAlways": {
-        "description": "In the menu of monitorThrough, at When armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
+        "description": "In the menu of monitorThrough, at Selected or Armed, when Hear it live is While recording. Uses the words of soundHearLive and soundHearAlways."
     },
     "monitorThroughSomeNever": "Never heard live: {inputs}",
     "@monitorThroughSomeNever": {

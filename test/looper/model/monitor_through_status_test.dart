@@ -16,7 +16,7 @@ void main() {
         monitors[input] ?? InputMonitor(input: input, mode: MonitorMode.on),
   );
 
-  /// Track 1 selected at When armed, with [change] made to it.
+  /// Track 1 selected at Armed, with [change] made to it.
   MonitorThroughState changed(Track Function(Track track) change) =>
       of(soundThroughRig(armedTrack: 0, change: change)).state;
 
@@ -27,8 +27,12 @@ void main() {
 
   test('is active on the track that is selected or records', () {
     expect(of(soundThroughRig(armedTrack: 0)).isActive, isTrue);
-    expect(of(soundThroughRig()).state, MonitorThroughState.untilSelected);
-    for (final mode in [MonitorThrough.armed, MonitorThrough.recording]) {
+    expect(of(soundThroughRig()).state, MonitorThroughState.untilArmed);
+    expect(
+      of(soundThroughRig(selectedTrack: 0)).state,
+      MonitorThroughState.untilArmed,
+    );
+    for (final mode in MonitorThrough.values.skip(1)) {
       expect(
         of(
           soundThroughRig(
@@ -47,11 +51,37 @@ void main() {
     );
   });
 
-  test('is active on a track that waits to record', () {
-    final waiting = soundThroughRig(
-      change: (track) => soundTrackWith(track, pending: true),
+  test('is active in any mode on a selected track that is Selected', () {
+    LooperState rig({int? selected, int? armed}) => soundThroughRig(
+      mode: MonitorThrough.selected,
+      also: 1,
+      selectedTrack: selected,
+      armedTrack: armed,
     );
-    expect(of(waiting).state, MonitorThroughState.active);
+    expect(of(rig(selected: 0)).isActive, isTrue);
+    expect(of(rig(armed: 0)).isActive, isTrue);
+    // Another track selected, outside Record mode and in it.
+    final waits = of(rig(selected: 1));
+    expect(waits.state, MonitorThroughState.untilSelected);
+    expect(waits.doesNothing, isFalse);
+    expect(of(rig(armed: 1)).state, MonitorThroughState.otherTrack);
+    expect(
+      of(
+        rig(selected: 0),
+        monitors: const {0: InputMonitor(input: 0, mode: MonitorMode.auto)},
+      ).state,
+      MonitorThroughState.needsAlways,
+    );
+  });
+
+  test('is active on a track that waits to record', () {
+    for (final mode in [MonitorThrough.selected, MonitorThrough.armed]) {
+      final waiting = soundThroughRig(
+        mode: mode,
+        change: (track) => soundTrackWith(track, pending: true),
+      );
+      expect(of(waiting).state, MonitorThroughState.active, reason: mode.name);
+    }
   });
 
   test('names the track that takes the live input instead', () {

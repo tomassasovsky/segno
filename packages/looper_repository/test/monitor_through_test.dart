@@ -374,8 +374,8 @@ void main() {
       turnOn(0);
       turnOn(2, MonitorThrough.recording);
       repo
-        ..setArmedTrack(2)
-        ..setArmedTrack(2)
+        ..setSelectedTrack(2, armed: true)
+        ..setSelectedTrack(2, armed: true)
         ..setMonitorInputMode(input: 1, mode: MonitorMode.auto);
       expect(engine.monitorThroughCalls, [
         (0, le.MonitorThrough.armed),
@@ -399,6 +399,117 @@ void main() {
 
       repo.setMonitorInputMode(input: 1, mode: MonitorMode.on);
       expect(engine.monitorWhileRecording[1], isFalse);
+    });
+
+    /// What the engine was told of the armed track since the last call.
+    List<int?> armed() {
+      final calls = [...engine.armedTrackCalls];
+      engine.armedTrackCalls.clear();
+      return calls;
+    }
+
+    test('a track on Selected is the armed one while it is selected, in any '
+        'mode, and one on Armed only in Record mode', () {
+      start();
+      turnOn(0, MonitorThrough.selected);
+      turnOn(1);
+      expect(engine.monitorThroughCalls, [
+        (0, le.MonitorThrough.armed),
+        (1, le.MonitorThrough.armed),
+      ]);
+      repo.setSelectedTrack(0, armed: true);
+      expect(armed(), [0]);
+      // The mode changes: nothing moves.
+      repo
+        ..setSelectedTrack(0, armed: false)
+        ..setSelectedTrack(0, armed: true)
+        ..setSelectedTrack(0, armed: false);
+      expect(armed(), isEmpty);
+      // The selection does, to one that needs Record mode and back.
+      repo.setSelectedTrack(1, armed: false);
+      expect(armed(), [null]);
+      repo.setSelectedTrack(1, armed: true);
+      expect(armed(), [1]);
+      repo.setSelectedTrack(0, armed: false);
+      expect(armed(), [0]);
+    });
+
+    test('a selection that goes between tracks on Selected and on Armed is '
+        'told in one step each, never through none', () {
+      start();
+      turnOn(0, MonitorThrough.selected);
+      turnOn(1, MonitorThrough.selected);
+      turnOn(2);
+      for (final track in [0, 1, 0, 1]) {
+        repo.setSelectedTrack(track, armed: false);
+      }
+      expect(armed(), [0, 1, 0, 1]);
+      for (final track in [2, 0, 2, 1]) {
+        repo.setSelectedTrack(track, armed: true);
+      }
+      expect(armed(), [2, 0, 2, 1]);
+    });
+
+    test('choosing or leaving Selected on the selected track applies at '
+        'once, outside Record mode too', () {
+      start();
+      repo.setSelectedTrack(0, armed: false);
+      turnOn(0);
+      expect(armed(), isEmpty);
+      turnOn(0, MonitorThrough.selected);
+      expect(armed(), [0]);
+      turnOn(0, MonitorThrough.recording);
+      expect(armed(), [null]);
+      expect(inForce(0), le.MonitorThrough.recording);
+      turnOn(0, MonitorThrough.selected);
+      expect(armed(), [0]);
+      turnOn(0, MonitorThrough.off);
+      expect(armed(), [null]);
+      expect(inForce(0), le.MonitorThrough.off);
+    });
+
+    test('a restarted engine hears of a track on Selected again', () {
+      start();
+      turnOn(0, MonitorThrough.selected);
+      repo.setSelectedTrack(0, armed: false);
+      armed();
+      engine.monitorThroughCalls.clear();
+      repo
+        ..stopEngine()
+        ..startEngine(const EngineConfig(sampleRate: 96000));
+      expect(engine.monitorThroughCalls, [(0, le.MonitorThrough.armed)]);
+      expect(armed(), [0]);
+    });
+
+    test('a session load brings Selected in on the selected track, and takes '
+        'it away', () async {
+      start();
+      repo.setSelectedTrack(1, armed: false);
+      armed();
+      await repo.applySession(
+        const SessionRig(trackMonitorThrough: {1: MonitorThrough.selected}),
+      );
+      expect(repo.allMonitorThrough(), {1: MonitorThrough.selected});
+      expect(inForce(1), le.MonitorThrough.armed);
+      expect(armed(), [1]);
+      await repo.applySession(
+        const SessionRig(trackMonitorThrough: {1: MonitorThrough.armed}),
+      );
+      expect(armed(), [null]);
+    });
+
+    test('Selected gives way when there is no room, as the others do', () {
+      start(inputs: [0, 1, 2, 3], tracks: [0]);
+      repo.setSelectedTrack(0, armed: false);
+      expect(turnOn(0, MonitorThrough.selected), EngineResult.capacity);
+      expect(repo.monitorThrough(0), MonitorThrough.off);
+      repo.setMonitorThrough(
+        channel: 0,
+        mode: MonitorThrough.selected,
+        restoring: true,
+      );
+      expect(repo.monitorThroughHeld(0), isTrue);
+      expect(inForce(0), le.MonitorThrough.off);
     });
 
     test("Stop's mute carries its mark on every lane, another does not", () {
@@ -546,12 +657,16 @@ void main() {
     test('shows each track’s setting, and the selected track', () {
       start();
       turnOn(0);
-      repo.setArmedTrack(2);
+      repo.setSelectedTrack(2, armed: true);
       final state = shown();
       expect(state.tracks[0].monitorThrough, MonitorThrough.armed);
       expect(state.tracks[0].monitorThroughHeld, isFalse);
       expect(state.tracks[1].monitorThrough, MonitorThrough.off);
+      expect(state.selectedTrack, 2);
       expect(state.armedTrack, 2);
+      repo.setSelectedTrack(2, armed: false);
+      expect(shown().selectedTrack, 2);
+      expect(repo.state.armedTrack, isNull);
     });
 
     test('shows which mute is Stop’s', () async {

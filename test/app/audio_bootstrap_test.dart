@@ -1598,6 +1598,7 @@ void main() {
       await settings.saveTrackMonitorThrough(0, 'recording');
       await settings.saveTrackMonitorThrough(1, 'sideways');
       await settings.saveTrackMonitorThrough(2, 'armed');
+      await settings.saveTrackMonitorThrough(3, 'selected');
       engine.nextSnapshot = const EngineSnapshot(
         isRunning: true,
         sampleRate: 48000,
@@ -1622,6 +1623,7 @@ void main() {
       expect(repository.allMonitorThrough(), {
         0: MonitorThrough.recording,
         2: MonitorThrough.armed,
+        3: MonitorThrough.selected,
       });
     });
 

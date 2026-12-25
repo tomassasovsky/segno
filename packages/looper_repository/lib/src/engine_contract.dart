@@ -63,11 +63,17 @@ extension TempoFollowStateFromEngine on engine.TempoFollowState {
   TempoFollowState get toRepo => TempoFollowState.values.byName(name);
 }
 
-/// The engine's monitor-through setting for this value.
+/// The engine's monitor-through setting for this value. The engine has one for
+/// both [MonitorThrough.selected] and [MonitorThrough.armed]: they differ in
+/// when the repository names the selected track as its armed one.
 extension MonitorThroughEngine on MonitorThrough {
   /// The engine setting.
-  engine.MonitorThrough get toEngine =>
-      engine.MonitorThrough.values.byName(name);
+  engine.MonitorThrough get toEngine => switch (this) {
+    MonitorThrough.off => engine.MonitorThrough.off,
+    MonitorThrough.selected ||
+    MonitorThrough.armed => engine.MonitorThrough.armed,
+    MonitorThrough.recording => engine.MonitorThrough.recording,
+  };
 }
 
 /// The engine's pitch mode for this value.

@@ -397,7 +397,7 @@ void main() {
       await sound.pump(tester, rig: soundThroughRig(), cursor: 0);
       Finder inLine(Finder finder) =>
           find.descendant(of: key('board_through'), matching: finder);
-      expect(inLine(find.text('When armed')), findsOneWidget);
+      expect(inLine(find.text('Armed')), findsOneWidget);
       expect(find.textContaining('Starts when'), findsNothing);
       expect(key('board_through_mark'), findsNothing);
 
@@ -454,7 +454,11 @@ void main() {
         }
         for (final (rig, sentence) in [
           (soundThroughRig(armedTrack: 0), l10n.monitorThroughActive),
-          (soundThroughRig(), l10n.monitorThroughUntilSelected),
+          (soundThroughRig(), l10n.monitorThroughUntilArmed),
+          (
+            soundThroughRig(mode: MonitorThrough.selected),
+            l10n.monitorThroughUntilSelected,
+          ),
           (soundPedalRig(), l10n.monitorThroughIsOff),
           (
             soundThroughRig(
@@ -513,6 +517,7 @@ void main() {
           moreOrLessEquals(middle, epsilon: 1),
         );
         for (final (mode, held) in [
+          (MonitorThrough.selected, false),
           (MonitorThrough.armed, false),
           (MonitorThrough.recording, false),
           (MonitorThrough.recording, true),
@@ -572,7 +577,7 @@ void main() {
       );
       expect(
         find.bySemanticsLabel(
-          'Monitor through track, When armed. '
+          'Monitor through track, Armed. '
           'Ignored for now: not enough processing left',
         ),
         findsOneWidget,
@@ -1083,6 +1088,25 @@ void main() {
       await undo(tester, sound);
       expect(sound.repository.monitorThrough(0), MonitorThrough.off);
       expect(await sound.settings.loadTrackMonitorThrough(0), isNull);
+    });
+
+    testLive('Selected is saved by its name, and says so', (
+      tester,
+      sound,
+    ) async {
+      await sound.monitors.setMode(0, MonitorMode.on);
+      await tap(tester, key('board_through'));
+      await tester.tap(find.byKey(const ValueKey(MonitorThrough.selected)));
+      await sound.settle(tester);
+      expect(sound.repository.monitorThrough(0), MonitorThrough.selected);
+      expect(await sound.settings.loadTrackMonitorThrough(0), 'selected');
+      expect(find.text('Starts when this track is selected'), findsOneWidget);
+      sound.repository.setSelectedTrack(0, armed: false);
+      await sound.settle(tester);
+      expect(
+        find.text('Your live input goes through this track now'),
+        findsOneWidget,
+      );
     });
 
     testLive('a pedal goes where it is dropped, and undo puts it back', (

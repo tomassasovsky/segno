@@ -1174,6 +1174,34 @@ void main() {
       expect(rig.engine.stopMutes, [(1, 0)]);
     });
 
+    test('follows the selection in every mode for a track on Selected', () {
+      for (final track in [0, 1]) {
+        rig.looper.setMonitorThrough(
+          channel: track,
+          mode: MonitorThrough.selected,
+        );
+      }
+      for (final mode in InteractionMode.values) {
+        rig.control.setMode(mode);
+        expect(told(), isEmpty, reason: mode.name);
+        rig.control
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), [1, 0], reason: mode.name);
+      }
+    });
+
+    test('a Stop marks its mute in any mode on a track on Selected', () async {
+      rig.looper.setMonitorThrough(channel: 1, mode: MonitorThrough.selected);
+      rig.control
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      await rig.stomp(PedalButton.stop);
+      expect(rig.looper.trackMuted(1), isTrue);
+      expect(rig.engine.stopMutes, [(1, 0)]);
+    });
+
     test('a Stop in Custom reached from another mode does not', () async {
       rig.control
         ..setMode(InteractionMode.mute)
