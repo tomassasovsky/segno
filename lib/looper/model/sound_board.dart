@@ -254,8 +254,8 @@ enum PedalKind {
   /// Brighter or darker.
   tone(['Four-band EQ', 'Parametric EQ', 'Low-pass filter', 'Wah', 'Vinyl']),
 
-  /// Evener or shorter.
-  control(['Compressor', 'High-pass gate', 'Transient']);
+  /// Evener, shorter or louder.
+  control(['Compressor', 'High-pass gate', 'Transient', 'Volume']);
 
   new(this.pedals);
 

@@ -75,6 +75,21 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 The Volume pedal (SEG-285)
+
+- A Volume pedal: a plain level of -12 to +12 dB (`LE_FX_VOLUME`, a gain that
+  glides). At 0 dB it passes the sound through to the bit.
+- A factory preset's own level (the Looper X's Master Vol) was a hidden gain
+  that applied while any of the preset's pedals was on. It is now a Volume
+  pedal after the preset's others. The 88 presets at 0 dB have none.
+- It is on the pedal shelf, under the same kind as the Compressor.
+- A hidden level in a saved chain is dropped when the chain is read. A sound
+  saved with one plays without it; the Volume pedal on the shelf brings the
+  preset's level back.
+- The kind's cost on the console is not measured yet: it charges the Drive's.
+
+---
+
 ## December 2026 Backing by foot (SEG-60, Part 7)
 
 The backing player had a panel on the stage and nothing for the pedals. Part 7

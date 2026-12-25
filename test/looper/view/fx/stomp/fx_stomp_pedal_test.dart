@@ -49,6 +49,7 @@ void main() {
     ('Pumper', FxStompFaceKind.window),
     ('Compressor', FxStompFaceKind.module),
     ('Wah', FxStompFaceKind.rocker),
+    ('Volume', FxStompFaceKind.dial),
   ]) {
     testWidgets('a ${kind.name} face keeps its own proportions', (
       tester,

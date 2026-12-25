@@ -38,6 +38,7 @@ const Map<int, String> effectTypeNames = {
   33: 'Studio pitch shift',
   34: 'Vocal pitch shift',
   35: 'Harmonizer',
+  36: 'Volume',
 };
 
 const int _kNone = 0;

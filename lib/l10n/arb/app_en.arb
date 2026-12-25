@@ -624,6 +624,10 @@
     "@effectHarmonizer": {
         "description": "The Vocal Tuner's Harmonizer: one or two voices sung with the input, in a key or on a chord."
     },
+    "effectVolume": "Volume",
+    "@effectVolume": {
+        "description": "The Volume pedal: a level from -12 to 12 dB."
+    },
     "paramChordSource": "Chords from",
     "@paramChordSource": {
         "description": "Where the Harmonizer's Auto mode finds the chord it sings on: an input or the notes held on MIDI. The value follows it."
@@ -849,6 +853,10 @@
     "fxModuleVinyl": "Vinyl",
     "@fxModuleVinyl": {
         "description": "The name of the factory racks' Vinyl pedal (the catalogue module 'Vinyl'), on every surface that names it."
+    },
+    "fxModuleVolume": "Volume",
+    "@fxModuleVolume": {
+        "description": "The name of the Volume pedal (the catalogue module 'Volume'), on every surface that names it."
     },
     "fxModuleWah": "Wah",
     "@fxModuleWah": {
@@ -3757,10 +3765,6 @@
             }
         }
     },
-    "fxPlacementCaption": "Placement",
-    "@fxPlacementCaption": {
-        "description": "Caption over the Pre/Post switch."
-    },
     "fxPlacementPreHint": "Recorded into loop",
     "@fxPlacementPreHint": {
         "description": "The one-line consequence of Pre."
@@ -3850,7 +3854,7 @@
     },
     "fxValueDb": "{decibels} dB",
     "@fxValueDb": {
-        "description": "A level in decibels, with one decimal: the rack level, -12 to +12 dB.",
+        "description": "A level in decibels, with one decimal.",
         "placeholders": {
             "decibels": {
                 "type": "double",
@@ -3858,6 +3862,19 @@
                 "optionalParameters": {
                     "decimalDigits": 1
                 }
+            }
+        }
+    },
+    "fxPedalDb": "{sign}{decibels} dB",
+    "@fxPedalDb": {
+        "description": "The level printed on the Volume pedal: with its sign, and a decimal only when it has one (+7 dB, -2.4 dB, 0 dB).",
+        "placeholders": {
+            "sign": {
+                "type": "String"
+            },
+            "decibels": {
+                "type": "double",
+                "format": "decimalPattern"
             }
         }
     },
@@ -4030,18 +4047,6 @@
                 "type": "String"
             }
         }
-    },
-    "fxRackInput": "Rack input",
-    "@fxRackInput": {
-        "description": "How the rack takes the pair it is handed."
-    },
-    "fxRackOutput": "Rack output",
-    "@fxRackOutput": {
-        "description": "How the rack hands its result on."
-    },
-    "fxRackLevel": "Rack level",
-    "@fxRackLevel": {
-        "description": "The rack's own level, applied after its pedals."
     },
     "fxSavePresetTitle": "Save preset",
     "@fxSavePresetTitle": {
