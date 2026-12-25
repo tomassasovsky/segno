@@ -449,6 +449,11 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Voice 2 delay ms'),
     ],
   ),
+  36: SegnoPlugin(
+    name: 'Segno Volume',
+    processorId: [0xBBB5BCC1, 0xAF514F3A, 0xB26E5C49, 0xD7B96BE4],
+    parameters: [SegnoParameter('Volume', defaultValue: 0.5)],
+  ),
 };
 
 /// A Segno plugin's saved state: the bytes its `getState` writes and

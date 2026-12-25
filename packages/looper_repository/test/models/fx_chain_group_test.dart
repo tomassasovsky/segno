@@ -610,7 +610,8 @@ void main() {
     });
 
     test("never splits a Dub Rack's parallel paths", () {
-      // Doubler, Dub delay, Dub reverb, Ambience, Compressor, Parametric EQ.
+      // Doubler, Dub delay, Dub reverb, Ambience, Compressor, Parametric EQ,
+      // Volume.
       final preset = FxPreset.tryParse(
         'Dub Rack',
         File('../fx_catalogue/assets/presets/Dub Rack/Dub FX 1.fxpreset')
@@ -626,7 +627,7 @@ void main() {
       // The Compressor between the Dub reverb and the Ambience: refused.
       expect(fxMoveWithinRack(chain, 'dub', 4, 3), same(chain));
       expect(
-        fxOrderRackModules(chain, 'dub', ['0', '1', '2', '4', '3', '5']),
+        fxOrderRackModules(chain, 'dub', ['0', '1', '2', '4', '3', '5', '6']),
         same(chain),
       );
       // Within the paths, or around them, the modules move.
@@ -637,6 +638,7 @@ void main() {
         '2',
         '4',
         '5',
+        '6',
       ]);
       expect(_slots(fxMoveWithinRack(chain, 'dub', 4, 0)), [
         '4',
@@ -645,6 +647,7 @@ void main() {
         '2',
         '3',
         '5',
+        '6',
       ]);
     });
 
@@ -664,14 +667,16 @@ void main() {
       final joined = fxKeepPathsTogether([...rack('a'), ...rack('b')]);
       expect(_slots(joined), [
         'a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3', //
-        'a4', 'a5', 'b4', 'b5',
+        'a4', 'a5', 'a6', 'b4', 'b5', 'b6',
       ]);
       // The joined rack still reorders: its Compressor and EQ swap.
       expect(_slots(fxMoveWithinRack(joined, 'dub', 8, 9)).sublist(8), [
         'a5',
         'a4',
+        'a6',
         'b4',
         'b5',
+        'b6',
       ]);
     });
 
@@ -689,7 +694,7 @@ void main() {
           ),
       ];
       final next = fxSwapEntry(chain, '1', _fx('n'));
-      expect(_slots(next), ['0', '2', '3', 'n', '4', '5']);
+      expect(_slots(next), ['0', '2', '3', 'n', '4', '5', '6']);
       expect(next.every((fx) => fx.rack?.id == 'dub'), isTrue);
     });
   });
@@ -752,6 +757,28 @@ void main() {
       expect(back[0].rack!.art, 'guitar');
       expect(back[2].rack, isNull);
       expect(fxChainGroups(back), hasLength(2));
+    });
+
+    test('a saved hidden level is dropped, the rest of its channels stays', () {
+      final chain = [
+        _fx('a', rackId: 'r1'),
+        _fx(
+          'b',
+          rackId: 'r1',
+          channels: const FxChannels(
+            output: FxChannelOutput.mono,
+            placement: 0.25,
+            level: 3.98,
+          ),
+        ),
+      ];
+
+      final back = decodeTrackEffects(encodeTrackEffects(chain));
+
+      expect(
+        fxChainGroups(back).single.channels,
+        const FxChannels(output: FxChannelOutput.mono, placement: 0.25),
+      );
     });
 
     test('an entry with no rack encodes no rack key at all', () {

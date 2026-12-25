@@ -66,6 +66,18 @@ final class TrackLooperNotice extends LooperNotice {
   List<Object?> get props => [serial, kind, channel];
 }
 
+/// The looper refused a tempo tap.
+final class TapTempoRefusedNotice extends LooperNotice {
+  /// Creates a [TapTempoRefusedNotice] for [result].
+  const new({required super.serial, required this.result});
+
+  /// Why it was refused.
+  final EngineResult result;
+
+  @override
+  List<Object?> get props => [serial, result];
+}
+
 /// Outputs that met a damaged signal, which the engine silenced (SEG-73).
 final class OutputFaultNotice extends LooperNotice {
   /// Creates an [OutputFaultNotice] for [outputs].
@@ -112,6 +124,9 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
       ),
       repository.lengthHistoryRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.lengthHistoryRefused, channel),
+      ),
+      repository.tapTempoRefusals.listen(
+        (result) => emit(TapTempoRefusedNotice(serial: _next, result: result)),
       ),
       repository.outputFaults.listen(_onOutputFaults),
     ];

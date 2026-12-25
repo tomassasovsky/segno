@@ -111,6 +111,9 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.mod: 110,
   TrackEffectType.roomVerb: 552,
   TrackEffectType.harmonizer: 950,
+  // SEG-285's Volume is one multiply a sample a side, less than the Drive's
+  // curve: it charges the Drive's figure until the console measures it.
+  TrackEffectType.volume: 35,
 };
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds

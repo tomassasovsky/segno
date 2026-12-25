@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
@@ -19,6 +20,7 @@ import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
@@ -940,6 +942,41 @@ void main() {
       matchesGoldenFile('goldens/recording_sound_recovery.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-293: a tempo the loops cannot follow, said by the Tempo block.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    final suffix = locale.languageCode == 'en' ? '' : '_es';
+    testWidgets('a tempo too slow for the loops $locale', (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.tempo,
+        locale: locale,
+        state: LooperState(
+          tracks: _rig.tracks,
+          transport: _rig.transport,
+          tempoFollow: TempoFollowState.retimes,
+        ),
+      );
+      notices.show(
+        Notice(
+          id: AppNoticeId.tempoRefused,
+          tone: NoticeTone.warning,
+          title: tempoRefusalReason(EngineResult.capacity),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.textContaining(lookupAppLocalizations(locale).loopTempoTooSlow),
+        findsOneWidget,
+      );
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_tempo_too_slow$suffix.png'),
+      );
+      notices.clear(AppNoticeId.tempoRefused);
+    }, skip: !rendersScreenshots);
+  }
 
   // SEG-144: the Tempo block and the slider while the tempo is locked, and
   // while a new tempo retimes the loops.

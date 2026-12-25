@@ -27,9 +27,11 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
+import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
@@ -209,6 +211,10 @@ PedalTrackLed projectTrackLed(
       // The track switches pick a factor here, not a track: their light is
       // the switch light alone (`projectPedalLights`).
       return PedalTrackLed.off;
+    case InteractionMode.tempo:
+      // The track switches set the tempo, not a track: their light is the
+      // switch light alone.
+      return PedalTrackLed.off;
     case InteractionMode.transpose:
       // Lit while the recorded track is in the selection Undo and Clear
       // move; an empty track is never selected.
@@ -285,6 +291,7 @@ PedalStateFrame projectFrame(
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
   FadeDurations? fadeDurations,
+  TempoState tempoSettings = const TempoState(),
   bool overdubRed = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
@@ -339,6 +346,7 @@ PedalStateFrame projectFrame(
     looper,
     overlay,
     fadeDurations: fadeDurations,
+    tempoSettings: tempoSettings,
     backing: backing,
   );
   var activeButtonMask = 0;
@@ -383,6 +391,7 @@ PedalStateFrame projectFrame(
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
       InteractionMode.peel ||
@@ -498,6 +507,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
       InteractionMode.multiply ||
@@ -553,6 +563,12 @@ List<PedalLedState?> projectPedalLights(
     _ when mode == InteractionMode.speed =>
       looper.tracks.any((track) => track.hasContent) &&
               FootSpeedProjection.pedalRoles[button]!.factor == looper.speed
+          ? PedalLedState.selected
+          : null,
+    // The Tempo face's own lights: the click and the count-in while they are
+    // on. The rest light only while held.
+    _ when mode == InteractionMode.tempo =>
+      projectFootTempo(looper, const TempoState()).isOn(button)
           ? PedalLedState.selected
           : null,
     // The Transpose face's own light on Rec/Play: Transpose is on (Penpot 11,
@@ -687,12 +703,13 @@ PedalColor _dimmed(PedalColor colour) =>
 /// The pedals a press or a hold of does something now, by the same rules the
 /// on-screen cards read (each face's `usable`), so the screen and the pedal
 /// cannot disagree. [fadeDurations] are the confirmed Fade times, null while
-/// the settings need recovery, and [backing] is the Backing face, in Backing
-/// mode.
+/// the settings need recovery, [tempoSettings] says whether the click and the
+/// count-in can change, and [backing] is the Backing face, in Backing mode.
 Set<PedalButton> usablePedals(
   LooperState looper,
   ControlState overlay, {
   FadeDurations? fadeDurations,
+  TempoState tempoSettings = const TempoState(),
   FootBackingProjection? backing,
 }) {
   final mode = overlay.mode;
@@ -759,6 +776,9 @@ Set<PedalButton> usablePedals(
       projectFootPeel(looper, bank: bank, peeled: overlay.footPeeled).usable,
     ),
     InteractionMode.speed => keepingTransport(projectFootSpeed(looper).usable),
+    InteractionMode.tempo => keepingTransport(
+      projectFootTempo(looper, tempoSettings).usable,
+    ),
     InteractionMode.transpose => keepingTransport(
       projectFootTranspose(looper, overlay.footTranspose, bank: bank).usable,
     ),

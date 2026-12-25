@@ -874,7 +874,7 @@ void main() {
     FxChainGroup rackOf(String id) =>
         fxChainGroups(chain).firstWhere((group) => group.rack?.id == id);
 
-    test('takes its rack level from Master Vol', () async {
+    test('ends in a Volume pedal at its Master Vol', () async {
       final result = await cubit.appendChoice(
         track,
         const FxRackChoice(preset),
@@ -887,11 +887,13 @@ void main() {
         'Compressor',
         'Reverb',
         'Delay',
+        'Volume',
       ]);
-      expect(fxRackLevelDb(rack.channels.level), -2.4);
+      expect((rack.entries.last as BuiltInEffect).params.first, 0.4);
+      expect(rack.channels.level, 1);
       // Every pedal as the preset sets it: the compressor and reverb on, the
       // delay off.
-      expect(rack.entries.map((fx) => fx.enabled), [true, true, false]);
+      expect(rack.entries.map((fx) => fx.enabled), [true, true, false, true]);
     });
 
     test('as the whole sound brings only the pedals it has on', () async {
@@ -900,21 +902,14 @@ void main() {
         const FxRackChoice(preset),
       );
       expect(result.status, FxEditStatus.applied);
-      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb']);
+      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb', 'Volume']);
       expect(fxSoleRack(chain)!.name, preset.name);
       expect(fxSpareModules(preset, chain), contains('Delay'));
     });
 
-    test('appended into an existing rack keeps that rack its own '
-        'level', () async {
+    test('appended into an existing rack brings its own Volume', () async {
       final added = await cubit.appendChoice(track, const FxRackChoice(preset));
       final rackId = added.groupId!;
-      await cubit.setGroupChannels(
-        address,
-        rackId,
-        const FxChannels(level: 0.8),
-      );
-
       final result = await cubit.appendToRack(
         address,
         rackId,
@@ -931,13 +926,15 @@ void main() {
 
       expect(result.status, FxEditStatus.applied);
       final rack = rackOf(rackId);
-      // Three Ed's pedals, then the Guitar Rack's gate (segno's, #1644; off
-      // here) and its Spring.
-      expect(rack.length, 5);
-      expect(rack.entries[3].module, 'High-pass gate');
-      expect(rack.entries[3].enabled, isFalse);
-      expect(rack.entries.last.module, 'Spring reverb');
-      expect(rack.channels.level, 0.8);
+      // Ed's four pedals, then the Guitar Rack's gate (segno's, #1644; off
+      // here), its Spring and its Volume.
+      expect(rack.entries.map((fx) => fx.module).skip(3), [
+        'Volume',
+        'High-pass gate',
+        'Spring reverb',
+        'Volume',
+      ]);
+      expect(rack.entries[4].enabled, isFalse);
     });
 
     test(
@@ -1013,7 +1010,6 @@ void main() {
         rack.entries.map((fx) => fx.slotId),
         isNot(contains(oldIds.first)),
       );
-      expect(fxRackLevelDb(rackOf(result.groupId!).channels.level), -2.4);
       // The single effect added after it is still after it.
       expect(chain.last.slotId, trailing.groupId);
     });

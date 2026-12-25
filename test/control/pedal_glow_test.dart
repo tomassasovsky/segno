@@ -8,20 +8,31 @@ import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/pedal_lights.dart';
 
 /// Nothing recorded.
 final LooperState _empty = LooperState(
-  status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+  status: const EngineStatus(
+    sampleRate: 48000,
+    inputChannels: 2,
+    isConnected: true,
+    devicePresent: true,
+  ),
   tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
 );
 
 /// Track 1 plays with an effect and a layer to undo, 2 is muted with its
 /// effect off, 3 is stopped, 4 is empty.
 final LooperState _recorded = LooperState(
-  status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+  status: const EngineStatus(
+    sampleRate: 48000,
+    inputChannels: 2,
+    isConnected: true,
+    devicePresent: true,
+  ),
   tracks: [
     Track(
       state: TrackState.playing,
@@ -64,11 +75,16 @@ PedalStateFrame _frame(
   LooperState looper,
   ControlState overlay, {
   Set<PedalButton> pressed = const {},
+  TempoState tempoSettings = const TempoState(
+    clickModeReady: true,
+    recordStartReady: true,
+  ),
 }) => projectFrame(
   looper,
   overlay,
   pressed: pressed,
   fadeDurations: FadeDurations(),
+  tempoSettings: tempoSettings,
   backing: overlay.mode == InteractionMode.backing
       ? FootBackingProjection(
           identical(looper, _empty) ? const BackingState() : _files,
@@ -114,6 +130,7 @@ void main() {
       (InteractionMode.fade, 'o.o#....oo', 'ooo#ooo.oo'),
       (InteractionMode.reverse, 'o..#.....o', 'oo.#ooo..o'),
       (InteractionMode.speed, 'o..#......', 'oo##oooo..'),
+      (InteractionMode.tempo, 'o.o#ooo.o.', 'ooo#ooo.o.'),
       (InteractionMode.transpose, '#..#.....o', '#oo##oo.oo'),
       (InteractionMode.bounce, '...#....#o', '...#ooo.#o'),
       (InteractionMode.backing, '...#......', '#oo##o..oo'),
@@ -128,6 +145,55 @@ void main() {
         expect(_floor(_frame(_recorded, _in(mode))), recorded);
       });
     }
+  });
+
+  test('Tempo: the click and the count-in are on, and a locked tempo or '
+      'setting is dark', () {
+    const running = EngineStatus(isConnected: true, devicePresent: true);
+    LooperState at(double bpm, [TempoFollowState? follow]) => LooperState(
+      status: running,
+      transport: TransportState(
+        tempoBpm: bpm,
+        tempoSource: TempoSource.manual,
+        clickMode: ClickMode.playRec,
+        countInBars: 2,
+      ),
+      tempoFollow: follow ?? TempoFollowState.free,
+    );
+    const overlay = ControlState(mode: InteractionMode.tempo);
+    expect(_floor(_frame(at(120), overlay)), 'o.o#o##oo.');
+    // At a limit the pedal's other gesture still works.
+    expect(_floor(_frame(at(300), overlay)), 'o.o#o##oo.');
+    expect(_floor(_frame(at(30), overlay)), 'o..#o##oo.');
+    expect(
+      _floor(_frame(at(120, TempoFollowState.busy), overlay)),
+      'o..#.##...',
+    );
+    expect(
+      _floor(
+        _frame(
+          const LooperState(status: running),
+          overlay,
+          tempoSettings: const TempoState(),
+        ),
+      ),
+      'o.o#o...o.',
+    );
+    // Stopped, only what the app itself keeps still changes.
+    expect(
+      _floor(
+        _frame(
+          const LooperState(
+            transport: TransportState(
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+            ),
+          ),
+          overlay,
+        ),
+      ),
+      'o..#.oo...',
+    );
   });
 
   test('a glow is dimmer than the same pedal on or held', () {

@@ -61,6 +61,12 @@ enum InteractionMode {
   /// every track's Transpose, its pitch kept. Everything stays on Exit.
   transpose,
 
+  /// Foot-controlled Tempo (SEG-293): Undo and Clear move the tempo 1 BPM
+  /// down and up (Clear's Hold clears it), and the track pedals tap it, step
+  /// through Hear click and Count-in, and halve it (Hold doubles it).
+  /// Everything stays on Exit.
+  tempo,
+
   /// Foot-controlled Peel: each track pedal removes its track's newest
   /// overdub layer, recoverable through Undo.
   peel,

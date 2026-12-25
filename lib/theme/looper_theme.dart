@@ -157,6 +157,7 @@ class LooperTheme extends ThemeExtension<LooperTheme> {
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
+        InteractionMode.tempo ||
         InteractionMode.bounce ||
         InteractionMode.backing ||
         InteractionMode.peel ||

@@ -191,6 +191,7 @@ class AppRuntime {
       instruments: instruments,
       backing: backingPlayer,
       backingSettings: backingSettings,
+      tempo: tempo,
       takeLocked: () => takeLocked,
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
       // The session commands a control can be assigned, the Sessions face,

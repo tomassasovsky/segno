@@ -4811,6 +4811,20 @@ int32_t le_engine_set_tempo(le_engine* engine, float bpm) {
   /* Clamped to 30..300 by the audio thread on apply (matching the old stack's
    * observable clamp-on-read behaviour). */
   if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+  /* A tempo that would stretch the loops past the longest loop is refused
+   * here, where the caller hears of it before it stores the tempo. */
+  if (engine != NULL &&
+      le_tempo_follow_now(engine) == LE_TEMPO_FOLLOW_RETIMES) {
+    float to = !(bpm >= LE_GRID_TEMPO_MIN) ? LE_GRID_TEMPO_MIN
+               : bpm > LE_GRID_TEMPO_MAX   ? LE_GRID_TEMPO_MAX
+                                           : bpm;
+    if (le_retime_length(engine, &to,
+                         load_f32(&engine->a_recorded_tempo_bits),
+                         load_i32(&engine->a_rec_master_len),
+                         load_i32(&engine->a_master_len)) == 0) {
+      return LE_ERR_CAPACITY;
+    }
+  }
   return le_push(engine, LE_CMD_SET_TEMPO, 0, bpm);
 }
 

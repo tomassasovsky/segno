@@ -48,7 +48,8 @@ typedef enum le_result {
   LE_ERR_CAPACITY = -6,      /* a requested allocation would exceed engine
                               * capacity (A6, D17): N bars of the current
                               * signature at the slowest possible tempo (30
-                              * BPM) would not fit in max_loop_frames */
+                              * BPM) would not fit in max_loop_frames; or a
+                              * tempo at which the loops would not */
   LE_ERR_MODE_MISMATCH = -7, /* history would not fit the current mode/clock */
   LE_ERR_NOT_READY = -8,     /* a pending command/report prevents a safe decision */
   LE_ERR_REVERSED = -9,      /* a punch-in on a reversed track (#1162): overdub
@@ -896,6 +897,9 @@ typedef enum le_fx_type {
    * it sample for sample. Auto starts on A major and keeps the last chord
    * through silence and once the notes are let go. */
   LE_FX_HARMONIZER = 35,
+  /* VOLUME: p0 level (-12 to 12 dB). A plain gain, the same on both sides:
+   * a preset's own volume, as a pedal (SEG-285). */
+  LE_FX_VOLUME = 36,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -2140,6 +2144,11 @@ typedef struct le_snapshot {
   /* Trailing (SEG-203): Band's rhythm tracks, bit c for track c
    * (le_engine_set_rhythm_tracks). Default 1: track 1. */
   uint32_t rhythm_mask;
+  /* Trailing (SEG-293): how many tapped tempos were refused because the loops
+   * that follow them would pass max_loop_frames, counted since the engine was
+   * created and never reset. The interval is known only to the callback, so
+   * le_engine_tap_tempo answered LE_OK; the host reports each increase. */
+  uint32_t tap_tempo_refusals;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -3117,7 +3126,9 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
 
 /* Sets the tempo in denominator-note beats per minute, clamped to 30..300.
- * Sets tempo_source = manual; ignored while the tempo is locked. */
+ * Sets tempo_source = manual; ignored while the tempo is locked. While it
+ * would retime the recorded tracks, a tempo so slow that their loop would
+ * pass max_loop_frames is refused with LE_ERR_CAPACITY, nothing posted. */
 LE_EXPORT int32_t le_engine_set_tempo(le_engine* engine, float bpm);
 /* Restores a session's exact musical tempo and its source while stopped.
  * NONE requires BPM 0; MANUAL/TAPPED/DERIVED require finite BPM in 30..300.
@@ -3162,7 +3173,9 @@ LE_EXPORT int32_t le_engine_set_time_signature(le_engine* engine, int32_t num,
 /* Registers a tap; two taps set the tempo from their interval (intervals
  * outside the 30..300 BPM window are ignored, so a stale first tap never
  * yields an absurd tempo). Sets tempo_source = tapped on success; taps are
- * ignored entirely while the tempo is locked. */
+ * ignored entirely while the tempo is locked. A tempo so slow that the loops
+ * following it would pass max_loop_frames changes nothing and counts in
+ * le_snapshot.tap_tempo_refusals. */
 LE_EXPORT int32_t le_engine_tap_tempo(le_engine* engine);
 
 /* Enables/disables loop<->grid sync (default ON). When on, finalizing the

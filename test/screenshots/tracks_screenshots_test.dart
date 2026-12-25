@@ -46,6 +46,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -357,6 +358,8 @@ void main() {
     );
     final tempo = _MockTempoCubit();
     when(tempo.clearTempo).thenAnswer((_) async => EngineResult.notReady);
+    when(() => tempo.setTempo(any()))
+        .thenAnswer((_) async => EngineResult.capacity);
     whenListen(
       tempo,
       const Stream<TempoState>.empty(),
@@ -746,6 +749,116 @@ void main() {
       await expectLater(
         find.byType(TracksView),
         matchesGoldenFile('goldens/foot_speed_${scene}_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // Tempo in the track columns (SEG-293): a tempo with the click and the
+  // count-in on, none, locked, a clock's, the limit, the audio stopped, Loop
+  // colours, Large text, and the Spanish words.
+  for (final (scene, locale) in [
+    ('playing', 'en'),
+    ('empty', 'en'),
+    ('locked', 'en'),
+    ('clock', 'en'),
+    ('limit', 'en'),
+    ('stopped', 'en'),
+    ('loop_colours', 'en'),
+    ('beat', 'en'),
+    ('beat_loop_colours', 'en'),
+    ('large', 'en'),
+    ('playing', 'es'),
+    ('empty', 'es'),
+    ('locked', 'es'),
+    ('large', 'es'),
+  ]) {
+    testWidgets('Foot Tempo $scene scene, $locale', (tester) async {
+      Track track(int channel, TrackState state) =>
+          Track(channel: channel, state: state, lengthFrames: 192000);
+      final empty = scene == 'empty';
+      final locked = scene == 'locked';
+      tempoState = TempoState(
+        recordStartReady: true,
+        clickModeReady: true,
+        recordStartCaptureLocked: locked,
+        clickModeCaptureLocked: locked,
+      );
+      seed(
+        LooperState(
+          status: scene == 'stopped'
+              ? const EngineStatus(sampleRate: 48000)
+              : const EngineStatus(
+                  isConnected: true,
+                  devicePresent: true,
+                  deviceName: 'Segno',
+                  sampleRate: 48000,
+                  inputChannels: 2,
+                  outputChannels: 2,
+                ),
+          tempoFollow: locked ? TempoFollowState.busy : TempoFollowState.free,
+          transport: empty
+              ? const TransportState()
+              : TransportState(
+                  tempoBpm: scene == 'limit' ? 300 : 120.5,
+                  tempoSource: scene == 'clock'
+                      ? TempoSource.external
+                      : TempoSource.manual,
+                  masterLengthFrames: 96000 * 2,
+                  loopBars: 2,
+                  clickMode: ClickMode.recFirst,
+                  countInBars: 2,
+                ),
+          tracks: empty
+              ? [
+                  for (var channel = 0; channel < 8; channel++)
+                    Track(channel: channel),
+                ]
+              : [
+                  track(0, TrackState.playing),
+                  track(1, TrackState.playing),
+                  if (locked)
+                    const Track(channel: 2, state: TrackState.recording)
+                  else
+                    track(2, TrackState.stopped),
+                  const Track(channel: 3),
+                ],
+        ),
+      );
+      if (scene.endsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      if (!empty) {
+        levels(
+          const MeterLevels(
+            tracks: [TrackLevels(peak: 0.7), TrackLevels(peak: 0.45)],
+          ),
+        );
+      }
+      control.setMode(InteractionMode.tempo);
+      await pump(
+        tester,
+        locale: Locale(locale),
+        animations: scene.startsWith('beat'),
+        largeText: scene == 'large',
+      );
+      if (scene.startsWith('beat')) {
+        double flash() => tester
+            .widget<FadeTransition>(find.byKey(const Key('beat_flash')))
+            .opacity
+            .value;
+        for (var i = 0; i < 40 && flash() < 0.5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(flash(), greaterThanOrEqualTo(0.5));
+      }
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_tempo_${scene}_$locale.png'),
       );
     }, skip: !rendersScreenshots);
   }
@@ -2378,6 +2491,9 @@ void main() {
     'unset',
     'refused',
     'refused_es',
+    'too_slow',
+    'too_slow_es',
+    'tap_too_slow',
   ]) {
     testWidgets('the tempo panel: $scene', (tester) async {
       seed(
@@ -2401,9 +2517,13 @@ void main() {
           // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
+              : scene.contains('too_slow')
+              ? TempoFollowState.retimes
               : TempoFollowState.free,
           tracks: [
-            if (scene == 'locked' || scene == 'first')
+            if (scene == 'locked' ||
+                scene == 'first' ||
+                scene.contains('too_slow'))
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
@@ -2445,12 +2565,31 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
       }
+      if (scene.startsWith('too_slow')) {
+        await tester.tap(find.byKey(const Key('stage_tempo_half')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      if (scene == 'tap_too_slow') {
+        // The app raises it: a tapped tempo is refused after the tap.
+        notices.show(
+          Notice(
+            id: AppNoticeId.tempoRefused,
+            tone: NoticeTone.warning,
+            title: tempoRefusalReason(EngineResult.capacity),
+          ),
+        );
+        for (var frame = 0; frame < 30; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_tempo_panel_$scene.png'),
       );
+      if (scene == 'tap_too_slow') notices.clear(AppNoticeId.tempoRefused);
       // The ? after Hear click (SEG-290).
       if (scene != 'spanish') return;
       final l10n = lookupAppLocalizations(const Locale('es'));

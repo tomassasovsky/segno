@@ -22563,7 +22563,7 @@ static void test_fx_params_past_count_are_inert(void) {
                            LE_FX_MODE_DELAY, LE_FX_DUAL_OCTAVER, LE_FX_AMP_CAB,
                            LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE,
                            LE_FX_STUDIO_PITCH, LE_FX_VOCAL_PITCH,
-                           LE_FX_HARMONIZER};
+                           LE_FX_HARMONIZER, LE_FX_VOLUME};
   for (int t = 0; t < (int)(sizeof(types) / sizeof(types[0])); ++t) {
     le_engine* a = make_configured_engine();
     le_engine* b = make_configured_engine();
@@ -24048,7 +24048,7 @@ static void test_fx_param_descriptors_match_kernels(void) {
   /* Counts: each kind's parameters; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 6, 2, 2, 3, 2, 4, 5, 11, 4,
-                            6, 4, 7, 6, 2, 2, 31};
+                            6, 4, 7, 6, 2, 2, 31, 1};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
@@ -42058,6 +42058,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_eq_rate.h"
 #include "bench/alias_spectrum.h"
 #include "test_engine_dynamics.h"
+#include "test_engine_volume.h"
 #include "test_engine_mod.h"
 #include "test_engine_drive.h"
 #include "test_engine_lofi.h"
@@ -42336,6 +42337,7 @@ int main(void) {
   SHARD(run_eq_tests);
   SHARD(run_eq_rate_tests);
   SHARD(run_dynamics_tests);
+  SHARD(run_volume_tests);
   SHARD(run_mod_tests);
   SHARD(run_drive_tests);
   SHARD(run_lofi_tests);
