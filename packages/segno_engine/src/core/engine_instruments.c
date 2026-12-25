@@ -849,6 +849,7 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
       if (cmd->arg_i >= 0 && cmd->arg_i < LE_MAX_INSTRUMENTS) {
         le_synth_cut(s, cmd->arg_i);
         cut_devices(e, cmd->arg_i);
+        le_fx_slot_cut(&e->inst_fx[cmd->arg_i]);
       }
       break;
     default:
@@ -1028,6 +1029,7 @@ void le_instruments_midi_event(le_engine* e, int32_t port,
 }
 
 void le_instruments_cut(le_engine* e) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_fx_slot_cut(&e->inst_fx[k]);
   if (e->synth != NULL) le_synth_cut((le_synth*)e->synth, -1);
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     if (e->dev[i] == NULL) return;

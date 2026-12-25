@@ -119,6 +119,7 @@ typedef struct fx_entry {
   float on;     /* how much of the effect is heard, 0..1 */
   float target; /* where `on` is going: 0 or 1 */
   int32_t clearing; /* off, and still forgetting its sound */
+  int32_t hold;     /* the frames a cut keeps it out */
 } fx_entry;
 
 struct le_fx_strip {
@@ -239,6 +240,10 @@ static void take_params(fx_entry* e) {
  * starts from silence. */
 static void run_entry(fx_entry* e, float* l, float* r, int32_t n, float step) {
   if (e->clearing) e->clearing = !e->fx->reset(e->d);
+  if (e->hold > 0) {
+    e->hold -= n;
+    return;
+  }
   if (e->clearing || (e->on == 0.0f && e->target == 0.0f)) return;
   if (e->on == 1.0f && e->target == 1.0f) {
     e->fx->process(e->d, l, r, n);
@@ -303,6 +308,22 @@ void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames
       s->leaving = NULL;
     }
   }
+}
+
+static void cut_strip(le_fx_strip* s) {
+  for (int32_t i = 0; s != NULL && i < s->count; ++i) {
+    fx_entry* e = &s->e[i];
+    if (e->fx->reset == NULL || (e->on == 0.0f && e->target == 0.0f)) continue;
+    e->on = 0.0f;
+    e->clearing = 1;
+    /* past the short fade of the voices cut with it, which it would repeat */
+    e->hold = s->fade;
+  }
+}
+
+void le_fx_slot_cut(le_fx_slot* s) {
+  cut_strip(s->playing);
+  cut_strip(s->leaving);
 }
 
 void le_fx_slot_clear(le_fx_slot* s) {

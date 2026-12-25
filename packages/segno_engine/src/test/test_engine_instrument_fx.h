@@ -441,6 +441,28 @@ static void test_instrument_fx_off_and_on(void) {
   }
 }
 
+/* Cut all sound ends what a slot's effects ring with, and they play on. */
+static void test_engine_instrument_fx_cut(void) {
+  printf("test_engine_instrument_fx_cut\n");
+  enum { N = 24000 };
+  static float l[N], r[N];
+  const int32_t fx[] = {LE_INST_FX_REVERB, LE_INST_FX_DELAY};
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_effects(e, 0, fx, 2, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(drift_peak(l, N) > 0.01f);
+  CHECK(le_engine_cut_sound(e) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  /* once the voice's 3 ms fade is over */
+  CHECK(drift_peak(l + 240, N - 240) < 1e-4f && drift_peak(r + 240, N - 240) < 1e-4f);
+  CHECK(le_engine_instrument_note_on(e, 0, 2, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(drift_peak(l, N) > 0.01f);
+  le_engine_destroy(e);
+}
+
 /* A delay taken at a tempo of its own plays its first echo in time and in
  * tune: the pulse comes back whole, an eighth note later. */
 static void test_instrument_fx_delay_tempo(void) {
@@ -463,6 +485,7 @@ static void test_instrument_fx_delay_tempo(void) {
 
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
+  test_engine_instrument_fx_cut();
   test_instrument_fx_delay_tempo();
   test_instrument_fx_strip();
   test_instrument_fx_handover();

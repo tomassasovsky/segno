@@ -84,6 +84,10 @@ int le_fx_slot_live(const le_fx_slot* s);
  * place. `bpm` <= 0: no tempo. */
 void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames, float bpm);
 
+/* Audio thread. Silences what the effects still ring with at once; they play
+ * on, from silence, with what comes next. */
+void le_fx_slot_cut(le_fx_slot* s);
+
 /* No callback running: frees every strip and leaves the slot without one. */
 void le_fx_slot_clear(le_fx_slot* s);
 
