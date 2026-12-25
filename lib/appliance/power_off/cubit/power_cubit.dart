@@ -24,10 +24,12 @@ part 'power_state.dart';
 /// storage leases, ask the installer again, then reboot or halt. The save
 /// reports each of those stages as [PowerState.step], so the Saving face can
 /// tick them off. A failed save keeps Segno on (Stay on / Retry), as does a
-/// reset that fails after it ([PowerPhase.resetFailed]); there is no way to
-/// halt without saving. An unnamed session is saved under the next automatic
-/// name; one with nothing to lose ([PowerSnapshot.sessionHasContent] false)
-/// skips only the session write.
+/// reset that fails after it ([PowerPhase.resetFailed]). An unnamed session is
+/// saved under the next automatic name; one with nothing to lose
+/// ([PowerSnapshot.sessionHasContent] false) skips only the session write.
+///
+/// Shut down without saving skips only the session write too, after asking
+/// once more ([PowerPhase.confirmDiscard]). A restart always saves.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -65,8 +67,12 @@ class PowerCubit({
 
   OperationGuard? _guard;
 
-  /// When [updateEnded] turned the refusal into Power options.
+  /// When Power options last opened, or the panel last turned into another
+  /// with a button that switches off in the place of one that did not.
   DateTime? _turnedAt;
+
+  /// Whether the question asks again after a failed save.
+  bool _retrying = false;
 
   /// Marks the save in progress as slow once [slowSave] has passed.
   Timer? _slowTimer;
@@ -79,9 +85,9 @@ class PowerCubit({
   /// on the console writes in about 250 ms.
   static const Duration slowSave = Duration(milliseconds: 500);
 
-  /// How long Power options ignore Restart and Shut down after the update
-  /// refusal turned into them: Shut down takes Keep playing's place, and a tap
-  /// already on its way there must not switch Segno off.
+  /// How long the panel ignores its commits after Power options opened, or
+  /// it turned into the question. A tap already on its way, or the second of
+  /// two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
@@ -90,7 +96,14 @@ class PowerCubit({
   void press(PowerSnapshot snapshot) {
     if (state.isUiUp) return;
     if (_refused(snapshot)) return;
+    _turnedAt = clock.now();
     _set(PowerPhase.options);
+  }
+
+  /// The panel shows Power options, which can be a while after the [press]:
+  /// the moment it ignores its commits for starts here.
+  void optionsShown() {
+    if (state.phase == PowerPhase.options) _turnedAt = clock.now();
   }
 
   /// The update install ended. The refusal that was waiting for it turns
@@ -127,10 +140,54 @@ class PowerCubit({
     required Future<void> Function() save,
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
+  /// Shut down without saving, on Power options: asks once more.
+  void askToDiscard() {
+    if (state.phase != PowerPhase.options || _justTurned) return;
+    _askAgain(retry: false);
+  }
+
+  void _askAgain({required bool retry}) {
+    _turnedAt = clock.now();
+    _retrying = retry;
+    _set(PowerPhase.confirmDiscard);
+  }
+
+  /// Go back: from the question to Power options.
+  void keepSession() {
+    if (state.phase != PowerPhase.confirmDiscard) return;
+    _turnedAt = null;
+    _set(PowerPhase.options);
+  }
+
+  /// The answer to [askToDiscard]: halts without writing the session. The
+  /// settings are still flushed and the storage still settles; nothing saved
+  /// before is touched.
+  void shutDownWithoutSaving(PowerSnapshot snapshot) {
+    if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
+    _turnedAt = null;
+    if (_refused(snapshot)) return;
+    _log.info('power: shut down without saving the session');
+    _session = null;
+    _save = _discard;
+    unawaited(_run(PowerAction.shutDown, retry: _retrying));
+  }
+
+  bool get _justTurned => switch (_turnedAt) {
+    // The console sets its clock from the network after a start: a clock set
+    // back must not leave the buttons dead.
+    final at? => switch (clock.now().difference(at)) {
+      final passed => !passed.isNegative && passed < turnedHold,
+    },
+    null => false,
+  };
+
   /// Retry after a failed save: the same steps, with the settings flush in
   /// its repairing mode. A commit that chose to write nothing decides again
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved. A session write already chosen is kept.
+  ///
+  /// A shutdown without saving asks again: the failure says that nothing was
+  /// lost, and Retry must not lose it unasked.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
   /// and the restart guard has let nothing change since.
@@ -143,7 +200,11 @@ class PowerCubit({
     if (state.phase != PowerPhase.saveFailed || _save == null) return;
     if (_refused(snapshot)) return;
     final action = state.action!;
-    if (_save == _nothingToSave) _decide(snapshot, save);
+    if (_save == _discard && snapshot.unsaved) {
+      _askAgain(retry: true);
+      return;
+    }
+    if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
     unawaited(_run(action, retry: true));
   }
 
@@ -155,9 +216,7 @@ class PowerCubit({
     if (state.phase != PowerPhase.idle && state.phase != PowerPhase.options) {
       return;
     }
-    if (_turnedAt case final at? when clock.now().difference(at) < turnedHold) {
-      return;
-    }
+    if (_justTurned) return;
     _turnedAt = null;
     if (_refused(snapshot)) return;
     _decide(snapshot, save);
@@ -181,6 +240,10 @@ class PowerCubit({
   /// The session write of an empty unnamed session: none. Kept as the
   /// commit's save so Retry works after a failed flush or storage settle.
   static Future<void> _nothingToSave() async {}
+
+  /// The session write of a shutdown without saving: none. Not
+  /// [_nothingToSave], so a Retry asks again.
+  static Future<void> _discard() async {}
 
   bool _refused(PowerSnapshot snapshot) {
     // The leases are read now, at the press, not cached: one can be taken
@@ -234,7 +297,7 @@ class PowerCubit({
       _stopTransport();
       reach(PowerStep.saveSettings);
       await _flush(retry: retry);
-      // An empty unnamed session's save writes nothing, so it has no step.
+      // A commit that writes no session has no step for it.
       if (_session != null) reach(PowerStep.writeSession);
       await _save!();
     } on Object catch (error, stack) {

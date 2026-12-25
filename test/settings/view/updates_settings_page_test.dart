@@ -25,6 +25,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
@@ -156,7 +157,14 @@ void main() {
     whenListen(
       session,
       const Stream<SessionState>.empty(),
-      initialState: SessionState(currentSessionName: sessionName),
+      initialState: SessionState(
+        currentSessionName: sessionName,
+        currentSessionId: sessionName,
+        sessions: [
+          if (sessionName != null)
+            SessionSummary(id: sessionName, name: sessionName),
+        ],
+      ),
     );
     await tester.pumpWidget(
       MultiBlocProvider(

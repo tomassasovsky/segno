@@ -21,6 +21,10 @@ enum PowerPhase {
   /// Power options: Cancel / Restart / Shut down.
   options,
 
+  /// Shut down without saving was chosen and asks once more: Go back / Shut
+  /// down without saving.
+  confirmDiscard,
+
   /// Transport stopping, settings flushing, session writing, storage
   /// settling. Non-cancellable.
   saving,
@@ -74,8 +78,8 @@ class PowerState extends Equatable {
 
   /// The name the commit saves the session under, from the commit onwards,
   /// and the name it was written under once the write has landed;
-  /// null when nothing is written (an empty unnamed session) and before a
-  /// commit.
+  /// null when nothing is written (an empty unnamed session, or a shutdown
+  /// without saving) and before a commit.
   final String? session;
 
   /// When the session write landed, from then on; null until it has, and
@@ -93,6 +97,7 @@ class PowerState extends Equatable {
   bool get isDismissible =>
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
+      phase == PowerPhase.confirmDiscard ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
@@ -102,6 +107,7 @@ class PowerState extends Equatable {
   bool get shownInPanel =>
       phase == PowerPhase.refuse ||
       phase == PowerPhase.options ||
+      phase == PowerPhase.confirmDiscard ||
       phase == PowerPhase.saveFailed ||
       phase == PowerPhase.resetFailed;
 
