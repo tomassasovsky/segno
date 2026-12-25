@@ -9,6 +9,7 @@ import 'package:looper_repository/looper_repository.dart'
     show LooperState, Track, TrackState;
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -23,7 +24,15 @@ import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
+import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
+
+class _MockUsbUpdateCubit extends MockCubit<UsbUpdateState>
+    implements UsbUpdateCubit;
+
+class _MockStorage extends Mock implements StorageRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
@@ -56,6 +65,9 @@ final _offer = UpdateManifest(
 void main() {
   late _MockUpdateCubit update;
   late _MockPowerCubit power;
+  late GuardRegistry guards;
+  late _MockStorage storage;
+  late _MockUsbUpdateCubit usb;
   late _MockLooperBloc looper;
   late StreamController<UpdateState> states;
   late StreamController<LooperState> looperStates;
@@ -65,6 +77,20 @@ void main() {
   setUp(() {
     update = _MockUpdateCubit();
     power = _MockPowerCubit();
+    guards = GuardRegistry();
+    storage = _MockStorage();
+    usb = _MockUsbUpdateCubit();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     looper = _MockLooperBloc();
     states = StreamController<UpdateState>.broadcast();
     looperStates = StreamController<LooperState>.broadcast();
@@ -98,10 +124,16 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     UpdateState state, {
+    UsbUpdateState usbState = const UsbUpdateState(),
     LooperState looperState = const LooperState(),
     String? sessionName = 'set',
     BackingState backingState = const BackingState(),
   }) async {
+    whenListen(
+      usb,
+      const Stream<UsbUpdateState>.empty(),
+      initialState: usbState,
+    );
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -138,17 +170,24 @@ void main() {
       MultiBlocProvider(
         providers: [
           BlocProvider<UpdateCubit>.value(value: update),
+          BlocProvider<UsbUpdateCubit>.value(value: usb),
           BlocProvider<PowerCubit>.value(value: power),
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
           BlocProvider<BackingCubit>.value(value: backing),
         ],
-        child: MaterialApp(
-          theme: AppTheme.neon,
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const UpdatesSettingsPage(),
+        child: MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider.value(value: guards),
+            RepositoryProvider<StorageRepository>.value(value: storage),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const UpdatesSettingsPage(),
+          ),
         ),
       ),
     );
@@ -257,6 +296,129 @@ void main() {
       await tester.tap(find.byKey(const Key('updates_download')));
       await tester.pumpAndSettle();
       verify(update.startDownload).called(1);
+    });
+
+    testWidgets('a USB run holds the online flow off, and Install from USB '
+        'still opens to it (SEG-187)', (tester) async {
+      await pump(
+        tester,
+        _running.copyWith(
+          phase: UpdatePhase.available,
+          available: _offer,
+          usbInstalling: true,
+        ),
+      );
+      for (final key in ['updates_download', 'updates_check']) {
+        await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+      }
+      verifyNever(update.startDownload);
+      verifyNever(update.check);
+      final load = find.byKey(const Key('updates_load_usb'));
+      expect(load.hitTestable(), findsOneWidget);
+      expect(tester.widget<SetupButton>(load).onTap, isNotNull);
+    });
+
+    group('a USB run (SEG-253)', () {
+      final package = UsbUpdatePackage(
+        generation: 1,
+        path: '/media/1/segno-1.1.0.raucb',
+        sizeBytes: 1024,
+        version: Version.parse('1.1.0'),
+      );
+      final online = _running.copyWith(
+        phase: UpdatePhase.available,
+        available: _offer,
+        usbInstalling: true,
+      );
+
+      for (final (phase, name, says) in [
+        (
+          UsbUpdatePhase.copying,
+          'copying',
+          (AppLocalizations l) => (l.updatesUsbCopying, null),
+        ),
+        (
+          UsbUpdatePhase.waiting,
+          'waiting for a recording',
+          (AppLocalizations l) => (l.updatesPanelPaused, l.updatesUsbWaiting),
+        ),
+        (
+          UsbUpdatePhase.installing,
+          'installing',
+          (AppLocalizations l) =>
+              (l.updatesPanelPreparing, l.updatesPagePreparing),
+        ),
+      ]) {
+        testWidgets('$name shows in place of the online offer, and the focus '
+            'is on Install from USB', (tester) async {
+          await pump(
+            tester,
+            online,
+            usbState: UsbUpdateState(
+              phase: phase,
+              chosen: package,
+              progress: 0.4,
+            ),
+          );
+          final l10n = l10nOf(tester);
+          final (heading, sentence) = says(l10n);
+          expect(title(heading), findsOneWidget);
+          expect(find.text(l10n.updatesPageVersion('1.1.0')), findsOneWidget);
+          expect(
+            find.byKey(const Key('updates_status_sentence')),
+            sentence == null ? findsNothing : findsOneWidget,
+          );
+          if (sentence != null) expect(find.text(sentence), findsOneWidget);
+          expect(
+            find.text(l10n.updatesPagePercent(40)),
+            phase == UsbUpdatePhase.installing ? findsOneWidget : findsNothing,
+          );
+          expect(find.byKey(const Key('updates_download')), findsNothing);
+          expect(focused(tester, 'updates_load_usb'), isTrue);
+        });
+      }
+
+      testWidgets('that failed says why over the online state, and Dismiss '
+          'puts it away', (tester) async {
+        await pump(
+          tester,
+          online.copyWith(usbInstalling: false),
+          usbState: UsbUpdateState(
+            phase: UsbUpdatePhase.failed,
+            chosen: package,
+            error: UsbUpdateError.removed,
+          ),
+        );
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.updatesUsbRemoved), findsOneWidget);
+        expect(find.byKey(const Key('updates_download')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('updates_usb_failed_dismiss')));
+        verify(() => usb.back()).called(1);
+      });
+    });
+
+    testWidgets('Ready to install says the drive can come out only for a USB '
+        'package, once nothing uses the drive (SEG-187)', (tester) async {
+      final staged = _running.copyWith(
+        phase: UpdatePhase.staged,
+        available: _offer,
+      );
+      await pump(tester, staged);
+      expect(find.textContaining('You can remove the drive.'), findsNothing);
+      final backup = guards.enter(
+        GuardKind.transfer,
+        const GuardScope.removable(1),
+        purpose: 'backup',
+      );
+      await emit(tester, staged.copyWith(stagedDrive: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      // A backup is still writing to it.
+      expect(find.textContaining('You can remove the drive.'), findsNothing);
+      backup.release();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.textContaining('You can remove the drive.'), findsOneWidget);
     });
 
     testWidgets('Installing: after an app restart mid-install the panel says '

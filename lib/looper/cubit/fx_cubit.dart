@@ -44,6 +44,7 @@ final class FxEditResult {
     this.status, {
     this.groupId,
     this.before,
+    this.after,
     bool chainCommitted = false,
   }) : committed =
            chainCommitted ||
@@ -64,6 +65,10 @@ final class FxEditResult {
   /// The chain from before a [committed] edit of its entries, which
   /// [FxCubit.restoreChain] puts back.
   final List<TrackEffect>? before;
+
+  /// The chain a [committed] edit of its entries made, which
+  /// [FxCubit.restoreChain] tells later changes from.
+  final List<TrackEffect>? after;
 }
 
 /// A chain with a library choice on it: its entries, the added group's
@@ -206,6 +211,7 @@ class FxCubit({
       address,
       groupId: proposed.groupId,
       before: current,
+      after: proposed.entries,
       stale: stale,
     );
   }
@@ -268,6 +274,7 @@ class FxCubit({
     required String? groupId,
     required bool Function() stale,
     List<TrackEffect>? before,
+    List<TrackEffect>? after,
   }) async {
     try {
       await _persistence.saveConfirmed(address, _settings);
@@ -276,6 +283,7 @@ class FxCubit({
         FxEditStatus.unsaved,
         groupId: groupId,
         before: before,
+        after: after,
       );
     }
     if (stale()) {
@@ -283,10 +291,16 @@ class FxCubit({
         FxEditStatus.stale,
         groupId: groupId,
         before: before,
+        after: after,
         chainCommitted: true,
       );
     }
-    return FxEditResult(FxEditStatus.applied, groupId: groupId, before: before);
+    return FxEditResult(
+      FxEditStatus.applied,
+      groupId: groupId,
+      before: before,
+      after: after,
+    );
   }
 
   /// The newest trial and where it plays, until it ends.
@@ -680,7 +694,7 @@ class FxCubit({
     FxDestination destination,
     TrackEffect entry,
   ) => _insert(destination, [
-    switch (entry.inRack(null)) {
+    switch (_alone(entry)) {
       final BuiltInEffect fx => fx.copyWith(
         placement: destination.defaultPlacement,
       ),
@@ -689,6 +703,12 @@ class FxCubit({
       ),
     },
   ]);
+
+  /// [entry] out of its rack, on or off as it was in it.
+  static TrackEffect _alone(TrackEffect entry) => switch (entry.inRack(null)) {
+    final BuiltInEffect fx => fx.copyWith(enabled: entry.effectiveEnabled),
+    final PluginEffect fx => fx.copyWith(enabled: entry.effectiveEnabled),
+  };
 
   Future<FxEditResult> _insert(
     FxDestination destination,
@@ -773,7 +793,7 @@ class FxCubit({
     if (source == null || entry == null) {
       return (into: const FxEditResult(FxEditStatus.refused), out: null);
     }
-    final into = await _insert(to, [entry.inRack(null)], at: at);
+    final into = await _insert(to, [_alone(entry)], at: at);
     if (!into.committed || into.status == FxEditStatus.stale) {
       return (into: into, out: null);
     }
@@ -830,15 +850,17 @@ class FxCubit({
   );
 
   /// Puts back [before], the chain an earlier edit of [address] replaced
-  /// ([FxEditResult.before]). What the player has set since on an effect that
-  /// is still there stays ([fxRestored]).
+  /// ([FxEditResult.before]) with [after]. What the player has set since on an
+  /// effect that is still there stays ([fxRestored]).
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> restoreChain(
     FxAddress address,
-    List<TrackEffect> before,
-  ) => _editChain(
+    List<TrackEffect> before, {
+    required List<TrackEffect> after,
+  }) => _editChain(
     address,
-    (current) => (entries: fxRestored(before, current), groupId: null),
+    (current) =>
+        (entries: fxRestored(before, current, after: after), groupId: null),
   );
 
   /// Moves one current group to the requested stage.
@@ -1028,6 +1050,43 @@ class FxCubit({
     }
     _persistence.ordinaryChain(address, enabled: enabled);
     _persistence.scheduleSave(address, _settings);
+    return const FxEditResult(FxEditStatus.applied);
+  }
+
+  /// Sets when the effects of track [channel] are heard on the inputs it
+  /// records (SEG-125), and saves it for the next start.
+  ///
+  /// Turning it on is [FxEditStatus.overBudget] when there is no room.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> setMonitorThrough(
+    int channel,
+    MonitorThrough mode,
+  ) async {
+    // A session on its way in brings its own, and would lose or save this one.
+    if (isClosed || _persistence.sessionTransitionActive) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    if (_repository.monitorThrough(channel) != mode) {
+      final result = _repository.setMonitorThrough(
+        channel: channel,
+        mode: mode,
+      );
+      if (result == EngineResult.capacity) {
+        return const FxEditResult(FxEditStatus.overBudget);
+      }
+      if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
+    }
+    // Saved even when it is on already: the last save may have failed.
+    try {
+      await _persistence.trackSave(
+        _settings.saveTrackMonitorThrough(
+          channel,
+          mode == MonitorThrough.off ? null : mode.name,
+        ),
+      );
+    } on Object {
+      return const FxEditResult(FxEditStatus.unsaved);
+    }
     return const FxEditResult(FxEditStatus.applied);
   }
 

@@ -22,6 +22,7 @@ import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
 import 'package:segno_engine/src/selected_render.dart';
+import 'package:segno_engine/src/simulated_clock_sync.dart';
 import 'package:segno_engine/src/simulated_instruments.dart';
 import 'package:segno_engine/src/track_effect.dart';
 import 'package:segno_engine/src/volume_space.dart';
@@ -33,7 +34,9 @@ import 'package:segno_engine/src/volume_space.dart';
 /// single duplex device, and reflects lane / monitor routing in [snapshot].
 /// Instrument slots follow [SimulatedInstruments]: events are recorded and
 /// voices reported, no audio is made.
-class MockAudioEngine with SimulatedInstruments implements AudioEngine {
+class MockAudioEngine
+    with SimulatedInstruments, SimulatedClockSync
+    implements AudioEngine {
   /// Creates a [MockAudioEngine].
   new({
     int inputChannels = defaultInputChannels,
@@ -167,6 +170,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   /// `configure()` never resets. There is no "un-crown" call, matching
   /// native.
   int _primaryTrack = -1;
+  int _rhythmMask = 1;
 
   /// Wall-clock timestamp of the previous [tapTempo] call, `null` before the
   /// first tap or after a fresh [start]. The mock has no audio-thread frame
@@ -484,6 +488,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
       recordStartRevision: _recordStartRevision,
       looperMode: _looperMode,
       primaryTrack: _primaryTrack,
+      rhythmMask: _rhythmMask,
       // One entry per negotiated channel, like the native projection; all
       // zero because the mock processes no audio.
       inputPeaks: List<double>.filled(inputs, 0),
@@ -492,6 +497,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
       tracks: [for (final track in _tracks) track.snapshot()],
       instruments: simulatedInstrumentsSnapshot,
       midiInput: simulatedMidiInputSnapshot,
+      clockSync: simulatedClock,
     );
   }
 
@@ -1125,6 +1131,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     final result = _requireRunning();
     if (!result.isOk) return result;
@@ -1540,11 +1547,20 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
+
+  @override
   EngineResult crownPrimary({required int channel}) {
     final result = _requireRunning();
     if (!result.isOk) return result;
     if (channel < 0 || channel >= LE_MAX_TRACKS) return EngineResult.invalid;
     _primaryTrack = channel;
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    _rhythmMask = mask;
     return EngineResult.ok;
   }
 
@@ -1711,6 +1727,20 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) => channel < 0 || channel >= LE_MAX_TRACKS
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
+  @override
+  EngineResult setArmedTrack(int? channel) =>
+      channel != null && (channel < 0 || channel >= LE_MAX_TRACKS)
+      ? EngineResult.invalid
+      : EngineResult.ok;
+
   // ---- Output bus chains (slice 3b): same split as the track
   // family above. ----
 
@@ -1871,6 +1901,12 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
     required int input,
     required bool enabled,
   }) => _requireRunning();
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) => EngineResult.ok;
 
   @override
   EngineResult setMonitorInputOutput({required int input, required int mask}) =>

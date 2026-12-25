@@ -47,7 +47,6 @@ class SessionCubit({
   /// is refused while one of those (or a shutdown) is in flight.
   required final GuardRegistry _guards,
   required final SessionControls _controls,
-  final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
 
   /// How long an Open or New session waits for a take it ended to finish: the
   /// take ends at its Record timing, which can be the next bar or loop top.
@@ -67,9 +66,6 @@ class SessionCubit({
   /// reaches this cubit, which rolls back or fails the boot on it. The
   /// commands arrive as a synchronous stream, each run on its own. A session
   /// carries no pedal map: the console's is the only one (SEG-197).
-  ///
-  /// [_renameTracks] writes a loop template's track names (#1513), which are
-  /// global settings outside the session; it defaults to a no-op.
   this : super(const SessionState()) {
     _commandSub = _controls.commands.listen(
       (command) => unawaited(switch (command) {
@@ -84,15 +80,13 @@ class SessionCubit({
   // The session commands the controls send.
   late final StreamSubscription<SessionCommand> _commandSub;
 
-  /// The default `renameTracks`: no track names to write.
-  static Future<void> _noRename(Map<int, String> _) async {}
-
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;
   List<SessionSummary>? _pendingLoadedSessions;
   FadeDurations? _pendingLoadedFade;
+  bool _pendingLoadedNames = false;
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
   List<String> _pendingUnavailable = const [];
@@ -759,59 +753,105 @@ class SessionCubit({
     return _open(id);
   }
 
-  Future<void> _open(SessionId id) {
+  /// Opens the session [copy], just made from one that could not open
+  /// (SEG-58). When it does not open, it is deleted: the one it was made from
+  /// has everything in it.
+  Future<void> openCopy(SessionCopy copy) async {
+    final id = copy.id;
+    await _open(id, copy: copy);
+    // Loaded, or loaded and waiting for its boot settings to be saved.
+    if (state.currentSessionId == id || _pendingLoadedId == id) return;
+    await discardCopy(id);
+  }
+
+  /// Deletes the session [id] that was made to be opened and is not
+  /// ([openCopy]). One that cannot be deleted stays in the Library.
+  Future<void> discardCopy(SessionId id) async {
+    try {
+      await _repository.deleteSession(id);
+    } on Object catch (error, stack) {
+      _log.error('session: copy not deleted', error: error, stack: stack);
+    }
+    await refreshSessions();
+  }
+
+  // A [copy] that is refused is deleted, so its failure is shown on no
+  // session. One made from an older schema was converted as it was made.
+  Future<void> _open(SessionId id, {SessionCopy? copy}) {
     final outgoing = _Outgoing();
-    return _run(subject: id, outgoing: outgoing, () async {
-      try {
-        return await _captureSettings.runExclusive(() async {
-          // The target is read and validated first (read-only: a refusal
-          // leaves every bundle as it was), so an Open the target refuses
-          // never withdraws the player's arms or Count-in, nor stops a take
-          // (#1178 Part 4 lows review, 1).
-          final path = await _repository.bundlePathOf(id);
-          final (:bundle, :conversion) = await _repository.open(
-            path,
-            liveSettings: _captureSettings.current,
-          );
-          _endListen();
-          await _endCaptures();
-          await _preserveOutgoing(outgoing);
-          // The header shows the manifest's name; a bundle saved before names
-          // were metadata shows its directory name, as the catalog does.
-          final loadedName = bundle.session.name ?? id;
-          final (:sessions, :notice, :unavailable) = await _applyRig(
-            id: id,
-            name: loadedName,
-            rig: rigFromBundle(bundle),
-            fade: FadeDurations(
-              defaultMs: bundle.session.defaultFadeDurationMs,
-              overrides: bundle.session.trackFadeDurationOverrides,
-            ),
-            backing: (
-              backing: bundle.session.backing,
-              clickPan: bundle.session.clickPan,
-            ),
-            instruments: bundle.session.instruments,
-            path: path,
-            conversion: conversion,
-          );
-          await _recordOpened();
-          return _ActionResult(
-            SessionOutcome.loaded,
-            currentId: id,
-            currentName: loadedName,
-            sessions: sessions,
-            conversion: notice,
-            unavailableInstruments: unavailable,
-          );
-        });
-      } on _SessionBootException {
-        rethrow;
-      } on Object {
-        _fxPersistence.cancelSessionLoad();
-        rethrow;
-      }
-    }, reserveSessionLoad: true);
+    return _run(
+      subject: copy == null ? id : null,
+      outgoing: outgoing,
+      () async {
+        try {
+          return await _captureSettings.runExclusive(() async {
+            // The target is read and validated first (read-only: a refusal
+            // leaves every bundle as it was), so an Open the target refuses
+            // never withdraws the player's arms or Count-in, nor stops a take
+            // (#1178 Part 4 lows review, 1).
+            final path = await _repository.bundlePathOf(id);
+            final (:bundle, :conversion) = await _repository.open(
+              path,
+              liveSettings: _captureSettings.forConversion,
+            );
+            _endListen();
+            await _endCaptures();
+            await _preserveOutgoing(outgoing);
+            // The header shows the manifest's name; a bundle saved before names
+            // were metadata shows its directory name, as the catalog does.
+            final loadedName = bundle.session.name ?? id;
+            final (:sessions, :notice, :unavailable) = await _applyRig(
+              id: id,
+              name: loadedName,
+              rig: rigFromBundle(bundle),
+              fade: FadeDurations(
+                defaultMs: bundle.session.defaultFadeDurationMs,
+                overrides: bundle.session.trackFadeDurationOverrides,
+              ),
+              backing: (
+                backing: bundle.session.backing,
+                clickPan: bundle.session.clickPan,
+              ),
+              instruments: bundle.session.instruments,
+              trackNames: bundle.session.trackNames,
+              path: path,
+              conversion: conversion,
+              converted: switch (copy?.conversion) {
+                null => null,
+                final made => SessionConversionNotice(
+                  fromVersion: made.fromVersion,
+                  // The session it was made from is the original, kept.
+                  written: true,
+                  changes: made.changes,
+                ),
+              },
+            );
+            await _recordOpened();
+            return _ActionResult(
+              SessionOutcome.loaded,
+              currentId: id,
+              currentName: loadedName,
+              sessions: sessions,
+              conversion: notice,
+              unavailableInstruments: unavailable,
+            );
+          });
+        } on _SessionBootException {
+          rethrow;
+        } on SessionAudioDamaged catch (error) {
+          _fxPersistence.cancelSessionLoad();
+          // Nothing to find for a copy that is about to go.
+          if (copy != null) {
+            throw StateError('the new session cannot be read: $error');
+          }
+          rethrow;
+        } on Object {
+          _fxPersistence.cancelSessionLoad();
+          rethrow;
+        }
+      },
+      reserveSessionLoad: true,
+    );
   }
 
   /// Starts a new session (plan D9): saves the outgoing rig first when it has
@@ -903,7 +943,10 @@ class SessionCubit({
           var namesSaved = true;
           if (template != null) {
             try {
-              await _renameTracks(template.names);
+              await _captureSettings.installTrackNames({
+                ...live.trackNames,
+                ...template.names,
+              });
             } on Object catch (error) {
               // The loop is started; only the names are missing.
               _log.warn('new session track names not saved: $error');
@@ -979,8 +1022,10 @@ class SessionCubit({
     required FadeDurations fade,
     ({SessionBacking backing, double clickPan})? backing,
     SessionInstruments? instruments,
+    Map<int, String>? trackNames,
     String? path,
     SessionConversion? conversion,
+    SessionConversionNotice? converted,
   }) async {
     var applied = false;
     // The apply's own failure, logged where it is caught (SEG-108).
@@ -1141,12 +1186,13 @@ class SessionCubit({
         // At once, before anything can be recorded over the opened audio.
         _repository.noteOpened(id);
         final notice = conversion == null || path == null
-            ? null
+            ? converted
             : await _commitConversion(path, conversion);
         _pendingLoadedId = id;
         _pendingLoadedName = name;
         _pendingLoadedSessions = sessions;
         _pendingLoadedFade = fade;
+        _pendingLoadedNames = trackNames != null;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
         _pendingUnavailable = unavailable;
@@ -1165,6 +1211,9 @@ class SessionCubit({
         }
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
+        if (trackNames != null) {
+          await _captureSettings.installTrackNames(trackNames);
+        }
         await _installBacking(backing);
         _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
@@ -1173,6 +1222,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
+        _pendingLoadedNames = false;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
@@ -1191,6 +1241,15 @@ class SessionCubit({
           rethrow;
         }
         _looper.stopEngine();
+        // The rig is the new session's, so its names go on the tracks now and
+        // not at the retry, which would undo a rename made before it.
+        if (trackNames != null) {
+          try {
+            await _captureSettings.installTrackNames(trackNames);
+          } on Object catch (error) {
+            _log.warn('session track names not saved before a retry: $error');
+          }
+        }
         _fxPersistence.markSessionBootFailed();
         throw _SessionBootException(error);
       }
@@ -1261,6 +1320,7 @@ class SessionCubit({
       final name = _pendingLoadedName;
       final sessions = _pendingLoadedSessions;
       final fade = _pendingLoadedFade;
+      final names = _pendingLoadedNames;
       final backing = _pendingLoadedBacking;
       final conversion = _pendingConversion;
       final unavailable = _pendingUnavailable;
@@ -1274,6 +1334,8 @@ class SessionCubit({
       try {
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
+        // Shown since the boot failed; a rename made since then stays.
+        if (names) await _captureSettings.saveTrackNames();
         await _installBacking(backing);
         _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
@@ -1282,6 +1344,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
+        _pendingLoadedNames = false;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
@@ -1584,6 +1647,9 @@ class SessionCubit({
           failureCount: state.failureCount + 1,
           savedApart: outgoing?.apart,
           failedSessionId: subject,
+          audioToRepair: error is SessionAudioDamaged
+              ? error.recordings
+              : const [],
           error: _classify(error),
           takenName: error is SessionNameCollision ? error.slug : null,
           errorMessage: '$error',
@@ -1638,6 +1704,9 @@ class SessionCubit({
     SessionCorruptLayers() => SessionError.corruptLayers,
     SessionModeMismatch() => SessionError.modeMismatch,
     SessionFolderNotEmpty() => SessionError.folderNotEmpty,
+    SessionAudioDamaged() => SessionError.audioDamaged,
+    // Only a repair throws it, and answers it in its own sheet.
+    SessionCopyLost() => SessionError.unknown,
   };
 }
 

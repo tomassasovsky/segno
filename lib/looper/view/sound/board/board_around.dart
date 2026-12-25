@@ -15,6 +15,7 @@ import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
 
 /// The inputs an empty [track] will record, each stereo pair once. Watched.
 List<int> watchTrackSources(BuildContext context, int track) =>
@@ -62,6 +63,7 @@ class BoardAround extends StatelessWidget {
     required this.shown,
     required this.onSource,
     required this.onOutputs,
+    required this.onThrough,
     required this.onOpen,
     required this.onScroll,
     super.key,
@@ -109,6 +111,9 @@ class BoardAround extends StatelessWidget {
   /// Opens the outputs.
   final VoidCallback onOutputs;
 
+  /// Opens Monitor through track.
+  final VoidCallback onThrough;
+
   /// Told which input of the box was tapped.
   final ValueChanged<int> onOpen;
 
@@ -135,11 +140,12 @@ class BoardAround extends StatelessWidget {
           ];
     final outputs = switch (playing) {
       null =>
-        spot.destination.isAllTracks ? null : watchSpotName(context, spot),
-      [] => l10n.boardNotPlaying,
-      [final one] => one,
-      [final one, final two] => '$one + $two',
-      _ => l10n.boardOutputs(playing.length),
+        spot.destination.isAllTracks
+            ? const <String>[]
+            : [watchSpotName(context, spot)],
+      [] => [l10n.boardNotPlaying],
+      [_] || [_, _] => playing,
+      _ => [l10n.boardOutputs(playing.length)],
     };
     final names = [
       for (final each in inputs) watchInputName(context, each.input),
@@ -231,6 +237,8 @@ class BoardAround extends StatelessWidget {
           key: ValueKey(spot),
           spot: spot,
           top: input == null ? 300 : 150,
+          // An input's cable splits on the left of the words.
+          width: input == null ? 360 : 236,
           shown: shown,
           onLevel: (level) => edits.setLevel(spot, level),
           onLevelKept: (before) => edits.keepLevel(spot, before, at: here),
@@ -242,6 +250,13 @@ class BoardAround extends StatelessWidget {
             input: input,
             onChanged: (channel, {required on}) =>
                 edits.setRecords(channel, input, on: on),
+          ),
+        if (spot.destination.kind == FxDestinationKind.recordedTrack &&
+            !spot.destination.isAllTracks)
+          BoardThroughLine(
+            channel: spot.destination.index,
+            refused: edits.throughRefused == spot.destination.index,
+            onTap: onThrough,
           ),
         if (plan.shape == BoardShape.box)
           BoardLoomLabel(

@@ -58,12 +58,18 @@ typedef enum le_perf_log_code {
                                * renderer can anchor the disarm image by take
                                * IDENTITY (#819) rather than the old "first END
                                * while content-free" ordinal proxy. `channel`
-                               * aliases the generic arm's arg_i. A take that
+                               * aliases the generic arm's arg_i. `lead`
+                               * and `start` (events.log version 29, SEG-276)
+                               * say where a take over a master began, which a
+                               * capture armed inside it has no 300 for; 0 for
+                               * a take that defined the loop. A take that
                                * captured nothing logs LE_PLOG_RECORD_ABORT
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
-                                     * — first record finalize, or a session
-                                     * commit/import. lock_log arm: len =
+                                     * — first record finalize, a session
+                                     * commit/import or a new timing track —
+                                     * or the clock goes on from the top after
+                                     * a hold (316). lock_log arm: len =
                                      * length in frames (aliases arg_i), and
                                      * position, where the clock goes on from
                                      * (events.log version 21, SEG-226; 0 in
@@ -150,8 +156,10 @@ typedef enum le_perf_log_code {
   LE_PLOG_SOURCE_TRANSPORT = 323, /* restore_log: same image, new state/phase.
                                    * image_id 0 with state EMPTY = provenance
                                    * lost (a slot became live without a staged
-                                   * image, or is being written): the stem is
-                                   * not reconstructible. */
+                                   * image, a take is recorded over one, or
+                                   * the head jumps before an overdub pass
+                                   * retires): the stem is not
+                                   * reconstructible. */
   LE_PLOG_FADE = 321, /* fade_log: exact callback image, including arm/reset */
   LE_PLOG_PEEL = 325, /* peel_log: a Peel succeeded (#1164) — {channel, slot
                        * now live, previous slot filed as PEEL, dub_generation},
@@ -262,6 +270,14 @@ typedef enum le_perf_log_code {
                              * tail's (#1400), each with the index it read
                              * last. The renderer's fades start from them; a
                              * track with none is at its gate. */
+  LE_PLOG_LIVE_TRACK = 337, /* live_log: the track whose chain the player hears
+                             * inputs through from this frame, and those inputs
+                             * (SEG-125, events.log version 28); -1 and none
+                             * when every input is on its ordinary path. At
+                             * every change, and at PERF_ARM for a track heard
+                             * then. The two paths crossfade over 10 ms from
+                             * here; the renderer has no live input and skips
+                             * it. */
   LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
                              * Start, Stop or Continue applied (#1228 Part 4,
                              * events.log version 25). After a Start or
@@ -345,7 +361,7 @@ typedef struct le_log_command {
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
     struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
-    struct { int32_t channel, take_id; } take;
+    struct { int32_t channel, take_id, lead, start; } take; /* 301, SEG-276 */
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;
     struct {
@@ -391,7 +407,7 @@ typedef struct le_log_command {
     } clock_transport_log;
     struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
               * tracks whose take or overdub it ended, those it stopped (with
-              * Stop loops), and the frames no length could hold. */
+              * Stop loops), and 0: no take is cut. */
       int32_t policy;
       uint32_t takes, stopped, cut_frames;
     } clock_lost_log;
@@ -409,6 +425,11 @@ typedef struct le_log_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
