@@ -839,6 +839,7 @@ void onPerformanceRecorderState(
       (l10n) => switch (takeFailed) {
         PerformanceTakeFailure.notSaved => l10n.perfTakeNotSaved,
         PerformanceTakeFailure.notFinished => l10n.perfTakeNotFinished,
+        PerformanceTakeFailure.driveLost => l10n.perfStoppedVolumeLost,
       },
       // Said after the Power screen too, if that is up.
       explains: true,

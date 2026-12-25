@@ -160,6 +160,9 @@ class PerformanceRecorderCubit({
   int _ticksSinceDiskCheck = 0;
   bool _finishingSelfStop = false;
 
+  /// Capture statuses heard so far, by which a wait knows of a later one.
+  int _statuses = 0;
+
   /// Whether any armed tick saw dropped capture frames — see
   /// [PerformanceRecorderCompleted.hadGlitch]. Reset on every arm.
   bool _sawOverrun = false;
@@ -177,6 +180,10 @@ class PerformanceRecorderCubit({
   /// it held on its USB drive.
   String? _takeDir;
   HeldLease? _takeLease;
+
+  /// The last take discarded as too short: [finishTake] has nothing to save
+  /// there, whatever the state shows since.
+  String? _discardedDir;
 
   /// The takes [finishTake] was asked for and has not seen saved, by folder.
   final Map<String, _TakeEnd> _ends = {};
@@ -311,9 +318,12 @@ class PerformanceRecorderCubit({
         }
         try {
           final current = state;
-          if (current is PerformanceRecorderIdle &&
-              !current.recovering &&
-              _performance.armBusy == null) {
+          final settled = switch (current) {
+            PerformanceRecorderIdle(:final recovering) => !recovering,
+            PerformanceRecorderCompleted() => true,
+            _ => false,
+          };
+          if (settled && _performance.armBusy == null) {
             _emit(const PerformanceRecorderIdle(recovering: true));
             shown = true;
           }
@@ -552,21 +562,15 @@ class PerformanceRecorderCubit({
   }
 
   /// Ends the take in [dir] and completes once it is whole on its drive, for
-  /// a restart or a shutdown (SEG-275); at once when [dir] is null. Unlike
-  /// [toggleArm] it has no double-press guard, and a short take is kept too. A
-  /// take that is already ending is waited for, and one that another was
-  /// recorded after is only looked at: the other is left alone. Throws when the
-  /// take could not be stopped or saved, with every file of it kept; calling
-  /// it again then tries again. Its stems may still be rendering:
-  /// [takeDelivered].
+  /// a restart or a shutdown (SEG-275); at once when [dir] is null or its take
+  /// was discarded as too short. Unlike [toggleArm] it has no double-press
+  /// guard, and a short take is kept too. A take that is already ending is
+  /// waited for, and one that another was recorded after is only looked at: the
+  /// other is left alone. Throws when the take could not be stopped or saved,
+  /// with every file of it kept; calling it again then tries again. Its stems
+  /// may still be rendering: [takeDelivered].
   Future<void> finishTake(String? dir) {
-    final current = state;
-    if (dir == null ||
-        (dir == _takeDir &&
-            current is PerformanceRecorderCompleted &&
-            current.discarded)) {
-      return Future.value();
-    }
+    if (dir == null || dir == _discardedDir) return Future.value();
     final end = _ends[dir] ??= _TakeEnd(
       lease: dir == _takeDir ? _takeLease : null,
       id: _takeId(dir),
@@ -619,12 +623,8 @@ class PerformanceRecorderCubit({
       // Whatever still reads there, it is not on the drive that went.
       if (driveLost()) throw PerformanceTakeNotSaved(dir);
     } on Object catch (error, stackTrace) {
-      // Writes fail a moment before the drive is reported gone.
       if (held != null && !driveLost()) {
-        await Future.any([
-          held.lost,
-          Future<void>.delayed(const Duration(seconds: 2)),
-        ]);
+        await _lostSoon(held);
       }
       final lost = error is StorageVolumeLost || driveLost();
       if (!lost && !moved()) rethrow;
@@ -636,6 +636,14 @@ class PerformanceRecorderCubit({
       held?.release();
     }
   }
+
+  /// Waits for the drive [lease] holds to be reported gone, which happens a
+  /// moment after its writes start to fail, or for long enough to know that it
+  /// is still there.
+  static Future<void> _lostSoon(HeldLease lease) => Future.any([
+    lease.lost,
+    Future<void>.delayed(const Duration(seconds: 2)),
+  ]);
 
   /// Completes once the take [finishTake] ended has its stems and its DAW
   /// project, or none are coming: a start finishes neither for a take that
@@ -769,14 +777,16 @@ class PerformanceRecorderCubit({
   }
 
   void _onStatus(PerformanceCaptureStatus status) {
+    _statuses++;
     switch (status) {
       case PerformanceCaptureStatus.idle:
-        // The initial replay, or a finalize that failed: no delivery
-        // follows, the repository is free to record again, and the take
-        // stays on disk (#1638, #1639).
-        _releaseDeliveryHold();
+        // The initial replay, or a take that could not be finalized: no
+        // delivery follows, the repository is free to record again, and the
+        // take stays on disk (#1638, #1639, SEG-289).
         if (state is PerformanceRecorderFinalizing) {
-          _failTake(PerformanceTakeFailure.notSaved);
+          unawaited(_failUnsavedTake());
+        } else {
+          _releaseDeliveryHold();
         }
       case PerformanceCaptureStatus.armed
           when state is PerformanceRecorderFinalizing &&
@@ -790,6 +800,7 @@ class PerformanceRecorderCubit({
         _releaseDeliveryHold();
         _captureDir = _performance.armedDirectory;
         _takeDir = _captureDir;
+        if (_discardedDir == _takeDir) _discardedDir = null;
         _takeLease = _lease;
         _ends.remove(_takeDir);
         _keepTake = false;
@@ -820,7 +831,8 @@ class PerformanceRecorderCubit({
           PerformanceRecorderFinalizing(
             refusal: _refusals,
             elapsed: switch (state) {
-              PerformanceRecorderArmed(:final elapsed) => elapsed,
+              PerformanceRecorderArmed(:final elapsed) ||
+              PerformanceRecorderFinalizing(:final elapsed) => elapsed,
               _ => Duration.zero,
             },
             endedBySessionChange: _endedBySessionChange,
@@ -975,6 +987,28 @@ class PerformanceRecorderCubit({
     _armedTicker = Timer.periodic(_armedTickInterval, (_) => _emitArmedTick());
   }
 
+  /// Fails a take that could not be finalized, as [_failTake] does, and tells
+  /// one whose drive went from one that could not be saved. Until that is
+  /// known the take is still ending: it keeps its lease and its delivery hold,
+  /// and nothing else can be recorded.
+  Future<void> _failUnsavedTake() async {
+    final seen = _statuses;
+    final lease = _lease;
+    if (lease != null &&
+        !lease.isLost &&
+        _stopReason != PerformanceStopReason.volumeLost) {
+      await _lostSoon(lease);
+      // Closed, or the take is being saved again: that try settles it.
+      if (isClosed || seen != _statuses) return;
+    }
+    _failTake(
+      _stopReason == PerformanceStopReason.volumeLost ||
+              (lease?.isLost ?? false)
+          ? PerformanceTakeFailure.driveLost
+          : PerformanceTakeFailure.notSaved,
+    );
+  }
+
   /// Ends a take that could not be finalized or delivered on an idle that
   /// says so, so the recorder never stays on saving or rendering and
   /// Capture is available again (#1639).
@@ -987,8 +1021,8 @@ class PerformanceRecorderCubit({
     _stopReason = null;
     _finishingSelfStop = false;
     _releaseLease();
-    // No delivery follows: Capture is available from the moment the
-    // failure shows (#1638).
+    // No delivery follows: Capture is available from the moment this shows
+    // (#1638).
     _releaseDeliveryHold();
     _emit(PerformanceRecorderIdle(takeFailed: failure));
   }
@@ -1026,6 +1060,7 @@ class PerformanceRecorderCubit({
       // The offline render already started in the background (disarm's own
       // fire-and-forget); the discard cancels it, so the render slot is free
       // for the next take (#1638).
+      _discardedDir = dir;
       await _performance.discardUnfinalized(dir);
       _captureDir = null;
       _releaseDeliveryHold();

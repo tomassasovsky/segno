@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -1879,6 +1880,17 @@ class FakeAudioEngine
     perfDisarmCalls++;
     if (!perfDisarmResult.isOk) return perfDisarmResult;
     if (publishPerfCommands) _publishedPerfArmed = false;
+    // The engine's last act for a take is its sidecar: without one, a take
+    // cannot be finalized.
+    if (lastPerfCaptureDir case final dir?
+        when Directory(dir).existsSync() &&
+            FileSystemEntity.typeSync('$dir/performance.json') ==
+                FileSystemEntityType.notFound) {
+      File('$dir/performance.json').writeAsStringSync(
+        '{"sample_rate": 48000, "channel_layout": {"master_channels": 2}, '
+        '"capture_frames": 0}',
+      );
+    }
     return EngineResult.ok;
   }
 
