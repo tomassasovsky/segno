@@ -340,19 +340,20 @@ class PowerCubit({
 
   /// Whether [snapshot] refuses. A performance being recorded does, unless
   /// the caller [asks] about it or has; one being saved does, unless the
-  /// commit [finishes] it and so waits for it.
+  /// commit [finishes] it, or is to wait for one that is slow.
   bool _refused(
     PowerSnapshot snapshot, {
     bool asks = false,
     bool finishes = false,
   }) {
+    final waits = finishes || _unconfirmed != null;
     // The leases are read now, at the press, not cached: one can be taken
     // between two of the Storage page's reads.
     final transferring = _storage.transferBesidesRecording;
     // A performance about to start holds its USB drive before the recorder
     // says anything.
     final starting =
-        !finishes &&
+        !waits &&
         !snapshot.recording &&
         !snapshot.recordingEnding &&
         !transferring &&
@@ -363,7 +364,7 @@ class PowerCubit({
             starting ||
             snapshot.takeInFlight ||
             (snapshot.recording && !asks) ||
-            (snapshot.recordingEnding && !finishes),
+            (snapshot.recordingEnding && !waits),
         transferInFlight: snapshot.transferInFlight || transferring,
         updateInFlight: snapshot.updateInFlight,
       ),

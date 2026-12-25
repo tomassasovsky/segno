@@ -1154,6 +1154,70 @@ void main() {
         });
       }
 
+      for (final (held, usb) in const [
+        ('', false),
+        (', its drive held', true),
+      ]) {
+        for (final saves in [true, false]) {
+          test('one still being saved at Stay on refuses no later power off '
+              '(${saves ? 'saving' : 'without saving'}$held): each waits for '
+              'it, offers the same choice after its limit, and goes only once '
+              'it is saved', () {
+            fakeAsync((async) {
+              final finish = Completer<Duration?>();
+              final storage = PowerStorage(recording: usb);
+              final snapshot = usb ? named : ending;
+              final cubit = build(storage: storage);
+              withClock(
+                Clock(() => DateTime(2025)),
+                () => cubit.press(recording),
+              );
+              cubit.saveRecording(
+                recording,
+                save: save,
+                recording: performance(finish: () => finish.future),
+              );
+              async.elapse(PowerCubit.recordingLimit);
+              expect(cubit.state.failure, PowerFailure.recordingSlow);
+
+              void again() {
+                cubit
+                  ..dismiss()
+                  ..open(snapshot);
+                expect(cubit.state.phase, PowerPhase.options);
+                if (saves) {
+                  cubit.shutDown(snapshot, save: save);
+                } else {
+                  withClock(Clock(() => DateTime(2025)), cubit.askToDiscard);
+                  cubit.shutDownWithoutSaving(snapshot);
+                }
+                async.flushMicrotasks();
+                expect(cubit.state.phase, PowerPhase.saving);
+                expect(cubit.state.step, PowerStep.finishRecording);
+              }
+
+              for (var i = 0; i < 2; i++) {
+                log.clear();
+                again();
+                async.elapse(PowerCubit.recordingLimit);
+                expect(cubit.state.phase, PowerPhase.saveFailed);
+                expect(cubit.state.failure, PowerFailure.recordingSlow);
+                expect(cubit.state.failure.canRetry, isTrue);
+                expect(log, ['finish']);
+              }
+
+              again();
+              storage.recording = false;
+              finish.complete();
+              async.elapse(const Duration(seconds: 1));
+              expect(log.last, 'powerOff');
+              unawaited(cubit.close());
+              async.flushMicrotasks();
+            });
+          });
+        }
+      }
+
       test('one that is only starting, its USB drive held, refuses', () async {
         final storage = PowerStorage(recording: true);
         final cubit = build(storage: storage)..open(named);
