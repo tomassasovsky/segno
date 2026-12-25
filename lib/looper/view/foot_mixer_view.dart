@@ -105,7 +105,7 @@ class _FootMixerLive extends StatelessWidget {
             ? l10n.footMixerVolumeDown
             : l10n.footVolumeDownOf(selectedName),
         hold: reset,
-        enabled: selected != null,
+        enabled: projection.usable(PedalButton.undo),
       ),
       PedalButton.mode: FootPedal(
         button: PedalButton.mode,
@@ -117,7 +117,7 @@ class _FootMixerLive extends StatelessWidget {
             ? l10n.footMixerVolumeUp
             : l10n.footVolumeUpOf(selectedName),
         hold: reset,
-        enabled: selected != null,
+        enabled: projection.usable(PedalButton.clear),
       ),
       PedalButton.bank: FootPedal(
         button: PedalButton.bank,
@@ -173,7 +173,7 @@ class _MixerColumn extends StatelessWidget {
     final selected =
         channel.available && projection.selected?.channel == channel.channel;
     final button = PedalButton.values[PedalButton.track1.index + slot];
-    final pedal = channel.available
+    final pedal = projection.usable(button)
         ? FootPedal(
             button: button,
             press: selected ? l10n.footSelected : l10n.footSelect,

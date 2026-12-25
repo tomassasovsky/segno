@@ -49,7 +49,6 @@ class FootFadeView extends StatelessWidget {
       activate: control.activateFootFadePedal,
     );
     final timeChannel = projection.selection.timeChannel;
-    final timeEditable = projection.durations != null;
     final reset = timeChannel == null
         ? l10n.footFadeResetDefault
         : l10n.footFadeReset(name(timeChannel));
@@ -58,7 +57,7 @@ class FootFadeView extends StatelessWidget {
         button: PedalButton.undo,
         press: l10n.footFadeTimeDown,
         hold: reset,
-        enabled: timeEditable,
+        enabled: projection.usable(PedalButton.undo),
       ),
       PedalButton.mode: FootPedal(
         button: PedalButton.mode,
@@ -68,7 +67,7 @@ class FootFadeView extends StatelessWidget {
         button: PedalButton.clear,
         press: l10n.footFadeTimeUp,
         hold: reset,
-        enabled: timeEditable,
+        enabled: projection.usable(PedalButton.clear),
       ),
       PedalButton.bank: FootPedal(
         button: PedalButton.bank,
@@ -119,7 +118,7 @@ class _FadeColumn extends StatelessWidget {
     final button = PedalButton.values[PedalButton.track1.index + slot];
     final timeChannel = projection.selection.timeChannel;
     final selected = track.available && timeChannel == track.channel;
-    final pedal = track.available
+    final pedal = projection.usable(button)
         ? FootPedal(
             button: button,
             press: track.target >= 1 ? l10n.footFadeOut : l10n.footFadeIn,

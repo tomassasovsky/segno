@@ -407,8 +407,8 @@ class ControlCubit({
     // and a session load replaces the rig without saying which inputs
     // changed. A parameter write changes nothing the rig's readers use.
     _rigSubs = [
-      _looper.monitorChanges.listen((_) => _refreshRig()),
-      _looper.rigReplaced.listen((_) => _refreshRig()),
+      _looper.monitorChanges.listen((_) => _onRigChange()),
+      _looper.rigReplaced.listen((_) => _onRigChange()),
       // An instrument added, renamed or removed, its button notes or its
       // sound. A parameter moving is none of these.
       ?_instruments?.states
@@ -419,9 +419,13 @@ class ControlCubit({
             ].join(),
           )
           .distinct()
-          .listen((_) => _refreshRig()),
+          .listen((_) => _onRigChange()),
       // A latch lights its switch, whoever ended it.
       ?_instruments?.holdChanges.listen((_) {
+        if (!isClosed) _pushProjected();
+      }),
+      // Fade's Undo and Clear glow only while its times can be used.
+      fadeSettings.changes.listen((_) {
         if (!isClosed) _pushProjected();
       }),
     ];
@@ -3032,7 +3036,7 @@ class ControlCubit({
     var restorable = false;
     final cleared = <int>[];
     for (final track in _tracks) {
-      if (!track.hasContent && !track.canRedo) continue;
+      if (!clearable(track)) continue;
       if (track.hasContent) restorable = true;
       cleared.add(track.channel);
     }
@@ -5388,6 +5392,13 @@ class ControlCubit({
     if (rig != state.rig) super.emit(state.copyWith(rig: rig));
   }
 
+  /// The rig changed on its own: what each pedal can reach may have too.
+  void _onRigChange() {
+    if (isClosed) return;
+    _refreshRig();
+    _pushProjected();
+  }
+
   void _onLinkStatus(PedalLinkStatus status) {
     if (isClosed || status == PedalLinkStatus.connected) return;
     // The board went away (or stopped being trusted) mid-hold: the release is
@@ -5442,21 +5453,17 @@ class ControlCubit({
       physicalCustomStates: physicalCustom,
       tunerStates: _tunerStates(),
       sessionStates: _sessionsStates(),
-      backingLights: state.mode == InteractionMode.backing
-          ? _projectBacking().lights
-          : const {},
+      backing: state.mode == InteractionMode.backing ? _projectBacking() : null,
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
-      pressed: _pressedButtons.keys.toSet(),
+      pressed: {..._pressedButtons.keys, if (_floorPickLit) ?_floorPicked},
       clearFilling: _clearFills.keys.toSet(),
+      fadeDurations: _footFadeActions.durations,
       overdubRed: _overdubRed,
     );
-    if (_floorPicked case final picked?) {
-      final bit = 1 << picked.index;
+    if (_floorPicked case final picked? when !_floorPickLit) {
       frame = frame.copyWith(
-        activeButtonMask: _floorPickLit
-            ? frame.activeButtonMask | bit
-            : frame.activeButtonMask & ~bit,
+        activeButtonMask: frame.activeButtonMask & ~(1 << picked.index),
       );
     }
     _pedal.pushState(frame);
@@ -5552,13 +5559,13 @@ class ControlCubit({
     }
     final assigned = pair.press ?? pair.hold;
     if (assigned == null || assigned is UnavailableAction) return false;
-    final own = _customActionIsOn(
-      assigned,
-      _channelsForAction(assigned),
-      looper,
-    );
-    // Nothing to be on or off: the pedal lights because it has a function.
-    if (own == null) return true;
+    bool? isOn(ControlAction? action) => action == null
+        ? null
+        : _customActionIsOn(action, _channelsForAction(action), looper);
+    // A Press with no on and off, such as Stop, leaves the light to the Hold.
+    final own = isOn(assigned) ?? isOn(pair.hold);
+    // Nothing to be on or off: the pedal only glows, as one that can be used.
+    if (own == null) return false;
     final last = _customLastActions[key];
     if (last == null ||
         (last.action != pair.press && last.action != pair.hold)) {

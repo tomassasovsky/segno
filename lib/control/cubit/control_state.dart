@@ -228,9 +228,9 @@ class ControlState extends Equatable {
   /// Why the latest refused Peel press removed nothing.
   final FootPeelRefusal footPeelRefusal;
 
-  /// Which switches the Custom face draws lit: exactly the switch LEDs the
-  /// cubit projects in Custom mode, published so the face cannot disagree
-  /// with the plate (#1229). Empty outside Custom mode. Derived by the cubit
+  /// Which Custom switches are on: what the cubit projects the switch LEDs
+  /// from in Custom mode, published so the face cannot disagree with the
+  /// plate (#1229). Empty outside Custom mode. Derived by the cubit
   /// on every projection, never edited.
   final Map<PedalButton, bool> customLit;
 

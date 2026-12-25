@@ -31,6 +31,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -2250,14 +2251,14 @@ void main() {
         transport.press(PedalButton.undo, down: true);
         await pumpEventQueue();
         final held = transport.lastFrame!;
-        expect(held.isLit(PedalButton.undo), isTrue);
+        expect(held.isOn(PedalButton.undo), isTrue);
         const cyan = PedalColor(0, 213, 255);
         cubit.changePedalLights(
           (lights) => lights.withColour(PedalLight.pressed, cyan),
         );
         await pumpEventQueue();
         final recolored = transport.lastFrame!;
-        expect(recolored.activeButtonMask, held.activeButtonMask);
+        expect(recolored.onMask, held.onMask);
         expect(held.colorFor(PedalButton.undo), ledWhite);
         expect(recolored.colorFor(PedalButton.undo), cyan);
         expect(
@@ -2266,7 +2267,7 @@ void main() {
         );
         transport.press(PedalButton.undo, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame!.isLit(PedalButton.undo), isFalse);
+        expect(transport.lastFrame!.isOn(PedalButton.undo), isFalse);
       });
 
       test('a light that cannot be saved is not shown', () async {
@@ -2350,7 +2351,7 @@ void main() {
         expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: true);
         await pumpEventQueue();
-        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
         expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
@@ -2813,8 +2814,8 @@ void main() {
         },
       );
 
-      test('every assigned pedal lights in its own colour, dimmer where '
-          'it does its usual job, and an unassigned one stays dark', () async {
+      test('an assigned pedal with nothing to be on glows in the colour it '
+          'would light in, and an unassigned one is dark', () async {
         // The default map: transport, modes and one-off commands.
         var setup = PedalSetup.fresh;
         setup = setup.withCustom(
@@ -2837,17 +2838,14 @@ void main() {
           PedalButton.track2,
           PedalButton.track3,
         ]) {
-          expect(frame.isLit(button), isTrue, reason: button.name);
-          final own = const PedalColours().of(button)!;
-          final usual = const {
-            PedalButton.recPlay,
-            PedalButton.stop,
-            PedalButton.undo,
-            PedalButton.bank,
-          }.contains(button);
+          expect(frame.isDim(button), isTrue, reason: button.name);
+          // Rec/Play would start a take.
+          final on = button == PedalButton.recPlay
+              ? ledRed
+              : const PedalColours().of(button)!;
           expect(
             frame.colorFor(button),
-            usual ? PedalColor(own.r ~/ 2, own.g ~/ 2, own.b ~/ 2) : own,
+            PedalColor(on.r ~/ 2, on.g ~/ 2, on.b ~/ 2),
             reason: button.name,
           );
         }
@@ -2866,7 +2864,8 @@ void main() {
           (TrackState.overdubbing, ledAmber),
           (TrackState.playing, ledGreen),
           (TrackState.stopped, ledGreen),
-          (TrackState.empty, const PedalColours().of(PedalButton.track2)!),
+          // Nothing recorded: a glow of the take it would start.
+          (TrackState.empty, const PedalColor(127, 0, 0)),
         ]) {
           setEngine(
             _tracksWith([
@@ -2902,70 +2901,75 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 850));
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
         setEngine(_tracksWith(const [Track()]));
         await pumpEventQueue();
-        expect(transport.lastFrame!.isLit(PedalButton.track1), isFalse);
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isFalse);
       });
 
-      test(
-        'a refused Custom Record/Play goes back to the pedal own colour',
-        () async {
-          await assign(
-            PedalButton.stop,
-            const ControlGesturePair(
-              press: CommandAction(ControlCommand.recordPlay),
+      test('a Press with no on and off leaves the light to the Hold', () async {
+        await assign(
+          PedalButton.track1,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.tapTempo),
+            hold: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: FixedTrackScope(0),
             ),
-          );
-          when(() => looper.record(channel: any(named: 'channel')))
-              .thenReturn(EngineResult.notReady);
+          ),
+        );
+        setEngine(_tracksWith(const [Track(muted: true)]));
+        await pumpEventQueue();
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
+        setEngine(_tracksWith(const [Track()]));
+        await pumpEventQueue();
+        expect(transport.lastFrame!.isDim(PedalButton.track1), isTrue);
+      });
 
-          transport.press(PedalButton.stop, down: true);
-          await pumpEventQueue();
+      test('a refused Custom Record/Play goes back to its glow', () async {
+        await assign(
+          PedalButton.stop,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPlay),
+          ),
+        );
+        when(() => looper.record(channel: any(named: 'channel')))
+            .thenReturn(EngineResult.notReady);
 
-          verify(() => looper.record(channel: any(named: 'channel'))).called(1);
-          // Every press lights at once, refused or not.
-          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
-          transport.press(PedalButton.stop, down: false);
-          await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-          expect(
-            transport.lastFrame?.colorFor(PedalButton.stop),
-            const PedalColours().of(PedalButton.stop),
-          );
-        },
-      );
+        transport.press(PedalButton.stop, down: true);
+        await pumpEventQueue();
 
-      test(
-        'a refused Custom Clear All goes back to the pedal own colour',
-        () async {
-          await assign(
-            PedalButton.stop,
-            const ControlGesturePair(
-              press: CommandAction(ControlCommand.clearAll),
-            ),
-          );
-          setEngine(
-            _tracksWith(const [
-              Track(state: TrackState.playing, lengthFrames: 48000),
-            ]),
-          );
-          when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
+        verify(() => looper.record(channel: any(named: 'channel'))).called(1);
+        // Every press lights at once, refused or not.
+        expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+        transport.press(PedalButton.stop, down: false);
+        await pumpEventQueue();
+        expect(transport.lastFrame?.isDim(PedalButton.stop), isTrue);
+      });
 
-          transport.press(PedalButton.stop, down: true);
-          await pumpEventQueue();
+      test('a refused Custom Clear All goes back to its glow', () async {
+        await assign(
+          PedalButton.stop,
+          const ControlGesturePair(
+            press: CommandAction(ControlCommand.clearAll),
+          ),
+        );
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
+        when(() => looper.clearAll(any())).thenReturn(EngineResult.notReady);
 
-          verify(() => looper.clearAll([0])).called(1);
-          expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
-          transport.press(PedalButton.stop, down: false);
-          await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-          expect(
-            transport.lastFrame?.colorFor(PedalButton.stop),
-            const PedalColours().of(PedalButton.stop),
-          );
-        },
-      );
+        transport.press(PedalButton.stop, down: true);
+        await pumpEventQueue();
+
+        verify(() => looper.clearAll([0])).called(1);
+        expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
+        transport.press(PedalButton.stop, down: false);
+        await pumpEventQueue();
+        expect(transport.lastFrame?.isDim(PedalButton.stop), isTrue);
+      });
 
       test(
         'normal Stop lights while held, refused or not; link loss clears it',
@@ -2985,10 +2989,10 @@ void main() {
           ).thenReturn(EngineResult.notReady);
           transport.press(PedalButton.stop, down: true);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
           transport.press(PedalButton.stop, down: false);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
 
           when(
             () => looper.setMute(
@@ -2999,7 +3003,7 @@ void main() {
           ).thenReturn(EngineResult.ok);
           transport.press(PedalButton.stop, down: true);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
 
           transport.emit(
             const HelloMessage(
@@ -3011,7 +3015,7 @@ void main() {
           await pumpEventQueue();
           transport.hello();
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
         },
       );
 
@@ -3028,10 +3032,10 @@ void main() {
         await pumpEventQueue();
         verify(() => looper.stopTrack(channel: any(named: 'channel')))
             .called(1);
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+        expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
         transport.press(PedalButton.stop, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+        expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
       });
 
       test(
@@ -3047,10 +3051,10 @@ void main() {
               enabled: any(named: 'enabled'),
             ),
           );
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
           transport.press(PedalButton.stop, down: false);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
         },
       );
 
@@ -3150,18 +3154,18 @@ void main() {
               ),
             ),
           );
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
           transport.press(PedalButton.stop, down: true);
           await pumpEventQueue();
           setEngine(_tracksWith(const [Track(muted: true)]));
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
           transport.press(PedalButton.stop, down: false);
           await pumpEventQueue();
           cubit.browseBank(1);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
-          expect(transport.lastFrame?.isLit(PedalButton.bank), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.bank), isTrue);
         },
       );
       test(
@@ -3180,12 +3184,12 @@ void main() {
           await pumpEventQueue();
           setEngine(_tracksWith(const [Track(muted: true)]));
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isTrue);
           transport.press(PedalButton.stop, down: false);
           await pumpEventQueue();
           cubit.selectTrack(1);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
         },
       );
     });
@@ -3640,10 +3644,10 @@ void main() {
         transport.press(PedalButton.recPlay, down: true);
         await pumpEventQueue();
         verify(() => looper.record(channel: any(named: 'channel'))).called(1);
-        expect(transport.lastFrame?.isLit(PedalButton.recPlay), isTrue);
+        expect(transport.lastFrame?.isOn(PedalButton.recPlay), isTrue);
         transport.press(PedalButton.recPlay, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.recPlay), isFalse);
+        expect(transport.lastFrame?.isOn(PedalButton.recPlay), isFalse);
       });
 
       test(
@@ -3654,10 +3658,10 @@ void main() {
 
           transport.press(PedalButton.recPlay, down: true);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.recPlay), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.recPlay), isTrue);
           transport.press(PedalButton.recPlay, down: false);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.recPlay), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.recPlay), isFalse);
         },
       );
 
@@ -5226,7 +5230,7 @@ void main() {
         var frame = transport.lastFrame!;
         expect(frame.queuedButton, PedalButton.track2);
         expect(frame.queuedProgress, 63);
-        expect(frame.isLit(PedalButton.track2), isTrue);
+        expect(frame.isOn(PedalButton.track2), isTrue);
         expect(frame.trackLeds[1], PedalTrackLed.green);
         state = _stateWith(
           sections,
@@ -6447,9 +6451,9 @@ void main() {
           await pumpEventQueue();
           // chain 3 starts enabled: the bound switch is lit; the transport
           // switches, which keep their jobs, are dark.
-          expect(transport.lastFrame?.isLit(PedalButton.clear), isTrue);
-          expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
-          expect(transport.lastFrame?.isLit(PedalButton.undo), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.clear), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.stop), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.undo), isFalse);
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: true,
             stale: false,
@@ -6460,7 +6464,7 @@ void main() {
           await stomp(PedalButton.clear);
           expect(chainEnabled[3], isFalse);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.clear), isFalse);
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
             stale: false,
@@ -6492,7 +6496,7 @@ void main() {
           await stomp(PedalButton.clear);
           expect(cubit.state.footFxFailure, before + 1);
           expect(cubit.state.footFxRefusal, FootFxRefusal.unavailable);
-          expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.clear), isFalse);
         });
 
         test('a refused write is reported as a failure', () async {
@@ -7014,15 +7018,15 @@ void main() {
           setEngine(_emptyTracks());
           transport.press(PedalButton.undo, down: true);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.undo), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.undo), isTrue);
           transport.press(PedalButton.undo, down: false);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.undo), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.undo), isFalse);
 
           takeIsLocked = true;
           transport.press(PedalButton.undo, down: true);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.undo), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.undo), isFalse);
           transport.press(PedalButton.undo, down: false);
           await pumpEventQueue();
         },
@@ -7053,7 +7057,7 @@ void main() {
             final held = transport.lastFrame!;
             transport.press(button, down: false);
             await pumpEventQueue();
-            expect(held.isLit(button), isTrue, reason: '$mode $button');
+            expect(held.isOn(button), isTrue, reason: '$mode $button');
             expect(held.colorFor(button), ledWhite, reason: '$mode $button');
           }
         }
@@ -7205,11 +7209,11 @@ void main() {
           transport.press(PedalButton.clear, down: true);
           await pumpEventQueue();
           expect(transport.lastFrame?.clearFadeActive, isFalse);
-          expect(transport.lastFrame?.isLit(PedalButton.clear), isTrue);
+          expect(transport.lastFrame?.isOn(PedalButton.clear), isTrue);
           expect(transport.lastFrame?.colorFor(PedalButton.clear), ledWhite);
           transport.press(PedalButton.clear, down: false);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);
+          expect(transport.lastFrame?.isOn(PedalButton.clear), isFalse);
         },
       );
 
