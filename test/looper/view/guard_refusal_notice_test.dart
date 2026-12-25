@@ -85,6 +85,7 @@ void main() {
         'The take could not be finished. Its files are kept. You can record '
             'again.',
       ),
+      (PerformanceTakeFailure.driveLost, l10n.perfStoppedVolumeLost),
     ]) {
       onPerformanceRecorderState(
         context,
