@@ -83,8 +83,9 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   that applied while any of the preset's pedals was on. It is now a Volume
   pedal after the preset's others. The 88 presets at 0 dB have none.
 - It is on the pedal shelf, under the same kind as the Compressor.
-- A preset that was on a board before this keeps its hidden level until it is
-  loaded again.
+- A hidden level in a saved chain is dropped when the chain is read. A sound
+  saved with one plays without it; the Volume pedal on the shelf brings the
+  preset's level back.
 - The kind's cost on the console is not measured yet: it charges the Drive's.
 
 ---

@@ -1009,7 +1009,11 @@ engine.FxChannels fxChannelsToEngine(FxChannels c) => engine.FxChannels(
   level: c.level,
 );
 
-/// Maps an engine `FxChannels` to its domain mirror.
+/// Maps a saved engine `FxChannels` to its domain mirror, without its level.
+///
+/// A factory preset used to put its own level there, where no control showed
+/// it. A Volume pedal carries it now, so a level in a saved chain is dropped:
+/// with the pedal added as well, the preset would change its volume twice.
 FxChannels _channelsFromEngine(engine.FxChannels c) => FxChannels(
   input: switch (c.input) {
     engine.FxChannelInput.stereo => FxChannelInput.stereo,
@@ -1022,7 +1026,6 @@ FxChannels _channelsFromEngine(engine.FxChannels c) => FxChannels(
     engine.FxChannelOutput.mono => FxChannelOutput.mono,
   },
   placement: c.placement,
-  level: c.level,
 );
 
 /// Maps a domain [FxPlacement] to the engine enum at the boundary.

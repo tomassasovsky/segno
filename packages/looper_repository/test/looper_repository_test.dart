@@ -9648,7 +9648,8 @@ void main() {
       );
     });
 
-    test('survives persist and restore through the envelope', () {
+    test('survives persist and restore through the envelope, without the '
+        'level', () {
       final restored = decodeFxChain(
         encodeFxChain(
           FxChainEnvelope(
@@ -9658,7 +9659,7 @@ void main() {
           ),
         ),
       );
-      expect(restored.entries.single.channels, channels);
+      expect(restored.entries.single.channels, channels.copyWith(level: 1));
     });
   });
 

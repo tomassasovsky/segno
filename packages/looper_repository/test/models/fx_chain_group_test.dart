@@ -759,6 +759,28 @@ void main() {
       expect(fxChainGroups(back), hasLength(2));
     });
 
+    test('a saved hidden level is dropped, the rest of its channels stays', () {
+      final chain = [
+        _fx('a', rackId: 'r1'),
+        _fx(
+          'b',
+          rackId: 'r1',
+          channels: const FxChannels(
+            output: FxChannelOutput.mono,
+            placement: 0.25,
+            level: 3.98,
+          ),
+        ),
+      ];
+
+      final back = decodeTrackEffects(encodeTrackEffects(chain));
+
+      expect(
+        fxChainGroups(back).single.channels,
+        const FxChannels(output: FxChannelOutput.mono, placement: 0.25),
+      );
+    });
+
     test('an entry with no rack encodes no rack key at all', () {
       expect(encodeTrackEffects([_fx('a')]), isNot(contains('rack')));
     });
