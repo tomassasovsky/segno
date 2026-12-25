@@ -838,6 +838,16 @@ void main() {
         animations: scene == 'beat',
         largeText: scene == 'large',
       );
+      if (scene == 'beat') {
+        double flash() => tester
+            .widget<FadeTransition>(find.byKey(const Key('beat_flash')))
+            .opacity
+            .value;
+        for (var i = 0; i < 40 && flash() < 0.5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(flash(), greaterThanOrEqualTo(0.5));
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),

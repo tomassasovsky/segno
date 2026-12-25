@@ -39,6 +39,7 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -75,6 +76,8 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
 import 'foot_alignment.dart';
+
+class _MockTempoSettings extends Mock implements TempoSettings;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -288,6 +291,8 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
+    final tempoSettings = _MockTempoSettings();
+    when(() => tempoSettings.state).thenReturn(const TempoState());
     control = ControlCubit(
       sessions: SessionControls(),
       log: silentLog,
@@ -298,6 +303,7 @@ void main() {
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
+      tempo: tempoSettings,
       ownedValues: OwnedValuePort(
         looper: repository,
         clickVolume: FakeClickVolumeControl(),
