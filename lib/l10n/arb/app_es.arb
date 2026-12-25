@@ -2781,7 +2781,7 @@
     "setupPedalsTitleMode": "Pedal Mode",
     "setupPedalsTitleBank": "Pedal Bank",
     "setupPedalsTitleTrack": "Pedal de pista {number}",
-    "setupPedalsModeHelp": "FX y Sesiones salen al modo desde el que se abrieron; los demás modos salen a Grabar o Silenciar, el último en el que estabas.",
+    "setupPedalsModeHelp": "FX sale al modo desde el que se abrió. Los demás modos salen a Personalizado si los abriste ahí; si no, a Grabar o Silenciar, el último en el que estabas.",
     "setupPedalsPressTracks": "Pulsar, en Pistas",
     "setupPedalsHoldTracks": "Mantener, en Pistas",
     "setupPedalsPressCustom": "Pulsar, en Personalizado",
