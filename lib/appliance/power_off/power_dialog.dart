@@ -278,40 +278,44 @@ class _PowerOptionsBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final parts = line.split(_nameMark);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      spacing: 18,
-      children: [
-        AppText.rich(
-          key: const Key('power_line'),
-          TextSpan(
-            children: [
-              for (var i = 0; i < parts.length; i++) ...[
-                if (i > 0)
-                  TextSpan(
-                    text: session,
-                    style: TextStyle(
-                      color: context.stagePalette.ink,
-                      fontWeight: FontWeight.w700,
+    // A little above the middle, where one line stands on the drawing.
+    return Align(
+      alignment: const Alignment(0, -0.21),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 18,
+        children: [
+          AppText.rich(
+            key: const Key('power_line'),
+            TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  if (i > 0)
+                    TextSpan(
+                      text: session,
+                      style: TextStyle(
+                        color: context.stagePalette.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                TextSpan(text: parts[i]),
+                  TextSpan(text: parts[i]),
+                ],
               ],
-            ],
-          ),
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
-        ),
-        if (note case final note?)
-          AppText(
-            note,
-            key: const Key('power_note'),
+            ),
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
           ),
-      ],
+          if (note case final note?)
+            AppText(
+              note,
+              key: const Key('power_note'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
+            ),
+        ],
+      ),
     );
   }
 }
