@@ -134,6 +134,7 @@ PresetScan fixtureScan(
       filesRead,
       wavetablesInto,
       samplesInto,
+      keepsRack,
     }) async {
       await held[root.path]?.future;
       filesRead?.call();

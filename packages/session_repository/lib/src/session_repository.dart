@@ -131,12 +131,7 @@ SessionInstruments _detachedInstruments(
             soundId: soundId,
             params: List.unmodifiable(params),
           ),
-          SessionAbletonSound(:final device, :final preset, :final values) =>
-            SessionAbletonSound(
-              device: device,
-              preset: preset,
-              values: Map.unmodifiable(values),
-            ),
+          final SessionAbletonSound sound => sound.detached(),
         },
         midi: SessionMidiInput(
           enabled: i.midi.enabled,

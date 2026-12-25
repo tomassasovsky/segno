@@ -164,8 +164,8 @@ class AbletonPresetEntry extends Equatable {
 
   /// What an instrument plays from it, or null when this build cannot play
   /// it (a device it does not have, in a rack or on its own, or a preset
-  /// missing a parameter). An instrument keeps these values: it plays on after the
-  /// drive is removed.
+  /// missing a parameter). An instrument keeps these values: it plays on
+  /// after the drive is removed.
   final AbletonSound? sound;
 
   /// Why an instrument cannot play it; null when it can.
