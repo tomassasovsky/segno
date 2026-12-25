@@ -946,7 +946,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
                 backingTime(backing.at),
                 backingTime(length),
               ),
-              onTap: () => unawaited(openBackingPanel()),
+              onTap: openBackingPanel,
               child: _FillPill(
                 key: const Key('stage_backing_pill'),
                 fraction: length > Duration.zero

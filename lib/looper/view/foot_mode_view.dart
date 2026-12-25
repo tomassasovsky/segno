@@ -12,13 +12,8 @@ import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
+import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
-
-/// Whether [mode] draws its view inside the stage's columns, under the band:
-/// every foot mode but Speed, which has a face of its own. Record and Mute
-/// are the track columns themselves.
-bool footModeOnStage(InteractionMode mode) =>
-    !mode.isPlateState && mode != InteractionMode.speed;
 
 /// The stage under the band, filling the rest of its column: the [tracks]
 /// run in Record and Mute, or the foot mode's view inside the columns. A mode
@@ -37,15 +32,15 @@ class FootModeSwitch extends StatelessWidget {
       (cubit) => cubit.state.mode,
     );
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final onStage = footModeOnStage(mode);
+    final footMode = !mode.isPlateState;
     return Expanded(
       child: AnimatedSwitcher(
         duration: Duration(milliseconds: reduced ? 0 : 120),
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeOut,
         child: KeyedSubtree(
-          key: ValueKey(onStage ? mode : null),
-          child: onStage ? FootModeView(mode: mode) : tracks,
+          key: ValueKey(footMode ? mode : null),
+          child: footMode ? FootModeView(mode: mode) : tracks,
         ),
       ),
     );
@@ -65,6 +60,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.mixer => const FootMixerView(),
     InteractionMode.fade => const FootFadeView(),
     InteractionMode.reverse => const FootReverseView(),
+    InteractionMode.speed => const FootSpeedView(),
     InteractionMode.peel => const FootPeelView(),
     InteractionMode.multiply ||
     InteractionMode.divide => const FootLengthView(),
@@ -74,6 +70,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.custom => const FootCustomView(),
     InteractionMode.sessions => const FootSessionsView(),
     InteractionMode.tuner => const FootTunerView(),
-    _ => const SizedBox.shrink(),
+    // The track columns themselves.
+    InteractionMode.record || InteractionMode.mute => const SizedBox.shrink(),
   };
 }

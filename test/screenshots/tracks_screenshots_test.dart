@@ -677,47 +677,75 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // The accepted Speed frames (Penpot 15 Performance · Speed): Normal, Half
-  // speed, Eight times, an empty loop, and the Spanish strings; and the
-  // stage's Loop speed marker (15/05).
-  for (final scene in ['normal', 'half', 'eight', 'empty', 'spanish']) {
-    testWidgets('Foot Speed $scene accepted scene', (tester) async {
-      Track track(int channel) => Track(
-        channel: channel,
-        state: TrackState.playing,
-        lengthFrames: 48000,
-      );
+  // Speed in the track columns (SEG-277): each factor, an empty rig,
+  // Loop colours, and the Spanish words.
+  for (final (scene, speed, locale) in [
+    ('half', SpeedFactor.half, 'en'),
+    ('normal', SpeedFactor.normal, 'en'),
+    ('twice', SpeedFactor.twice, 'en'),
+    ('fourfold', SpeedFactor.fourfold, 'en'),
+    ('eightfold', SpeedFactor.eightfold, 'en'),
+    ('empty', SpeedFactor.normal, 'en'),
+    ('loop_colours', SpeedFactor.twice, 'en'),
+    ('loop_colours_normal', SpeedFactor.normal, 'en'),
+    ('half', SpeedFactor.half, 'es'),
+    ('normal', SpeedFactor.normal, 'es'),
+    ('empty', SpeedFactor.normal, 'es'),
+  ]) {
+    testWidgets('Foot Speed $scene scene, $locale', (tester) async {
+      Track track(int channel, TrackState state) =>
+          Track(channel: channel, state: state, lengthFrames: 192000);
       seed(
         LooperState(
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
             deviceName: 'Segno',
+            sampleRate: 48000,
             inputChannels: 2,
             outputChannels: 2,
           ),
-          speed: switch (scene) {
-            'half' || 'spanish' => SpeedFactor.half,
-            'eight' => SpeedFactor.eightfold,
-            _ => SpeedFactor.normal,
-          },
+          transport: scene == 'empty'
+              ? const TransportState()
+              : const TransportState(
+                  tempoBpm: 120,
+                  masterLengthFrames: 96000 * 2,
+                  loopBars: 2,
+                ),
+          speed: speed,
           tracks: scene == 'empty'
               ? [
                   for (var channel = 0; channel < 8; channel++)
                     Track(channel: channel),
                 ]
-              : [track(0), track(1), const Track(channel: 2), track(4)],
+              : [
+                  track(0, TrackState.playing),
+                  track(1, TrackState.playing),
+                  track(2, TrackState.stopped),
+                  const Track(channel: 3),
+                ],
         ),
       );
+      if (scene.startsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      if (scene != 'empty') {
+        levels(
+          const MeterLevels(
+            tracks: [TrackLevels(peak: 0.7), TrackLevels(peak: 0.45)],
+          ),
+        );
+      }
       control.setMode(InteractionMode.speed);
-      await pump(
-        tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
-      );
+      await pump(tester, locale: Locale(locale));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),
-        matchesGoldenFile('goldens/foot_speed_$scene.png'),
+        matchesGoldenFile('goldens/foot_speed_${scene}_$locale.png'),
       );
     }, skip: !rendersScreenshots);
   }
@@ -729,6 +757,7 @@ void main() {
     'sources_empty',
     'sources_other_bank',
     'sources_length',
+    'sources_loop_colours',
     'sources_never_line_up',
     'sources_never_line_up_spanish',
     'sources_too_long',
@@ -742,6 +771,7 @@ void main() {
     'bouncing',
     'done',
     'undone',
+    'undone_loop_colours',
     'done_spanish',
   ]) {
     testWidgets('Foot Bounce $scene', (tester) async {
@@ -754,7 +784,8 @@ void main() {
                 ? (stored: 3, effective: 3)
                 : (stored: 0, effective: 0),
           );
-      final done = scene.startsWith('done') || scene == 'undone';
+      final undone = scene.startsWith('undone');
+      final done = scene.startsWith('done') || undone;
       seed(
         LooperState(
           status: const EngineStatus(
@@ -778,10 +809,7 @@ void main() {
                   ? TrackState.recording
                   : TrackState.playing,
             ),
-            if (done && scene != 'undone')
-              track(3)
-            else
-              const Track(channel: 3),
+            if (done && !undone) track(3) else const Track(channel: 3),
             track(4),
             for (final channel in [5, 6, 7]) Track(channel: channel),
           ],
@@ -793,7 +821,7 @@ void main() {
             const TrackLevels(peak: 0.5),
             const TrackLevels(peak: 0.3),
             const TrackLevels(peak: 0.6),
-            TrackLevels(peak: done && scene != 'undone' ? 0.55 : 0),
+            TrackLevels(peak: done && !undone ? 0.55 : 0),
             const TrackLevels(peak: 0.4),
           ],
         ),
@@ -853,6 +881,13 @@ void main() {
       );
       void press(PedalButton button) => control.activateFootBouncePedal(button);
 
+      if (scene.endsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       control.setMode(InteractionMode.bounce);
       if (scene != 'sources_empty') {
         press(PedalButton.track1);
@@ -886,7 +921,7 @@ void main() {
         await tester.pump();
         await tester.pump();
       }
-      if (scene == 'undone') {
+      if (undone) {
         when(() => repository.undoBounce(channel: 3))
             .thenAnswer((_) async => EngineResult.ok);
         press(PedalButton.undo);
