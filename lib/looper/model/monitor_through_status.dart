@@ -11,8 +11,8 @@ enum MonitorThroughState {
   /// The live input goes through the track, which records or waits to.
   active,
 
-  /// The live input goes through the track, which is armed: selected in Record
-  /// mode.
+  /// The live input goes through the track only because it is armed: selected
+  /// in Record mode. One that records or waits to keeps it in any mode.
   activeArmed,
 
   /// The live input goes through the track, whose loop Stop silenced.
@@ -175,10 +175,9 @@ class MonitorThroughStatus extends Equatable {
     return MonitorThroughStatus(
       lanes.any((lane) => lane.mutedByStop && open.contains(lane.inputChannel))
           ? MonitorThroughState.activeStopped
-          : track.monitorThrough == MonitorThrough.armed &&
-                rig.armedTrack == channel
-          ? MonitorThroughState.activeArmed
-          : MonitorThroughState.active,
+          : track.isCapturing || _waitsToRecord(track)
+          ? MonitorThroughState.active
+          : MonitorThroughState.activeArmed,
       never: never,
       delayMs: rig.status.fxAddedLatencyMs.round(),
     );
@@ -289,15 +288,14 @@ class MonitorThroughStatus extends Equatable {
       if (track != null && armed(track)) return track;
     }
     return rig.tracks
-        .where(
-          (track) =>
-              armed(track) &&
-              (track.pending ||
-                  track.pendingLaunch == PendingLaunchAction.record ||
-                  track.pendingLaunch == PendingLaunchAction.overdub),
-        )
+        .where((track) => armed(track) && _waitsToRecord(track))
         .firstOrNull;
   }
+
+  static bool _waitsToRecord(Track track) =>
+      track.pending ||
+      track.pendingLaunch == PendingLaunchAction.record ||
+      track.pendingLaunch == PendingLaunchAction.overdub;
 
   @override
   List<Object?> get props => [state, track, inputs, never, delayMs];

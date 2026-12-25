@@ -49,6 +49,40 @@ void main() {
     );
   });
 
+  test('an armed track that records or waits to says so, not that it is off '
+      'in Mute mode', () {
+    for (final (name, change) in <(String, Track Function(Track))>[
+      (
+        'recording',
+        (track) => soundTrackWith(track, state: TrackState.recording),
+      ),
+      (
+        'overdubbing',
+        (track) => soundTrackWith(track, state: TrackState.overdubbing),
+      ),
+      ('pending', (track) => soundTrackWith(track, pending: true)),
+      (
+        'record counted in',
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.record),
+      ),
+      (
+        'overdub counted in',
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.overdub),
+      ),
+    ]) {
+      expect(changed(change), MonitorThroughState.active, reason: name);
+    }
+    expect(
+      changed(
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.play),
+      ),
+      MonitorThroughState.activeArmed,
+    );
+  });
+
   test('is active on a track that waits to record', () {
     final waiting = soundThroughRig(
       change: (track) => soundTrackWith(track, pending: true),
