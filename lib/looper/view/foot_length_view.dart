@@ -25,8 +25,8 @@ String footLengthRefusalText(
 
 /// The Multiply and Divide foot modes on the stage (`STAGE / Multiply foot
 /// mode`, `STAGE / Divide foot mode`): a track pedal selects its loop, whose
-/// column shows its length in bars and what Clear (and in Divide, Undo) will
-/// leave; the other columns dim. Speed and pitch never change.
+/// column shows its length in bars and what Clear (and in Divide, Undo held)
+/// will leave; the other columns dim. Speed and pitch never change.
 class FootLengthView extends StatelessWidget {
   /// Creates a [FootLengthView].
   const new({super.key});
@@ -71,8 +71,11 @@ class FootLengthView extends StatelessWidget {
       if (divide) ...{
         PedalButton.undo: FootPedal(
           button: PedalButton.undo,
-          press: l10n.footLengthKeep(halves.first),
-          hold: l10n.footPedalUndo,
+          press: l10n.footPedalUndo,
+          hold: l10n.footLengthKeep(halves.first),
+          captioned: true,
+          pressAvailable: selected.canUndo,
+          holdAvailable: selected.hasContent,
           enabled: projection.usable(PedalButton.undo, mode),
         ),
         PedalButton.clear: FootPedal(
@@ -154,7 +157,7 @@ class _LengthColumn extends StatelessWidget {
   }
 }
 
-/// The selected loop's length, the bars Clear (or Undo) leaves, and what
+/// The selected loop's length, the bars Clear (or Undo held) leaves, and what
 /// that does.
 class _SelectedLength extends StatelessWidget {
   const new({required this.track, required this.name, required this.divide});

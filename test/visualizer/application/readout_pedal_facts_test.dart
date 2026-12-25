@@ -99,6 +99,14 @@ void main() {
       expect(pedal(mute, 'mode').exit, isFalse);
     });
 
+    test('Divide: Undo undoes as in Tracks, Clear keeps the last half', () {
+      final divide = of(InteractionMode.divide)!;
+      expect(pedal(divide, 'undo').job, l10n.readoutPedalUndo);
+      expect(pedal(divide, 'undo').differs, isFalse);
+      expect(pedal(divide, 'clear').job, l10n.footLengthLastHalf);
+      expect(divide.help, contains('hold Undo to keep the first'));
+    });
+
     test('a pedal with no job in the mode has an empty one', () {
       final reverse = of(InteractionMode.reverse)!;
       expect(pedal(reverse, 'undo').job, isEmpty);

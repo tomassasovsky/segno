@@ -190,7 +190,7 @@ ReadoutPedals? readoutPedalsOf(
         _ => '',
       },
       InteractionMode.divide => switch (button) {
-        PedalButton.undo => l10n.footLengthFirstHalf,
+        PedalButton.undo => l10n.readoutPedalUndo,
         PedalButton.clear => l10n.footLengthLastHalf,
         PedalButton.bank => l10n.actionNextBank,
         _ when track => l10n.actionSelectTrack(trackName(button)),

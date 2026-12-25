@@ -16,9 +16,9 @@ extension _FootLengthControl on ControlCubit {
       FootLengthProjection.rolesFor(state.mode)[button]!;
 
   /// Multiply / Divide pedals (pen 16). Every role fires on contact except
-  /// Divide's First half, which fires on a release before the hold threshold
-  /// and gives way to Undo on a hold. Undo in Multiply is the Tracks Undo
-  /// gesture itself (tap Undo, hold Redo).
+  /// Undo, which undoes on a release before the hold threshold. Held, it
+  /// redoes in Multiply (the Tracks Undo gesture itself) and keeps the first
+  /// half in Divide.
   void _onLengthPress(PedalButton button) {
     final role = _lengthRole(button);
     if (role.press == FootLengthAction.exit) {
@@ -26,7 +26,7 @@ extension _FootLengthControl on ControlCubit {
       return;
     }
     if (!_lengthEditable) return;
-    if (role.press == FootLengthAction.undo) {
+    if (role.hold == FootLengthAction.redo) {
       _armUndo();
       return;
     }
@@ -39,9 +39,9 @@ extension _FootLengthControl on ControlCubit {
         _systemGesture(button)!,
         cue: button,
         onTap: () {
-          if (_lengthEditable) _editSelectedLength(role.press, channel);
+          if (_lengthEditable) _undoLength(channel);
         },
-        onHold: () => _lengthEditable && _undoLength(channel),
+        onHold: () => _lengthEditable && _editSelectedLength(hold, channel),
       );
       return;
     }
@@ -74,22 +74,22 @@ extension _FootLengthControl on ControlCubit {
   }
 
   /// Undoes [channel]'s latest change, as the Tracks Undo tap does.
-  /// Undoes the last layer on [channel]; true when the engine took it.
-  bool _undoLength(int channel) {
+  void _undoLength(int channel) {
     _trace('undo ch=$channel  (length surface)');
-    return _looper.undo(channel: channel).isOk;
+    undo(channel);
   }
 
   /// Applies the edit [action] makes to the selected [channel]. An empty
   /// track has nothing to double or halve: its edit pedals read "Select a
-  /// track" and the stomp is silent.
+  /// track" and the stomp is silent. True when the edit was asked for: a busy
+  /// track refuses it, with its reason.
   bool _editSelectedLength(FootLengthAction action, int channel) {
     final track = _lengthProjection().tracks[channel];
     if (!track.hasContent) return false;
     unawaited(
       _editLengthChannel(channel, FootLengthProjection.editOf(action)!),
     );
-    return true;
+    return track.available;
   }
 
   /// Selects a recorded track; an empty one is dimmed and silent.

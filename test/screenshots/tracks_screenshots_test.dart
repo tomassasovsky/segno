@@ -2170,6 +2170,7 @@ void main() {
     ('divide_bank', InteractionMode.divide),
     ('divide_empty', InteractionMode.divide),
     ('spanish', InteractionMode.divide),
+    ('large', InteractionMode.divide),
   ]) {
     testWidgets('Foot Multiply / Divide $scene scene (pen 16)', (tester) async {
       Track track(
@@ -2177,12 +2178,14 @@ void main() {
         int length = 48000,
         int multiple = 1,
         int syncDivisor = 0,
+        int undoDepth = 0,
       }) => Track(
         channel: channel,
         state: TrackState.playing,
         lengthFrames: length,
         multiple: multiple,
         syncDivisor: syncDivisor,
+        undoDepth: undoDepth,
       );
       seed(
         LooperState(
@@ -2206,7 +2209,7 @@ void main() {
                 ]
               : [
                   track(0),
-                  track(1, length: 96000, multiple: 2),
+                  track(1, length: 96000, multiple: 2, undoDepth: 1),
                   track(2, length: 24000, syncDivisor: 2),
                   const Track(channel: 3),
                   track(4, length: 192000, multiple: 4),
@@ -2222,6 +2225,7 @@ void main() {
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
+        largeText: scene == 'large',
       );
       expect(tester.takeException(), isNull);
       await expectLater(

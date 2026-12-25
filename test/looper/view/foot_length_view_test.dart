@@ -10,6 +10,7 @@ import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -121,19 +122,26 @@ void main() {
     expect(find.text('Exit'), findsOneWidget);
   });
 
-  testWidgets('Divide: Undo and Clear keep a half, in bars', (tester) async {
+  testWidgets('Divide: Undo held and Clear keep a half, in bars', (
+    tester,
+  ) async {
     given(const ControlState(mode: InteractionMode.divide));
     await pump(tester);
     expect(find.text('Keep bar 1'), findsOneWidget);
     expect(find.text('Keep bar 2'), findsOneWidget);
-    expect(rich('Undo'), findsWidgets);
+    final undo = tester
+        .widget<FootStrip>(find.byType(FootStrip))
+        .pedals[PedalButton.undo]!;
+    expect((undo.press, undo.hold), ('Undo', 'Keep bar 1'));
+    // Nothing recorded over it yet: only the hold would change something.
+    expect((undo.pressAvailable, undo.holdAvailable), (false, true));
+    expect(rich('Hold Undo to keep the first half'), findsOneWidget);
     expect(find.text('First half · bar 1'), findsOneWidget);
     expect(find.text('Last half · bar 2'), findsOneWidget);
   });
 
-  testWidgets("Divide: a screen reader's long-press on Undo undoes", (
-    tester,
-  ) async {
+  testWidgets("Divide: a screen reader's long-press on Undo keeps the "
+      'first half', (tester) async {
     given(const ControlState(mode: InteractionMode.divide));
     await pump(tester);
     // The Undo pedal's accessible long-press, as a screen reader sends it.

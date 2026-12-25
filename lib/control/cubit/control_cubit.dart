@@ -3672,7 +3672,7 @@ class ControlCubit({
     _dispatchLengthAction(role.press, role.slot);
   }
 
-  /// Accessible semantic hold: the role's hold action (Divide's Undo), or
+  /// Accessible semantic hold: the role's hold action (Divide's First half), or
   /// nothing for a role without one.
   void holdFootLengthPedal(PedalButton button) {
     final hold = _lengthRole(button).hold;

@@ -81,8 +81,8 @@ enum InteractionMode {
   multiply,
 
   /// Foot-controlled Divide (#1168, pen 16 screens 03-08): the track pedals
-  /// select a recorded track, Undo keeps its first half (hold for Undo) and
-  /// Clear its last half; Rec/Play keeps recording.
+  /// select a recorded track, Undo stays Undo (hold it to keep the first
+  /// half) and Clear keeps the last half; Rec/Play keeps recording.
   divide,
 
   /// Foot-controlled Bounce (#1202): the track pedals pick the sources and

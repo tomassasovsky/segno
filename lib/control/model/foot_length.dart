@@ -227,13 +227,13 @@ class FootLengthProjection extends Equatable {
   };
 
   /// The Divide role table (pen 16 screens 03-08): Rec/Play and Stop keep
-  /// their Tracks meaning, Undo keeps the first half (hold for Undo), Clear
-  /// keeps the last half and the track pedals select.
+  /// their Tracks meaning, a tap on Undo undoes and a hold keeps the first
+  /// half, Clear keeps the last half and the track pedals select.
   static const divideRoles = <PedalButton, FootLengthPedal>{
     PedalButton.recPlay: FootLengthPedal(FootLengthAction.recordPlay),
     PedalButton.undo: FootLengthPedal(
-      FootLengthAction.firstHalf,
-      hold: FootLengthAction.undo,
+      FootLengthAction.undo,
+      hold: FootLengthAction.firstHalf,
     ),
     PedalButton.clear: FootLengthPedal(FootLengthAction.lastHalf),
     PedalButton.stop: FootLengthPedal(FootLengthAction.stop),
@@ -277,11 +277,11 @@ class FootLengthProjection extends Equatable {
           hold: FootLengthAction.redo,
         ) =>
           selected.canUndo || selected.canRedo,
-        // A busy recorded track still takes the press, which is refused with
-        // its reason; the Undo hold needs only a layer.
+        // A busy recorded track still takes the hold, which is refused with
+        // its reason; the Undo tap needs only a layer.
         FootLengthPedal(
-          press: FootLengthAction.firstHalf,
-          hold: FootLengthAction.undo,
+          press: FootLengthAction.undo,
+          hold: FootLengthAction.firstHalf,
         ) =>
           selected.hasContent || selected.canUndo,
         FootLengthPedal(:final press) when editOf(press) != null =>

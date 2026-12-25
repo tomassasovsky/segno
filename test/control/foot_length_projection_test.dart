@@ -35,8 +35,8 @@ void main() {
     expect(multiply[PedalButton.undo]!.hold, FootLengthAction.redo);
     expect(multiply[PedalButton.clear]!.press, FootLengthAction.doubleTrack);
     expect(divide[PedalButton.recPlay]!.press, FootLengthAction.recordPlay);
-    expect(divide[PedalButton.undo]!.press, FootLengthAction.firstHalf);
-    expect(divide[PedalButton.undo]!.hold, FootLengthAction.undo);
+    expect(divide[PedalButton.undo]!.press, FootLengthAction.undo);
+    expect(divide[PedalButton.undo]!.hold, FootLengthAction.firstHalf);
     expect(divide[PedalButton.clear]!.press, FootLengthAction.lastHalf);
     for (final roles in [multiply, divide]) {
       expect(roles.keys, unorderedEquals(PedalButton.values));

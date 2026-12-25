@@ -324,30 +324,32 @@ void main() {
     }
   });
 
-  test('Divide (pen 16 03-08): a tap on Undo keeps the first half, Clear '
-      'the last half; a hold on Undo undoes instead', () async {
+  test('Divide (pen 16 03-08): a tap on Undo undoes, a hold keeps the first '
+      'half, Clear the last half', () async {
     final rig = await enter(mode: InteractionMode.divide);
     try {
       await tap(rig, PedalButton.track2);
       rig.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(rig.engine.edits, isEmpty, reason: 'First half waits for release');
+      expect(rig.engine.undoCalls, 0, reason: 'Undo waits for release');
       rig.release(PedalButton.undo);
       await _pump();
+      expect(rig.engine.undoCalls, 1);
+      expect(rig.engine.edits, isEmpty);
       await tap(rig, PedalButton.clear);
-      expect(rig.engine.edits, [
-        (1, le.LengthEdit.firstHalf),
-        (1, le.LengthEdit.lastHalf),
-      ]);
-      expect(rig.engine.undoCalls, 0);
+      expect(rig.engine.edits, [(1, le.LengthEdit.lastHalf)]);
       expect(rig.engine.clearCalls, 0);
-      // Held past the threshold: Undo, and no First half on the release.
+      // Held past the threshold: First half, and no Undo on the release.
       rig.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 900));
       rig.release(PedalButton.undo);
       await _pump();
+      expect(rig.engine.edits, [
+        (1, le.LengthEdit.lastHalf),
+        (1, le.LengthEdit.firstHalf),
+      ]);
       expect(rig.engine.undoCalls, 1);
-      expect(rig.engine.edits, hasLength(2));
+      expect(rig.engine.redoCalls, 0);
       await tap(rig, PedalButton.recPlay);
       expect(rig.engine.recordCalls, 1, reason: 'Rec/Play records');
       expect(rig.control.state.footLengthFailure, 0);
@@ -360,15 +362,15 @@ void main() {
       'does nothing (MODE exit, a Session load)', () async {
     final rig = await enter(mode: InteractionMode.divide);
     try {
-      // Released before the threshold, after leaving: no First half.
+      // Released before the threshold, after leaving: no Undo.
       rig.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 20));
       await tap(rig, PedalButton.mode);
       expect(rig.control.state.mode, InteractionMode.record);
       rig.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(rig.engine.edits, isEmpty);
-      // Held past the threshold after leaving: no Undo from the surface.
+      expect(rig.engine.undoCalls, 0);
+      // Held past the threshold after leaving: no First half.
       rig.control.setMode(InteractionMode.divide);
       await _pump();
       rig.press(PedalButton.undo);
@@ -389,7 +391,7 @@ void main() {
       rig.persistence.reserveSessionLoad();
       rig.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(rig.engine.edits, isEmpty, reason: 'no First half');
+      expect(rig.engine.undoCalls, 0, reason: 'no Undo');
       rig.persistence.cancelSessionLoad();
       rig.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 20));
@@ -397,7 +399,8 @@ void main() {
       await _pump(const Duration(milliseconds: 900));
       rig.release(PedalButton.undo);
       await _pump();
-      expect(rig.engine.undoCalls, 0, reason: 'no Undo');
+      expect(rig.engine.undoCalls, 0);
+      expect(rig.engine.edits, isEmpty, reason: 'no First half');
       rig.persistence.cancelSessionLoad();
     } finally {
       await rig.close();
@@ -418,12 +421,15 @@ void main() {
         rig.control.holdFootLengthPedal(PedalButton.clear);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.edits, isEmpty);
-        // Divide: activate Undo keeps the first half, hold Undo undoes.
+        // Divide: activate Undo undoes, hold Undo keeps the first half.
         rig.control.setMode(InteractionMode.divide);
         rig.control.activateFootLengthPedal(PedalButton.undo);
         await _pump(const Duration(milliseconds: 30));
-        expect(rig.engine.edits, [(0, le.LengthEdit.firstHalf)]);
+        expect(rig.engine.undoCalls, 2);
+        expect(rig.engine.edits, isEmpty);
         rig.control.holdFootLengthPedal(PedalButton.undo);
+        await _pump(const Duration(milliseconds: 30));
+        expect(rig.engine.edits, [(0, le.LengthEdit.firstHalf)]);
         expect(rig.engine.undoCalls, 2);
         expect(rig.engine.redoCalls, 1);
       } finally {
@@ -439,8 +445,10 @@ void main() {
       await _pump(const Duration(milliseconds: 600));
       rig.release(PedalButton.undo);
       await _pump();
-      expect(rig.engine.undoCalls, 1, reason: '600 ms is a hold at 500');
-      expect(rig.engine.edits, isEmpty);
+      expect(rig.engine.edits, [
+        (0, le.LengthEdit.firstHalf),
+      ], reason: '600 ms is a hold at 500');
+      expect(rig.engine.undoCalls, 0);
     } finally {
       await rig.close();
     }
@@ -450,8 +458,8 @@ void main() {
       await _pump(const Duration(milliseconds: 900));
       slow.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1200');
-      expect(slow.engine.edits, [(0, le.LengthEdit.firstHalf)]);
+      expect(slow.engine.undoCalls, 1, reason: '900 ms is a tap at 1200');
+      expect(slow.engine.edits, isEmpty);
     } finally {
       await slow.close();
     }
@@ -540,6 +548,28 @@ void main() {
       await tap(rig, PedalButton.clear);
       expect(rig.engine.edits, [(0, le.LengthEdit.doubled)]);
       expect(rig.control.state.footLengthFailure, 1);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('Divide: a hold on a busy track gives its reason and does not read as '
+      'fired', () async {
+    final rig = await enter(mode: InteractionMode.divide);
+    rig.engine.overdubbing.add(0);
+    rig.engine.publish();
+    await rig.poll();
+    try {
+      final fired = rig.control.state.holdFirings;
+      rig.press(PedalButton.undo);
+      await _pump(const Duration(milliseconds: 900));
+      rig.release(PedalButton.undo);
+      await _pump();
+      expect(rig.engine.edits, isEmpty);
+      expect(rig.engine.undoCalls, 0);
+      expect(rig.control.state.footLengthRefusal, FootLengthRefusal.busy);
+      expect(rig.control.state.footLengthFailure, 1);
+      expect(rig.control.state.holdFirings, fired);
     } finally {
       await rig.close();
     }
