@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -34,6 +35,11 @@ class PerformanceRecorderCubit({
   /// How often [PerformanceRepository.renderProgress] is polled after
   /// disarm.
   final Duration _renderPollInterval = const Duration(milliseconds: 200),
+
+  /// How long [takeDelivered] waits for a render whose percent stands still.
+  /// One percent of the longest take is several hundred MB, minutes of work
+  /// on a slow stick.
+  final Duration _renderStallLimit = const Duration(minutes: 10),
   final DateTime Function() _now = DateTime.now,
   // The editor's bloc parser reads this nullable parameter as a method.
   // ignore: prefer_void_public_cubit_methods
@@ -166,6 +172,17 @@ class PerformanceRecorderCubit({
   /// The last path segment — captures live in a folder named after the take.
   static String _basename(String path) =>
       path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
+
+  /// The last take armed, kept after it is delivered or fails, and the lease
+  /// it held on its USB drive.
+  String? _takeDir;
+  HeldLease? _takeLease;
+
+  /// The takes [finishTake] was asked for and has not seen saved, by folder.
+  final Map<String, _TakeEnd> _ends = {};
+
+  /// Whether [finishTake] is ending the take: it is then kept however short.
+  bool _keepTake = false;
 
   /// Why this capture stopped, when the cubit itself stopped it. Preferred
   /// over the manifest's marker, which only the engine's own self-stop writes.
@@ -534,6 +551,115 @@ class PerformanceRecorderCubit({
     return (accepted: result.isOk, announced: result == EngineResult.notReady);
   }
 
+  /// Ends the take in [dir] and completes once it is whole on its drive, for
+  /// a restart or a shutdown (SEG-275); at once when [dir] is null. Unlike
+  /// [toggleArm] it has no double-press guard, and a short take is kept too. A
+  /// take that is already ending is waited for, and one that another was
+  /// recorded after is only looked at: the other is left alone. Throws when the
+  /// take could not be stopped or saved, with every file of it kept; calling
+  /// it again then tries again. Its stems may still be rendering:
+  /// [takeDelivered].
+  Future<void> finishTake(String? dir) {
+    final current = state;
+    if (dir == null ||
+        (dir == _takeDir &&
+            current is PerformanceRecorderCompleted &&
+            current.discarded)) {
+      return Future.value();
+    }
+    final end = _ends[dir] ??= _TakeEnd(
+      lease: dir == _takeDir ? _takeLease : null,
+      id: _takeId(dir),
+    );
+    return end.running ??= _finish(
+      dir,
+      end,
+    ).then((_) => _ends.remove(dir)).whenComplete(() => end.running = null);
+  }
+
+  /// What tells the take in [dir] from another one in the same folder.
+  Object? _takeId(String dir) =>
+      _performance.readManifest(dir)?.native['take_id'];
+
+  Future<void> _finish(String dir, _TakeEnd end) async {
+    final taken = end.lease;
+    final isLast = dir == _takeDir;
+    if (isLast) _keepTake = true;
+    // The take's own lease ends with its finalize, before the take is
+    // confirmed: this one keeps the drive from being ejected until then, and
+    // tells when it goes.
+    HeldLease? held;
+    bool driveLost() => (taken?.isLost ?? false) || (held?.isLost ?? false);
+    bool moved() {
+      if (!Directory(dir).existsSync()) return true;
+      final id = _takeId(dir);
+      return id != null && end.id != null && id != end.id;
+    }
+
+    try {
+      if (taken != null && !driveLost()) {
+        held = _storage!.acquire(taken.target, WritePurpose.recording);
+      }
+      if (_performance.armedDirectory == dir) {
+        final result = await _performance.disarmAndFinalize();
+        if (!result.isOk) throw PerformanceTakeNotSaved(dir);
+      } else if (moved()) {
+        throw PerformanceTakeNotSaved(dir, moved: true);
+      } else if (isLast &&
+          !(_performance.readManifest(dir)?.finalized ?? false)) {
+        // An earlier try stopped the engine but could not finalize the take.
+        if (driveLost()) throw PerformanceTakeNotSaved(dir);
+        // Delivered from the capture status, as after a stop.
+        _captureDir = dir;
+        await _performance.finalizeStopped(dir);
+      }
+      // Its files may say it only once it is finalized.
+      end.id ??= _takeId(dir);
+      await _performance.confirmTake(dir);
+      // Whatever still reads there, it is not on the drive that went.
+      if (driveLost()) throw PerformanceTakeNotSaved(dir);
+    } on Object catch (error, stackTrace) {
+      // Writes fail a moment before the drive is reported gone.
+      if (held != null && !driveLost()) {
+        await Future.any([
+          held.lost,
+          Future<void>.delayed(const Duration(seconds: 2)),
+        ]);
+      }
+      final lost = error is StorageVolumeLost || driveLost();
+      if (!lost && !moved()) rethrow;
+      Error.throwWithStackTrace(
+        PerformanceTakeNotSaved(dir, driveLost: lost, moved: !lost),
+        stackTrace,
+      );
+    } finally {
+      held?.release();
+    }
+  }
+
+  /// Completes once the take [finishTake] ended has its stems and its DAW
+  /// project, or none are coming: a start finishes neither for a take that
+  /// was saved, only the Library does, when asked for its DAW project.
+  /// [onProgress] is told the render's percent. A render that stands still
+  /// for the stall limit is not waited for: the take is safe without it.
+  Future<void> takeDelivered({void Function(int percent)? onProgress}) async {
+    var percent = -1;
+    var still = Duration.zero;
+    while (!isClosed) {
+      final progress = _performance.renderProgress;
+      if (_deliveryHold == null && progress.done) return;
+      if (progress.progressPercent != percent) {
+        percent = progress.progressPercent;
+        still = Duration.zero;
+        onProgress?.call(percent);
+      } else if (still >= _renderStallLimit) {
+        return;
+      }
+      await Future<void>.delayed(_renderPollInterval);
+      still += _renderPollInterval;
+    }
+  }
+
   /// Where this arm records, resolved from [_destination]: Internal, or a
   /// mounted USB drive under a `recording` lease. Null when the chosen drive
   /// cannot take a recording now (the lease is refused).
@@ -663,6 +789,10 @@ class PerformanceRecorderCubit({
         // A disarm the engine refused leaves the take armed: no delivery.
         _releaseDeliveryHold();
         _captureDir = _performance.armedDirectory;
+        _takeDir = _captureDir;
+        _takeLease = _lease;
+        _ends.remove(_takeDir);
+        _keepTake = false;
         _armedAt = _now();
         _sawOverrun = false;
         _lowDiskAtArm = false;
@@ -892,7 +1022,7 @@ class PerformanceRecorderCubit({
     // recovered boot capture): the dialog drops the figure instead of
     // printing 0:00 for a take that plainly ran longer.
     _completedDuration = armedAt == null ? null : elapsed;
-    if (_isShortEmptyCapture(dir, elapsed)) {
+    if (!_keepTake && _isShortEmptyCapture(dir, elapsed)) {
       // The offline render already started in the background (disarm's own
       // fire-and-forget); the discard cancels it, so the render slot is free
       // for the next take (#1638).
@@ -1057,4 +1187,18 @@ class PerformanceRecorderCubit({
     unawaited(_refusalSubscription.cancel());
     return super.close();
   }
+}
+
+/// The end of one take, from the first [PerformanceRecorderCubit.finishTake]
+/// for it until it is saved.
+class _TakeEnd({
+  /// The lease the take held on its USB drive while it was recorded.
+  required final HeldLease? lease,
+
+  /// The take's id, when its files say one.
+  required var Object? id,
+}) {
+  /// The try in flight: a second call shares it, so one that takes long is not
+  /// started twice.
+  Future<void>? running;
 }

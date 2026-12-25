@@ -26,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Steps the pitches and publishes them like the callback does.
@@ -446,7 +447,7 @@ void main() {
     final subscription = rig.looper.transposeRecordRefusals.listen(
       refusals.add,
     );
-    int mask() => rig.link.lastFrame!.activeButtonMask;
+    int mask() => rig.link.lastFrame!.onMask;
     try {
       expect(mask() & (1 << PedalButton.recPlay.index), isNonZero);
       // The transposed track refuses the overdub, with its notice.
@@ -747,7 +748,7 @@ void main() {
   test('the selected tracks and Bank B are lit', () async {
     final rig = await enter();
     try {
-      int mask() => rig.link.lastFrame!.activeButtonMask;
+      int mask() => rig.link.lastFrame!.onMask;
       expect(mask() & (1 << PedalButton.track1.index), isNonZero);
       expect(mask() & (1 << PedalButton.track2.index), 0);
       await tap(rig, PedalButton.bank);

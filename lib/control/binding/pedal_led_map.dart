@@ -47,10 +47,6 @@ enum PedalLedState {
   /// Custom mode: the pedal has a function, and one that can be off is on.
   lit,
 
-  /// Custom mode: the pedal does what it does in Tracks. Dimmer than [lit],
-  /// so what the performer put on a pedal stands out.
-  usual,
-
   /// The pedal is held. Every press lights its pedal at once, MODE included.
   pressed,
 }

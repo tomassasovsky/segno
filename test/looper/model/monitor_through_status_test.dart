@@ -16,7 +16,7 @@ void main() {
         monitors[input] ?? InputMonitor(input: input, mode: MonitorMode.on),
   );
 
-  /// Track 1 selected at When armed, with [change] made to it.
+  /// Track 1 selected at Armed, with [change] made to it.
   MonitorThroughState changed(Track Function(Track track) change) =>
       of(soundThroughRig(armedTrack: 0, change: change)).state;
 
@@ -26,7 +26,9 @@ void main() {
   });
 
   test('is active on the track that is selected or records', () {
-    expect(of(soundThroughRig(armedTrack: 0)).isActive, isTrue);
+    final armed = of(soundThroughRig(armedTrack: 0));
+    expect(armed.state, MonitorThroughState.activeArmed);
+    expect(armed.isActive, isTrue);
     expect(of(soundThroughRig()).state, MonitorThroughState.untilSelected);
     for (final mode in [MonitorThrough.armed, MonitorThrough.recording]) {
       expect(
@@ -44,6 +46,40 @@ void main() {
     expect(
       of(soundThroughRig(mode: MonitorThrough.recording, armedTrack: 0)).state,
       MonitorThroughState.untilRecording,
+    );
+  });
+
+  test('an armed track that records or waits to says so, not that it is off '
+      'in Mute mode', () {
+    for (final (name, change) in <(String, Track Function(Track))>[
+      (
+        'recording',
+        (track) => soundTrackWith(track, state: TrackState.recording),
+      ),
+      (
+        'overdubbing',
+        (track) => soundTrackWith(track, state: TrackState.overdubbing),
+      ),
+      ('pending', (track) => soundTrackWith(track, pending: true)),
+      (
+        'record counted in',
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.record),
+      ),
+      (
+        'overdub counted in',
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.overdub),
+      ),
+    ]) {
+      expect(changed(change), MonitorThroughState.active, reason: name);
+    }
+    expect(
+      changed(
+        (track) =>
+            soundTrackWith(track, pendingLaunch: PendingLaunchAction.play),
+      ),
+      MonitorThroughState.activeArmed,
     );
   });
 
@@ -145,7 +181,7 @@ void main() {
       of(soundThroughRig(armedTrack: 0, other: soloed)).state,
       MonitorThroughState.soloedAway,
     );
-    expect(changed(soloed), MonitorThroughState.active);
+    expect(changed(soloed), MonitorThroughState.activeArmed);
   });
 
   test('says what keeps the live input from being heard', () {
@@ -186,7 +222,7 @@ void main() {
           soundTrackWith(track, lanes: [first, const Lane(inputChannel: 1)]),
     );
     for (final (lane, state) in const [
-      (Lane(inputChannel: 0), MonitorThroughState.active),
+      (Lane(inputChannel: 0), MonitorThroughState.activeArmed),
       (Lane(inputChannel: 0, muted: true), MonitorThroughState.neverHeard),
       (Lane(inputChannel: 0, outputMask: 0), MonitorThroughState.neverHeard),
     ]) {
@@ -204,7 +240,7 @@ void main() {
       ),
       monitors: const {1: InputMonitor(input: 1)},
     );
-    expect(status.state, MonitorThroughState.active);
+    expect(status.state, MonitorThroughState.activeArmed);
     expect(status.never, [1]);
     expect(status.delayMs, 25);
   });
@@ -219,7 +255,7 @@ void main() {
       monitors: {0: left, 1: const InputMonitor(input: 1)},
     );
     final heard = pair(const InputMonitor(input: 0, mode: MonitorMode.on));
-    expect(heard.state, MonitorThroughState.active);
+    expect(heard.state, MonitorThroughState.activeArmed);
     expect(heard.never, isEmpty);
     expect(
       pair(const InputMonitor(input: 0)).state,

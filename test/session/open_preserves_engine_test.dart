@@ -235,6 +235,49 @@ void main() {
       },
     );
 
+    test('looking for unsaved changes finds a new take and an undone one, '
+        'not playback, and touches no file (SEG-176)', () async {
+      await session.saveAs('Set');
+      Map<String, List<int>> files() => {
+        for (final file in directory.listSync(recursive: true))
+          if (file is File) file.path: file.readAsBytesSync(),
+      };
+      final saved = files();
+      expect(looper.stopTrack(), EngineResult.ok);
+      engine.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+
+      take(1, .25);
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isTrue);
+      expect(files(), saved);
+
+      await session.save();
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+    });
+
+    test('a mix edit counts as unsaved from the moment it is made '
+        '(SEG-176)', () async {
+      await session.saveAs('Set');
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+
+      final edit = mix.setTrackVolume(.5);
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isTrue);
+      engine.pump();
+      await edit;
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isTrue);
+
+      await session.save();
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+    });
+
     test('a Save As that fails after its manifest landed leaves no bundle, '
         'and a Retry under the same name saves (SEG-106)', () async {
       SessionRepository.debugOnSaveWrite = (path) {

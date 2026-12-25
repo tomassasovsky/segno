@@ -21,6 +21,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Refuses writes of one key while [failKey] names it.
@@ -136,7 +137,7 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     unawaited(_notices?.cancel());

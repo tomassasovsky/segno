@@ -8,8 +8,12 @@ enum MonitorThroughState {
   /// It is Off.
   off,
 
-  /// The live input goes through the track.
+  /// The live input goes through the track, which records or waits to.
   active,
+
+  /// The live input goes through the track only because it is armed: selected
+  /// in Record mode. One that records or waits to keeps it in any mode.
+  activeArmed,
 
   /// The live input goes through the track, whose loop Stop silenced.
   activeStopped,
@@ -171,7 +175,9 @@ class MonitorThroughStatus extends Equatable {
     return MonitorThroughStatus(
       lanes.any((lane) => lane.mutedByStop && open.contains(lane.inputChannel))
           ? MonitorThroughState.activeStopped
-          : MonitorThroughState.active,
+          : track.isCapturing || _waitsToRecord(track)
+          ? MonitorThroughState.active
+          : MonitorThroughState.activeArmed,
       never: never,
       delayMs: rig.status.fxAddedLatencyMs.round(),
     );
@@ -200,6 +206,7 @@ class MonitorThroughStatus extends Equatable {
   /// Whether the live input goes through the track now.
   bool get isActive =>
       state == MonitorThroughState.active ||
+      state == MonitorThroughState.activeArmed ||
       state == MonitorThroughState.activeStopped;
 
   /// Whether it is on and does nothing until the player changes something
@@ -208,6 +215,7 @@ class MonitorThroughStatus extends Equatable {
   bool get doesNothing => switch (state) {
     MonitorThroughState.off ||
     MonitorThroughState.active ||
+    MonitorThroughState.activeArmed ||
     MonitorThroughState.activeStopped ||
     MonitorThroughState.untilRecording ||
     MonitorThroughState.untilSelected ||
@@ -280,15 +288,14 @@ class MonitorThroughStatus extends Equatable {
       if (track != null && armed(track)) return track;
     }
     return rig.tracks
-        .where(
-          (track) =>
-              armed(track) &&
-              (track.pending ||
-                  track.pendingLaunch == PendingLaunchAction.record ||
-                  track.pendingLaunch == PendingLaunchAction.overdub),
-        )
+        .where((track) => armed(track) && _waitsToRecord(track))
         .firstOrNull;
   }
+
+  static bool _waitsToRecord(Track track) =>
+      track.pending ||
+      track.pendingLaunch == PendingLaunchAction.record ||
+      track.pendingLaunch == PendingLaunchAction.overdub;
 
   @override
   List<Object?> get props => [state, track, inputs, never, delayMs];

@@ -26,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
@@ -153,7 +154,7 @@ class _Rig {
       midiDevices: midi,
       takeLocked: () => powerOffUp,
       tunerSettings: TunerSettings(settings: settings),
-      sessions: SessionControls()
+      sessions: sessions
         ..commands.listen((command) {
           if (command is NewSessionCommand) newLoops++;
           if (command is SaveSessionCommand) saves++;
@@ -172,6 +173,7 @@ class _Rig {
   final store = FakeKeyValueStore();
   final ticks = StreamController<void>.broadcast();
   final link = FakePedalLink();
+  final sessions = SessionControls();
   late final LooperRepository looper;
   late final SettingsRepository settings;
   late final MixSettingsCoordinator mix;
@@ -241,7 +243,7 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     unawaited(_notices?.cancel());
@@ -529,7 +531,6 @@ void main() {
         rig.press(PedalButton.recPlay);
         await _pump();
         expect(rig.engine.recordCalls, 1);
-        expect(rig.control.state.customLit[PedalButton.recPlay], isTrue);
         expect(rig.lit(PedalButton.recPlay), isTrue);
         rig.release(PedalButton.recPlay);
       } finally {
@@ -1010,6 +1011,98 @@ void main() {
       expect(told(), [3]);
     });
 
+    test('is none in a foot mode opened from Custom, and the selected track '
+        'again on the way back (SEG-292)', () {
+      rig.control.setMode(InteractionMode.custom);
+      expect(told(), isEmpty);
+      rig.control.setMode(InteractionMode.mixer);
+      expect(told(), [null]);
+      rig.control.exitMode();
+      expect(rig.control.state.mode, InteractionMode.custom);
+      expect(told(), [0]);
+    });
+
+    test('is none in FX or Sessions opened from another foot mode, whatever '
+        'opened that one (SEG-292)', () {
+      for (final opened in [InteractionMode.fx, InteractionMode.sessions]) {
+        rig.control
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.mixer);
+        told();
+        rig.control
+          ..setMode(opened)
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty, reason: opened.name);
+      }
+    });
+
+    group('by the way there and back (SEG-292):', () {
+      const custom = InteractionMode.custom;
+      const mixer = InteractionMode.mixer;
+      const fx = InteractionMode.fx;
+      const sessions = InteractionMode.sessions;
+      // The modes opened in turn, how many Exits follow, where that ends, and
+      // whether the track is armed there when it all began in Record.
+      const routes = [
+        ([custom, mixer], 1, custom, true),
+        ([custom, mixer, sessions], 1, custom, true),
+        ([custom, mixer, fx], 2, custom, true),
+        ([custom, mixer, custom], 0, custom, true),
+        ([custom, fx], 1, custom, true),
+        ([custom, sessions], 1, custom, true),
+        ([mixer, fx], 0, fx, false),
+        ([mixer, custom], 0, custom, false),
+        ([mixer, sessions], 0, sessions, false),
+      ];
+      const between = ['nothing', 'a new pedal setup', 'a new session'];
+      for (final start in [InteractionMode.record, InteractionMode.mute]) {
+        for (final (opened, exits, lands, armed) in routes) {
+          for (final event in between) {
+            final route = [
+              start.name,
+              for (final mode in opened) mode.name,
+              for (var i = 0; i < exits; i++) 'exit',
+            ].join(' > ');
+            test('$route, with $event in between', () async {
+              rig.control.setMode(start);
+              opened.forEach(rig.control.setMode);
+              if (event == 'a new pedal setup') {
+                await rig.control.setPedalSetup(
+                  rig.control.state.pedalSetup.withCustom(
+                    PedalButton.track1,
+                    bank: 0,
+                    pair: const ControlGesturePair(press: SelectTrackAction(3)),
+                  ),
+                );
+              } else if (event == 'a new session') {
+                // It lands in Record, and the same way starts again there.
+                rig.sessions.newSessionStarted();
+                expect(rig.control.state.mode, InteractionMode.record);
+                opened.forEach(rig.control.setMode);
+              }
+              // A new pedal setup makes FX leave straight for Custom.
+              for (
+                var i = 0;
+                i < exits && rig.control.state.mode != lands;
+                i++
+              ) {
+                rig.control.exitMode();
+              }
+              expect(rig.control.state.mode, lands);
+
+              final fromRecord =
+                  start == InteractionMode.record || event == 'a new session';
+              told();
+              rig.control.selectTrack(1);
+              expect(told(), armed && fromRecord ? [1] : isEmpty);
+            });
+          }
+        }
+      }
+    });
+
     test('stays through Custom and FX reached from Record, and back, by the '
         'pedals as they come', () async {
       await hold(PedalButton.mode);
@@ -1050,6 +1143,33 @@ void main() {
         expect(told(), [0], reason: mode.name);
       }
     });
+
+    test(
+      'is none in Mute, so with every recorded track on Armed the input '
+      'has its normal sound while they play, and MODE takes it back',
+      () async {
+        for (final track in [0, 1]) {
+          rig.looper.setMonitorThrough(
+            channel: track,
+            mode: MonitorThrough.armed,
+          );
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.mute);
+        expect(told(), [null]);
+        rig.control
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty);
+        for (final track in [0, 1]) {
+          expect(rig.looper.state.tracks[track].state, TrackState.playing);
+          expect(rig.looper.trackMuted(track), isFalse);
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.record);
+        expect(told(), [0]);
+      },
+    );
 
     test('stays through Sessions opened from Custom reached from Record, and '
         'back', () async {

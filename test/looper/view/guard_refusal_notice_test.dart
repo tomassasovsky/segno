@@ -93,7 +93,26 @@ void main() {
       expect(notices.state.message?.notice.title(l10n), words);
       expect(notices.state.message?.notice.tone, NoticeTone.warning);
     }
-    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('a take that could not be saved while the Power screen is up is '
+      'said after it (SEG-275)', (tester) async {
+    final context = await pumpHost(tester);
+    notices.setHeld(held: true);
+    onPerformanceRecorderState(
+      context,
+      const PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      ),
+    );
+    expect(notices.state.message, isNull);
+    notices.setHeld(held: false);
+    expect(
+      notices.state.message?.notice.title(l10n),
+      startsWith('The take could not be saved.'),
+    );
+    await tester.pump(const Duration(seconds: 30));
   });
 
   testWidgets('a plain idle shows nothing', (tester) async {

@@ -1779,6 +1779,108 @@ void main() {
         expect(cubit.state.currentSessionId, 'B');
       });
 
+      test('checkUnsavedChanges follows the rig, saves nothing and keeps '
+          "the last action's result", () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        cubit.emit(
+          const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+        );
+        await cubit.save();
+        clearInteractions(repository);
+
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isFalse);
+        const apart = (session: 'A', changes: 'New session 1');
+        cubit.emit(
+          cubit.state.copyWith(
+            outcome: SessionOutcome.saved,
+            savedApart: apart,
+            takenName: 'taken',
+          ),
+        );
+        final before = cubit.state;
+        liveFingerprint = 'edited';
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+        expect(cubit.state.status, before.status);
+        expect(cubit.state.outcome, SessionOutcome.saved);
+        expect(cubit.state.savedApart, apart);
+        expect(cubit.state.takenName, 'taken');
+        verifyNoSave();
+      });
+
+      test('during a save the session counts as changed, and the save clears '
+          'it', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        cubit.emit(
+          const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+        );
+        await cubit.save();
+        // Another save, slow on disk.
+        final held = Completer<void>();
+        when(() => repository.listSessions()).thenAnswer((_) async {
+          await held.future;
+          return const [];
+        });
+        final saving = cubit.save();
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+        held.complete();
+        await saving;
+        await pumpEventQueue();
+        expect(cubit.state.unsavedChanges, isFalse);
+
+        liveFingerprint = 'edited';
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+        await cubit.save();
+        expect(cubit.state.unsavedChanges, isFalse);
+      });
+
+      test('a mix that is not settled, or needs recovery, counts as changed '
+          'until it is', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        await cubit.save();
+        bool changed() {
+          cubit.checkUnsavedChanges();
+          return cubit.state.unsavedChanges;
+        }
+
+        expect(changed(), isFalse);
+        when(() => looper.mixSettingsSettled).thenReturn(false);
+        expect(changed(), isTrue, reason: 'its receipt is not in');
+        when(() => looper.mixSettingsSettled).thenReturn(true);
+        expect(changed(), isFalse);
+        when(() => looper.mixRecoveryRequired).thenReturn(true);
+        expect(changed(), isTrue, reason: 'it awaits recovery');
+        when(() => looper.mixRecoveryRequired).thenReturn(false);
+        expect(changed(), isFalse);
+      });
+
+      test('a rig that cannot be compared counts as changed', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+
+        await cubit.save();
+        when(
+          () => repository.fingerprint(
+            settings: any(named: 'settings'),
+            chains: any(named: 'chains'),
+          ),
+        ).thenThrow(StateError('awaiting recovery'));
+        cubit.checkUnsavedChanges();
+        expect(cubit.state.unsavedChanges, isTrue);
+      });
+
       test('an unchanged named rig is not saved again', () async {
         stubOpen();
         final cubit = build();

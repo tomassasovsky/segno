@@ -99,7 +99,8 @@ class ControlGesturePair extends Equatable {
   final ControlAction? hold;
 
   /// Whether [button] with this pair does what it does in Tracks. Custom's
-  /// screen outlines it and its light is dimmer.
+  /// screen outlines it, and its light only glows, so what the performer put
+  /// on a pedal stands out.
   bool isUsualFor(PedalButton button) => switch (button) {
     PedalButton.recPlay =>
       press == const CommandAction(ControlCommand.recordPlay) && hold == null,

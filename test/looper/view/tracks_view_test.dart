@@ -39,6 +39,7 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -48,6 +49,7 @@ import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/reverse_mark.dart';
@@ -157,6 +159,7 @@ void main() {
   late TempoCubit tempo;
   late RecordTimingCubit recordTiming;
   late PedalRepository pedalRepo;
+  late FadeSettings ownedFade;
   // The pedal link the band's Mute chip reads; none unless a test connects it.
   late PedalCubit pedalStatus;
   // The top bar's CPU readout; hidden unless a test gives it a figure.
@@ -287,7 +290,7 @@ void main() {
     fxPersistence = FxChainPersistence(looper: repository);
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
-    final ownedFade = testFadeSettings();
+    ownedFade = testFadeSettings();
     control = ControlCubit(
       sessions: SessionControls(),
       log: silentLog,
@@ -452,6 +455,9 @@ void main() {
                 // audio setup cubit (#453).
                 BlocProvider<AudioSetupCubit>.value(value: audioSetup),
                 BlocProvider<TempoCubit>.value(value: tempo),
+                BlocProvider<FadeDurationsCubit>(
+                  create: (_) => FadeDurationsCubit(settings: ownedFade),
+                ),
                 BlocProvider<RecordTimingCubit>.value(value: recordTiming),
                 BlocProvider<TunerCubit>(
                   create: (_) => TunerCubit(
@@ -541,6 +547,81 @@ void main() {
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
   });
+
+  // Pedals that do in a foot mode what they do in Tracks have no card there:
+  // Rec/Play, Stop, Mode and Bank, and Undo in FX and Multiply.
+  bool keepsItsJob(InteractionMode mode, PedalButton button) =>
+      switch (button) {
+        PedalButton.recPlay ||
+        PedalButton.stop ||
+        PedalButton.mode ||
+        PedalButton.bank => true,
+        PedalButton.undo =>
+          mode == InteractionMode.fx || mode == InteractionMode.multiply,
+        _ => false,
+      };
+  for (final mode in InteractionMode.values.where(
+    (mode) => !mode.isPlateState && mode != InteractionMode.backing,
+  )) {
+    for (final (rig, state) in [
+      (
+        'empty',
+        LooperState(tracks: [for (var i = 0; i < 8; i++) Track(channel: i)]),
+      ),
+      (
+        'recorded',
+        LooperState(
+          status: const EngineStatus(sampleRate: 48000, inputChannels: 2),
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              undoDepth: 1,
+              peelDepth: 1,
+              effects: [BuiltInEffect(type: TrackEffectType.delay)],
+            ),
+            const Track(
+              channel: 1,
+              state: TrackState.overdubbing,
+              lengthFrames: 48000,
+            ),
+            for (var i = 2; i < 8; i++) Track(channel: i),
+          ],
+        ),
+      ),
+    ]) {
+      testWidgets('a pedal has a light in ${mode.name} exactly while its card '
+          'can be pressed ($rig)', (tester) async {
+        when(() => repository.setTunerInput(input: any(named: 'input')))
+            .thenReturn(EngineResult.ok);
+        when(() => repository.setTunerMute(any())).thenReturn(EngineResult.ok);
+        seed(state);
+        control.setMode(mode);
+        await pump(tester);
+        pedalLink.hello();
+        await tester.pump(const Duration(milliseconds: 400));
+        final cards = {
+          for (final card in tester.widgetList<FootPedalTarget>(
+            find.byType(FootPedalTarget),
+          ))
+            card.pedal.button: card.pedal.enabled,
+        };
+        final frame = pedalLink.lastFrame!;
+        expect(
+          {
+            for (final button in PedalButton.values)
+              if (frame.isLit(button) &&
+                  (cards.containsKey(button) || !keepsItsJob(mode, button)))
+                button.name,
+          },
+          {
+            for (final MapEntry(:key, :value) in cards.entries)
+              if (value) key.name,
+          },
+        );
+      });
+    }
+  }
 
   testWidgets('Foot Mixer replaces the track run, and Mode leaves it', (
     tester,
@@ -5548,6 +5629,40 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
     }
+
+    testWidgets('a take saved by a second try during a shutdown is not said '
+        'to be unsaved once Segno stays on (SEG-275)', (tester) async {
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: const PerformanceRecorderFinalizing(),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      Future<void> become(PerformanceRecorderState state) async {
+        states.add(state);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      const notSaved = PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      );
+      notices.setHeld(held: true);
+      await become(notSaved);
+      await become(const PerformanceRecorderFinalizing());
+      await become(const PerformanceRecorderRendering(percent: 10));
+      notices.setHeld(held: false);
+      await tester.pump();
+      expect(notices.state.message, isNull);
+
+      // A second try that fails too says so.
+      await become(notSaved);
+      expect(notices.state.message, isNotNull);
+      await tester.pump(const Duration(seconds: 30));
+    });
 
     testWidgets('a saved take says so in the band, with its length, its '
         'tracks and the way to the Library; nothing opens (SEG-232)', (

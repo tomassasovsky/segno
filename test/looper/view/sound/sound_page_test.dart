@@ -397,8 +397,8 @@ void main() {
       await sound.pump(tester, rig: soundThroughRig(), cursor: 0);
       Finder inLine(Finder finder) =>
           find.descendant(of: key('board_through'), matching: finder);
-      expect(inLine(find.text('When armed')), findsOneWidget);
-      expect(find.textContaining('Starts when'), findsNothing);
+      expect(inLine(find.text('Armed')), findsOneWidget);
+      expect(find.textContaining('On in Record mode'), findsNothing);
       expect(key('board_through_mark'), findsNothing);
 
       sound.changes.add(soundThroughRig(armedTrack: 0, held: true));
@@ -453,8 +453,16 @@ void main() {
           expect(cells[i].right - label.right, greaterThanOrEqualTo(8));
         }
         for (final (rig, sentence) in [
-          (soundThroughRig(armedTrack: 0), l10n.monitorThroughActive),
-          (soundThroughRig(), l10n.monitorThroughUntilSelected),
+          (soundThroughRig(armedTrack: 0), l10n.monitorThroughWhileArmed),
+          (soundThroughRig(), l10n.monitorThroughWhileArmed),
+          (
+            soundThroughRig(
+              mode: MonitorThrough.recording,
+              change: (track) =>
+                  soundTrackWith(track, state: TrackState.recording),
+            ),
+            l10n.monitorThroughActive,
+          ),
           (soundPedalRig(), l10n.monitorThroughIsOff),
           (
             soundThroughRig(
@@ -572,7 +580,7 @@ void main() {
       );
       expect(
         find.bySemanticsLabel(
-          'Monitor through track, When armed. '
+          'Monitor through track, Armed. '
           'Ignored for now: not enough processing left',
         ),
         findsOneWidget,

@@ -629,9 +629,12 @@ Sources:
    Cancel/failure retains the drive; reconnect cannot be consumed by an old callback.
    Prepared internal copies continue independently. Direct USB recording owns its
    removable target explicitly and has same-drive/exact-part recovery.
-8. Power finishes recording, stops playback and durably saves before shutdown or
-   restart. Stay on/Retry preserves recoverable material on failure; no discard
-   shortcut. Transfers/eject guard it. Safe to switch off and Restarting have
+8. Power asks before it ends a performance recording (owner, 2026-12-24), then
+   finishes recording, stops playback and durably saves before shutdown or
+   restart. Stay on/Retry preserves recoverable material on failure. While
+   something is unsaved, Power options offer Shut down without saving, which asks
+   once more and skips only the session save (owner, 2026-12-09); a restart always
+   saves. Transfers/eject guard it. Safe to switch off and Restarting have
    centered icon/text, and Restarting has no ellipsis. Restart reopens stopped.
 9. Updates separates availability check, explicit Download, internal staging,
    and explicit Install and restart. USB invalid/removed packages cannot turn

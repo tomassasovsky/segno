@@ -274,6 +274,12 @@ void main() {
     await shot(tester, 'mode');
   }, skip: !rendersScreenshots);
 
+  testWidgets('MODE, Spanish', (tester) async {
+    await pump(tester, locale: const Locale('es'));
+    await tapCap(tester, 'mode');
+    await shot(tester, 'mode_es');
+  }, skip: !rendersScreenshots);
+
   testWidgets('BANK, its note', (tester) async {
     await pump(tester);
     await tapCap(tester, 'bank');
