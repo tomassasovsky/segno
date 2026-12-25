@@ -91,4 +91,10 @@ class FootFadeActions {
       await settings.setOverride(channel, null);
     }
   }
+
+  /// Counts the times in the other unit; each unit keeps its own.
+  Future<void> switchUnit() async {
+    final unit = durations?.unit;
+    if (unit != null) await settings.setUnit(unit.other);
+  }
 }

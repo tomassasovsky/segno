@@ -30,6 +30,9 @@ enum FootFadeAction {
   /// seconds.
   resetTime,
 
+  /// Count the fade times in the other unit: loop passes or seconds.
+  switchUnit,
+
   /// Show the other four tracks.
   nextBank,
 
@@ -145,7 +148,7 @@ class FootFadeProjection extends Equatable {
     ),
     PedalButton.clear: FootFadePedal(
       FootFadeAction.lengthen,
-      hold: FootFadeAction.resetTime,
+      hold: FootFadeAction.switchUnit,
     ),
     PedalButton.bank: FootFadePedal(
       FootFadeAction.nextBank,

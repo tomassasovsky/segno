@@ -17,6 +17,9 @@ enum FadeUnit {
   /// The time a fresh Default has.
   final num initial;
 
+  /// The unit that is not this one.
+  FadeUnit get other => this == loops ? seconds : loops;
+
   static const _passes = <double>[0.25, 0.5, 1, 2, 4, 8];
 
   /// The time at [step], from 0 to [steps] - 1.

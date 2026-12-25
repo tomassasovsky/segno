@@ -11,6 +11,12 @@ FadeUnit watchFadeUnit(BuildContext context) =>
       (cubit) => (cubit.state ?? FadeDurations.defaults).unit,
     );
 
+/// What Fade times count in, by name.
+String fadeUnitLabel(AppLocalizations l10n, FadeUnit unit) => switch (unit) {
+  FadeUnit.loops => l10n.fadeUnitLoops,
+  FadeUnit.seconds => l10n.fadeUnitSeconds,
+};
+
 /// A Fade time as it reads: loop passes as Speed's numbers do (`0.5×`), or
 /// seconds (`4.0 s`).
 String fadeTimeLabel(AppLocalizations l10n, FadeUnit unit, num time) =>

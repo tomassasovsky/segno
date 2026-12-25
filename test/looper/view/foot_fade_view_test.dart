@@ -9,6 +9,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/fade_unit_choice.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -156,6 +157,15 @@ void main() {
     matching: find.text(value),
   );
 
+  Finder clearHold(String words) => find.descendant(
+    of: find.byKey(const Key('foot_hold_clear')),
+    matching: find.text(words),
+  );
+  Finder choice(String unit) => find.descendant(
+    of: find.byType(FadeUnitChoice),
+    matching: find.text(unit),
+  );
+
   testWidgets('the columns show each fade, its state and its time', (
     tester,
   ) async {
@@ -177,8 +187,10 @@ void main() {
     expect(find.text('Time −'), findsOneWidget);
     expect(
       find.textContaining('Reset default', findRichText: true),
-      findsNWidgets(2),
+      findsOneWidget,
     );
+    // Holding Clear switches to the other unit, by its name.
+    expect(clearHold('Loops'), findsOneWidget);
   });
 
   testWidgets('each pedal is a press card over its hold card, the action '
@@ -319,7 +331,7 @@ void main() {
     expect(selectedTime('8.0 s'), findsOneWidget);
     expect(
       find.textContaining('Reset TRACK 2', findRichText: true),
-      findsNWidgets(2),
+      findsOneWidget,
     );
   });
 
@@ -332,13 +344,15 @@ void main() {
 
     Future<void> choose(String unit) async {
       await tester.runAsync(() async {
-        await tester.tap(find.text(unit));
+        await tester.tap(choice(unit));
         await pumpEventQueue();
       });
       await tester.pumpAndSettle();
     }
 
+    expect(clearHold('Seconds'), findsOneWidget);
     await choose('Seconds');
+    expect(clearHold('Loops'), findsOneWidget);
     expect(settings.live.unit, FadeUnit.seconds);
     expect(selectedTime('4.0 s'), findsNWidgets(2));
     expect(find.textContaining('8.0 s', findRichText: true), findsOneWidget);
@@ -353,7 +367,7 @@ void main() {
     given(const ControlState(mode: InteractionMode.fade));
     await pump(tester, unit: FadeUnit.loops, blocked: () => true);
     await tester.runAsync(() async {
-      await tester.tap(find.text('Seconds'));
+      await tester.tap(choice('Seconds'));
       await pumpEventQueue();
     });
     await tester.pumpAndSettle();

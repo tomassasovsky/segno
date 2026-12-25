@@ -69,7 +69,11 @@ class FootFadeView extends StatelessWidget {
       PedalButton.clear: FootPedal(
         button: PedalButton.clear,
         press: l10n.footFadeTimeUp,
-        hold: reset,
+        // The unit a hold switches to, as Bank names the bank it shows.
+        hold: fadeUnitLabel(
+          l10n,
+          (durations ?? FadeDurations.defaults).unit.other,
+        ),
         enabled: projection.usable(PedalButton.clear),
       ),
       PedalButton.bank: FootPedal(

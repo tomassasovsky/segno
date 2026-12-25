@@ -349,14 +349,14 @@ void main() {
     }
   });
 
-  test('holding Bank selects Default and holding Clear resets it', () async {
+  test('holding Bank selects Default and holding Undo resets it', () async {
     final rig = await enter();
     try {
       await hold(rig, PedalButton.track1);
       await hold(rig, PedalButton.bank);
       expect(rig.control.state.footFade, const FootFadeSelection());
       await rig.fade.setDefault(6000);
-      await hold(rig, PedalButton.clear);
+      await hold(rig, PedalButton.undo);
       await _pump();
       expect(await rig.stored(), FadeDurations(unit: FadeUnit.seconds));
     } finally {
@@ -388,13 +388,55 @@ void main() {
       await tap(rig, PedalButton.undo);
       await tap(rig, PedalButton.track1);
       expect(rig.engine.toggles.last, (0, 0.5));
-      await hold(rig, PedalButton.clear);
+      await hold(rig, PedalButton.undo);
       await _pump();
       expect((await rig.stored())!.valueOf(null), 1);
     } finally {
       await rig.close();
     }
   });
+
+  test('holding Clear switches between Loops and Seconds, and each keeps its '
+      'times', () async {
+    final rig = await enter(unit: FadeUnit.loops);
+    try {
+      await tap(rig, PedalButton.undo); // half a pass
+      await hold(rig, PedalButton.track1);
+      await hold(rig, PedalButton.clear);
+      await _pump();
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultPasses: 0.5),
+        reason: 'and the hold does not lengthen the time',
+      );
+      expect(
+        rig.control.state.footFade,
+        const FootFadeSelection(timeChannel: 0),
+      );
+      await tap(rig, PedalButton.track1);
+      expect(rig.engine.toggles.last, (0, 4.0));
+      await hold(rig, PedalButton.clear);
+      await _pump();
+      expect(await rig.stored(), FadeDurations(defaultPasses: 0.5));
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test(
+    'holding Clear does nothing while the saved times cannot be used',
+    () async {
+      final rig = _Rig();
+      try {
+        rig.control.setMode(InteractionMode.fade);
+        await _pump();
+        await hold(rig, PedalButton.clear);
+        expect(await rig.stored(), isNull);
+      } finally {
+        await rig.close();
+      }
+    },
+  );
 
   test('Fade mode lights faded track switches only', () async {
     final rig = await enter();

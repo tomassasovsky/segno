@@ -3619,11 +3619,19 @@ class ControlCubit({
     await _footFadeTimeEdit(() => fade.step(state.footFade, direction));
   }
 
-  /// A track inherits Default again; Default returns to four seconds.
+  /// A track inherits Default again; Default returns to one pass, or
+  /// four seconds.
   Future<void> resetFootFadeTime() async {
     final fade = _footFadeActions;
     if (!_fadeEditable) return;
     await _footFadeTimeEdit(() => fade.reset(state.footFade));
+  }
+
+  /// Counts the fade times in the other unit, loop passes or seconds.
+  Future<void> switchFootFadeUnit() async {
+    final fade = _footFadeActions;
+    if (!_fadeEditable) return;
+    await _footFadeTimeEdit(fade.switchUnit);
   }
 
   // Storage failures already reach the Fade settings notice; this only keeps

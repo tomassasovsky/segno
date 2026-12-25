@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fade_durations_cubit.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
@@ -31,8 +32,8 @@ class FadeUnitChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StageSegmented<FadeUnit>(
     options: [
-      (FadeUnit.loops, context.l10n.fadeUnitLoops),
-      (FadeUnit.seconds, context.l10n.fadeUnitSeconds),
+      for (final unit in FadeUnit.values)
+        (unit, fadeUnitLabel(context.l10n, unit)),
     ],
     value: unit,
     onChanged: context.read<FadeDurationsCubit>().setUnit,
