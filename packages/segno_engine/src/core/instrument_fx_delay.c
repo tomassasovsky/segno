@@ -261,7 +261,8 @@ static void dly_init(void* p, int32_t rate, const float* v) {
   d->bpm = 120.0f;
   d->size = dly_line_frames(rate);
   d->speeds = d->size - 2;
-  const uintptr_t at = ((uintptr_t)(d + 1) + sizeof(int64_t) - 1) & ~(uintptr_t)(sizeof(int64_t) - 1);
+  const uintptr_t align = sizeof(int64_t) - 1;
+  const uintptr_t at = ((uintptr_t)(d + 1) + align) & ~align;
   int64_t* speeds = (int64_t*)at;
   float* bufs = (float*)(speeds + 2 * d->size);
   for (int32_t c = 0; c < 2; ++c) {

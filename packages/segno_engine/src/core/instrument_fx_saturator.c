@@ -175,9 +175,8 @@ static inline float sin_any(float t) {
 /* atan(t) for t in 0..1. */
 static inline float atan_unit(float t) {
   const float s = t * t;
-  return t * (1.0f + ((((-0.013583749f * s + 0.05795067f) * s - 0.121899635f) * s + 0.19600403f) * s -
-                      0.33307317f) *
-                         s);
+  const float a = ((-0.013583749f * s + 0.05795067f) * s - 0.121899635f) * s + 0.19600403f;
+  return t * (1.0f + (a * s - 0.33307317f) * s);
 }
 
 /* The waveshaper: a line and a sine bent by the curve, with ripples of
@@ -222,7 +221,8 @@ static void run_curve(const saturator* s, float* x, int32_t n) {
       for (int32_t i = 0; i < n; ++i) {
         const float a = fabsf(x[i]);
         const float b = 2.0f - 3.0f * a;
-        x[i] = a < 0.333f ? 2.0f * x[i] : signed_like(a < 0.666f ? (3.0f - b * b) / 3.0f : 1.0f, x[i]);
+        const float bent = a < 0.666f ? (3.0f - b * b) / 3.0f : 1.0f;
+        x[i] = a < 0.333f ? 2.0f * x[i] : signed_like(bent, x[i]);
       }
       break;
     case 4: /* Hard Curve */

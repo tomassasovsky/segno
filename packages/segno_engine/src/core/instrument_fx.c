@@ -239,7 +239,7 @@ static void run_entry(fx_entry* e, float* l, float* r, int32_t n, float step) {
   memcpy(dr, r, sizeof(float) * (size_t)n);
   e->fx->process(e->d, l, r, n);
   for (int32_t i = 0; i < n; ++i) {
-    e->on = e->target > e->on ? fx_clamp(e->on + step, 0.0f, 1.0f) : fx_clamp(e->on - step, 0.0f, 1.0f);
+    e->on = fx_clamp(e->target > e->on ? e->on + step : e->on - step, 0.0f, 1.0f);
     if (e->target == 1.0f && e->on > 1.0f - step * 0.5f) e->on = 1.0f;
     l[i] = dl[i] + (l[i] - dl[i]) * e->on;
     r[i] = dr[i] + (r[i] - dr[i]) * e->on;

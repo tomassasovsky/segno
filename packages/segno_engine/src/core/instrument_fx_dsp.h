@@ -53,7 +53,9 @@ static inline float fx_tan(float h) {
 }
 
 /* The g of a trapezoidal filter at `w` radians a sample. */
-static inline float fx_tan_half(float w) { return fx_tan((w > 3.1337388f ? 3.1337388f : w) * 0.5f); }
+static inline float fx_tan_half(float w) {
+  return fx_tan((w > 3.1337388f ? 3.1337388f : w) * 0.5f);
+}
 
 /* sin(v), for v within a quarter turn. */
 static inline float fx_sin(float v) {
