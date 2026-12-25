@@ -462,6 +462,7 @@ class _RateBlock extends StatelessWidget {
         : (l10n.setupIoRateHelp, context.setupPalette.muted);
     return SetupBlock(
       title: l10n.deviceSampleRate,
+      explain: l10n.explainSampleRate,
       help: help,
       helpColor: color,
       children: [

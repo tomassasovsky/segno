@@ -366,6 +366,7 @@ class InputMixTab extends StatelessWidget {
               child: EditChoiceSection(
                 key: const Key('edit_hear_live'),
                 title: l10n.soundHearLive,
+                explain: l10n.explainHearLive,
                 hint: muted ? l10n.routingHearMuted : null,
                 columns: 3,
                 choices: [

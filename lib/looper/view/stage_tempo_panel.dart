@@ -28,13 +28,12 @@ import 'package:segno/theme/theme.dart';
 String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
   ClickMode.off => l10n.loopClickOff,
   ClickMode.rec => l10n.loopClickRecording,
-  ClickMode.recFirst => l10n.stageClickFirstTake,
-  ClickMode.playRec => l10n.stageClickAlways,
+  ClickMode.recFirst => l10n.loopClickFirst,
+  ClickMode.playRec => l10n.loopClickAlways,
 };
 
 /// The Hear click choices in the board's order: Off, Recording (only while
-/// a take records), First take (until the first loop sets the tempo),
-/// Always.
+/// a take records), First loop (only while the first one records), Always.
 const List<ClickMode> kHearClickChoices = [
   ClickMode.off,
   ClickMode.rec,
@@ -514,6 +513,7 @@ class _HearClickSection extends StatelessWidget {
     final canEdit = click.snapshot?.canEdit ?? false;
     return StagePanelSection(
       heading: l10n.loopTempoHearClick,
+      explain: l10n.explainClick,
       note: canEdit
           ? null
           : click.snapshot == null

@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
@@ -78,20 +79,29 @@ class BoardPopover extends StatelessWidget {
 /// The small heading of a popover.
 class BoardPopoverTitle extends StatelessWidget {
   /// Creates a [BoardPopoverTitle].
-  const new(this.text, {super.key});
+  const new(this.text, {this.explain, super.key});
 
   /// The words.
   final String text;
 
+  /// What the setting does, behind a `?` after the words, or null for none.
+  final String? explain;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
-    child: AppText(
-      text,
-      style: TextStyle(
-        color: context.soundBoardPalette.muted,
-        fontSize: 24,
-        fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => Explained(
+    title: text,
+    text: explain,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
+      child: ExplainMark(
+        title: AppText(
+          text,
+          style: TextStyle(
+            color: context.soundBoardPalette.muted,
+            fontSize: 24,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     ),
   );
@@ -248,7 +258,7 @@ class BoardOutputsMenu extends StatelessWidget {
           ),
         ),
         if (heard != null) ...[
-          BoardPopoverTitle(l10n.soundHearLive),
+          BoardPopoverTitle(l10n.soundHearLive, explain: l10n.explainHearLive),
           BoardPicks<MonitorMode>(
             choices: [
               (value: MonitorMode.off, label: l10n.soundHearNever, flex: 4),

@@ -3134,7 +3134,7 @@ void main() {
         tester.widget<StagePanelTap>(key('stage_click_rec')).selected,
         isTrue,
       );
-      for (final name in ['Off', 'Recording', 'First take', 'Always']) {
+      for (final name in ['Off', 'Recording', 'First loop', 'Always']) {
         expect(
           find.descendant(
             of: key('stage_tempo_panel'),
