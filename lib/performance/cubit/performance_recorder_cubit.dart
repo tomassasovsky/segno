@@ -160,6 +160,9 @@ class PerformanceRecorderCubit({
   int _ticksSinceDiskCheck = 0;
   bool _finishingSelfStop = false;
 
+  /// Capture statuses heard so far, by which a wait knows of a later one.
+  int _statuses = 0;
+
   /// Whether any armed tick saw dropped capture frames — see
   /// [PerformanceRecorderCompleted.hadGlitch]. Reset on every arm.
   bool _sawOverrun = false;
@@ -311,9 +314,12 @@ class PerformanceRecorderCubit({
         }
         try {
           final current = state;
-          if (current is PerformanceRecorderIdle &&
-              !current.recovering &&
-              _performance.armBusy == null) {
+          final settled = switch (current) {
+            PerformanceRecorderIdle(:final recovering) => !recovering,
+            PerformanceRecorderCompleted() => true,
+            _ => false,
+          };
+          if (settled && _performance.armBusy == null) {
             _emit(const PerformanceRecorderIdle(recovering: true));
             shown = true;
           }
@@ -619,12 +625,8 @@ class PerformanceRecorderCubit({
       // Whatever still reads there, it is not on the drive that went.
       if (driveLost()) throw PerformanceTakeNotSaved(dir);
     } on Object catch (error, stackTrace) {
-      // Writes fail a moment before the drive is reported gone.
       if (held != null && !driveLost()) {
-        await Future.any([
-          held.lost,
-          Future<void>.delayed(const Duration(seconds: 2)),
-        ]);
+        await _lostSoon(held);
       }
       final lost = error is StorageVolumeLost || driveLost();
       if (!lost && !moved()) rethrow;
@@ -636,6 +638,14 @@ class PerformanceRecorderCubit({
       held?.release();
     }
   }
+
+  /// Waits for the drive [lease] holds to be reported gone, which happens a
+  /// moment after its writes start to fail, or for long enough to know that it
+  /// is still there.
+  static Future<void> _lostSoon(HeldLease lease) => Future.any([
+    lease.lost,
+    Future<void>.delayed(const Duration(seconds: 2)),
+  ]);
 
   /// Completes once the take [finishTake] ended has its stems and its DAW
   /// project, or none are coming: a start finishes neither for a take that
@@ -769,34 +779,16 @@ class PerformanceRecorderCubit({
   }
 
   void _onStatus(PerformanceCaptureStatus status) {
+    _statuses++;
     switch (status) {
       case PerformanceCaptureStatus.idle:
         // The initial replay, or a take that could not be finalized: no
         // delivery follows, the repository is free to record again, and the
         // take stays on disk (#1638, #1639, SEG-289).
-        _releaseDeliveryHold();
-        if (state is! PerformanceRecorderFinalizing) break;
-        if (_captureDir case final dir?
-            when _stopReason == PerformanceStopReason.volumeLost ||
-                (_lease?.isLost ?? false)) {
-          // Expected without its drive, which is what to say: it is finished
-          // when the drive comes back.
-          _endTake(
-            PerformanceRecorderCompleted(
-              PerformanceRecordStoppedEarly(
-                dir,
-                PerformanceStopReason.volumeLost,
-              ),
-              duration: switch (_armedAt) {
-                final at? => _now().difference(at),
-                null => null,
-              },
-              hadGlitch: _sawOverrun,
-              endedBySessionChange: _endedBySessionChange,
-            ),
-          );
+        if (state is PerformanceRecorderFinalizing) {
+          unawaited(_failUnsavedTake());
         } else {
-          _failTake(PerformanceTakeFailure.notSaved);
+          _releaseDeliveryHold();
         }
       case PerformanceCaptureStatus.armed
           when state is PerformanceRecorderFinalizing &&
@@ -840,7 +832,8 @@ class PerformanceRecorderCubit({
           PerformanceRecorderFinalizing(
             refusal: _refusals,
             elapsed: switch (state) {
-              PerformanceRecorderArmed(:final elapsed) => elapsed,
+              PerformanceRecorderArmed(:final elapsed) ||
+              PerformanceRecorderFinalizing(:final elapsed) => elapsed,
               _ => Duration.zero,
             },
             endedBySessionChange: _endedBySessionChange,
@@ -995,14 +988,32 @@ class PerformanceRecorderCubit({
     _armedTicker = Timer.periodic(_armedTickInterval, (_) => _emitArmedTick());
   }
 
+  /// Fails a take that could not be finalized, as [_failTake] does, and tells
+  /// one whose drive went from one that could not be saved. Until that is
+  /// known the take is still ending: it keeps its lease and its delivery hold,
+  /// and nothing else can be recorded.
+  Future<void> _failUnsavedTake() async {
+    final seen = _statuses;
+    final lease = _lease;
+    if (lease != null &&
+        !lease.isLost &&
+        _stopReason != PerformanceStopReason.volumeLost) {
+      await _lostSoon(lease);
+      // Closed, or the take is being saved again: that try settles it.
+      if (isClosed || seen != _statuses) return;
+    }
+    _failTake(
+      _stopReason == PerformanceStopReason.volumeLost ||
+              (lease?.isLost ?? false)
+          ? PerformanceTakeFailure.driveLost
+          : PerformanceTakeFailure.notSaved,
+    );
+  }
+
   /// Ends a take that could not be finalized or delivered on an idle that
   /// says so, so the recorder never stays on saving or rendering and
   /// Capture is available again (#1639).
-  void _failTake(PerformanceTakeFailure failure) =>
-      _endTake(PerformanceRecorderIdle(takeFailed: failure));
-
-  /// Ends on [settled] a take that is not delivered.
-  void _endTake(PerformanceRecorderState settled) {
+  void _failTake(PerformanceTakeFailure failure) {
     _armedTicker?.cancel();
     _armedTicker = null;
     _renderPoller?.cancel();
@@ -1014,7 +1025,7 @@ class PerformanceRecorderCubit({
     // No delivery follows: Capture is available from the moment this shows
     // (#1638).
     _releaseDeliveryHold();
-    _emit(settled);
+    _emit(PerformanceRecorderIdle(takeFailed: failure));
   }
 
   /// Delivers a finalized take; anything it throws ends the take as not
