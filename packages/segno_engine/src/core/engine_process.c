@@ -317,13 +317,40 @@ static void le_fade_log(le_engine* e, int ch, uint64_t frame) {
 }
 
 /* The capture lost exact provenance for this track's live slot (#1143): a slot
- * became live without a staged image, or an image-sourced slot is being
- * written. Logs 323/0 so the derived stem fails instead of replaying PCM the
+ * became live without a staged image, or a take is recorded over an image.
+ * Logs 323/0 so the derived stem fails instead of replaying PCM the
  * capture cannot name; musical state is unchanged. */
 static void le_perf_source_lost(le_engine* e, le_track* t, uint64_t frame) {
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_SOURCE_TRANSPORT,
       .restore_log = {(int32_t)(t - e->tracks), 0, LE_TRACK_EMPTY, 0}});
   t->perf_source_id = 0;
+}
+
+/* The playback jumps, or another overdub starts, while an overdub pass on
+ * [t] has written the live slot and has not retired yet (its undo copy still
+ * drains). Live reads those writes at once, and no fact says where they end,
+ * so the derived stem fails (SEG-50). */
+static void le_perf_pass_unplaced(le_engine* e, le_track* t, uint64_t frame) {
+  if (!e->perf.armed || t->fold_owns_flight ||
+      !load_i32(&t->a_layer_in_flight)) {
+    return;
+  }
+  /* An armed shadow with no coverage: the next pass has written nothing. What
+   * a take played past its length counts as written: the fold lays it down
+   * before the pass counts it (dub_fold, SEG-276). */
+  if (t->dub_slot >= 0 && !t->dub_draining && t->dub_count <= 0 &&
+      t->dub_fold <= 0) {
+    return;
+  }
+  le_perf_source_lost(e, t, frame);
+}
+
+/* A head that sounds jumped, or took another rate. A stopped one is heard
+ * from its Play, which checks for itself, and a clock slip moves it by a few
+ * frames and is no jump. */
+static void le_perf_head_jumped(le_engine* e, le_track* t, uint64_t frame) {
+  if (load_i32(&t->a_state) != LE_TRACK_PLAYING) return;
+  le_perf_pass_unplaced(e, t, frame);
 }
 
 /* The direction fact (#1162, LE_PLOG_REVERSE): the exact dry index the
@@ -525,6 +552,7 @@ static void le_head_follow(le_engine* e, le_track* t, uint64_t frame,
   store_i32(&t->a_head_rate_milli, (int32_t)(rate * 1000.0));
   if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
   le_span_log(e, t, frame, logged, le_head_index(&t->head, pos, len), turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Parks a take's head for a restart at its anchor (#854). Its lap count
@@ -3128,6 +3156,8 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
     atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_relaxed);
   }
   if (load_i32(&t->a_layer_in_flight)) {
+    le_perf_pass_unplaced(e, t, atomic_load_explicit(&e->a_perf_frames,
+                                                     memory_order_relaxed));
     /* A re-punch while the previous layer is still in flight. Two cases:
      *  - Fade-tail continuation (od_gain > 0): writes never stopped, so the
      *    shadow's coverage is still contiguous — keep capturing into it; the
@@ -5765,6 +5795,7 @@ static void le_head_set_rate(le_engine* e, le_track* t, double rate,
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_speed_log(e, t, frame, at, turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* The deferred whole-sample landing (L-D1): a track whose integral-rate
@@ -5797,6 +5828,7 @@ static void le_head_refollow(le_engine* e, le_track* t, uint64_t frame) {
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_span_log(e, t, frame, logged, at, turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Whether a song-tempo change retimes the recorded tracks now (#1179 Part
@@ -5952,6 +5984,7 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
         /* The rate stands, but the index moved: logged all the same. */
         le_span_log(e, t, frame, t->log_play_len,
                     le_head_index(&t->head, pos, len), turn);
+        le_perf_head_jumped(e, t, frame);
       }
       le_head_follow(e, t, frame, turn);
     } else {
@@ -7386,6 +7419,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         /* the integral part: at rate 1 the index itself; at another rate
          * the renderer keeps its own exact fraction when the floors agree */
         le_reverse_log(e, t, frame, (int32_t)cur, turn);
+        if (turned) le_perf_head_jumped(e, t, frame);
       }
       atomic_store_explicit(&e->receipts[cmd->reverse.slot].result,
                              accepted ? LE_OK : LE_ERR_INVALID,
@@ -11588,6 +11622,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
               : tr->perf_source_state >= 0 &&
                     tr->perf_source_state != st[t]) {
         le_perf_source_transport(e, tr, frame, st[t], phase);
+        if (st[t] == LE_TRACK_PLAYING) le_perf_pass_unplaced(e, tr, frame);
       }
       tr->perf_source_state = st[t];
       /* The phase steps in the track's direction (#1162) at its rate
@@ -11605,16 +11640,41 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
             (int32_t)le_head_index(&tr->head, song + 1, hl) % len;
       }
     } else if (st[t] == LE_TRACK_RECORDING || st[t] == LE_TRACK_OVERDUBBING) {
-      /* The written slot is uncaptured material: an image source ends here
-       * (D4), and so does a staged image that is overwritten before it was
-       * ever mixed PLAYING or STOPPED (restore, then record in one block).
-       * The slot itself becomes the snapshot-provenance source, so RECORD_END
-       * and the retired-layer facts take over with no table lookup. */
-      if (tr->perf_source_id != 0 ||
-          (live0 != tr->perf_source_slot &&
-           atomic_load_explicit(&e->perf.slot_image[t][live0],
-                                memory_order_relaxed) != 0)) {
-        le_perf_source_lost(e, tr, frame);
+      /* The written slot is uncaptured material: it becomes the
+       * snapshot-provenance source, so RECORD_END and the retired-layer facts
+       * take over with no table lookup. */
+      uint32_t id = tr->perf_source_id;
+      if (live0 != tr->perf_source_slot) {
+        id = atomic_load_explicit(&e->perf.slot_image[t][live0],
+                                  memory_order_relaxed);
+        tr->perf_source_state = -1;
+        /* An overdub on a slot no image names (its staging was refused). */
+        if (id == 0 && st[t] == LE_TRACK_OVERDUBBING) {
+          le_perf_source_lost(e, tr, frame);
+        }
+      }
+      if (id != 0) {
+        if (st[t] == LE_TRACK_RECORDING) {
+          le_perf_source_lost(e, tr, frame);
+        } else {
+          /* The overdub plays on from the image (SEG-50), which is logged as
+           * if it were only playing here: its first fact when it is
+           * overdubbed in the block it came live in, a Play from a Stop, or
+           * a jump. */
+          const int32_t len = load_i32(&tr->lanes[0].a_len);
+          const int32_t phase = len > 0 ? e->trk_play_pos[t] % len : 0;
+          tr->perf_source_id = id;
+          if (tr->perf_source_state != LE_TRACK_PLAYING ||
+              tr->perf_source_next_pos != phase) {
+            le_perf_source_transport(e, tr, frame, LE_TRACK_PLAYING, phase);
+          }
+          tr->perf_source_state = LE_TRACK_PLAYING;
+          tr->perf_source_id = 0;
+        }
+        /* The slot no longer holds the image: what replaces the overdub
+         * must stage it afresh (le_stage_played_image). */
+        atomic_store_explicit(&e->perf.slot_image[t][live0], 0u,
+                              memory_order_release);
       }
       tr->perf_source_slot = live0;
       /* The written material sounds from here, as the renderer plays a
@@ -13499,6 +13559,7 @@ static void le_once_rejoin(le_engine* e, uint64_t frame) {
     t->head.origin = le_head_origin(&t->head, at, pos, len);
     if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
     le_span_log(e, t, frame, t->log_play_len, at, turn);
+    le_perf_head_jumped(e, t, frame);
   }
 }
 

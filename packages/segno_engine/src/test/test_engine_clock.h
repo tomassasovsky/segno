@@ -2455,6 +2455,51 @@ static void test_clock_transport_render_matches_live(void) {
   le_engine_destroy(e);
 }
 
+/* A Start moves a track that plays. While an overdub on it has not retired yet
+ * (its undo copy drains), no log entry says where the overdub ends, so the log
+ * says that the stem is lost (SEG-50). */
+static void test_clock_transport_start_into_a_pass(void) {
+  printf("test_clock_transport_start_into_a_pass\n");
+  for (int early = 0; early < 2; ++early) {
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, CT_LEN, 120.0f, 32);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 70000, NULL);
+    const char* dir = render_test_dir(early ? "clock-pass-early" : "clock-pass");
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ct_run(e, &c, &m, 5000, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    if (!early) ct_run(e, &c, &m, 10000, NULL);
+    const int32_t before = e->clock.position;
+    ct_send(e, &c, &m, 0xFA, 0);
+    for (int i = 0; i < 100 && e->clock.position >= before; ++i) {
+      ct_run(e, &c, &m, 32, NULL);
+    }
+    CHECK(e->clock.position < before);
+    CHECK(load_i32(&e->tracks[0].a_layer_in_flight) == early);
+    ct_run(e, &c, &m, 10000, NULL);
+    CHECK(!load_i32(&e->tracks[0].a_layer_in_flight));
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char log[65536];
+    const size_t n =
+        log_entry_count(read_binary_file_for_test(path, log, sizeof(log)));
+    int lost = 0;
+    for (size_t i = 0; i < n; ++i) {
+      le_perf_log_entry entry;
+      decode_log_entry_at(log, i, &entry);
+      lost += entry.cmd.code == LE_PLOG_SOURCE_TRANSPORT &&
+              entry.cmd.restore_log.channel == 0 &&
+              entry.cmd.restore_log.state == LE_TRACK_EMPTY;
+    }
+    CHECK((lost > 0) == early);
+    le_engine_destroy(e);
+  }
+}
+
 /* ---- Clock loss, and takes that wait for the clock (#1228 Part 5) ---- */
 
 /* Runs with the master silent until the follower gives it up. Returns the
@@ -3348,6 +3393,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_rhythm_tracks();
   test_clock_transport_once();
   test_clock_transport_render_matches_live();
+  test_clock_transport_start_into_a_pass();
   test_clock_loss_multi();
   test_clock_loss_overdub();
   test_clock_loss_first_take();

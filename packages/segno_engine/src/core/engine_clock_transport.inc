@@ -450,6 +450,7 @@ static void le_clock_fade_move(le_engine* e, int32_t c, uint64_t frame) {
   if (!le_head_is_identity(&head)) le_track_disengage_prints(t);
   le_span_log(e, t, frame, t->log_play_len, le_head_index(&head, pos, len),
               turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 static void le_clock_play(le_engine* e, int32_t c, uint64_t frame) {

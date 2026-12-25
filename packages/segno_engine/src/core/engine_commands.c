@@ -1289,7 +1289,7 @@ static void le_stage_played_image(le_engine* engine, int32_t channel) {
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int32_t live = load_i32(&t->lanes[0].a_live);
   if (atomic_load_explicit(&engine->perf.slot_image[channel][live],
-                           memory_order_relaxed) != 0 ||
+                           memory_order_acquire) != 0 ||
       (engine->perf.played_slot[channel] == live &&
        engine->perf.played_rev[channel] == rev) ||
       !le_live_image_settled(t)) {
