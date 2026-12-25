@@ -259,6 +259,25 @@ void main() {
       expect(session.state.unsavedChanges, isFalse);
     });
 
+    test('a mix edit counts as unsaved from the moment it is made '
+        '(SEG-176)', () async {
+      await session.saveAs('Set');
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+
+      final edit = mix.setTrackVolume(.5);
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isTrue);
+      engine.pump();
+      await edit;
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isTrue);
+
+      await session.save();
+      session.checkUnsavedChanges();
+      expect(session.state.unsavedChanges, isFalse);
+    });
+
     test('a Save As that fails after its manifest landed leaves no bundle, '
         'and a Retry under the same name saves (SEG-106)', () async {
       SessionRepository.debugOnSaveWrite = (path) {
