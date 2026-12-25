@@ -15,17 +15,22 @@ import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 
-/// What a refused Tempo pedal says: why, and for a refused Clear that the
-/// tempo stayed, with why under it.
+/// What a refused Tempo pedal says: why, or for a refused Clear that the tempo
+/// stayed, with why under it.
 ({NoticeText title, NoticeText? body}) footTempoRefusalText(
   FootTempoRefusal refusal, {
   required bool clearing,
-}) {
-  final why = _why(refusal, clearing: clearing);
-  return clearing || why == null
-      ? (title: (l10n) => l10n.loopTempoClearRefused, body: why)
-      : (title: why, body: null);
-}
+}) => clearing
+    ? (
+        title: (l10n) => l10n.loopTempoClearRefused,
+        body: _why(refusal, clearing: true),
+      )
+    : (
+        title:
+            _why(refusal, clearing: false) ??
+            tempoRefusalReason(EngineResult.invalid),
+        body: null,
+      );
 
 NoticeText? _why(FootTempoRefusal refusal, {required bool clearing}) =>
     switch (refusal) {
@@ -43,7 +48,7 @@ NoticeText? _why(FootTempoRefusal refusal, {required bool clearing}) =>
       FootTempoRefusal.stopped =>
         clearing
             ? tempoClearRefusalReason(EngineResult.notRunning)
-            : (l10n) => l10n.footTempoStopped,
+            : tempoRefusalReason(EngineResult.notRunning),
       FootTempoRefusal.tooSlow => tempoRefusalReason(EngineResult.capacity),
       FootTempoRefusal.failed => null,
     };

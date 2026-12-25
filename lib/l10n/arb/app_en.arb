@@ -7757,6 +7757,10 @@
     "@loopTempoClearStopped": {
         "description": "Why Clear tempo was refused while the engine is stopped."
     },
+    "loopTempoRefused": "Tempo not changed",
+    "@loopTempoRefused": {
+        "description": "Notice when a tap or a new tempo is refused with nothing more to say."
+    },
     "loopTempoTooSlow": "Too slow: the loops would be too long.",
     "@loopTempoTooSlow": {
         "description": "Why a new tempo was refused: the loops follow it, and at that tempo they would be longer than the longest loop."
@@ -9128,9 +9132,9 @@
     "@footTempoLocked": {
         "description": "Under the tempo in the Tempo foot mode while it cannot change. A pedal says why."
     },
-    "footTempoStopped": "Start the audio interface first.",
-    "@footTempoStopped": {
-        "description": "Tempo foot mode: why a tempo pedal was refused while the audio interface is stopped."
+    "loopTempoStopped": "Start the audio interface first.",
+    "@loopTempoStopped": {
+        "description": "Why a tempo tap or a new tempo was refused while the audio interface is stopped."
     },
     "actionModeSpeed": "Speed",
     "@actionModeSpeed": {

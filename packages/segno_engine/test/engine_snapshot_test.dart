@@ -1030,6 +1030,7 @@ void main() {
         ptr.ref.output_fault_count[1] = 3;
         ptr.ref.output_fault_count[2] = 9;
         ptr.ref.tail_reset_rev = 7;
+        ptr.ref.tap_tempo_refusals = 5;
         ptr.ref.perf_follow_output = 1;
         ptr.ref.perf_capture_bus = 1;
 
@@ -1116,6 +1117,7 @@ void main() {
         expect(snapshot.outputBalances[1], closeTo(-0.25, 1e-6));
         expect(snapshot.outputFaultCounts, [0, 3]);
         expect(snapshot.tailResetRev, 7);
+        expect(snapshot.tapTempoRefusals, 5);
         expect(snapshot.perfFollowOutput, isTrue);
         expect(snapshot.perfCaptureBus, 1);
       } finally {
@@ -1911,6 +1913,7 @@ void main() {
         'fxDraining', // moves when a tail starts or ends, not per callback
         'followTempo',
         'tempoFollow',
+        'tapTempoRefusals', // moves with a refused tap, not per callback
         'pitchMode',
         'quantize',
         'autoRecord',

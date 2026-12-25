@@ -4148,6 +4148,8 @@ class ControlCubit({
       true,
     // A refused Speed says why itself (`_runAssignedSpeed`).
     CommandAction(:final command) when command.speedFactor != null => true,
+    // The looper says a refused tap (`tapTempoRefusals`).
+    CommandAction(command: ControlCommand.tapTempo) => true,
     _ => false,
   };
 

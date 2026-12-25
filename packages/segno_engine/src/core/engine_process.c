@@ -7257,7 +7257,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const float tapped = handle_tap(e);
       if (tapped <= 0.0f) break;
       if (locked) {
-        (void)le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame);
+        /* A tapped tempo is known only here, so the host reads a refused one
+         * from the count. */
+        if (!le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame)) {
+          atomic_fetch_add_explicit(&e->a_tap_tempo_refusals, 1u,
+                                    memory_order_relaxed);
+        }
       } else {
         const int32_t was = le_nominal_fpb(e);
         store_f32(&e->a_tempo_bpm_bits, tapped);

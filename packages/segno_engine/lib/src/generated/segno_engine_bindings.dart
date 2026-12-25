@@ -3655,7 +3655,9 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// Registers a tap; two taps set the tempo from their interval (intervals
 /// outside the 30..300 BPM window are ignored, so a stale first tap never
 /// yields an absurd tempo). Sets tempo_source = tapped on success; taps are
-/// ignored entirely while the tempo is locked.
+/// ignored entirely while the tempo is locked. A tempo so slow that the loops
+/// following it would pass max_loop_frames changes nothing and counts in
+/// le_snapshot.tap_tempo_refusals.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_tap_tempo(ffi.Pointer<le_engine> engine);
 
@@ -10095,6 +10097,13 @@ final class le_snapshot extends ffi.Struct {
   /// (le_engine_set_rhythm_tracks). Default 1: track 1.
   @ffi.Uint32()
   external int rhythm_mask;
+
+  /// Trailing (SEG-293): how many tapped tempos were refused because the loops
+  /// that follow them would pass max_loop_frames, counted since the engine was
+  /// created and never reset. The interval is known only to the callback, so
+  /// le_engine_tap_tempo answered LE_OK; the host reports each increase.
+  @ffi.Uint32()
+  external int tap_tempo_refusals;
 }
 
 /// Instrument families, in catalogue order.

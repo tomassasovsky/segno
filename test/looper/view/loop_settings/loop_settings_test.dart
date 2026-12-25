@@ -2124,8 +2124,12 @@ void main() {
         'Too slow: the loops would be too long.',
       );
       expect(await settings.loadTempoBpm(), saved);
-      notices.clear(AppNoticeId.tempoRefused);
+      // Setup shows no notices, so the block says it while the notice stands.
+      const why = 'Too slow: the loops would be too long.';
+      await tester.pump();
+      expect(find.textContaining(why), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
+      expect(find.textContaining(why), findsNothing);
     });
 
     testWidgets('the time signature sheet sets a signature', (tester) async {

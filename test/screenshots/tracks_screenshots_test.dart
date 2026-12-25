@@ -46,6 +46,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -2492,6 +2493,7 @@ void main() {
     'refused_es',
     'too_slow',
     'too_slow_es',
+    'tap_too_slow',
   ]) {
     testWidgets('the tempo panel: $scene', (tester) async {
       seed(
@@ -2515,13 +2517,13 @@ void main() {
           // the loop is from before any tempo was set (SEG-278).
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
-              : scene.startsWith('too_slow')
+              : scene.contains('too_slow')
               ? TempoFollowState.retimes
               : TempoFollowState.free,
           tracks: [
             if (scene == 'locked' ||
                 scene == 'first' ||
-                scene.startsWith('too_slow'))
+                scene.contains('too_slow'))
               const Track(state: TrackState.playing, lengthFrames: 96000)
             else
               const Track(),
@@ -2568,12 +2570,26 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
       }
+      if (scene == 'tap_too_slow') {
+        // The app raises it: a tapped tempo is refused after the tap.
+        notices.show(
+          Notice(
+            id: AppNoticeId.tempoRefused,
+            tone: NoticeTone.warning,
+            title: tempoRefusalReason(EngineResult.capacity),
+          ),
+        );
+        for (var frame = 0; frame < 30; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_tempo_panel_$scene.png'),
       );
+      if (scene == 'tap_too_slow') notices.clear(AppNoticeId.tempoRefused);
       // The ? after Hear click (SEG-290).
       if (scene != 'spanish') return;
       final l10n = lookupAppLocalizations(const Locale('es'));

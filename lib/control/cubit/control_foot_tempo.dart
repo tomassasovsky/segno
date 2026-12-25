@@ -69,28 +69,24 @@ extension _FootTempoControl on ControlCubit {
     final bpm = projection.bpm;
     if (action == FootTempoAction.clear) {
       // While the loops follow the tempo the engine answers, and says why.
-      if (bpm <= 0) return false;
+      if (_tempoSteps.from(bpm) <= 0) return false;
       _tempoSteps.reset();
       unawaited(_clearTempo(tempo));
       return true;
     }
-    // At a limit, or with no tempo to halve or double, the card says so and
-    // a stomp reports nothing more.
-    if (!projection.available(action)) return false;
     switch (action) {
       case FootTempoAction.slower:
-        unawaited(_setTempo(tempo, _tempoSteps.step(bpm, -1)));
+        return _moveTempo(tempo, _tempoSteps.step(bpm, -1));
       case FootTempoAction.faster:
-        unawaited(_setTempo(tempo, _tempoSteps.step(bpm, 1)));
+        return _moveTempo(tempo, _tempoSteps.step(bpm, 1));
       case FootTempoAction.tap:
+        // The looper says a refused tap itself (`tapTempoRefusals`).
         _tempoSteps.reset();
         return tempo.tapTempo().isOk;
       case FootTempoAction.halve:
-        _tempoSteps.reset();
-        unawaited(_setTempo(tempo, bpm / 2));
+        return _moveTempo(tempo, _tempoSteps.scale(bpm, 0.5));
       case FootTempoAction.double:
-        _tempoSteps.reset();
-        unawaited(_setTempo(tempo, bpm * 2));
+        return _moveTempo(tempo, _tempoSteps.scale(bpm, 2));
       // A write waiting behind another is replaced by the next one, so each
       // press sends the choice it steps to. A refused write raises the
       // setting's own notice.
@@ -135,6 +131,14 @@ extension _FootTempoControl on ControlCubit {
     if (!outcome.isOk && outcome.status != SettingStatus.superseded) {
       steps.reset();
     }
+  }
+
+  /// Sets [bpm]. Null is a tempo at its limit, or none to halve or double:
+  /// the card says so and a stomp reports nothing more.
+  bool _moveTempo(TempoSettings tempo, double? bpm) {
+    if (bpm == null) return false;
+    unawaited(_setTempo(tempo, bpm));
+    return true;
   }
 
   Future<void> _setTempo(TempoSettings tempo, double bpm) async {

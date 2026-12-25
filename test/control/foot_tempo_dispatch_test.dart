@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -64,9 +65,11 @@ class _Engine extends FakeAudioEngine {
   /// The tempo under which the loops would be too long, as the engine
   /// refuses it.
   double slowest = 0;
+  le.EngineResult setTempoResult = le.EngineResult.ok;
 
   @override
   le.EngineResult setTempo(double bpm) {
+    if (!setTempoResult.isOk) return setTempoResult;
     if (bpm < slowest) return le.EngineResult.capacity;
     tempos.add(bpm);
     if (!lags) tempo(bpm);
@@ -248,6 +251,80 @@ void main() {
     await rig.tap(PedalButton.undo);
     await rig.tap(PedalButton.clear);
     expect(rig.engine.tempos, [99, 98, 99]);
+  });
+
+  test('steps, half and double build on each other before the tempo reads '
+      'back', () async {
+    rig.engine.lags = true;
+    await rig.tap(PedalButton.track4);
+    await rig.tap(PedalButton.undo);
+    expect(rig.engine.tempos, [50, 49]);
+    // The tempo catches up part of the way.
+    rig.engine.tempo(50);
+    await rig.settle();
+    await rig.hold(PedalButton.track4);
+    expect(rig.engine.tempos, [50, 49, 98]);
+  });
+
+  test('a half right after a step halves the stepped tempo', () async {
+    rig.engine.lags = true;
+    await rig.tap(PedalButton.clear);
+    await rig.tap(PedalButton.track4);
+    expect(rig.engine.tempos, [101, 50.5]);
+  });
+
+  test('quick changes from a limit read the tempo asked for', () async {
+    rig.engine.tempo(300);
+    await rig.settle();
+    rig.engine.lags = true;
+    await rig.tap(PedalButton.track4);
+    await rig.tap(PedalButton.clear);
+    // Doubled, 151 would pass 300.
+    await rig.hold(PedalButton.track4);
+    expect(rig.engine.tempos, [150, 151]);
+    expect(rig.control.state.footTempoFailure, 0);
+  });
+
+  test('a fractional tempo read back in single precision counts', () async {
+    rig.engine.tempo(100.1);
+    await rig.settle();
+    rig.engine.lags = true;
+    await rig.tap(PedalButton.undo);
+    await rig.tap(PedalButton.undo);
+    rig.engine.tempo((Float32List(1)..[0] = 99.1)[0]);
+    await rig.settle();
+    await rig.tap(PedalButton.undo);
+    expect(rig.engine.tempos, [99.1, 98.1, 97.1]);
+  });
+
+  test('a tap or a clear drops the tempo asked for before it', () async {
+    rig.engine.lags = true;
+    await rig.tap(PedalButton.track4);
+    await rig.tap(PedalButton.track1);
+    await rig.tap(PedalButton.undo);
+    expect(rig.engine.tempos, [50, 99]);
+    await rig.hold(PedalButton.clear);
+    rig.engine.tempo(100);
+    await rig.settle();
+    await rig.tap(PedalButton.clear);
+    expect(rig.engine.tempos, [50, 99, 101]);
+  });
+
+  test('a failed change is refused as a tempo change, not a clear', () async {
+    rig.engine.setTempoResult = le.EngineResult.invalid;
+    await rig.tap(PedalButton.undo);
+    expect(rig.control.state.footTempoRefusal, FootTempoRefusal.failed);
+    expect(rig.control.state.footTempoRefusedClear, isFalse);
+  });
+
+  test('a refused tap is left to the looper to say', () async {
+    final refused = <EngineResult>[];
+    final sub = rig.looper.tapTempoRefusals.listen(refused.add);
+    addTearDown(sub.cancel);
+    rig.engine.tapTempoResult = le.EngineResult.externalClock;
+    await rig.tap(PedalButton.track1);
+    expect(refused, [EngineResult.externalClock]);
+    expect(rig.control.state.footTempoFailure, 0);
   });
 
   test('a step from no tempo starts at 120', () async {

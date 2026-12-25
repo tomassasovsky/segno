@@ -3219,6 +3219,38 @@ void main() {
       verify(() => tempo.setTempo(85)).called(1);
     });
 
+    testWidgets('half and double build on a step before it reads back', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.tap(key('stage_tempo_half'));
+      verify(() => tempo.setTempo(42.5)).called(1);
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(41.5)).called(1);
+      await tester.tap(key('stage_tempo_double'));
+      verify(() => tempo.setTempo(83)).called(1);
+    });
+
+    testWidgets('a tempo refused with no reason says it did not change', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.invalid);
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.pump();
+      expect(
+        tester.widget<AppText>(key('stage_tempo_note')).data,
+        'Tempo not changed',
+      );
+      await tester.pump(const Duration(seconds: 7));
+    });
+
     testWidgets('a tempo too slow for the loops is refused on the line', (
       tester,
     ) async {

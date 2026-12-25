@@ -1300,8 +1300,44 @@ static void test_follow_too_slow_is_refused(void) {
   le_engine_destroy(e);
 }
 
+/* A tapped tempo is known only to the callback, so one too slow for the loops
+ * changes nothing and is counted; a tap that fits, or that finds no loop to
+ * retime, is not. */
+static void test_follow_too_slow_tap_is_counted(void) {
+  printf("test_follow_too_slow_tap_is_counted\n");
+  le_engine* e = tf_fixture(1, 1, 12000);
+  CHECK(tf_snap(e).tap_tempo_refusals == 0u);
+  /* A second apart: 60 BPM, a loop of 16000. */
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  tf_process(e, NULL, TF_SR, 0.0f);
+  CHECK(tf_snap(e).tap_tempo_refusals == 0u);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_bpm == 120.0f);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_MANUAL);
+  CHECK(tf_snap(e).master_length_frames == TF_LEN);
+  /* 0.6 s: 100 BPM, 9600 frames, fits. */
+  tf_process(e, NULL, TF_SR * 6 / 10, 0.0f);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_TAPPED);
+  CHECK(tf_snap(e).master_length_frames > TF_LEN);
+  /* With no loop any tempo goes. */
+  tf_clear(e, 0);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  tf_process(e, NULL, TF_SR, 0.0f);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_bpm < 62.0f);
+  le_engine_destroy(e);
+}
+
 static void run_tempo_follow_tests(void) {
   test_follow_too_slow_is_refused();
+  test_follow_too_slow_tap_is_counted();
   test_follow_undo_at_half_tempo();
   test_follow_undo_from_a_third_tempo();
   test_follow_redo_keeps_ratio();

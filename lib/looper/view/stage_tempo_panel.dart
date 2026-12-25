@@ -183,16 +183,16 @@ class _TempoControlsState extends State<_TempoControls> {
     _setRefused(tempoRefusalReason(result));
   }
 
-  void _step(double delta) {
+  void _step(double delta) => _move((live) => _steps.step(live, delta));
+
+  void _scale(double factor) => _move((live) => _steps.scale(live, factor));
+
+  /// Sets what [next] makes of the live tempo, unless it is at its limit.
+  void _move(double? Function(double live) next) {
     final looper = context.read<LooperBloc>().state;
     if (tempoLocked(looper)) return;
-    final target = _steps.step(liveTempoOf(looper), delta);
-    unawaited(_change(target));
-  }
-
-  void _set(double bpm) {
-    _steps.reset();
-    unawaited(_change(bpm));
+    final target = next(liveTempoOf(looper));
+    if (target != null) unawaited(_change(target));
   }
 
   void _tap() {
@@ -351,7 +351,7 @@ class _TempoControlsState extends State<_TempoControls> {
               width: 116,
               height: 96,
               onTap: live && bpm > 0 && bpm / 2 >= min
-                  ? () => _set(bpm / 2)
+                  ? () => _scale(0.5)
                   : null,
             ),
             StagePanelButton(
@@ -360,9 +360,7 @@ class _TempoControlsState extends State<_TempoControls> {
               semanticLabel: l10n.stageTempoDouble,
               width: 116,
               height: 96,
-              onTap: live && bpm > 0 && bpm * 2 <= max
-                  ? () => _set(bpm * 2)
-                  : null,
+              onTap: live && bpm > 0 && bpm * 2 <= max ? () => _scale(2) : null,
             ),
             // Live while the loops follow the tempo: the engine keeps it for
             // them and says why.

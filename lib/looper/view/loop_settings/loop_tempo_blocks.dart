@@ -52,10 +52,14 @@ Future<void> _setTempo(
   NoticesCubit notices,
   double bpm,
 ) async {
-  final why = tempoRefusalReason(await tempo.setTempo(bpm));
-  if (why == null) return;
+  final result = await tempo.setTempo(bpm);
+  if (result.isOk) return;
   notices.show(
-    Notice(id: AppNoticeId.tempoRefused, tone: NoticeTone.warning, title: why),
+    Notice(
+      id: AppNoticeId.tempoRefused,
+      tone: NoticeTone.warning,
+      title: tempoRefusalReason(result),
+    ),
   );
 }
 
@@ -114,10 +118,18 @@ class LoopTempoBlock extends StatelessWidget {
         follow: state.tempoFollow,
       );
     });
+    // Setup has no band for notices, so a refused tempo is said here, for as
+    // long as its notice stands.
+    final refused = context.selectNotices<NoticeText?>((state) {
+      final notice = state.message?.notice;
+      return notice?.id == AppNoticeId.tempoRefused ? notice?.title : null;
+    });
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
       help: [
-        if (lock.clockOwns)
+        if (refused != null)
+          refused(l10n)
+        else if (lock.clockOwns)
           l10n.setupLoopTempoClockHelp
         else
           tempoLockLine(l10n, clockOwns: false, follow: lock.follow) ??
@@ -126,8 +138,11 @@ class LoopTempoBlock extends StatelessWidget {
         // to clear.
         if (lock.signature && lock.hasLoops) l10n.setupLoopSignatureLocked,
       ].join(' '),
-      // Amber for what a change is about to do; a lock is a plain statement.
-      helpColor: !lock.tempo && lock.follow == TempoFollowState.retimes
+      // Amber for what a change is about to do and for a refused one; a lock
+      // is a plain statement.
+      helpColor:
+          refused != null ||
+              (!lock.tempo && lock.follow == TempoFollowState.retimes)
           ? context.setupPalette.amber
           : null,
       children: [

@@ -2588,6 +2588,7 @@ class _LengthSnapshot extends EngineSnapshot {
         looperMode: mode ?? source.looperMode,
         primaryTrack: source.primaryTrack,
         rhythmMask: source.rhythmMask,
+        tapTempoRefusals: source.tapTempoRefusals,
         speed: source.speed,
         transposeBypass: source.transposeBypass,
         recordedTempoBpm: source.recordedTempoBpm,

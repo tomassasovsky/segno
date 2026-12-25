@@ -3789,6 +3789,7 @@ struct le_engine {
   _Atomic uint32_t a_clock_detaches;
   _Atomic uint32_t a_clock_resume_mask;
   _Atomic uint32_t a_clock_spp_refused;
+  _Atomic uint32_t a_tap_tempo_refusals; /* le_snapshot.tap_tempo_refusals */
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */

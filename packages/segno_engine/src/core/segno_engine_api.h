@@ -2141,6 +2141,11 @@ typedef struct le_snapshot {
   /* Trailing (SEG-203): Band's rhythm tracks, bit c for track c
    * (le_engine_set_rhythm_tracks). Default 1: track 1. */
   uint32_t rhythm_mask;
+  /* Trailing (SEG-293): how many tapped tempos were refused because the loops
+   * that follow them would pass max_loop_frames, counted since the engine was
+   * created and never reset. The interval is known only to the callback, so
+   * le_engine_tap_tempo answered LE_OK; the host reports each increase. */
+  uint32_t tap_tempo_refusals;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -3165,7 +3170,9 @@ LE_EXPORT int32_t le_engine_set_time_signature(le_engine* engine, int32_t num,
 /* Registers a tap; two taps set the tempo from their interval (intervals
  * outside the 30..300 BPM window are ignored, so a stale first tap never
  * yields an absurd tempo). Sets tempo_source = tapped on success; taps are
- * ignored entirely while the tempo is locked. */
+ * ignored entirely while the tempo is locked. A tempo so slow that the loops
+ * following it would pass max_loop_frames changes nothing and counts in
+ * le_snapshot.tap_tempo_refusals. */
 LE_EXPORT int32_t le_engine_tap_tempo(le_engine* engine);
 
 /* Enables/disables loop<->grid sync (default ON). When on, finalizing the
