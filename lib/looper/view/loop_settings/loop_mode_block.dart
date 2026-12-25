@@ -13,13 +13,16 @@ import 'package:segno/theme/theme.dart';
 
 /// What the gate reads off a projection: whether the audio device is open
 /// (with it closed every change applies as posted), the count-in, the mode
-/// and the primary track, and every track's state, queued trigger, in-flight
-/// layer and length. A change in any of them can open or close a card.
+/// and the primary track, the loop's beats, and every track's state, queued
+/// trigger, in-flight layer and length. A change in any of them can open or
+/// close a card.
 int loopModeGateSignature(LooperState state) => Object.hashAll([
   state.transport.deviceRunning,
   state.transport.countingIn,
   state.transport.looperMode,
   state.transport.primaryTrack,
+  state.transport.primaryDesignation,
+  state.transport.loopBeats,
   for (final track in state.tracks) ...[
     track.state,
     track.pending,
@@ -818,6 +821,7 @@ class _TrackChips extends StatelessWidget {
       ArmTrigger.grid => l10n.loopModeChipGrid(name),
       ArmTrigger.sound => l10n.loopModeChipSound(name),
       ArmTrigger.handoff => l10n.loopModeChipHandoff(name),
+      ArmTrigger.clock => l10n.loopModeChipClock(name),
       null => name,
     };
   }

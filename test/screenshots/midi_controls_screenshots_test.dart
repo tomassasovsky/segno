@@ -49,6 +49,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/mock_midi_sync.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
@@ -260,6 +261,7 @@ void main() {
         .thenReturn(EngineResult.ok);
     when(() => looper.setTakeSnap(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => looper.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => devices.connection).thenReturn(_connection);
     when(() => devices.sessions)
         .thenReturn(const {'usb': MidiInputSession('usb', 1)});
@@ -270,6 +272,7 @@ void main() {
   });
 
   setUpAll(() {
+    registerFallbackValue(<int>{});
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
     registerFallbackValue(GridDivision.off);
@@ -295,6 +298,7 @@ void main() {
     bool sheet = false,
     Locale? locale,
     TransportState transport = const TransportState(),
+    MidiSyncSettings midiSync = const MidiSyncSettings(),
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -424,6 +428,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider.value(value: mockMidiSync(midiSync)),
             BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),
@@ -502,6 +507,26 @@ void main() {
       await pump(tester, seeded: true);
       await shot(tester, 'connected');
     });
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      testWidgets("another device's tempo $locale", (tester) async {
+        await pump(
+          tester,
+          seeded: true,
+          locale: locale,
+          transport: const TransportState(
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: ClockState.synced, bpm: 124),
+          ),
+          midiSync: const MidiSyncSettings(
+            source: (id: 'drums', name: 'Drum machine'),
+          ),
+        );
+        await tester.ensureVisible(find.byKey(const Key('midi_open_sync')));
+        await tester.pumpAndSettle();
+        await shot(tester, 'clock_source_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
     // Appearance › Setup opens as › Sheet: the page at full size in the
     // sheet, its body scrolling.
     testWidgets('in the Setup sheet', (tester) async {

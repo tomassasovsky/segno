@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/control/binding/binding_labels.dart';
@@ -18,6 +19,7 @@ import 'package:segno/control/binding/midi_edit.dart';
 import 'package:segno/control/binding/midi_labels.dart';
 import 'package:segno/control/binding/midi_mapping_draft.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/cubit/midi_sync_cubit.dart';
 import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/control/view/midi_controls/midi_changes_panel.dart';
 import 'package:segno/control/view/midi_controls/midi_choice_grid.dart';
@@ -1112,8 +1114,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   }
 }
 
-/// The list, as the SetupMidi board draws it: Controllers and Listen to MIDI
-/// on the left, the selected controller's Mappings on the right.
+/// The list, as the SetupMidi board draws it: Controllers, Listen to MIDI and
+/// the MIDI clock on the left, the selected controller's Mappings on the right.
 class _ListBody extends StatelessWidget {
   const new({
     required this.state,
@@ -1234,6 +1236,28 @@ class _ListBody extends StatelessWidget {
                         listenNotice,
                         key: const Key('midi_listen_notice'),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SetupBlock(
+                  title: l10n.setupMidiClock,
+                  help: l10n.setupMidiClockHelp,
+                  gap: 6,
+                  children: [
+                    SetupLinkRow(
+                      key: const Key('midi_open_sync'),
+                      label: l10n.midiSyncTitle,
+                      sub: context.select<MidiSyncCubit, String>(
+                        (cubit) => switch (cubit.state.settings.source) {
+                          null => l10n.midiSyncInternalTitle,
+                          (id: _, :final name) => l10n.midiSyncExternalTitle(
+                            name,
+                          ),
+                        },
+                      ),
+                      last: true,
+                      onTap: () => unawaited(openMidiSync()),
+                    ),
                   ],
                 ),
               ],

@@ -96,7 +96,8 @@ class RecordSettings implements RecordLengthControl {
     _sync();
   }
 
-  /// Restores the stored length, the rec/dub option and Auto loop detection.
+  /// Restores the stored length, the rec/dub option, Auto loop detection and
+  /// Band's rhythm tracks.
   Future<void> load() => _loadFuture ??= Future.wait([
     _otherLoad ??= Future.wait([_restoreOther(), _restoreDetection()]),
     owner.load(),
@@ -106,6 +107,7 @@ class RecordSettings implements RecordLengthControl {
     final session = _repository.sessionRevision;
     final revision = _userEditRevision;
     final recDub = await _settings.loadRecDub();
+    final rhythm = await _settings.loadRhythmTracks();
     if (_states.isClosed) return;
     if (session != _repository.sessionRevision ||
         revision != _userEditRevision) {
@@ -114,6 +116,10 @@ class RecordSettings implements RecordLengthControl {
     if (_repository.setRecDub(enabled: recDub).isOk) {
       _emit(state.copyWith(recDub: recDub));
     }
+    _repository.setRhythmTracks({
+      for (var channel = 0; channel < 8; channel++)
+        if (rhythm & 1 << channel != 0) channel,
+    });
   }
 
   /// The device's setting: a session loaded meanwhile does not hold it back,
@@ -274,5 +280,18 @@ class RecordSettings implements RecordLengthControl {
     _emit(state.copyWith(autoLoopDetection: value));
 
     await _settings.saveAutoLoopDetection(value: value);
+  }
+
+  /// Marks [channel] as one of Band's rhythm tracks (SEG-203), or as a
+  /// section with [rhythm] off, and saves the marks. It starts and stops
+  /// nothing.
+  Future<void> setRhythmTrack(int channel, {required bool rhythm}) async {
+    _userEditRevision++;
+    final channels = {..._repository.state.transport.rhythmTracks};
+    rhythm ? channels.add(channel) : channels.remove(channel);
+    if (!_repository.setRhythmTracks(channels).isOk) return;
+    await _settings.saveRhythmTracks(
+      channels.fold(0, (mask, channel) => mask | 1 << channel),
+    );
   }
 }

@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/loop_settings_feedback_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
+import 'package:segno/looper/cubit/timing_track_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
@@ -16,6 +17,7 @@ import 'package:segno/looper/view/loop_settings/loop_mode_block.dart';
 import 'package:segno/looper/view/loop_settings/loop_playback_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
+import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
@@ -140,10 +142,19 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
     final title = track == null
         ? l10n.setupLoopTitle
         : trackDisplayNames(context, count)[track];
-    return BlocProvider(
-      create: (context) => LoopSettingsFeedbackCubit(
-        repository: context.read<LooperRepository>(),
-      ),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) => LoopSettingsFeedbackCubit(
+            repository: context.read<LooperRepository>(),
+          ),
+        ),
+        BlocProvider(
+          create: (context) =>
+              TimingTrackCubit(repository: context.read<LooperRepository>())
+                ..measure(context.read<LooperBloc>().state),
+        ),
+      ],
       child: MultiBlocListener(
         listeners: [
           BlocListener<LoopSettingsFeedbackCubit, LoopSettingsFeedback>(
@@ -166,8 +177,30 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
           BlocListener<LooperBloc, LooperState>(
             listenWhen: (before, after) =>
                 loopModeGateSignature(before) != loopModeGateSignature(after),
-            listener: (context, _) =>
-                context.read<RecordOptionsCubit>().measureLooperModes(),
+            listener: (context, state) {
+              context.read<RecordOptionsCubit>().measureLooperModes();
+              context.read<TimingTrackCubit>().measure(state);
+            },
+          ),
+          // The gate also reads queued while a command waits for the audio
+          // thread, which no part of the signature shows when it lands.
+          BlocListener<LooperBloc, LooperState>(
+            listener: (context, state) {
+              final timing = context.read<TimingTrackCubit>();
+              if (timing.state.gates.containsValue(LooperModeGate.queued)) {
+                timing.measure(state);
+              }
+            },
+          ),
+          BlocListener<TimingTrackCubit, TimingTrackState>(
+            listenWhen: (before, after) => before.refused != after.refused,
+            listener: (context, _) => context.read<NoticesCubit>().show(
+              Notice(
+                id: AppNoticeId.loopSettings,
+                tone: NoticeTone.warning,
+                title: (l10n) => l10n.loopSettingsRefused,
+              ),
+            ),
           ),
           BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
             listenWhen: (before, after) =>
@@ -232,6 +265,12 @@ class _LoopBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final followsTiming = context.select<LooperBloc, bool>(
+      (bloc) => offersTimingSource(bloc.state.transport),
+    );
+    final band = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.transport.looperMode == LooperMode.band,
+    );
     // Tap tempo takes no focus while the tempo is locked: the encoder starts
     // on the loop mode above it.
     final locked = context.select<LooperBloc, bool>(
@@ -292,6 +331,28 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             // What the board does not draw, in the same blocks.
+            if (band) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopRhythmTracksBlock()),
+                  ],
+                ),
+              ),
+            ],
+            if (followsTiming) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopTimingSourceBlock()),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: kLoopBlockGap),
             const SizedBox(
               height: kLoopBlockRowHeight,

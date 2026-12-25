@@ -52,6 +52,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/mock_midi_sync.dart';
 import '../helpers/row_edges.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_fade_settings.dart';
@@ -220,6 +221,7 @@ void main() {
         .thenReturn(EngineResult.ok);
     when(() => looper.setTakeSnap(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => looper.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => devices.connection).thenReturn(_connection);
     when(() => devices.sessions)
         .thenReturn(const {'usb': MidiInputSession('usb', 1)});
@@ -230,6 +232,7 @@ void main() {
   });
 
   setUpAll(() {
+    registerFallbackValue(<int>{});
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
     registerFallbackValue(GridDivision.off);
@@ -385,6 +388,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider.value(value: mockMidiSync()),
             BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),

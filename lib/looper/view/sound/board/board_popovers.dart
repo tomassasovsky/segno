@@ -249,30 +249,61 @@ class BoardOutputsMenu extends StatelessWidget {
         ),
         if (heard != null) ...[
           BoardPopoverTitle(l10n.soundHearLive),
-          Row(
-            spacing: 8,
-            children: [
-              for (final (mode, label) in [
-                (MonitorMode.off, l10n.soundHearNever),
-                (MonitorMode.auto, l10n.soundHearRecording),
-                (MonitorMode.on, l10n.soundHearAlways),
-              ])
-                Expanded(
-                  flex: mode == MonitorMode.auto ? 5 : 4,
-                  child: _Pick(
-                    key: ValueKey(mode),
-                    label: label,
-                    on: heard == mode,
-                    lines: 2,
-                    onTap: () => onHeard?.call(mode),
-                  ),
-                ),
+          BoardPicks<MonitorMode>(
+            choices: [
+              (value: MonitorMode.off, label: l10n.soundHearNever, flex: 4),
+              (
+                value: MonitorMode.auto,
+                label: l10n.soundHearRecording,
+                flex: 5,
+              ),
+              (value: MonitorMode.on, label: l10n.soundHearAlways, flex: 4),
             ],
+            chosen: heard,
+            onPick: (mode) => onHeard?.call(mode),
           ),
         ],
       ],
     );
   }
+}
+
+/// A few choices side by side in a popover, one of them chosen.
+class BoardPicks<T extends Object> extends StatelessWidget {
+  /// Creates a [BoardPicks].
+  const new({
+    required this.choices,
+    required this.chosen,
+    required this.onPick,
+    super.key,
+  });
+
+  /// Each choice, its words and its share of the width.
+  final List<({T value, String label, int flex})> choices;
+
+  /// The one chosen.
+  final T chosen;
+
+  /// Told which was tapped.
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 8,
+    children: [
+      for (final (:value, :label, :flex) in choices)
+        Expanded(
+          flex: flex,
+          child: _Pick(
+            key: ValueKey(value),
+            label: label,
+            on: chosen == value,
+            lines: 2,
+            onTap: () => onPick(value),
+          ),
+        ),
+    ],
+  );
 }
 
 /// The positions of a control that is a choice.

@@ -37,7 +37,7 @@
 #include "engine_internal.h" /* le_engine_process prototype */
 #include "engine_workers.h"  /* le_fx_jobs_run (#1515) */
 #include "engine_private.h"  /* le_engine + the published atomics */
-#include "le_midi_clock.h"   /* le_midi_clock_advance (C1 24-PPQN clock-send) */
+#include "engine_clock_send.h" /* le_clock_send_begin/_end (#1228 Part 6) */
 #include "le_clock_follow.h" /* the MIDI clock follower (#1228 Part 2) */
 #include "lockfree_ring.h"   /* le_command, le_ring_pop, le_ring_push */
 #include "loop_clock.h"      /* le_loop_clock_* */
@@ -291,8 +291,8 @@ static void le_unpark_stopped(le_engine* e, uint64_t frame) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     if (load_i32(&t->a_state) != LE_TRACK_STOPPED) continue;
-    /* Band keeps the primary plus one section (#1323): the primary resumes,
-     * the other sections stay stopped. */
+    /* Band keeps its rhythm tracks plus one section (#1323): they resume,
+     * the sections stay stopped. */
     if (le_band_section(e, c)) continue;
     if (e->launch_committing && (e->launch_stopped_mask & (1u << c))) continue;
     if (t->once_ended) continue; /* an automatic end needs its own launch */
@@ -317,13 +317,40 @@ static void le_fade_log(le_engine* e, int ch, uint64_t frame) {
 }
 
 /* The capture lost exact provenance for this track's live slot (#1143): a slot
- * became live without a staged image, or an image-sourced slot is being
- * written. Logs 323/0 so the derived stem fails instead of replaying PCM the
+ * became live without a staged image, or a take is recorded over an image.
+ * Logs 323/0 so the derived stem fails instead of replaying PCM the
  * capture cannot name; musical state is unchanged. */
 static void le_perf_source_lost(le_engine* e, le_track* t, uint64_t frame) {
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_SOURCE_TRANSPORT,
       .restore_log = {(int32_t)(t - e->tracks), 0, LE_TRACK_EMPTY, 0}});
   t->perf_source_id = 0;
+}
+
+/* The playback jumps, or another overdub starts, while an overdub pass on
+ * [t] has written the live slot and has not retired yet (its undo copy still
+ * drains). Live reads those writes at once, and no fact says where they end,
+ * so the derived stem fails (SEG-50). */
+static void le_perf_pass_unplaced(le_engine* e, le_track* t, uint64_t frame) {
+  if (!e->perf.armed || t->fold_owns_flight ||
+      !load_i32(&t->a_layer_in_flight)) {
+    return;
+  }
+  /* An armed shadow with no coverage: the next pass has written nothing. What
+   * a take played past its length counts as written: the fold lays it down
+   * before the pass counts it (dub_fold, SEG-276). */
+  if (t->dub_slot >= 0 && !t->dub_draining && t->dub_count <= 0 &&
+      t->dub_fold <= 0) {
+    return;
+  }
+  le_perf_source_lost(e, t, frame);
+}
+
+/* A head that sounds jumped, or took another rate. A stopped one is heard
+ * from its Play, which checks for itself, and a clock slip moves it by a few
+ * frames and is no jump. */
+static void le_perf_head_jumped(le_engine* e, le_track* t, uint64_t frame) {
+  if (load_i32(&t->a_state) != LE_TRACK_PLAYING) return;
+  le_perf_pass_unplaced(e, t, frame);
 }
 
 /* The direction fact (#1162, LE_PLOG_REVERSE): the exact dry index the
@@ -525,6 +552,7 @@ static void le_head_follow(le_engine* e, le_track* t, uint64_t frame,
   store_i32(&t->a_head_rate_milli, (int32_t)(rate * 1000.0));
   if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
   le_span_log(e, t, frame, logged, le_head_index(&t->head, pos, len), turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Parks a take's head for a restart at its anchor (#854). Its lap count
@@ -972,7 +1000,10 @@ static int le_transport_edit_blocked(le_engine* e) {
   return 0;
 }
 
-static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
+/* Whether a count-in, a capture, an arm or a layer still in flight keeps the
+ * shared loop from being set again. Playing takes do not: the commands that
+ * re-clock stop them first. */
+static int le_reclock_blocked(le_engine* e) {
   if (e->count_in_total > 0) return 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -980,6 +1011,11 @@ static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
     if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING ||
         t->pending_record || load_i32(&t->a_layer_in_flight)) return 1;
   }
+  return 0;
+}
+
+static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
+  if (le_reclock_blocked(e)) return 1;
   if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
     const int32_t primary = le_mode_base_channel(e, mode);
     if (primary >= 0) {
@@ -1026,6 +1062,10 @@ static void le_retimed_loop_set(le_engine* e, le_track* primary) {
   e->retime_frac = 0.0;
 }
 
+static void le_restore_musical_grid(le_engine* e, int32_t beats);
+static void le_rig_reclock(le_engine* e, int32_t m, int32_t beats,
+                           uint64_t frame);
+
 /* Lands a looper-mode switch (LE_CMD_SET_LOOPER_MODE) on a stopped rig,
  * re-clocking recorded takes for the target without touching their audio:
  *   - into SONG/FREE: every take runs its own clock at its unchanged length
@@ -1064,6 +1104,16 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     e->grid_prev_beat = -1;
     e->loop_viz_bucket = -1;
   }
+  le_rig_reclock(e, m, -1, frame);
+}
+
+/* Sets the clocks of a stopped rig again for its takes under mode [m], from
+ * le_mode_base_channel's take: the half of le_apply_mode_switch that a new
+ * timing track shares. `beats` is the grid the new loop holds, or -1 to read
+ * it from the tempo in force (sync_grid_to_loop). */
+static void le_rig_reclock(le_engine* e, int32_t m, int32_t beats,
+                           uint64_t frame) {
+  const int to_free = m == LE_LOOPER_MODE_FREE || m == LE_LOOPER_MODE_SONG;
   const int32_t primary = le_mode_base_channel(e, m);
   if (primary < 0) return; /* nothing recorded: nothing to re-clock */
   if (to_free) {
@@ -1076,6 +1126,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     }
     if (retimed) {
       le_retimed_loop_set(e, &e->tracks[primary]);
+      if (beats >= 0) le_restore_musical_grid(e, beats);
     } else {
       const int32_t base = load_i32(&e->tracks[primary].lanes[0].a_len);
       le_back_laps_move(e, e->clock.length, base); /* new out of Free, Song */
@@ -1084,7 +1135,11 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
       /* The shared grid follows the master, as it does at a defining
        * finalize: an existing tempo rounds the bar count, none derives
        * one. */
-      sync_grid_to_loop(e, base);
+      if (beats >= 0) {
+        le_restore_musical_grid(e, beats);
+      } else {
+        sync_grid_to_loop(e, base);
+      }
       le_tempo_latch(e);
     }
     e->loop_iteration = 0;
@@ -1131,23 +1186,6 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
 
 static void le_clock_sync_apply(le_engine* e, const le_command* cmd,
                                 uint64_t frame);
-
-/* MIDI clock send gate (C1, D15): whether le_midi_clock_advance may emit
- * ANYTHING this block. Manual-verified (docs/plan/2026-07-22-song-mode-
- * spec.md, "MIDI clock" section): send is active only in Multi/Sync/Band —
- * Song and Free stay completely silent whatever the send switch says. An
- * external clock source closes it too (#1228): received clock is relayed,
- * never regenerated from Segno's own transport. Unlike
- * le_looper_mode_switch_blocked above (gating whether a MODE SWITCH
- * may land), this reads the CURRENT mode every block to gate whether
- * clock OUTPUT fires — the two are deliberately different predicates over
- * the same a_looper_mode field. */
-static int le_clock_send_gate_open(le_engine* e) {
-  if (!load_i32(&e->a_clock_send) || e->clock_source >= 0) return 0;
-  const int32_t mode = load_i32(&e->a_looper_mode);
-  return mode == LE_LOOPER_MODE_MULTI || mode == LE_LOOPER_MODE_SYNC ||
-        mode == LE_LOOPER_MODE_BAND;
-}
 
 /* Two-tap tempo (modernized from 2f0513a): the interval between this tap and
  * the previous one, in frames of e->frame_clock (block-granular — taps arrive
@@ -2062,8 +2100,19 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
  * can sit partly or wholly past L. The fold moves those frames to where a
  * write head wrapping at L would have put them, index modulo L, as a fixed
  * multiple's head does while it records: the take keeps its first L frames
- * in place on the loop, and only a tail past L (the round-down) is dropped.
- * The destinations it fills held the silence before the press.
+ * in place on the loop. The destinations it fills held the silence before the
+ * press.
+ *
+ * What was played past L (the round-down) is not dropped (SEG-276): the same
+ * fold lays it over the take's start, where a dub going on from the take's end
+ * would have written it, at full level over the take, whatever the overdub
+ * feedback: the player was recording, not overdubbing. The take alone goes to
+ * the armed shadow, so it retires as one undo layer through an ordinary dub
+ * session (dub_fold). It is always shorter than one pass: le_sync_ratio_pow
+ * keeps less than 7/8 of the next length, and a take ends by itself at the
+ * longest one. With no shadow it is dropped and counted
+ * (a_take_extra_dropped), and so is, uncounted, a part under
+ * LE_TAKE_EXTRA_MIN_MS; the take is kept as before.
  *
  * Moving up to a loop of audio at once would break the callback's budget,
  * so le_fold_step moves bounded runs: a first chunk inside the finalize,
@@ -2074,85 +2123,115 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
  * has not filled. Until it is done the track holds a_layer_in_flight, which
  * every reader and editor of a live slot already waits on. */
 
-/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has filled
- * the longest length those modes allow, four base loops. With a primary the
- * length follows how long it was played (the fold places it); without one
- * the take is kept where the phase-locked head wrote it, so its head must
- * reach the fourth loop's end. */
-static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
-                             int32_t base) {
-  const int32_t mode = load_i32(&e->a_looper_mode);
-  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  if (!le_sync_quantize_active(e, ch)) return 1;
-  return (int64_t)t->record_pos - t->record_start >= (int64_t)4 * base;
-}
-
 /* Where the write head put the take's logical index [i]. */
 static inline int32_t le_fold_phys(const le_track* t, int64_t i) {
-  return (int32_t)(t->fold_wrap > 0 ? i % t->fold_wrap : i);
+  return (int32_t)(t->fold.wrap > 0 ? i % t->fold.wrap : i);
+}
+
+/* One bounded run of fold [f] on [t]'s clean slots; returns its length. */
+static int32_t le_fold_run(le_track* t, le_fold* f, int32_t budget) {
+  int32_t run = f->len - f->q;
+  if (run > f->left) run = f->left;
+  if (run > budget) run = budget;
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane* ln = &t->lanes[l];
+    float* b = ln->pool[f->slot];
+    if (b == NULL || ln->pool_cap[f->slot] < f->len) continue;
+    le_plane_fold(b, ln->pool_cap[f->slot],
+                  f->shadow >= 0 ? ln->pool[f->shadow] : NULL, f, f->q, run);
+  }
+  f->q = f->q + run == f->len ? 0 : f->q + run;
+  f->left -= run;
+  return run;
 }
 
 /* Moves up to [budget] frames of [t]'s fold. A slot or length that changed
  * under it (a clear, an undo, a reopen) ends it: the content it was moving
  * is gone. */
 static void le_fold_step(le_engine* e, le_track* t, int32_t budget) {
-  const int32_t L = t->fold_len;
-  if (t->fold_left <= 0) return;
-  if (L <= 0 || load_i32(&t->lanes[0].a_live) != t->fold_slot ||
-      load_i32(&t->lanes[0].a_len) != L ||
-      load_i32(&t->a_state) == LE_TRACK_EMPTY) {
-    t->fold_left = 0;
+  le_fold* f = &t->fold;
+  if (f->left <= 0) return;
+  const int32_t len = load_i32(&t->lanes[0].a_len);
+  const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
+  /* The control thread zeroes the length ahead of its CLEAR: the fold waits
+   * for that command, which keeps what is left of it (le_fold_hold). */
+  if (len == 0 && !empty) return;
+  if (f->len <= 0 || load_i32(&t->lanes[0].a_live) != f->slot ||
+      len != f->len || empty) {
+    f->left = 0;
+    t->dub_fold = 0;
     return;
   }
-  const int32_t lanes = le_lanes_active(t);
-  while (t->fold_left > 0 && budget > 0) {
-    const int32_t q = t->fold_q;
-    int32_t run = L - q;
-    if (run > t->fold_left) run = t->fold_left;
-    /* The take frame destination q holds. */
-    int64_t j = ((int64_t)q - t->fold_src0) % L;
-    if (j < 0) j += L;
-    int32_t src = q;
-    if (j >= t->fold_kept) {
-      if (L - j < run) run = (int32_t)(L - j); /* past the take: silence */
-    } else {
-      if (t->fold_kept - j < run) run = (int32_t)(t->fold_kept - j);
-      const int64_t i = t->fold_src0 + j;
-      if (i < 0) {
-        if (-i < run) run = (int32_t)-i; /* inside the latency: never written */
-      } else {
-        src = le_fold_phys(t, i);
-        if (t->fold_wrap > 0 && t->fold_wrap - src < run) {
-          run = t->fold_wrap - src;
-        }
-      }
-    }
-    if (src != q) {
-      if (run > budget) run = budget;
-      for (int32_t l = 0; l < lanes; ++l) {
-        le_lane* ln = &t->lanes[l];
-        float* b = ln->pool[t->fold_slot];
-        if (b == NULL || ln->pool_cap[t->fold_slot] - src < run) continue;
-        memmove(b + q, b + src, (size_t)run * sizeof(float));
-      }
-      le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_MOVE,
-                                       .slot = (int16_t)t->fold_slot,
-                                       .slot2 = -1, .a = src, .b = q,
-                                       .c = run});
-      budget -= run;
-    }
-    t->fold_q = q + run == L ? 0 : q + run;
-    t->fold_left -= run;
+  while (f->left > 0 && budget > 0) {
+    const int32_t q = f->q;
+    const int32_t run = le_fold_run(t, f, budget);
+    le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_FOLD,
+                                     .slot = (int16_t)f->slot,
+                                     .slot2 = (int16_t)f->shadow,
+                                     .b = q, .c = run});
+    budget -= run;
   }
 }
 
+/* Keeps what is left of [t]'s fold for the control thread, as a Clear or an
+ * Undo empties the track (SEG-267): the slots are its own from the command's
+ * acknowledgement on, and it has no deadline there. */
+static void le_fold_hold(le_track* t) {
+  t->held_fold = t->fold;
+  t->held_fold.shadow =
+      t->dub_fold > 0 && t->dub_slot >= 0 ? t->dub_slot : -1;
+  if (t->held_fold.shadow >= 0) {
+    /* Control files that layer without le_file_pass_key (SEG-278). */
+    store_i32(&t->a_slot_timed[t->held_fold.shadow], t->pass_timed);
+  }
+  t->fold.left = 0;
+  t->dub_fold = 0;
+}
+
+#ifndef LE_MIX_HEARD_TU
+int32_t le_fold_finish_held(le_engine* e, int32_t ch, int32_t slot) {
+  le_track* t = &e->tracks[ch];
+  le_fold* f = &t->held_fold;
+  const int32_t shadow = f->shadow;
+  if (f->len <= 0 || f->slot != slot) return -1;
+  while (f->left > 0) {
+    const int32_t q = f->q;
+    const int32_t run = le_fold_run(t, f, INT32_MAX);
+    le_heard_fold_held(e, ch, f, q, run);
+  }
+  f->shadow = -1;
+  f->len = 0;
+  return shadow;
+}
+#endif /* LE_MIX_HEARD_TU */
+
+/* The armed shadow a take's part past its length can keep the take alone in,
+ * or -1: one every recorded lane has a buffer for, on a track with no earlier
+ * session still winding down. */
+static int32_t le_fold_shadow(le_track* t, int32_t len) {
+  const int32_t s = t->dub_slot >= 0 ? t->dub_slot : t->dub_spare;
+  if (s < 0 || load_i32(&t->a_layer_in_flight)) return -1;
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    const le_lane* ln = &t->lanes[l];
+    if (ln->pool[load_i32(&t->lanes[l].a_live)] == NULL) continue;
+    if (ln->pool[s] == NULL || ln->pool_cap[s] < len) return -1;
+  }
+  return s;
+}
+
+/* The shortest part past a take's length that becomes an overdub. */
+#define LE_TAKE_EXTRA_MIN_MS 40
+
 /* Plans [t]'s fold into [len] for a take the write head wrote with record
- * offset [off]; nothing to plan when every kept frame already sits inside
- * [len]. Runs before the taper, which fades the frames where they lie. */
-static void le_fold_plan(le_engine* e, le_track* t, int32_t len,
-                         int32_t off) {
-  t->fold_left = 0;
-  const int32_t ch = (int32_t)(t - e->tracks);
+ * offset [off]; nothing to plan when all that was played already sits inside
+ * [len]. [dub]: a dub goes on from the finalize. [cut]: how far the heads are
+ * past the take's end then (capture_cut). Runs before the taper, which fades
+ * the frames where they lie. */
+static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
+                         int dub, int32_t cut) {
+  t->fold = (le_fold){.shadow = -1};
   const int32_t k = le_effective_multiple(e);
   const int32_t wrap = k >= 1 && e->clock.length > 0 ? k * e->clock.length : 0;
   /* A head that wrapped at len already put the take there. One that wrapped
@@ -2161,17 +2240,53 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len,
   if (len <= 0 || (wrap > 0 && wrap <= len)) return;
   const int64_t s = (int64_t)t->record_start - off;
   int64_t kept = (int64_t)t->record_pos - off - s;
+  int64_t extra = kept - len;
   if (kept > len) kept = len;
-  if (kept <= 0 || s + kept <= len) return;
-  t->fold_len = len;
-  t->fold_src0 = (int32_t)s;
-  t->fold_kept = (int32_t)kept;
-  t->fold_wrap = wrap;
-  t->fold_slot = load_i32(&t->lanes[0].a_live);
-  int64_t q = ((int64_t)t->record_pos - off) % len;
+  /* Never written past the buffer's end, and at most one pass. */
+  if (s + len + extra > e->max_loop_frames) {
+    extra = (int64_t)e->max_loop_frames - s - len;
+  }
+  if (extra > len) extra = len;
+  const int32_t from = s < 0 ? (int32_t)-s : 0;
+  const int32_t held = (int32_t)extra - from;
+  int32_t fade = seam_xfade_frames(e);
+  /* The loop wraps from the take's end on what was played there, also when
+   * that is too short to be an overdub, or has no layer to be one on. */
+  const int32_t seam = wrap == 0 && from == 0 && held >= fade ? fade : 0;
+  int32_t shadow = -1;
+  /* A press a little late is not an overdub the player made: its Undo would
+   * seem to do nothing. With a dub going on ([dub]) it is part of that. */
+  const int32_t least =
+      dub ? 1 : (int32_t)((int64_t)e->sample_rate * LE_TAKE_EXTRA_MIN_MS / 1000);
+  if (wrap > 0 || held < least) {
+    extra = 0;
+  } else {
+    shadow = le_fold_shadow(t, len);
+    if (shadow < 0) {
+      extra = 0;
+      atomic_fetch_add_explicit(&e->a_take_extra_dropped, 1u,
+                                memory_order_relaxed);
+    }
+  }
+  if (kept <= 0 || (s + kept <= len && extra == 0 && seam == 0)) return;
+  if (fade > held / 2) fade = held / 2;
+  /* From where the write head is now, so it stays behind the fold. A wrapped
+   * take moves in order from its own end. */
+  int64_t q = ((int64_t)t->record_pos + (wrap > 0 ? 0 : cut) - off) % len;
   if (q < 0) q += len;
-  t->fold_q = (int32_t)q;
-  t->fold_left = len;
+  t->fold = (le_fold){.left = len,
+                      .q = (int32_t)q,
+                      .len = len,
+                      .src0 = (int32_t)s,
+                      .kept = (int32_t)kept,
+                      .wrap = wrap,
+                      .slot = load_i32(&t->lanes[0].a_live),
+                      .shadow = shadow,
+                      .extra = (int32_t)extra,
+                      .from = extra > 0 ? from : 0,
+                      .fade = fade,
+                      .on = dub && cut == 0,
+                      .seam = seam};
 }
 
 /* Starts [t]'s planned fold at the end of its finalize: holds the track in
@@ -2179,7 +2294,7 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len,
  * enough to stay ahead of playback for the rest of this block and of the
  * record offset between the dub's write head and the read head. */
 static void le_fold_start(le_engine* e, le_track* t) {
-  if (t->fold_left <= 0) return;
+  if (t->fold.left <= 0) return;
   t->fold_owns_flight = !load_i32(&t->a_layer_in_flight);
   if (t->fold_owns_flight) {
     atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
@@ -2196,15 +2311,18 @@ static void le_fold_start(le_engine* e, le_track* t) {
  * them along), and the tail's end as a position in the loop. */
 static int le_fold_taper_ends(const le_engine* e, le_track* t, int32_t len,
                               int fade_tail, int32_t* out_tail_end) {
-  const int64_t start = t->fold_src0 > 0 ? t->fold_src0 : 0;
-  const int64_t end = (int64_t)t->fold_src0 + t->fold_kept;
+  const int64_t start = t->fold.src0 > 0 ? t->fold.src0 : 0;
+  /* What was played past the length goes on from the take's end, in the loop
+   * as far as the latency left its start unwritten. */
+  const int64_t end =
+      (int64_t)t->fold.src0 + t->fold.kept + (t->fold.extra > 0 ? t->fold.from : 0);
   const int64_t span = end - start;
   if (span <= 0 || span >= len) return 0;
   const int32_t f = seam_xfade_frames(e);
   if (f <= 0 || span < 4 * f) return 1;
   /* The modulus the fades wrap at: the head's own, else none inside the
    * lane's capacity. */
-  const int32_t m = t->fold_wrap > 0 ? t->fold_wrap : e->max_loop_frames;
+  const int32_t m = t->fold.wrap > 0 ? t->fold.wrap : e->max_loop_frames;
   const int32_t first = le_fold_phys(t, start);
   const int32_t last = le_fold_phys(t, end - 1);
   *out_tail_end = (int32_t)((end - 1) % len) + 1;
@@ -2292,7 +2410,7 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
                               int32_t* out_tail_end) {
   *out_tail_end = 0;
   if (len <= 0) return 0;
-  if (t->fold_left > 0) {
+  if (t->fold.left > 0) {
     return le_fold_taper_ends(e, t, len, fade_tail, out_tail_end);
   }
   const int32_t ch = (int32_t)(t - e->tracks);
@@ -2412,7 +2530,7 @@ static int le_clock_bar_end(le_engine* e, le_track* t, int32_t end_state) {
   const int32_t state = e->clock_follow.state;
   if (e->clock_source < 0 ||
       (state != LE_CLOCK_FOLLOW_SYNCED &&
-       !(e->clock_ending && state == LE_CLOCK_FOLLOW_LOST)) ||
+       !(e->take_whole && state == LE_CLOCK_FOLLOW_LOST)) ||
       load_i32(&t->a_length_preset_bars) > 0 ||
       load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
     return 0;
@@ -2462,6 +2580,14 @@ static void request_master_finalize(le_engine* e, le_track* t,
     t->xfade_capture = F; /* stay RECORDING; the per-frame advance counts down */
   } else {
     t->record_pos = len;
+    if (e->take_whole && end_state == LE_TRACK_PLAYING) {
+      /* The external clock's Start or Continue ends it before this frame is
+       * mixed, as a Record press would, so the log says the same. Before the
+       * RECORD_END: after it, it would read as a punch-in. */
+      le_plog_push(e, frame,
+                   (le_command){.code = LE_CMD_RECORD,
+                                .arg_i = (int32_t)(t - e->tracks)});
+    }
     finalize_master(e, t, end_state, frame);
   }
 }
@@ -2532,10 +2658,10 @@ static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
  * The take rounds DOWN to the largest ratio below it, and rounds up only
  * once it has reached 7/8 of the next one: 1x needs 0.875 of the primary, 2x
  * needs 1.75, 4x needs 3.5. A player who stops a little late keeps the
- * shorter length and loses the extra tail instead of getting a doubled loop
- * padded with silence; one who stops a little early still gets the length
- * they were aiming at. A take shorter than 7/8 of the primary is 1/2: there
- * is no shorter length. */
+ * shorter length, with the extra tail laid over its start as an overdub
+ * (SEG-276), instead of getting a doubled loop padded with silence; one who
+ * stops a little early still gets the length they were aiming at. A take
+ * shorter than 7/8 of the primary is 1/2: there is no shorter length. */
 static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
   if (len <= 0 || base <= 0) return 0;
   for (int32_t p = 2; p >= 0; --p) {
@@ -2584,25 +2710,13 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
  * not just "close", so sync_division_positions_frame's read needs no
  * rounding at all (see its updated doc). */
 /* The shortest Sync/Band length that holds a take of [len] frames, up to
- * four loops: a take the external clock's Stop, Start or Continue ended keeps
- * all of what was played, where one the player ended rounds to the length it
- * was closest to. */
+ * four loops: a take its player did not end (the external clock did, or it
+ * filled its room) keeps all of what was played, where one the player ended
+ * rounds to the length it was closest to. */
 static int32_t le_sync_round_up(int32_t len, int32_t base) {
   if (len <= base / 2) return base / 2;
   if (len <= base) return base;
   return (int64_t)len <= 2 * (int64_t)base ? 2 * base : 4 * base;
-}
-
-/* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the
- * lane's capacity holds: a clamp never makes a x3, which no Sync length
- * allows (SEG-200). */
-static int32_t le_sync_multiple_at_most(int32_t k, int32_t max_loop_frames,
-                                        int32_t base) {
-  const int32_t maxk = max_loop_frames / base;
-  if (maxk >= 1 && k > maxk) k = maxk;
-  if (k >= 4) return 4;
-  if (k >= 2) return 2;
-  return 1;
 }
 
 static void le_sync_choose_ratio(int32_t len, int32_t base,
@@ -2719,39 +2833,23 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
   le_restore_multiple_or_divisor(t, lap, len);
 }
 
-/* Adversarial-review BUG 4 fix: whether channel [ch] IS the crowned primary
- * in Sync/Band mode — regardless of whether it is currently "established"
- * (le_sync_quantize_active deliberately excludes ch == primary from its
- * own gate). Used by finalize_new_track to force the primary's OWN
- * re-record to exactly one base loop instead of the ordinary auto-round-up
- * whenever it lands here (e->clock.length > 0 already — i.e. this is NOT
- * the primary's first-ever defining take, which goes through
- * finalize_master instead and is untouched by this).
- *
- * Concretely: clearing the primary while a dependent Sync track survives
- * keeps e->clock alive (handle_clear only resets it when EVERY track is
- * empty) — a_primary_track itself also survives, per D18. Re-recording the
- * primary then hits finalize_new_track (e->clock.length is nonzero), and
- * without this check it would auto-round like any other track — landing
- * a_multiple at 2 or 4 if the new take doesn't match the old base exactly,
- * silently "un-establishing" the primary (le_sync_quantize_active's
- * a_multiple == 1 check would start failing) for every FUTURE Sync/Band
- * recording, with zero user-visible signal. D18: the primary is a
- * deliberate, persistent designation — its re-record must always
- * re-establish as exactly one base loop. e->clock.length itself is
- * deliberately left UNTOUCHED (unlike a true fresh defining recording,
- * finalize_master): a sibling may already be phase-locked to it, so this
- * truncates any overflow past one base loop (the same "can round DOWN"
- * behavior le_sync_choose_ratio already has for ordinary non-primary
- * tracks) rather than ever changing the shared base a sibling depends on.
- * A useful side effect: this also closes the "someone else recorded
- * first, defining e->clock, before the primary's own first take"
- * mis-ordering le_sync_quantize_active's doc used to flag as a documented
- * limitation — the primary now always lands at multiple == 1 there too. */
-static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
+/* Whether an Auto take on [t] (channel [ch]) in Sync or Band has been played
+ * for the longest length it can have: four base loops, or two or one where
+ * four have no room in the buffer. A primary recorded again is one loop, unless
+ * the crown came to a take already longer. Without a usable primary the take
+ * stays where the phase-locked head wrote it, so it ends at the fourth loop's
+ * end, however late it began. */
+static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
+                             int32_t base) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
-  return load_i32(&e->a_primary_track) == ch;
+  const int32_t played = t->record_pos - t->record_start;
+  if (played == base && le_is_reestablishing_primary(e, ch)) return 1;
+  if (t->record_pos >= (int64_t)4 * base && !le_sync_quantize_active(e, ch)) {
+    return 1;
+  }
+  return played >= (int64_t)base *
+                       le_sync_multiple_at_most(4, e->max_loop_frames, base);
 }
 
 /* Finalizes a non-defining track that recorded freely across one or more base
@@ -2815,7 +2913,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * late too. le_fold_plan below moves what lies past the length. */
     int32_t k, divisor;
     int32_t played = t->record_pos - t->record_start;
-    if (e->clock_ending) played = le_sync_round_up(played, base);
+    if (e->take_whole) played = le_sync_round_up(played, base);
     le_sync_choose_ratio(played, base, e->max_loop_frames, &k, &divisor);
     sync_fold = 1;
     if (divisor > 0) {
@@ -2828,12 +2926,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
       le_track_set_len(t, k * base);
     }
   } else if (le_is_reestablishing_primary(e, ch) &&
-             !(e->clock_ending && t->record_pos - t->record_start > base)) {
+             t->record_pos - t->record_start <= base) {
     /* BUG 4: the primary re-recording over a master a sibling kept alive —
-     * always exactly one base loop, e->clock.length untouched. One the
-     * external clock ended keeps what it recorded past the loop's end: folded
-     * into the start it left empty, or in the longer length below. */
-    sync_fold = e->clock_ending;
+     * always exactly one base loop, e->clock.length untouched. It begins at
+     * the press, so what it recorded past the loop's end is folded into the
+     * start it left empty. */
+    sync_fold = 1;
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
@@ -2846,7 +2944,8 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * a loop top, and its head is phase-locked (record_pos counts from the
      * loop top), so Auto rounds UP to the first of 1, 2 or 4 loops that
      * holds what was written: rounding down would drop audio, and a half
-     * would not line up. le_effective_multiple already drops a fixed
+     * would not line up. Where that is longer than a take can be, the fold
+     * brings what lies past the length back in. le_effective_multiple already drops a fixed
      * multiple to 4, 2 or 1. */
     const int32_t forced = le_effective_multiple(e);
     int32_t want = forced;
@@ -2858,6 +2957,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, k);
     le_track_set_len(t, k * base);
+    sync_fold = t->record_pos > k * base;
   } else {
     /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
      * rounds up to whole base loops based on how much was recorded. */
@@ -2873,13 +2973,6 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
   /* The take's anchor, at once (#854): control may file it for an undo to
    * empty before the block's end publishes it. */
   store_i32(&t->a_anchor, le_track_anchor(t));
-  if (e->clock_ending && le_effective_multiple(e) <= 0) {
-    /* What no length the mode and the buffer allow could hold. */
-    const int64_t cut = (int64_t)t->record_pos -
-                        (sync_fold ? t->record_start : 0) -
-                        load_i32(&t->lanes[0].a_len);
-    if (cut > 0) e->clock_cut += (uint32_t)cut;
-  }
   /* #728: the seam. A non-defining take gets NO crossfade from this function —
    * its head holds the moment the take started and its tail the moment it
    * ended, a whole lap apart, so every playback wrap splices. Arm the trailing
@@ -2923,7 +3016,16 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
    * read twice, a calibration landing between them would arm on one value and
    * fade at positions computed from another. */
   const int32_t rec_off = load_i32(&e->a_record_offset);
-  if (sync_fold) le_fold_plan(e, t, new_len, rec_off);
+  /* rec/dub: the dub continues the take from its end (#730). */
+  const int dub_continues = end_state == LE_TRACK_OVERDUBBING;
+  const int32_t cut = t->capture_cut;
+  if (sync_fold) {
+    le_fold_plan(e, t, new_len, rec_off, dub_continues, cut);
+  } else {
+    t->fold.left = 0;
+    t->fold.extra = 0;
+  }
+  const int32_t extra = t->fold.extra;
   /* A Sync division folds the take into a shorter loop: its first laps draw
    * the shape from playback instead. */
   if (load_i32(&t->a_sync_divisor) > 0) {
@@ -2941,8 +3043,6 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     t->seam_len = new_len;
     t->seam_capture = seam_f;
   }
-  /* rec/dub: the dub continues the take from its end (#730). */
-  const int dub_continues = end_state == LE_TRACK_OVERDUBBING;
   int32_t tail_end = 0;
   const int partial =
       le_take_taper_ends(e, t, new_len, rec_off > 0 ? rec_off : 0,
@@ -2954,15 +3054,26 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
    * cleared or undone sibling while this take was in progress, it lands
    * here (a defining take goes through finalize_master's own call). */
   le_primary_reconcile(e);
+  int32_t lead = t->record_pos - t->record_start - e->frame_counted;
+  if (cut > 0) {
+    /* A take that ended before the capture began is logged at its start. */
+    const uint64_t now =
+        atomic_load_explicit(&e->a_perf_frames, memory_order_relaxed);
+    if (now < (uint64_t)cut) lead += cut - (int32_t)now;
+  }
   t->record_pos = 0;
   /* Take id (#819): logged in the RECORD_END payload and published as the
-   * settled take so the disarm manifest can anchor by identity. */
+   * settled take so the disarm manifest can anchor by identity. Its lead is
+   * counted to [frame], which a finish on the transport step has captured. */
   le_plog_push(e, frame,
                (le_command){.code = LE_PLOG_RECORD_END,
-                            .take = {.channel = ch, .take_id = t->take_seq}});
+                            .take = {.channel = ch,
+                                     .take_id = t->take_seq,
+                                     .lead = lead,
+                                     .start = t->record_start}});
   store_i32(&t->a_settled_take_id, t->take_seq);
   if (end_state == LE_TRACK_STOPPED) le_perf_take_stopped(e, t, frame);
-  if (dub_continues) {
+  if (dub_continues || extra > 0) {
     const int fresh_session = !load_i32(&t->a_layer_in_flight);
     le_dub_session_start(e, t);
     /* A take that stopped short of its loop and continues into the dub: the
@@ -2978,9 +3089,23 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * retires (le_dub_fade_image_tail), and a stop within F frames fades the
      * live tail too (le_dub_stop_tail). Set after le_dub_session_start, which
      * clears it for every new session. */
-    if (partial && !tail_folds) {
+    if (dub_continues && partial && !tail_folds) {
       t->od_gain = 1.0f;
       if (fresh_session) t->dub_tail_end = tail_end;
+    }
+    /* What was played past the length is the start of the session's first pass
+     * (SEG-276): the dub, if one goes on, writes from its end, as part of the
+     * same performance and so at full gain. Without one the pass ends here and
+     * retires as soon as the fold is done. After a quantized finish that
+     * rounded back the dub writes from the press, [cut] frames on, and fades
+     * in there; the pass counts those frames as covered, which the fold's
+     * whole image makes true. */
+    if (extra > 0) {
+      const int64_t at = (int64_t)extra + cut;
+      t->dub_fold = at < new_len ? (int32_t)at : new_len;
+      t->dub_phase = (int32_t)(at % new_len);
+      if (at >= new_len) t->dub_count = new_len;
+      if (dub_continues && cut == 0) t->od_gain = 1.0f;
     }
   }
   le_fold_start(e, t);
@@ -3039,6 +3164,8 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
     atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_relaxed);
   }
   if (load_i32(&t->a_layer_in_flight)) {
+    le_perf_pass_unplaced(e, t, atomic_load_explicit(&e->a_perf_frames,
+                                                     memory_order_relaxed));
     /* A re-punch while the previous layer is still in flight. Two cases:
      *  - Fade-tail continuation (od_gain > 0): writes never stopped, so the
      *    shadow's coverage is still contiguous — keep capturing into it; the
@@ -3051,6 +3178,12 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
      *    the same slot: the new session's first pass re-covers it fully. The
      *    interrupted partial pass simply stops being separately undoable —
      *    every undo boundary still restores a state that actually existed. */
+    if (t->dub_fold > 0) {
+      /* The fold's pass (SEG-276) holds its whole image already: freeze it,
+       * and the new writes merge into the same layer. */
+      t->dub_count = t->dub_len;
+      return;
+    }
     if (t->od_gain <= 0.0f && t->dub_slot >= 0 &&
         (t->dub_draining ||
          (t->dub_count > 0 && t->dub_count < t->dub_len))) {
@@ -3067,6 +3200,7 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
     return;
   }
   t->dub_tail_end = 0; /* a new session: finalize_new_track may set it */
+  t->dub_fold = 0;     /* and this */
   t->pass_key = pre_key; /* the first pass backs up this content */
   t->pass_timed = pre_timed;
   t->dub_len = len;
@@ -3115,6 +3249,7 @@ static void le_dub_drop_armed(le_track* t) {
   t->dub_count = -1;
   t->dub_phase = 0;
   t->dub_draining = 0;
+  t->dub_fold = 0;
   t->pass_key = 0;
   t->dub_tail_end = 0; /* #730: its image is gone with the slots */
   /* An in-flight seam overlap is indexed off the OLD length and lives in the
@@ -3142,8 +3277,12 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
   if (t->dub_draining) return; /* the armed shadow belongs to the old session */
   if (t->dub_slot >= 0 && t->dub_count >= t->dub_len) {
     if (t->dub_retire_slot >= 0) return; /* frozen: retire is stuck */
+    /* The fold is still filling this shadow (SEG-276; many lanes and long
+     * blocks): the next pass merges into the layer. */
+    if (t->dub_fold > 0 && t->fold.left > 0) return;
     t->dub_retire_slot = t->dub_slot;
     t->dub_slot = -1;
+    t->dub_fold = 0;
     le_dub_fade_image_tail(e, t, t->dub_retire_slot); /* #730 */
     le_file_pass_key(t, t->dub_retire_slot);
     le_audio_rev_bump(t); /* [R1] a completed overdub pass retired */
@@ -3216,6 +3355,33 @@ static int32_t le_dub_run_copy(le_engine* e, le_track* t, int32_t base,
   return run;
 }
 
+/* The base loop the dub trajectory of [t] walks: the shared loop, the track's
+ * own clock in Free and Song, and the track's own length for a Sync half, whose
+ * positions run over its shorter cycle (sync_division_positions_frame). */
+static int32_t le_dub_walk_base(le_engine* e, le_track* t, int free_mode) {
+  if (free_mode) return t->free_clock.length;
+  return load_i32(&t->a_sync_divisor) > 1 ? t->dub_len : e->clock.length;
+}
+
+/* Puts the first [left] frames the running pass wrote back to the image its
+ * shadow holds (a reopen; device closed). Returns 0 when there is no loop to
+ * walk and live stays as it was. */
+static int le_dub_revert(le_engine* e, le_track* t, int32_t left) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  const int32_t base = le_dub_walk_base(
+      e, t, mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG);
+  if (base <= 0) return 0;
+  int32_t k = load_i32(&t->a_multiple);
+  if (k < 1) k = 1;
+  const int32_t off = t->dub_offset > 0 ? t->dub_offset % base : 0;
+  int32_t vpos = t->dub_start_vpos;
+  int32_t vseg = t->dub_start_vseg;
+  while (left > 0) {
+    left -= le_dub_run_copy(e, t, base, k, off, &vpos, &vseg, left, 1);
+  }
+  return 1;
+}
+
 /* Once-per-block dub maintenance for every track (audio thread; also runs for
  * frames == 0 calls so the host tests' drain(e) pump advances it): retries
  * parked retires, and — once a punched-out session's fade tail has decayed —
@@ -3250,7 +3416,7 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
     /* The Sync fold first: it moves ahead of this block's playback and dub
      * writes, at the drain's rate (SEG-200). Nothing below drains or retires
      * the track while it runs. */
-    if (t->fold_left > 0) {
+    if (t->fold.left > 0) {
       const int32_t fl = le_lanes_active(t);
       const uint32_t fmax =
           (uint32_t)(LE_DRAIN_CHUNK_MAX / LE_DRAIN_SAMPLES_PER_FRAME);
@@ -3261,7 +3427,7 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
                    (fl > 0 ? fl : 1);
       if (fb < (int32_t)fbf) fb = (int32_t)fbf;
       le_fold_step(e, t, fb);
-      if (t->fold_left > 0) continue;
+      if (t->fold.left > 0) continue;
     }
     if (t->fold_owns_flight) {
       /* The fold held the track alone: no dub session to wind down. */
@@ -3273,7 +3439,13 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
     }
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_OVERDUBBING || t->od_gain > 0.0f) continue; /* writing */
-    const int32_t base = free_mode ? t->free_clock.length : e->clock.length;
+    const int32_t base = le_dub_walk_base(e, t, free_mode);
+
+    /* The fold filled the first pass's whole shadow (SEG-276). */
+    if (t->dub_fold > 0) {
+      t->dub_count = t->dub_len;
+      t->dub_fold = 0;
+    }
 
     /* Punch-out complete. A partially covered shadow drains: the un-backed
      * positions were never written this pass, so live still holds their
@@ -3338,6 +3510,57 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
     }
   }
 }
+
+#ifndef LE_MIX_HEARD_TU
+/* Fades out the end of what the fold laid over [t]'s take, for a dub that no
+ * longer goes on from it: live over the take alone, which the shadow holds. */
+static void le_fold_fade_end(le_engine* e, le_track* t) {
+  const le_fold* f = &t->fold;
+  const int32_t ch = (int32_t)(t - e->tracks);
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane* ln = &t->lanes[l];
+    float* live[3] = {ln->pool[f->slot], NULL, NULL};
+    float* take[3] = {ln->pool[t->dub_slot], NULL, NULL};
+    if (live[0] == NULL || take[0] == NULL ||
+        ln->pool_cap[f->slot] < f->len || ln->pool_cap[t->dub_slot] < f->len) {
+      continue;
+    }
+    if (!le_heard_planes(e, ch, l, f->slot, &live[1], &live[2]) ||
+        !le_heard_planes(e, ch, l, t->dub_slot, &take[1], &take[2])) {
+      live[1] = NULL;
+    }
+    for (int32_t i = 0; i < f->fade; ++i) {
+      const int32_t q =
+          (int32_t)(((int64_t)f->src0 + f->extra - 1 - i + f->len) % f->len);
+      const float w = (float)i / (float)f->fade;
+      for (int p = 0; p < (live[1] != NULL ? 3 : 1); ++p) {
+        live[p][q] = take[p][q] + (live[p][q] - take[p][q]) * w;
+      }
+    }
+  }
+}
+
+/* A session whose first pass the fold began (SEG-276), at a reopen: the fold
+ * runs to its end, the dub that went on from it is a partial pass and goes, and
+ * what was played past the take's length stays, its layer complete for
+ * le_engine_reopen_file_retired to file. */
+void le_engine_reopen_fold(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  if (t->dub_fold <= 0 || t->dub_slot < 0) return;
+  le_fold_step(e, t, INT32_MAX);
+  if (t->dub_fold <= 0) return; /* the take went under it */
+  if (t->dub_count < t->dub_len) {
+    if (t->dub_count > t->dub_fold) {
+      le_dub_revert(e, t, t->dub_count - t->dub_fold);
+    }
+    if (t->fold.on) le_fold_fade_end(e, t);
+    le_audio_rev_bump(t);
+  }
+  t->dub_count = t->dub_len;
+  t->dub_fold = 0;
+}
+#endif /* LE_MIX_HEARD_TU */
 
 /* Drops a track whole at a reopen: the take it was capturing, or the
  * bookkeeping a state command the audio thread never applied had already
@@ -3406,17 +3629,7 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
      * and stays merged — the same coherent result it has today. */
     if (!drop && t->dub_slot >= 0 && t->dub_len > 0 && t->dub_count > 0 &&
         t->dub_count < t->dub_len) {
-      const int32_t base = free_mode ? t->free_clock.length : e->clock.length;
-      if (base > 0) {
-        int32_t k = load_i32(&t->a_multiple);
-        if (k < 1) k = 1;
-        const int32_t off = t->dub_offset > 0 ? t->dub_offset % base : 0;
-        int32_t vpos = t->dub_start_vpos;
-        int32_t vseg = t->dub_start_vseg;
-        int32_t left = t->dub_count;
-        while (left > 0) {
-          left -= le_dub_run_copy(e, t, base, k, off, &vpos, &vseg, left, 1);
-        }
+      if (le_dub_revert(e, t, t->dub_count)) {
         /* [R1] reopen: the partial pass is reverted. Of a session's first
          * pass, the image back in live is the one before the session. */
         le_audio_rev_bump_keyed(t, t->pass_key);
@@ -3450,7 +3663,7 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
     /* A Sync fold the closed device interrupted: no deadline now, so a kept
      * take finishes it before it is parked (SEG-200). */
     if (drop) {
-      t->fold_left = 0;
+      t->fold.left = 0;
     } else {
       le_fold_step(e, t, INT32_MAX);
     }
@@ -3836,6 +4049,60 @@ static void handle_stop(le_engine* e, int32_t ch, uint64_t frame) {
     /* Stopping an overdub ends its capture: land any deferred mute. */
     le_consume_pending_mutes(e, t, LE_TRACK_STOPPED, 1, frame);
   }
+}
+
+/* Stops every playing take, for a command that sets the clocks again. */
+static void le_stop_playing(le_engine* e, uint64_t frame) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_PLAYING ||
+        load_i32(&e->tracks[c].lanes[0].a_len) <= 0) continue;
+    le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = c});
+    handle_stop(e, c, frame);
+  }
+}
+
+/* LE_CMD_CROWN_PRIMARY. In Sync and Band a recorded track becomes the shared
+ * loop: every other take keeps its length and its place against it and is
+ * counted again as 1/2, 1, 2 or 4 of it, and the grid keeps its beats. Playing takes stop first and stay
+ * stopped. It changes nothing when le_timing_fits or le_reclock_blocked says
+ * no, as le_engine_timing_track_gate told the caller. In the other modes, and
+ * for a track with no take, only the designation moves. */
+static void le_crown_apply(le_engine* e, int32_t ch, uint64_t frame) {
+  if (!valid_channel(e, ch) || load_i32(&e->a_primary_track) == ch) return;
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  const int32_t state = load_i32(&e->tracks[ch].a_state);
+  if ((mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) ||
+      state == LE_TRACK_EMPTY) {
+    store_i32(&e->a_primary_track, ch);
+    return;
+  }
+  le_timing_take takes[LE_MAX_TRACKS];
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    takes[c] = (le_timing_take){load_i32(&t->lanes[0].a_len),
+                                le_track_lap(e, t), le_track_anchor(t)};
+  }
+  int32_t beats = 0;
+  if (le_reclock_blocked(e) ||
+      !le_timing_fits(mode, ch, takes, e->track_count,
+                      load_i32(&e->a_loop_beats), load_i32(&e->a_ts_num),
+                      &beats)) {
+    return;
+  }
+  le_song_cancel(e);
+  le_song_forget(e);
+  le_stop_playing(e, frame);
+  store_i32(&e->a_primary_track, ch);
+  /* The new loop starts where its take does: every other take is counted
+   * from there. */
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track_anchor_set(&e->tracks[c],
+                        le_timing_offset(&takes[ch], &takes[c]));
+  }
+  le_rig_reclock(e, mode, beats, frame);
+  /* A take recorded later in the same capture is phased on the new loop. */
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                      .arg_i = e->clock.length});
 }
 
 static void apply_command(le_engine* e, const le_command* cmd, uint64_t frame);
@@ -4231,13 +4498,13 @@ static void handle_play(le_engine* e, int32_t ch, uint64_t frame) {
 
 /* ---- Song and Band section handoff (#1077, #1323) ------------------------
  * Song plays, records and overdubs one section at a time, as on the Looper
- * X; Band keeps its primary plus one section. A Play or a Record on a
- * stopped (or, for Record, empty) section while another section sounds does
+ * X; Band keeps its rhythm tracks (SEG-203) plus one section. A Play or a
+ * Record on a stopped (or, for Record, empty) section while another section sounds does
  * not act: the request waits for the sounding section's next lap edge, where
  * one sample boundary stops it and starts the target — playing, recording
  * its first take, or overdubbing from its top. In Band the handoff lands on
- * the primary's next loop top at or after that edge, and the target starts
- * in phase with the primary, as Band starts any stopped track. One request
+ * the shared loop's next top at or after that edge, and the target starts
+ * in phase with that loop, as Band starts any stopped track. One request
  * waits at a time: another replaces it, a Play on the waiting target (or on
  * a playing section) cancels it, and a second Record on a waiting Record
  * cancels it (its DISARM). Overdub on the sounding section stays immediate
@@ -4253,43 +4520,38 @@ static int le_handoff_sounding_state(int32_t st) {
          st == LE_TRACK_RECORDING;
 }
 
-/* Whether [ch] takes part in the handoff: any Song track, or a Band
- * section (never Band's primary). */
-static int le_handoff_section(le_engine* e, int32_t ch) {
-  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG ||
-         le_band_section(e, ch);
-}
-
-/* Band's primary, which sounds beside a section; -1 in Song. */
-static int32_t le_handoff_primary(le_engine* e) {
-  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND
-             ? load_i32(&e->a_primary_track)
-             : -1;
-}
-
 /* The section that sounds now, other than [except]: the lowest one playing,
- * overdubbing or recording, Band's primary aside; -1 for none. Should
+ * overdubbing or recording; -1 for none. Should
  * several sound (a take and a Play that joined its Count-in), the lowest
  * times the handoff, and the commit stops every one that plays or
  * overdubs; while another records, le_handoff_capture_elsewhere refuses
  * the request instead. */
 static int32_t le_handoff_source(le_engine* e, int32_t except) {
-  const int32_t primary = le_handoff_primary(e);
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == except || c == primary) continue;
+    if (c == except || !le_section(e, c)) continue;
     if (le_handoff_sounding_state(load_i32(&e->tracks[c].a_state))) return c;
   }
   return -1;
 }
 
-/* Whether a track other than [source] and Band's primary is capturing: the
- * rig already has the one section it may hold, so no request waits. */
-static int le_handoff_capture_elsewhere(le_engine* e, int32_t source) {
-  const int32_t primary = le_handoff_primary(e);
+/* Whether a section other than [source] is capturing: the
+ * rig already has the one section it may hold, so no request waits. Nor does
+ * a Record ([record]) beside a rhythm track's first take, which it would cut
+ * short when it lands: one track records at a time. A take whose finish is
+ * armed on the grid is no such take: every grid arm fires by the loop's top,
+ * before the handoff lands there (advance_transport_frame). */
+static int le_handoff_capture_elsewhere(le_engine* e, int32_t source,
+                                        int record) {
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == source || c == primary) continue;
-    const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    if (c == source) continue;
+    const le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if (le_section(e, c)) {
+      if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    } else if (record && st == LE_TRACK_RECORDING &&
+               !(t->pending_record && t->pending_trigger == 0)) {
+      return 1;
+    }
   }
   return 0;
 }
@@ -4307,7 +4569,7 @@ static int le_handoff_target_ok(le_track* t, int record) {
  * an undo or redo never makes two sections sound. */
 static int32_t le_handoff_restore_state(le_engine* e, int32_t ch,
                                         int32_t state) {
-  if (state != LE_TRACK_PLAYING || !le_handoff_section(e, ch) ||
+  if (state != LE_TRACK_PLAYING || !le_section(e, ch) ||
       le_handoff_source(e, ch) < 0) {
     return state;
   }
@@ -4329,7 +4591,7 @@ static void le_handoff_disarm(le_engine* e, int32_t ch) {
 /* Song keeps a clock per section (free_clock), and a section whose clock
  * never got a length never reaches a lap edge: a request may neither wait
  * on such a source nor start such a target (a stopped one with a take).
- * Band sections share the primary's clock. */
+ * Band sections share the loop's clock. */
 static int le_song_clocks_ok(le_engine* e, int32_t source, int32_t target) {
   if (load_i32(&e->a_looper_mode) != LE_LOOPER_MODE_SONG) return 1;
   le_track* s = &e->tracks[source];
@@ -4368,7 +4630,7 @@ static int64_t le_song_frames_to_lap_edge(le_engine* e, le_track* t) {
 
 /* The frames until the waiting request lands, or -1 while the source has
  * no length yet (its first take still records). Band waits on for the
- * primary's next loop top at or after the source's lap edge. */
+ * shared loop's next top at or after the source's lap edge. */
 static int64_t le_handoff_frames_left(le_engine* e) {
   le_track* src = &e->tracks[e->song_source];
   if (load_i32(&src->lanes[0].a_len) <= 0) return -1;
@@ -4394,7 +4656,7 @@ static void le_song_start(le_engine* e, int32_t ch, uint64_t frame) {
 }
 
 /* Starts stopped section [ch] now: alone and from its top in Song; in
- * Band in phase with the primary, as any start there. */
+ * Band in phase with the shared loop, as any start there. */
 static void le_handoff_play_now(le_engine* e, int32_t ch, uint64_t frame) {
   if (load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG) {
     le_song_start(e, ch, frame);
@@ -4408,14 +4670,14 @@ static void le_handoff_play_now(le_engine* e, int32_t ch, uint64_t frame) {
  * at the commit and when the block publishes, because Clear, Undo, a
  * capture, a crown or a mode switch can each invalidate an end of it without
  * going through a handoff path. A Band source that Once stopped on its own
- * lap edge still hands off at the primary's top, while the rig still runs
+ * lap edge still hands off at the loop's top, while the rig still runs
  * to reach it; a held rig drops the request. */
 static int le_song_queue_valid(le_engine* e) {
   if (e->song_target < 0) return 0;
   const int32_t source = e->song_source;
   const int32_t target = e->song_target;
   int ok = valid_channel(e, source) && valid_channel(e, target) &&
-           le_handoff_section(e, source) && le_handoff_section(e, target);
+           le_section(e, source) && le_section(e, target);
   if (ok) {
     const int32_t st = load_i32(&e->tracks[source].a_state);
     le_track* t = &e->tracks[target];
@@ -4426,7 +4688,7 @@ static int le_song_queue_valid(le_engine* e) {
          (!e->song_record ||
           !le_capture_refused(e, target, load_i32(&t->a_state))) &&
          le_song_clocks_ok(e, source, target) &&
-         !le_handoff_capture_elsewhere(e, source);
+         !le_handoff_capture_elsewhere(e, source, e->song_record);
   }
   if (!ok) le_song_cancel(e);
   return ok;
@@ -4437,13 +4699,13 @@ static int le_song_queue_valid(le_engine* e) {
 static int le_handoff_wait(le_engine* e, int32_t ch, int record) {
   const int32_t source = le_handoff_source(e, ch);
   /* A request that replaces one on the same source keeps Band's latched
-   * lap end: that source has ended its lap, and only the primary's top is
+   * lap end: that source has ended its lap, and only the loop's top is
    * left. Its fill starts again from empty (#1077). */
   const int edge =
       e->song_target >= 0 && e->song_source == source ? e->song_edge : 0;
   le_song_cancel(e);
   if (source < 0) return 0;
-  if (le_handoff_capture_elsewhere(e, source)) return 1; /* refused */
+  if (le_handoff_capture_elsewhere(e, source, record)) return 1; /* refused */
   e->song_source = source;
   e->song_target = ch;
   e->song_record = record;
@@ -4538,17 +4800,18 @@ static void le_handoff_record_now(le_engine* e, int32_t ch, uint64_t frame) {
  * sounding any more it records at once, as the handoff is its boundary and
  * quantize does not apply (a Band punch-in starts in phase). A Band
  * section's first take on a running rig is the exception: Band always
- * starts a first take on the primary's top, so it becomes a grid arm. */
+ * starts a first take on the loop's top, so it becomes a grid arm. */
 static void le_handoff_record_request(le_engine* e, int32_t ch,
                                       uint64_t frame) {
   le_track* t = &e->tracks[ch];
-  if (!le_handoff_section(e, ch) || !le_handoff_target_ok(t, 1)) {
+  if (!le_section(e, ch) || !le_handoff_target_ok(t, 1)) {
     if (ch == e->song_target) le_song_cancel(e);
     le_handoff_disarm(e, ch);
     return;
   }
   if (!le_handoff_wait(e, ch, 1)) {
     if (load_i32(&t->a_state) == LE_TRACK_EMPTY && le_band_section(e, ch) &&
+        e->clock.length > 0 &&
         !le_transport_held(e)) {
       le_handoff_set_arm(e, t, 0);
       return;
@@ -4556,20 +4819,20 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
     le_handoff_record_now(e, ch, frame);
     return;
   }
-  if (e->song_target != ch) { /* refused: another section captures */
+  if (e->song_target != ch) { /* refused: another track captures */
     le_handoff_disarm(e, ch);
     return;
   }
   le_handoff_set_arm(e, t, 3);
 }
 
-/* A Record on the empty track [ch] starts or waits now, and one take waits at
- * a time, the last pressed (SEG-258). A take waiting for sound, or for the
- * external clock (#1228 Part 5), may start on any frame, and starting one ends
- * the other's capture, so neither such a wait nor, with [sound], any other
- * start may stand beside it: two that heard the same frame left a loop one
- * frame long. An armed punch-in or take
- * end belongs to a track with content and stays. */
+/* A Record on [ch] starts a take or an overdub, or waits to, and the last
+ * press wins (SEG-258). A take waiting for sound, or for the external clock
+ * (#1228 Part 5), may start on any frame, and starting one ends the other's
+ * capture, so neither such a wait nor, with [sound], any other take's start
+ * may stand beside it: two that heard the same frame left a loop one frame
+ * long. An armed punch-in or take end belongs to a track with content and
+ * stays. */
 static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -4581,6 +4844,23 @@ static void le_take_wait_move(le_engine* e, int32_t ch, int sound) {
     }
     if (c == e->song_target) le_song_cancel(e);
     le_handoff_disarm(e, c);
+  }
+}
+
+static int le_state_captures(int32_t state) {
+  return state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING;
+}
+
+/* After a Record on [ch] that found it in state [was]: a take or an overdub
+ * that started, or waits for its boundary or its count-in, ends another
+ * track's wait for sound or for the clock. A press that ended a capture, or
+ * was refused, leaves it. */
+static void le_record_press_settle(le_engine* e, int32_t ch, int32_t was) {
+  if (le_state_captures(was)) return;
+  const int32_t st = load_i32(&e->tracks[ch].a_state);
+  if (le_state_captures(st) || e->launch_action[ch] != 0 ||
+      (e->tracks[ch].pending_record && !le_capture_refused(e, ch, st))) {
+    le_take_wait_move(e, ch, 0);
   }
 }
 
@@ -4597,21 +4877,20 @@ static int le_handoff_convert_arm(le_engine* e, int32_t ch, uint64_t frame) {
   return 1;
 }
 
-/* The handoff: stop every sounding section (Band's primary aside), start the
+/* The handoff: stop every sounding section, start the
  * target. The caller passes the frame the target's first sample sounds on.
  *
  * The target starts before the sections stop, so the rig never reads held in
- * between: a held rig would count a Record in, or unpark a Band primary the
+ * between: a held rig would count a Record in, or unpark a rhythm track the
  * user stopped. The log still reads the stops first, as a replay needs. */
 static void le_song_commit(le_engine* e, uint64_t frame) {
   const int32_t target = e->song_target;
   const int record = e->song_record;
-  const int32_t primary = le_handoff_primary(e);
   le_song_cancel(e);
   uint32_t sounding = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (c == primary || c == target ||
+    if (!le_section(e, c) || c == target ||
         (st != LE_TRACK_PLAYING && st != LE_TRACK_OVERDUBBING)) {
       continue;
     }
@@ -4633,7 +4912,7 @@ static void le_song_commit(le_engine* e, uint64_t frame) {
 
 /* Band's per-frame half, run after the shared clock ticked and the grid
  * arms fired: count the source's sounding frames, latch its lap end, and
- * commit on the primary's loop top at or after it. */
+ * commit on the shared loop's top at or after it. */
 static void le_band_handoff_tick(le_engine* e, int wrapped, uint64_t frame) {
   if (e->song_target < 0 ||
       load_i32(&e->a_looper_mode) != LE_LOOPER_MODE_BAND ||
@@ -4646,7 +4925,7 @@ static void le_band_handoff_tick(le_engine* e, int wrapped, uint64_t frame) {
   if ((st == LE_TRACK_PLAYING || st == LE_TRACK_OVERDUBBING) && len > 0) {
     e->song_elapsed++;
     /* Not on the frame the source starts sounding: a take that closes on a
-     * primary top reads its lap edge on that same frame, and it plays a lap
+     * loop top reads its lap edge on that same frame, and it plays a lap
      * before it hands off, as in Song. sounding_frames, counted after this
      * in le_shared_clock_one_shots, is still 0 on that frame. */
     if (le_track_lap_edge(e, src) && src->sounding_frames > 0) {
@@ -4667,20 +4946,19 @@ static int le_song_sounding(le_engine* e, int32_t ch) {
 
 /* Keeps the Song or Band section that sounded most recently: the one
  * sounding now (the remembered one while it still sounds, else the lowest
- * that does), else the last one that did. A track that empties, or becomes
- * Band's primary, is forgotten. */
+ * that does), else the last one that did. A track that empties, or is
+ * marked rhythm, is forgotten. */
 static void le_song_note_last(le_engine* e) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SONG && mode != LE_LOOPER_MODE_BAND) return;
-  const int32_t primary = le_handoff_primary(e);
   int32_t last = e->song_last;
-  if (last >= e->track_count || last == primary ||
+  if (last >= e->track_count || (last >= 0 && !le_section(e, last)) ||
       (last >= 0 && load_i32(&e->tracks[last].a_state) == LE_TRACK_EMPTY)) {
     last = -1;
   }
   if (last < 0 || !le_song_sounding(e, last)) {
     for (int32_t c = 0; c < e->track_count; ++c) {
-      if (c != primary && le_song_sounding(e, c)) {
+      if (le_section(e, c) && le_song_sounding(e, c)) {
         last = c;
         break;
       }
@@ -4841,6 +5119,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
     frozen_len = load_i32(&t->a_state) == LE_TRACK_STOPPED
                      ? load_i32(&t->lanes[0].a_len) : 0;
   }
+  le_fold_hold(t); /* an undoable clear's way back finishes it (SEG-267) */
   const int32_t span = le_track_lap(e, t); /* for the restore (SEG-211) */
   if (load_i32(&t->a_state) != LE_TRACK_EMPTY) store_i32(&t->a_back_lap, span);
   le_audio_rev_bump_keyed(t, key); /* [R1] clear: the track's content is
@@ -4897,7 +5176,6 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   t->dub_draining = 0;
   t->pass_key = 0;
   t->dub_gen_audio++;
-  t->fold_left = 0; /* the take the Sync fold was moving is gone */
   t->fold_owns_flight = 0;
   atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_release);
   /* A cleared track comes back unmuted: the next recording is always audible
@@ -5152,6 +5430,7 @@ static void le_truncate_capture_tail(le_engine* e, le_track* t, int32_t drop) {
     }
   }
   t->record_pos -= drop;
+  t->capture_cut = drop;
 }
 
 static void le_apply_one_shot(le_track* t, int enabled) {
@@ -5524,6 +5803,7 @@ static void le_head_set_rate(le_engine* e, le_track* t, double rate,
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_speed_log(e, t, frame, at, turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* The deferred whole-sample landing (L-D1): a track whose integral-rate
@@ -5556,6 +5836,7 @@ static void le_head_refollow(le_engine* e, le_track* t, uint64_t frame) {
   double at;
   const int32_t turn = le_head_move(e, t, rate, &at);
   le_span_log(e, t, frame, logged, at, turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 /* Whether a song-tempo change retimes the recorded tracks now (#1179 Part
@@ -5711,6 +5992,7 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
         /* The rate stands, but the index moved: logged all the same. */
         le_span_log(e, t, frame, t->log_play_len,
                     le_head_index(&t->head, pos, len), turn);
+        le_perf_head_jumped(e, t, frame);
       }
       le_head_follow(e, t, frame, turn);
     } else {
@@ -5895,12 +6177,14 @@ static void le_bounce_gates_settle(le_engine* e, le_track* t) {
   e->trk_gate_stale[ch] = 1;
 }
 
-/* Sets [t]'s mutes to `mask`, for the listener and the log. */
+/* Sets [t]'s mutes to `mask`, for the listener and the log. All of them are
+ * ordinary from here, also one Stop made that stays (le_track::stop_muted). */
 static void le_bounce_set_mutes(le_engine* e, le_track* t, uint32_t mask,
                                 uint64_t frame) {
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const int32_t muted = (mask >> l) & 1u;
     t->lanes[l].pending_mute = 0;
+    t->stop_muted &= ~(1u << l);
     if (load_i32(&t->lanes[l].a_muted) == muted) continue;
     le_lane_store_muted(t, l, muted);
     le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_MUTE,
@@ -6456,10 +6740,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         e->tracks[cmd->arg_i].pending_image.revision = 0;
       le_plog_push(e, frame, *cmd);
       if (valid_channel(e, cmd->arg_i)) {
+        const int32_t was = load_i32(&e->tracks[cmd->arg_i].a_state);
         e->tracks[cmd->arg_i].pending_record = 0;
         store_i32(&e->tracks[cmd->arg_i].a_pending, 0);
+        handle_record(e, cmd->arg_i, frame);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
-      handle_record(e, cmd->arg_i, frame);
       if (cmd->clock.sequence != 0) {
         atomic_store_explicit(&e->a_clock_commands_applied, cmd->clock.sequence,
                               memory_order_release);
@@ -6535,14 +6821,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         const int trig = cmd->arg_f >= 2.5f ? 3
                          : cmd->arg_f == LE_ARM_CLOCK ? LE_ARM_CLOCK
                                                       : (cmd->arg_f != 0.0f);
+        const int32_t was = load_i32(&t->a_state);
         if (trig == 3) {
-          const int empty = load_i32(&t->a_state) == LE_TRACK_EMPTY;
           le_handoff_record_request(e, cmd->arg_i, frame);
-          /* Unless it was refused, it is the take that waits or starts. */
-          if (empty && (t->pending_record ||
-                        load_i32(&t->a_state) != LE_TRACK_EMPTY)) {
-            le_take_wait_move(e, cmd->arg_i, 0);
-          }
+          le_record_press_settle(e, cmd->arg_i, was);
           break;
         }
         if (trig == 1) le_take_wait_move(e, cmd->arg_i, 1);
@@ -6632,10 +6914,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
             const uint64_t end_frame =
                 frame > (uint64_t)behind ? frame - (uint64_t)behind : 0;
             handle_record(e, cmd->arg_i, end_frame); /* finalize at the boundary */
+            t->capture_cut = 0;
             break;
           }
         }
         le_handoff_set_arm(e, t, trig);
+        le_record_press_settle(e, cmd->arg_i, was);
       }
       break;
     case LE_CMD_DISARM:
@@ -6662,7 +6946,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       break;
     case LE_CMD_PLAY:
       if (valid_channel(e, cmd->arg_i) &&
-          le_handoff_section(e, cmd->arg_i)) {
+          le_section(e, cmd->arg_i)) {
         /* Logs what it starts, when it starts it (a waiting request has
          * not been heard yet). */
         handle_section_play(e, cmd->arg_i, frame);
@@ -6722,6 +7006,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
            * instead (allow_fold = 0). */
           finalize_new_track(e, t, LE_TRACK_PLAYING, frame, 0);
         }
+        /* The Redo gets the take as it would play now, what was played past
+         * its length included (SEG-267); control finishes it. */
+        le_fold_hold(t);
+        t->held_fold.shadow = -1;
+        t->dub_slot = -1; /* control reclaims it with the Redo or next take */
+        t->dub_count = -1;
         len = load_i32(&t->lanes[0].a_len);
         anchor = le_track_anchor(t); /* its redo plays where it was (#854) */
         apply_undo_to_empty(e, ch, frame);
@@ -7137,6 +7427,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         /* the integral part: at rate 1 the index itself; at another rate
          * the renderer keeps its own exact fraction when the floors agree */
         le_reverse_log(e, t, frame, (int32_t)cur, turn);
+        if (turned) le_perf_head_jumped(e, t, frame);
       }
       atomic_store_explicit(&e->receipts[cmd->reverse.slot].result,
                              accepted ? LE_OK : LE_ERR_INVALID,
@@ -7319,13 +7610,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         if (changing) {
           le_song_cancel(e);
           le_song_forget(e);
-          for (int32_t c = 0; c < e->track_count; ++c) {
-            if (load_i32(&e->tracks[c].a_state) != LE_TRACK_PLAYING ||
-                load_i32(&e->tracks[c].lanes[0].a_len) <= 0) continue;
-            le_plog_push(e, frame,
-                         (le_command){.code = LE_CMD_STOP, .arg_i = c});
-            handle_stop(e, c, frame);
-          }
+          le_stop_playing(e, frame);
           le_apply_mode_switch(e, m, frame);
         }
         for (int32_t c = 0; c < count; ++c) {
@@ -7339,13 +7624,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       break;
     }
     /* ---- primary track (B3, D18; see LE_CMD_CROWN_PRIMARY's doc,
-     * segno_engine_api.h). Accepted in ANY mode — the crown is a persistent
-     * per-session designation, not gated by a pending mode switch or by mode
-     * itself; it simply has no effect outside Sync/Band
-     * (le_sync_quantize_active). Not perf-logged, for the same reason as
-     * LE_CMD_SET_LOOPER_MODE above. */
+     * segno_engine_api.h). Accepted in ANY mode; with a take in Sync/Band it
+     * also moves the shared loop (le_crown_apply). Not perf-logged itself,
+     * for the same reason as LE_CMD_SET_LOOPER_MODE above: the stops and the
+     * new loop length are. */
     case LE_CMD_CROWN_PRIMARY: {
-      if (valid_channel(e, cmd->arg_i)) store_i32(&e->a_primary_track, cmd->arg_i);
+      le_crown_apply(e, cmd->arg_i, frame);
       if (cmd->clock.sequence != 0) {
         atomic_store_explicit(&e->a_clock_commands_applied, cmd->clock.sequence,
                               memory_order_release);
@@ -7372,11 +7656,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     }
     /* ---- MIDI clock (Phase C, D15; #1228; see segno_engine_api.h). Not
      * perf-logged, for the same reason as LE_CMD_SET_LOOPER_MODE above. */
-    case LE_CMD_SET_CLOCK_SEND:
-      /* Re-validated here so a raw le_engine_post_command can never publish
-       * an out-of-range value. */
-      if (cmd->arg_i == 0 || cmd->arg_i == 1) store_i32(&e->a_clock_send, cmd->arg_i);
-      break;
     case LE_CMD_SET_CLOCK_SYNC:
       le_clock_sync_apply(e, cmd, frame);
       break;
@@ -7949,6 +8228,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
+      le_live_perf_armed(e);  /* SEG-125: and the live track */
       /* A performance arm ends a Library preview (#1178): the take starts
        * with the rig alone sounding. */
       le_audition_clear(e);
@@ -8613,14 +8893,12 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
   le_count_in_reset(e);
   e->launch_stopped_mask = stopped;
   const int mode = load_i32(&e->a_looper_mode);
-  const int primary = mode == LE_LOOPER_MODE_BAND
-      ? load_i32(&e->a_primary_track) : -1;
   int section = -1;
   if (mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_BAND) {
     for (int i = 0; i < count; ++i)
-      if (order[i] != primary) section = order[i];
+      if (le_section(e, order[i])) section = order[i];
     if (section >= 0) for (int c = 0; c < e->track_count; ++c)
-      if (c != section && c != primary) e->launch_stopped_mask |= 1u << c;
+      if (c != section && le_section(e, c)) e->launch_stopped_mask |= 1u << c;
   }
   for (int i = 0; i < count; ++i) {
     const int ch = order[i], action = actions[i];
@@ -8648,7 +8926,7 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
   /* Section exclusion changes playback, not capture ownership. A later Play
    * must not finalize an earlier capture; only a subsequent capture does so. */
   if (section >= 0) for (int c = 0; c < e->track_count; ++c) {
-    if (c != section && c != primary &&
+    if (c != section && le_section(e, c) &&
         load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING) {
       store_i32(&e->tracks[c].a_state, LE_TRACK_STOPPED);
       e->launch_grace[c] = 0;
@@ -9080,6 +9358,7 @@ static void le_transport_park(le_engine* e, uint64_t frame) {
 static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int tc,
                                            const int32_t* st, uint64_t frame,
                                            int free_or_song) {
+  e->frame_counted = 1;
   for (int t = 0; t < tc; ++t) {
     if (st[t] != LE_TRACK_RECORDING) continue;
     le_track* tr = &e->tracks[t];
@@ -9120,14 +9399,15 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       const int32_t base = e->clock.length;
       if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
-      } else if (eff == 0 && (int64_t)tr->record_pos >= (int64_t)4 * base &&
-                 le_sync_auto_full(e, tr, t, base)) {
-        /* Four loops is the longest Sync and Band length (SEG-200): an Auto
-         * take ends there as a fixed one does, rather than record audio its
-         * finalize would drop. */
+      } else if (tr->record_pos >= e->max_loop_frames ||
+                 (eff == 0 && tr->record_pos >= base &&
+                  le_sync_auto_full(e, tr, t, base))) {
+        /* The longest Sync or Band length that fits (SEG-200), or the
+         * buffer's end: an Auto take ends there as a fixed one does, rather
+         * than record audio its finalize would drop, and keeps all of it. */
+        e->take_whole = 1;
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
-      } else if (tr->record_pos >= e->max_loop_frames) {
-        finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
+        e->take_whole = 0;
       }
     }
     e->fire_after_mix = 0;
@@ -9142,6 +9422,16 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       }
     }
     if (any_active) {
+      /* The clock goes on from where it was held, however long the hold was:
+       * a take recorded from here on is phased from this frame. The position
+       * is the top, or the phase of a first take that closed late after the
+       * rig was cleared during the hold. */
+      if (e->transport_held) {
+        le_plog_push(e, frame,
+                     (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                  .lock_log = {e->clock.length,
+                                               e->clock.position}});
+      }
       e->transport_held = 0; /* #262: transport is running; re-arm the hold edge */
       const int wrapped = le_loop_clock_tick(&e->clock);
       if (wrapped) {
@@ -9185,7 +9475,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
          * per-track division and a global one alike. */
         const int sync_defining_arm =
             load_i32(&pt->a_state) == LE_TRACK_EMPTY &&
-            le_sync_quantize_active(e, qt);
+            le_take_starts_at_top(e, qt);
         if (!boundary && !sync_defining_arm) {
           int64_t sn, sd;
           if (le_live_subdiv_ratio(e, qt, &sn, &sd)) {
@@ -9260,6 +9550,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       advance_track_clock_frame(e, t, st[t], frame);
     }
   }
+  e->frame_counted = 0;
 }
 
 /* ---- per-block setup snapshots ----
@@ -10207,7 +10498,7 @@ static inline int process_input_frame(le_engine* e, const float* in,
       /* Song and Band keep one section (#1323): a Sound start armed while
        * no other section sounded, with one sounding now, waits for its end
        * instead of recording beside it. */
-      if (le_handoff_section(e, qt) &&
+      if (le_section(e, qt) &&
           le_handoff_convert_arm(e, qt, perf_frame_base + f)) {
         continue;
       }
@@ -11339,6 +11630,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
               : tr->perf_source_state >= 0 &&
                     tr->perf_source_state != st[t]) {
         le_perf_source_transport(e, tr, frame, st[t], phase);
+        if (st[t] == LE_TRACK_PLAYING) le_perf_pass_unplaced(e, tr, frame);
       }
       tr->perf_source_state = st[t];
       /* The phase steps in the track's direction (#1162) at its rate
@@ -11356,16 +11648,41 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
             (int32_t)le_head_index(&tr->head, song + 1, hl) % len;
       }
     } else if (st[t] == LE_TRACK_RECORDING || st[t] == LE_TRACK_OVERDUBBING) {
-      /* The written slot is uncaptured material: an image source ends here
-       * (D4), and so does a staged image that is overwritten before it was
-       * ever mixed PLAYING or STOPPED (restore, then record in one block).
-       * The slot itself becomes the snapshot-provenance source, so RECORD_END
-       * and the retired-layer facts take over with no table lookup. */
-      if (tr->perf_source_id != 0 ||
-          (live0 != tr->perf_source_slot &&
-           atomic_load_explicit(&e->perf.slot_image[t][live0],
-                                memory_order_relaxed) != 0)) {
-        le_perf_source_lost(e, tr, frame);
+      /* The written slot is uncaptured material: it becomes the
+       * snapshot-provenance source, so RECORD_END and the retired-layer facts
+       * take over with no table lookup. */
+      uint32_t id = tr->perf_source_id;
+      if (live0 != tr->perf_source_slot) {
+        id = atomic_load_explicit(&e->perf.slot_image[t][live0],
+                                  memory_order_relaxed);
+        tr->perf_source_state = -1;
+        /* An overdub on a slot no image names (its staging was refused). */
+        if (id == 0 && st[t] == LE_TRACK_OVERDUBBING) {
+          le_perf_source_lost(e, tr, frame);
+        }
+      }
+      if (id != 0) {
+        if (st[t] == LE_TRACK_RECORDING) {
+          le_perf_source_lost(e, tr, frame);
+        } else {
+          /* The overdub plays on from the image (SEG-50), which is logged as
+           * if it were only playing here: its first fact when it is
+           * overdubbed in the block it came live in, a Play from a Stop, or
+           * a jump. */
+          const int32_t len = load_i32(&tr->lanes[0].a_len);
+          const int32_t phase = len > 0 ? e->trk_play_pos[t] % len : 0;
+          tr->perf_source_id = id;
+          if (tr->perf_source_state != LE_TRACK_PLAYING ||
+              tr->perf_source_next_pos != phase) {
+            le_perf_source_transport(e, tr, frame, LE_TRACK_PLAYING, phase);
+          }
+          tr->perf_source_state = LE_TRACK_PLAYING;
+          tr->perf_source_id = 0;
+        }
+        /* The slot no longer holds the image: what replaces the overdub
+         * must stage it afresh (le_stage_played_image). */
+        atomic_store_explicit(&e->perf.slot_image[t][live0], 0u,
+                              memory_order_release);
       }
       tr->perf_source_slot = live0;
       /* The written material sounds from here, as the renderer plays a
@@ -11483,7 +11800,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       backing = tr->dub_slot >= 0 && !tr->dub_draining && tr->dub_len > 0 &&
                 tr->dub_count < tr->dub_len;
       if (backing && tr->dub_count < 0) {
-        tr->dub_count = 0;
+        tr->dub_count = tr->dub_fold; /* what the fold laid down (SEG-276) */
         tr->dub_start_vpos = trk_pos[t];
         tr->dub_start_vseg = seg_base[t] / trk_len[t];
       }
@@ -12690,6 +13007,7 @@ static void le_clock_sync_apply(le_engine* e, const le_command* cmd,
     e->clock_follow_transport = follow;
     e->clock_loss_policy = loss;
     store_i32(&e->a_clock_source, e->clock_source);
+    le_clock_send_source(e);
     store_i32(&e->a_clock_follow_transport, follow);
     store_i32(&e->a_clock_loss_policy, loss);
     le_clock_publish(e);
@@ -13173,7 +13491,7 @@ static double le_clock_lock_error(le_engine* e, double k) {
  * in already sounds, so moving that head far would click. */
 static int le_clock_turning(le_engine* e) {
   for (int c = 0; c < e->track_count; ++c) {
-    const le_track* t = &e->tracks[c];
+    le_track* t = &e->tracks[c];
     if (t->turn_left > 0 && load_i32(&t->a_state) == LE_TRACK_PLAYING) return 1;
   }
   return 0;
@@ -13249,6 +13567,7 @@ static void le_once_rejoin(le_engine* e, uint64_t frame) {
     t->head.origin = le_head_origin(&t->head, at, pos, len);
     if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
     le_span_log(e, t, frame, t->log_play_len, at, turn);
+    le_perf_head_jumped(e, t, frame);
   }
 }
 
@@ -13475,6 +13794,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                         memory_order_relaxed);
 
   le_take_snap_publish(e); /* SEG-226 */
+  if (le_clock_send_wanted(e) && frames > 0) {
+    le_clock_send_begin(e, le_clock_now(e));
+  }
   le_command cmd;
 #if LE_PROFILE_SECTIONS
   uint32_t prof_ncmd = 0;
@@ -13744,7 +14066,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   le_transpose_select(e, tc, lane_n, perf_frame_base);
   /* The live input through a track's chain (SEG-125): nothing unless a track
    * is set to it. */
-  le_live_begin(e, tc, lane_n, track_cache_ent);
+  le_live_begin(e, tc, lane_n, track_cache_ent, perf_frame_base);
 
   /* Per-input live monitor chain, snapshotted once per buffer (see
    * snapshot_monitor_fx). mon_on gates the whole input (loopback exclusion +
@@ -13980,7 +14302,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       }
 
       if (e->live.on) {
-        le_live_frame(e, i, tc, lane_n, solo, any_solo, out_enabled, od_step);
+        le_live_frame(e, i, tc, lane_n, solo, any_solo, out_enabled, od_step,
+                      perf_frame_base + f);
       }
 
       /* Per-lane capture + additive playback mix (see mix_tracks_frame). A
@@ -14242,7 +14565,12 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
         } else {
           captured = rp - tr->record_start;
           const int32_t eff = le_effective_multiple(e);
-          if (eff >= 1) target = eff * e->clock.length;
+          if (eff >= 1) {
+            target = eff * e->clock.length;
+          } else if (captured <= e->clock.length &&
+                     le_is_reestablishing_primary(e, t)) {
+            target = e->clock.length;
+          }
         }
         if (captured < 0) captured = 0;
       }
@@ -14360,34 +14688,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                               memory_order_release);
   }
 
-  /* MIDI clock send (C1, D15). BLOCK granularity, like the tap-tempo frame
-   * clock above: the emitter is driven once per le_engine_process call with
-   * this call's whole frame count, not per-sample — MIDI clock's practical
-   * timing tolerance is well inside one audio block (a few ms at typical
-   * buffer sizes), and every other block-rate decision in this function
-   * (limiter params, click bus settings, master gain) already uses this same
-   * granularity. `transport_active` reads the states AFTER this block's
-   * transport advances above, so a track that started/stopped mid-block is
-   * reflected from the very next call — le_transport_held is the exact
-   * negation this needs (see its own doc for why it's the audio-thread twin
-   * of le_transport_active on the control side). Bytes are appended to
-   * midi_clock_ring (RT-safe: bounded push, no allocation/lock/syscall) for
-   * whatever forwards them to le_midi_out_send — see le_midi_clock.h. */
-  {
-    int32_t num = load_i32(&e->a_ts_num);
-    if (num <= 0) num = 4;
-    uint8_t clock_bytes[32];
-    const int32_t clock_n = le_midi_clock_advance(
-        &e->midi_clock, (int32_t)frames, load_f32(&e->a_tempo_bpm_bits), num,
-        load_i32(&e->a_ts_den), sr, !le_transport_held(e),
-        le_clock_send_gate_open(e), clock_bytes, (int32_t)sizeof(clock_bytes));
-    for (int32_t i = 0; i < clock_n; ++i) {
-      if (!le_ring_push(&e->midi_clock_ring,
-                        (le_command){.code = clock_bytes[i]})) {
-        atomic_fetch_add_explicit(&e->a_midi_clock_overruns, 1u,
-                                  memory_order_relaxed);
-      }
-    }
+  if (e->clock_send.armed && frames > 0) {
+    le_clock_send_end(e, frames, !le_transport_held(e));
   }
   for (int t = 0; t < e->track_count; ++t) {
     le_track* tr = &e->tracks[t];

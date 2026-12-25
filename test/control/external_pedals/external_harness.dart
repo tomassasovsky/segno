@@ -65,6 +65,7 @@ class ExternalHarness {
   void register() {
     setUp(() {
       looper = MockLooperRepository();
+      registerFallbackValue(<int>{});
       registerFallbackValue(<FxControlReach>[]);
       when(() => looper.fxReachFits(any())).thenReturn(true);
       confirmedTiming = RecordTiming.immediately;
@@ -176,6 +177,7 @@ class ExternalHarness {
           .thenReturn(EngineResult.ok);
       when(() => looper.setTakeSnap(enabled: any(named: 'enabled')))
           .thenReturn(EngineResult.ok);
+      when(() => looper.setRhythmTracks(any())).thenReturn(EngineResult.ok);
       when(
         () => looper.setTrackEffectParam(
           channel: any(named: 'channel'),

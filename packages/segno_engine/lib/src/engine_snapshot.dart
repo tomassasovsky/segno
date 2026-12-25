@@ -5,6 +5,7 @@
 import 'dart:ffi';
 
 import 'package:meta/meta.dart';
+import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/fx_draining.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
@@ -106,8 +107,7 @@ enum TrackState {
 /// Where the current tempo came from (D7 precedence:
 /// `external > (manual | tapped, last writer wins) > derived`).
 ///
-/// Mirrors the native `le_tempo_source` enum. [external] is reserved for the
-/// Phase E MIDI-clock follower and unused by anything in this slice.
+/// Mirrors the native `le_tempo_source` enum.
 enum TempoSource {
   /// No tempo has ever been set; [EngineSnapshot.tempoBpm] reads `0`.
   none,
@@ -123,7 +123,7 @@ enum TempoSource {
   /// source is [none], and an undo of that clear brings it back.
   derived,
 
-  /// Reserved: MIDI clock receive (Phase E). Unused here.
+  /// Set by the selected MIDI clock source (`ClockSync.setClockSync`).
   external;
 
   /// Maps a native `le_tempo_source` integer to a [TempoSource]. Unknown
@@ -442,6 +442,22 @@ enum TempoFollowState {
     3 => TempoFollowState.noFollower,
     _ => TempoFollowState.busy,
   };
+}
+
+/// When a track's own effects are heard on the inputs it records (SEG-125).
+/// Mirrors the native `LE_MONITOR_THROUGH_*` codes.
+enum MonitorThrough {
+  /// Never: the default.
+  off,
+
+  /// While the track is armed, waits to record or records.
+  armed,
+
+  /// While the track records or overdubs.
+  recording;
+
+  /// The native code.
+  int get code => index;
 }
 
 /// What happens to a following track's pitch when a tempo change retimes it
@@ -1792,6 +1808,7 @@ class EngineSnapshot {
     this.countInBeatsLeft = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmMask = 1,
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
     this.recordedTempoBpm = 0,
@@ -1829,6 +1846,7 @@ class EngineSnapshot {
     this.tracks = const [],
     this.instruments = InstrumentsSnapshot.initial,
     this.midiInput = MidiInputSnapshot.initial,
+    this.clockSync = ClockSyncSnapshot.initial,
   });
 
   /// The snapshot of an engine that has never started.
@@ -1896,6 +1914,7 @@ class EngineSnapshot {
       countInBeatsLeft = 0,
       looperMode = LooperMode.multi,
       primaryTrack = -1,
+      rhythmMask = 1,
       speed = SpeedFactor.normal,
       transposeBypass = false,
       recordedTempoBpm = 0,
@@ -1932,7 +1951,8 @@ class EngineSnapshot {
       perfOutputEnabledMask = 0,
       tracks = const [],
       instruments = InstrumentsSnapshot.initial,
-      midiInput = MidiInputSnapshot.initial;
+      midiInput = MidiInputSnapshot.initial,
+      clockSync = ClockSyncSnapshot.initial;
 
   /// Projects a native `le_snapshot` struct (scalars) plus the already-read
   /// [tracks] into an [EngineSnapshot].
@@ -2012,6 +2032,7 @@ class EngineSnapshot {
       countInBeatsLeft: native.count_in_beats_left,
       looperMode: LooperMode.fromCode(native.looper_mode),
       primaryTrack: native.primary_track,
+      rhythmMask: native.rhythm_mask,
       speed: SpeedFactor.fromRatio(native.speed_numer, native.speed_denom),
       transposeBypass: native.transpose_bypass != 0,
       recordedTempoBpm: native.recorded_tempo_bpm,
@@ -2055,6 +2076,7 @@ class EngineSnapshot {
       tracks: tracks,
       instruments: InstrumentsSnapshot.fromNative(native),
       midiInput: MidiInputSnapshot.fromNative(native),
+      clockSync: ClockSyncSnapshot.fromNative(native),
     );
   }
 
@@ -2126,6 +2148,7 @@ class EngineSnapshot {
     int? countInBeatsLeft,
     LooperMode? looperMode,
     int? primaryTrack,
+    int? rhythmMask,
     SpeedFactor? speed,
     bool? transposeBypass,
     double? recordedTempoBpm,
@@ -2163,6 +2186,7 @@ class EngineSnapshot {
     List<TrackSnapshot>? tracks,
     InstrumentsSnapshot? instruments,
     MidiInputSnapshot? midiInput,
+    ClockSyncSnapshot? clockSync,
   }) => EngineSnapshot(
     isRunning: isRunning ?? this.isRunning,
     devicePresent: devicePresent ?? this.devicePresent,
@@ -2227,6 +2251,7 @@ class EngineSnapshot {
     countInBeatsLeft: countInBeatsLeft ?? this.countInBeatsLeft,
     looperMode: looperMode ?? this.looperMode,
     primaryTrack: primaryTrack ?? this.primaryTrack,
+    rhythmMask: rhythmMask ?? this.rhythmMask,
     speed: speed ?? this.speed,
     transposeBypass: transposeBypass ?? this.transposeBypass,
     recordedTempoBpm: recordedTempoBpm ?? this.recordedTempoBpm,
@@ -2264,6 +2289,7 @@ class EngineSnapshot {
     tracks: tracks ?? this.tracks,
     instruments: instruments ?? this.instruments,
     midiInput: midiInput ?? this.midiInput,
+    clockSync: clockSync ?? this.clockSync,
   );
 
   /// Whether the audio device is open and the callback is running.
@@ -2566,6 +2592,10 @@ class EngineSnapshot {
   /// in-range channel, never back to `-1`, once first crowned.
   final int primaryTrack;
 
+  /// Band's rhythm tracks, bit n for track n: they play together, and every
+  /// other track is a section. Track 0 by default.
+  final int rhythmMask;
+
   /// The global Speed the callback applies to every recorded track (#1179).
   /// [SpeedFactor.normal] until a request lands.
   final SpeedFactor speed;
@@ -2720,6 +2750,9 @@ class EngineSnapshot {
   /// The MIDI input ports: attached captures and running totals.
   final MidiInputSnapshot midiInput;
 
+  /// The MIDI clock follower.
+  final ClockSyncSnapshot clockSync;
+
   /// The number of tracks.
   int get trackCount => tracks.length;
 
@@ -2815,6 +2848,7 @@ class EngineSnapshot {
           countInBeatsLeft == other.countInBeatsLeft &&
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
+          rhythmMask == other.rhythmMask &&
           speed == other.speed &&
           transposeBypass == other.transposeBypass &&
           recordedTempoBpm == other.recordedTempoBpm &&
@@ -2851,7 +2885,8 @@ class EngineSnapshot {
           perfCaptureBus == other.perfCaptureBus &&
           _listEquals(tracks, other.tracks) &&
           instruments == other.instruments &&
-          midiInput == other.midiInput;
+          midiInput == other.midiInput &&
+          clockSync == other.clockSync;
 
   @override
   int get hashCode => Object.hashAll([
@@ -2918,6 +2953,7 @@ class EngineSnapshot {
     countInBeatsLeft,
     looperMode,
     primaryTrack,
+    rhythmMask,
     speed,
     transposeBypass,
     recordedTempoBpm,
@@ -2954,6 +2990,7 @@ class EngineSnapshot {
     perfOutputEnabledMask,
     instruments,
     midiInput,
+    clockSync,
     ...tracks,
   ]);
 

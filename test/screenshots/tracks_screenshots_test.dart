@@ -25,6 +25,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
@@ -268,6 +269,7 @@ void main() {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.allMonitors()).thenReturn(const {});
     when(() => repository.monitorEffects(any())).thenReturn(const []);
+    when(() => repository.inputChainRests(any())).thenReturn(false);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     rigReplaced = StreamController<void>.broadcast(sync: true);
@@ -936,6 +938,82 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // Another device's MIDI clock (#1228): what the band says of it, a Record
+  // waiting for it, the locked tempo panel and what a loss says.
+  for (final (scene, state, locale) in const [
+    ('waiting', ClockState.waiting, 'en'),
+    ('waiting', ClockState.waiting, 'es'),
+    ('waiting_play', ClockState.synced, 'en'),
+    ('synced', ClockState.synced, 'en'),
+    ('panel', ClockState.synced, 'en'),
+    ('panel', ClockState.synced, 'es'),
+    ('lost', ClockState.lost, 'en'),
+    ('lost_notice', ClockState.lost, 'en'),
+    ('lost_notice', ClockState.lost, 'es'),
+  ]) {
+    testWidgets('a MIDI clock: $scene $locale', (tester) async {
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: state, bpm: 124),
+          ),
+          tracks: [
+            if (scene.startsWith('waiting'))
+              const Track(pending: true, pendingTrigger: ArmTrigger.clock)
+            else
+              const Track(state: TrackState.playing, lengthFrames: 96000),
+            const Track(channel: 1),
+            const Track(channel: 2),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester, locale: Locale(locale));
+      if (scene == 'panel') {
+        await tester.tap(find.byKey(const Key('stage_band_bpm')));
+      }
+      if (scene == 'lost_notice') {
+        notices.show(
+          Notice(
+            id: AppNoticeId.midiClockLost,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.midiClockLostTitle,
+            body: (l10n) => l10n.midiClockLostEnded,
+          ),
+        );
+      }
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+      if (scene == 'lost_notice') {
+        // The clock's readout made way, so what became of the take is said.
+        final l10n = lookupAppLocalizations(Locale(locale));
+        expect(
+          find.textContaining(l10n.midiClockLostEnded, findRichText: true),
+          findsOneWidget,
+        );
+      }
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/tracks_clock_$scene${locale == 'es' ? '_es' : ''}.png',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 12));
+    }, skip: !rendersScreenshots);
+  }
+
   // Foot Peel (the pen lists the mode, "Remove an overdub layer", but has no
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish
@@ -1502,7 +1580,7 @@ void main() {
   // pedal (#1750).
   // SEG-240, board FootFxStates: a chain on, one with effects off, an empty
   // one and one off; then more effects than fit, and in Spanish.
-  for (final scene in ['states', 'states_es', 'states_long']) {
+  for (final scene in ['states', 'states_es', 'states_held', 'states_long']) {
     testWidgets('Foot FX $scene', (tester) async {
       const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
       for (final (channel, name) in names.indexed) {
@@ -1532,6 +1610,10 @@ void main() {
       seed(
         LooperState(
           outputBusCount: 1,
+          // Track 1's own switch is on, but its chain does not fit.
+          fxHeld: {
+            if (scene == 'states_held') const FxAddress(stage: FxStage.track),
+          },
           outputChains: {
             if (scene == 'states_long')
               0: FxChainEnvelope(entries: [boom.first]),
@@ -3753,6 +3835,23 @@ void main() {
       await shoot(tester, 'update_ready');
     }, skip: !rendersScreenshots);
 
+    testWidgets('a USB update that failed (SEG-253)', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'usbUpdateFailed',
+          tone: NoticeTone.warning,
+          icon: NoticeIcon.usb,
+          title: (l10n) => l10n.usbUpdateFailedTitle,
+          action: NoticeAction(
+            label: (l10n) => l10n.setupInstallFromUsb,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'usb_update_failed');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a Save that dropped the audio, with Undo', (tester) async {
       await stage(tester);
       notices.show(
@@ -3767,6 +3866,35 @@ void main() {
       );
       await shoot(tester, 'saved_without_audio');
     }, skip: !rendersScreenshots);
+
+    for (final locale in const ['en', 'es']) {
+      for (final low in const [false, true]) {
+        testWidgets('a failed save, Internal nearly full: $low ($locale)', (
+          tester,
+        ) async {
+          await stage(tester, locale: Locale(locale));
+          notices.show(
+            sessionOutcomeNotice(
+              const SessionState(
+                status: SessionStatus.failure,
+                error: SessionError.saveFailed,
+              ),
+              lowInternalSpace: low,
+            )!,
+          );
+          if (low) {
+            // No time passes before the shot, so its line is still full.
+            await tester.pump();
+            await tester.pump();
+            expect(
+              find.byKey(const Key('notice_sentence_wrapped')),
+              findsNothing,
+            );
+          }
+          await shoot(tester, 'save_failed${low ? '_low_space' : ''}_$locale');
+        }, skip: !rendersScreenshots);
+      }
+    }
 
     testWidgets('the outgoing changes saved apart', (tester) async {
       await stage(tester);
@@ -3794,6 +3922,30 @@ void main() {
       );
       await shoot(tester, 'warning');
     }, skip: !rendersScreenshots);
+
+    for (final (name, outputs, locale) in [
+      ('one_output', [0], null),
+      ('two_outputs', [0, 1], null),
+      ('two_outputs_unnamed', [1, 2], null),
+      ('one_output_es', [0], const Locale('es')),
+      ('two_outputs_es', [0, 1], const Locale('es')),
+      ('two_outputs_unnamed_es', [1, 2], const Locale('es')),
+      ('three_outputs_es', [0, 1, 2], const Locale('es')),
+    ]) {
+      testWidgets('a damaged signal: $name', (tester) async {
+        await stage(tester, locale: locale);
+        notices.show(
+          outputFaultNotice(outputs, names: const {0: 'Main'}, channels: 8),
+        );
+        // No time passes before the shot, so its time line is still full.
+        await tester.pump();
+        await tester.pump();
+        // One line, with its button.
+        expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
+        expect(find.text(locale == null ? 'Sound' : 'Sonido'), findsOneWidget);
+        await shoot(tester, 'output_fault_$name');
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('critical must-act: the whole bar', (tester) async {
       await stage(tester);
@@ -3862,6 +4014,38 @@ void main() {
         expect(find.byKey(const Key('notice_sentence_wrapped')), findsNothing);
         await shoot(tester, 'must_act_warning$tag');
       }, skip: !rendersScreenshots);
+    }
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final (name, title, open) in <(String, NoticeText, NoticeText)>[
+        ('one', (l) => l.missingInput(5), (l) => l.missingPortsOpen),
+        ('outputs', (l) => l.missingOutputs(3, 4), (l) => l.missingPortsOpen),
+        ('more', (l) => l.missingPorts(2), (l) => l.missingPortsOpen),
+        (
+          'backing',
+          (l) => l.missingOutputs(3, 4),
+          (l) => l.missingPortsOpenBacking,
+        ),
+      ]) {
+        testWidgets('ports the interface lacks: $name '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          notices.raise(
+            Notice(
+              id: 'missing_ports',
+              tone: NoticeTone.warning,
+              title: title,
+              action: NoticeAction(label: open, onPressed: () {}),
+              secondary: NoticeAction(
+                label: (l10n) => l10n.dismiss,
+                closes: true,
+                onPressed: () {},
+              ),
+            ),
+          );
+          await shoot(tester, 'missing_${name}_${locale.languageCode}');
+        }, skip: !rendersScreenshots);
+      }
     }
 
     for (final view in TrackView.values) {
@@ -4421,6 +4605,86 @@ void main() {
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);
+
+      // SEG-156: each refusal names what was asked for.
+      for (final (name, act) in [
+        (
+          'fx_no_room_add',
+          (WidgetTester tester, VoidCallback fill) async {
+            stageEdits.startAdding();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.byKey(const Key('fx_add_singles')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            fill();
+            await tester.tap(
+              find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+            );
+          },
+        ),
+        (
+          'fx_no_room_turn_on',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            await tester.tap(find.byKey(const Key('fx_chain_switch')));
+          },
+        ),
+        (
+          'fx_no_room_setting',
+          (WidgetTester tester, VoidCallback fill) async {
+            fill();
+            for (var i = 0; i < 2; i++) {
+              await tester.tap(find.byKey(const ValueKey(('edit_tile', 0))));
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          },
+        ),
+      ]) {
+        testWidgets('$name$tag', (tester) async {
+          stubWrites();
+          // A chain the player switched off: the panel does not say that
+          // there is no room for it, so the band does.
+          final chainOn = name != 'fx_no_room_turn_on';
+          when(() => repository.trackChainEnabled(any())).thenReturn(chainOn);
+          final low = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+          final effects = [
+            low.copyWith(params: [for (final _ in low.params) 0]),
+          ];
+          when(() => repository.trackEffects(any())).thenReturn(effects);
+          when(repository.allTrackChains).thenReturn({
+            1: FxChainEnvelope(chainEnabled: chainOn, entries: effects),
+          });
+          seed(rig(effects: effects, chainOn: chainOn));
+          await openPanel(
+            tester,
+            const FxDestination.recordedTrack(1),
+            locale: locale,
+          );
+          await act(tester, () {
+            // Every change grows what the chain costs.
+            var cost = 1000;
+            when(
+              () => repository.fxGrowthNs(
+                any(),
+                chainSwitches: any(named: 'chainSwitches'),
+              ),
+            ).thenAnswer((_) => cost--);
+            when(() => repository.fxRoomNs).thenReturn(0);
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byKey(const Key('notice_bar_text')), findsOneWidget);
+          expect(
+            find.byKey(const Key('notice_sentence_wrapped')),
+            findsNothing,
+          );
+          await shoot(tester, '$name$tag');
+          await tester.pump(const Duration(seconds: 7));
+          stageEdits.dismiss();
+          await tester.pump(const Duration(milliseconds: 400));
+        }, skip: !rendersScreenshots);
+      }
 
       testWidgets('a track that records two inputs$tag', (tester) async {
         stubWrites();

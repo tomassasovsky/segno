@@ -7,6 +7,7 @@ import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/midi_sync_settings.dart';
 import 'package:settings_repository/src/pedal_hold_time.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
 import 'package:settings_repository/src/visible_area.dart';
@@ -529,47 +530,68 @@ class SettingsRepository {
 
   /// Confirms exact saved bytes; on refusal restores and verifies the
   /// checkpoint.
-  Future<void> saveMidiConfiguration(String encoded) => _serialize(() async {
-    final String? checkpoint;
-    try {
-      checkpoint = await _store.getString(_midiConfigurationKey);
-    } on Object catch (error, trace) {
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: false),
-        trace,
-      );
-    }
-    try {
-      await _store.setString(_midiConfigurationKey, encoded);
-      if (await _store.getString(_midiConfigurationKey) != encoded) {
-        throw StateError('MIDI configuration write was not retained');
-      }
-    } on Object catch (error, trace) {
-      try {
-        if (checkpoint == null) {
-          await _store.remove(_midiConfigurationKey);
-        } else {
-          await _store.setString(_midiConfigurationKey, checkpoint);
+  Future<void> saveMidiConfiguration(String encoded) =>
+      _saveConfirmed(_midiConfigurationKey, encoded);
+
+  static const String _midiSyncKey = 'midi.sync';
+
+  /// The MIDI clock settings; the defaults when none were saved. Throws a
+  /// [FormatException] when the saved ones cannot be read.
+  Future<MidiSyncSettings> loadMidiSync() async {
+    await _serializedWrite;
+    final raw = await _store.getString(_midiSyncKey);
+    return raw == null
+        ? const MidiSyncSettings()
+        : MidiSyncSettings.decode(raw);
+  }
+
+  /// Saves the MIDI clock settings, confirmed as [saveMidiConfiguration]'s
+  /// are.
+  Future<void> saveMidiSync(MidiSyncSettings settings) =>
+      _saveConfirmed(_midiSyncKey, settings.encode());
+
+  Future<void> _saveConfirmed(String key, String encoded) =>
+      _serialize(() async {
+        final String? checkpoint;
+        try {
+          checkpoint = await _store.getString(key);
+        } on Object catch (error, trace) {
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: false),
+            trace,
+          );
         }
-        if (await _store.getString(_midiConfigurationKey) != checkpoint) {
-          throw StateError('MIDI configuration checkpoint was not restored');
+        try {
+          await _store.setString(key, encoded);
+          if (await _store.getString(key) != encoded) {
+            throw StateError('$key write was not retained');
+          }
+        } on Object catch (error, trace) {
+          try {
+            if (checkpoint == null) {
+              await _store.remove(key);
+            } else {
+              await _store.setString(key, checkpoint);
+            }
+            if (await _store.getString(key) != checkpoint) {
+              throw StateError('$key checkpoint was not restored');
+            }
+          } on Object catch (restoreError, restoreTrace) {
+            Error.throwWithStackTrace(
+              MidiSettingsSaveException(
+                cause: error,
+                checkpointRestored: false,
+                restoreFailure: restoreError,
+              ),
+              restoreTrace,
+            );
+          }
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: true),
+            trace,
+          );
         }
-      } on Object catch (restoreError, restoreTrace) {
-        Error.throwWithStackTrace(
-          MidiSettingsSaveException(
-            cause: error,
-            checkpointRestored: false,
-            restoreFailure: restoreError,
-          ),
-          restoreTrace,
-        );
-      }
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: true),
-        trace,
-      );
-    }
-  });
+      });
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
@@ -1017,6 +1039,16 @@ class SettingsRepository {
   /// Saves Auto loop detection.
   Future<void> saveAutoLoopDetection({required bool value}) =>
       _store.setBool(_autoLoopDetectionKey, value: value);
+
+  static const String _rhythmTracksKey = 'looper.rhythm_tracks';
+
+  /// Band's rhythm tracks (SEG-203), bit n for track n. Defaults to track 1.
+  Future<int> loadRhythmTracks() async =>
+      await _store.getInt(_rhythmTracksKey) ?? 1;
+
+  /// Saves Band's rhythm tracks as a [mask].
+  Future<void> saveRhythmTracks(int mask) =>
+      _store.setInt(_rhythmTracksKey, mask);
 
   static const String _autoRecordKey = 'looper.auto_record';
 
@@ -1967,15 +1999,43 @@ class SettingsRepository {
     }
   }
 
-  String _trackNameKey(int channel) => 'track_name.$channel';
+  static const _trackNamesKey = 'track_names';
 
-  /// Loads the custom display name for track [channel], or `null` if unset.
-  Future<String?> loadTrackName(int channel) =>
-      _store.getString(_trackNameKey(channel));
+  /// Loads the names of the tracks on the stage, by channel, or `null` when
+  /// none were written yet: the names are then [loadConsoleTrackNames].
+  Future<Map<int, String>?> loadTrackNames() async {
+    final raw = await _store.getString(_trackNamesKey);
+    if (raw == null) return null;
+    try {
+      return {
+        for (final MapEntry(:key, :value)
+            in (jsonDecode(raw) as Map<String, dynamic>).entries)
+          int.parse(key): value as String,
+      };
+    } on Object {
+      return null;
+    }
+  }
 
-  /// Saves the custom display [name] for track [channel].
-  Future<void> saveTrackName(int channel, String name) =>
-      _store.setString(_trackNameKey(channel), name);
+  /// Saves the names of the tracks on the stage, by channel, in one write.
+  Future<void> saveTrackNames(Map<int, String> names) => _store.setString(
+    _trackNamesKey,
+    jsonEncode({
+      for (final MapEntry(:key, :value) in names.entries) '$key': value,
+    }),
+  );
+
+  /// Loads the names the console gave its first [trackCount] tracks before a
+  /// session carried its own (SEG-252). They are never written again, so a
+  /// session saved before then always opens with them.
+  Future<Map<int, String>> loadConsoleTrackNames(int trackCount) async {
+    final names = <int, String>{};
+    for (var channel = 0; channel < trackCount; channel++) {
+      final name = await _store.getString('track_name.$channel');
+      if (name != null && name.isNotEmpty) names[channel] = name;
+    }
+    return names;
+  }
 
   /// Keyed per DEVICE and socket, the same shape [saveLatencyOffsetFrames]
   /// uses. Input 1 on a Scarlett and input 1 on the built-in pair are different
@@ -2380,6 +2440,22 @@ class SettingsRepository {
   ///
   Future<void> clearTrackFxChain(int channel) =>
       _store.remove(_trackFxChainKey(channel));
+
+  String _trackMonitorThroughKey(int channel) =>
+      'track_monitor_through.$channel';
+
+  /// Loads when track [channel]'s effects are heard on the inputs it records,
+  /// by name (`armed` or `recording`), or `null` for never. Stored apart from
+  /// the chain, which can be saved and placed on another track.
+  Future<String?> loadTrackMonitorThrough(int channel) =>
+      _store.getString(_trackMonitorThroughKey(channel));
+
+  /// Saves when track [channel]'s effects are heard on the inputs it records:
+  /// a [mode] by name, or `null` for never.
+  Future<void> saveTrackMonitorThrough(int channel, String? mode) =>
+      mode == null
+      ? _store.remove(_trackMonitorThroughKey(channel))
+      : _store.setString(_trackMonitorThroughKey(channel), mode);
 
   /// Loads output destination [bus]'s persisted post-sum chain as an opaque
   /// encoded envelope string (see `encodeFxChain`), or `null` if none is

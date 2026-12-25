@@ -22,6 +22,7 @@ void main() {
     settings = SettingsRepository(store: FakeKeyValueStore());
     repository = _MockLooperRepository();
     confirmedLength = 0;
+    registerFallbackValue(<int>{});
     registerFallbackValue(LooperMode.multi);
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.recordLengthCaptureLocked).thenReturn(false);
@@ -59,6 +60,7 @@ void main() {
         .thenReturn(EngineResult.ok);
     when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
       confirmedLength = call.positionalArguments.single as int;
       return EngineResult.ok;
@@ -105,6 +107,14 @@ void main() {
       expect(build().state, const RecordOptions());
     });
 
+    test("load restores Band's rhythm tracks (SEG-203)", () async {
+      await settings.saveRhythmTracks(0x6);
+      final options = build();
+      addTearDown(options.close);
+      await options.load();
+      verify(() => repository.setRhythmTracks({1, 2})).called(1);
+    });
+
     test('load restores persisted options and applies them', () async {
       await (() async {
         await settings.saveRecDub(value: true);
@@ -119,10 +129,11 @@ void main() {
       await owner.close();
       expect(
         states,
-        (() => [
-          const RecordOptions(recDub: true),
-          const RecordOptions(recDub: true, recordLengthReady: true),
-        ])(),
+        // Auto loop detection is restored on its own, before or after these.
+        containsAllInOrder(const [
+          RecordOptions(recDub: true),
+          RecordOptions(recDub: true, recordLengthReady: true),
+        ]),
       );
       ((_) {
         verify(() => repository.setRecDub(enabled: true)).called(1);

@@ -10,6 +10,9 @@ abstract final class AudioExportFolders {
 
   /// Saved sounds, My sounds' copies: `Segno/Sounds/<name>.json`.
   static const String sounds = 'Segno/Sounds';
+
+  /// Selected tracks saved as one file: `Segno/Saved audio/<name>.wav`.
+  static const String savedAudio = 'Segno/Saved audio';
 }
 
 /// [name] made safe as a file or directory name on the FAT32 and exFAT drives

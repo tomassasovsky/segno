@@ -55,8 +55,8 @@ class LooperBloc({
     on<LooperFxHoldNoticeDismissed>(
       (_, _) => _repository.dismissFxHoldNotice(),
     );
-    on<LooperOutputFxWaitingDismissed>(
-      (_, _) => _repository.dismissOutputFxWaitingNotice(),
+    on<LooperMissingPortsDismissed>(
+      (_, _) => _repository.dismissMissingPortsNotice(),
     );
     on<LooperVolumeChanged>((event, _) {
       unawaited(
@@ -674,15 +674,12 @@ class LooperBloc({
       );
     });
     on<LooperCutSoundPressed>((_, _) => _repository.cutSound());
-    on<LooperCrownPrimaryPressed>(
-      (event, _) => _repository.crownPrimary(channel: event.channel),
-    );
     on<LooperPlayAllPressed>((_, _) {
       final looper = state;
       final content = looper.tracks.where((track) => track.hasContent);
       // Song and Band play one section at a time (#1077, #1323): a Play for
       // each would start the first and leave the last waiting to replace
-      // it. Start every other track (Band's primary) and one section.
+      // it. Start every other track (Band's rhythm) and one section.
       final sections = content.where((t) => looper.isSection(t.channel));
       for (final track in content) {
         if (!looper.isSection(track.channel)) {
