@@ -677,47 +677,75 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // The accepted Speed frames (Penpot 15 Performance · Speed): Normal, Half
-  // speed, Eight times, an empty loop, and the Spanish strings; and the
-  // stage's Loop speed marker (15/05).
-  for (final scene in ['normal', 'half', 'eight', 'empty', 'spanish']) {
-    testWidgets('Foot Speed $scene accepted scene', (tester) async {
-      Track track(int channel) => Track(
-        channel: channel,
-        state: TrackState.playing,
-        lengthFrames: 48000,
-      );
+  // Speed in the track columns (SEG-277): each factor, an empty rig,
+  // Loop colours, and the Spanish words.
+  for (final (scene, speed, locale) in [
+    ('half', SpeedFactor.half, 'en'),
+    ('normal', SpeedFactor.normal, 'en'),
+    ('twice', SpeedFactor.twice, 'en'),
+    ('fourfold', SpeedFactor.fourfold, 'en'),
+    ('eightfold', SpeedFactor.eightfold, 'en'),
+    ('empty', SpeedFactor.normal, 'en'),
+    ('loop_colours', SpeedFactor.twice, 'en'),
+    ('loop_colours_normal', SpeedFactor.normal, 'en'),
+    ('half', SpeedFactor.half, 'es'),
+    ('normal', SpeedFactor.normal, 'es'),
+    ('empty', SpeedFactor.normal, 'es'),
+  ]) {
+    testWidgets('Foot Speed $scene scene, $locale', (tester) async {
+      Track track(int channel, TrackState state) =>
+          Track(channel: channel, state: state, lengthFrames: 192000);
       seed(
         LooperState(
           status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
             deviceName: 'Segno',
+            sampleRate: 48000,
             inputChannels: 2,
             outputChannels: 2,
           ),
-          speed: switch (scene) {
-            'half' || 'spanish' => SpeedFactor.half,
-            'eight' => SpeedFactor.eightfold,
-            _ => SpeedFactor.normal,
-          },
+          transport: scene == 'empty'
+              ? const TransportState()
+              : const TransportState(
+                  tempoBpm: 120,
+                  masterLengthFrames: 96000 * 2,
+                  loopBars: 2,
+                ),
+          speed: speed,
           tracks: scene == 'empty'
               ? [
                   for (var channel = 0; channel < 8; channel++)
                     Track(channel: channel),
                 ]
-              : [track(0), track(1), const Track(channel: 2), track(4)],
+              : [
+                  track(0, TrackState.playing),
+                  track(1, TrackState.playing),
+                  track(2, TrackState.stopped),
+                  const Track(channel: 3),
+                ],
         ),
       );
+      if (scene.startsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
+      if (scene != 'empty') {
+        levels(
+          const MeterLevels(
+            tracks: [TrackLevels(peak: 0.7), TrackLevels(peak: 0.45)],
+          ),
+        );
+      }
       control.setMode(InteractionMode.speed);
-      await pump(
-        tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
-      );
+      await pump(tester, locale: Locale(locale));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),
-        matchesGoldenFile('goldens/foot_speed_$scene.png'),
+        matchesGoldenFile('goldens/foot_speed_${scene}_$locale.png'),
       );
     }, skip: !rendersScreenshots);
   }
@@ -729,6 +757,7 @@ void main() {
     'sources_empty',
     'sources_other_bank',
     'sources_length',
+    'sources_loop_colours',
     'sources_never_line_up',
     'sources_never_line_up_spanish',
     'sources_too_long',
@@ -742,6 +771,7 @@ void main() {
     'bouncing',
     'done',
     'undone',
+    'undone_loop_colours',
     'done_spanish',
   ]) {
     testWidgets('Foot Bounce $scene', (tester) async {
@@ -754,7 +784,8 @@ void main() {
                 ? (stored: 3, effective: 3)
                 : (stored: 0, effective: 0),
           );
-      final done = scene.startsWith('done') || scene == 'undone';
+      final undone = scene.startsWith('undone');
+      final done = scene.startsWith('done') || undone;
       seed(
         LooperState(
           status: const EngineStatus(
@@ -778,10 +809,7 @@ void main() {
                   ? TrackState.recording
                   : TrackState.playing,
             ),
-            if (done && scene != 'undone')
-              track(3)
-            else
-              const Track(channel: 3),
+            if (done && !undone) track(3) else const Track(channel: 3),
             track(4),
             for (final channel in [5, 6, 7]) Track(channel: channel),
           ],
@@ -793,7 +821,7 @@ void main() {
             const TrackLevels(peak: 0.5),
             const TrackLevels(peak: 0.3),
             const TrackLevels(peak: 0.6),
-            TrackLevels(peak: done && scene != 'undone' ? 0.55 : 0),
+            TrackLevels(peak: done && !undone ? 0.55 : 0),
             const TrackLevels(peak: 0.4),
           ],
         ),
@@ -853,6 +881,13 @@ void main() {
       );
       void press(PedalButton button) => control.activateFootBouncePedal(button);
 
+      if (scene.endsWith('loop_colours')) {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       control.setMode(InteractionMode.bounce);
       if (scene != 'sources_empty') {
         press(PedalButton.track1);
@@ -886,7 +921,7 @@ void main() {
         await tester.pump();
         await tester.pump();
       }
-      if (scene == 'undone') {
+      if (undone) {
         when(() => repository.undoBounce(channel: 3))
             .thenAnswer((_) async => EngineResult.ok);
         press(PedalButton.undo);
@@ -937,6 +972,186 @@ void main() {
       matchesGoldenFile('goldens/tracks_speed_marker.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // The accepted Transpose frames (Penpot 11 Performance · Transpose): one
+  // track, across banks, no selection, the pitch limit and the bypass; and,
+  // undrawn there, a pitch on its way beside one the engine gave up on.
+  // Then the stage's Transpose markers.
+  LooperState transposed({
+    Map<int, int> pitches = const {0: 2, 1: -3, 4: 7},
+    Set<int> pending = const {},
+    Set<int> refused = const {},
+    bool bypassed = false,
+    bool crowded = false,
+    bool empty = false,
+  }) => LooperState(
+    transposeBypass: bypassed,
+    transport: TransportState(
+      looperMode: crowded ? LooperMode.band : LooperMode.multi,
+      masterLengthFrames: 96000,
+      loopBars: 2,
+    ),
+    status: const EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Segno',
+      inputChannels: 2,
+      outputChannels: 2,
+      sampleRate: 48000,
+    ),
+    tracks: [
+      for (var channel = 0; channel < 8; channel++)
+        if (empty || channel % 4 == 3)
+          Track(channel: channel)
+        else
+          Track(
+            channel: channel,
+            state: crowded && channel != 0
+                ? TrackState.stopped
+                : TrackState.playing,
+            muted: crowded && channel == 2,
+            effects: [if (crowded) BuiltInEffect(type: TrackEffectType.delay)],
+            lengthFrames: 96000,
+            transpose: (
+              stored: pitches[channel] ?? 0,
+              effective:
+                  bypassed ||
+                      pending.contains(channel) ||
+                      refused.contains(channel)
+                  ? 0
+                  : pitches[channel] ?? 0,
+            ),
+            transposeRefused: refused.contains(channel),
+          ),
+    ],
+  );
+
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    for (final scene in [
+      'one',
+      'banks',
+      'none',
+      'limit',
+      'bypass',
+      'wait',
+      'empty',
+    ]) {
+      testWidgets('Foot Transpose $scene scene ($locale)', (tester) async {
+        seed(
+          transposed(
+            pitches: scene == 'limit'
+                ? const {0: 12, 1: -3}
+                : const {0: 2, 1: -3, 4: 7},
+            pending: scene == 'wait' ? const {0} : const {},
+            refused: scene == 'wait' ? const {1} : const {},
+            bypassed: scene == 'bypass',
+            empty: scene == 'empty',
+          ),
+        );
+        levels(
+          MeterLevels(
+            tracks: [
+              for (final peak in [0.7, 0.45, 0.3, 0.0, 0.6, 0.35, 0.5])
+                TrackLevels(peak: peak),
+            ],
+          ),
+        );
+        control.setMode(InteractionMode.transpose);
+        if (scene == 'none') {
+          control.activateFootTransposePedal(PedalButton.track1);
+        }
+        if (const {'banks', 'limit', 'wait'}.contains(scene)) {
+          control.activateFootTransposePedal(PedalButton.track2);
+        }
+        if (scene == 'banks') {
+          control
+            ..activateFootTransposePedal(PedalButton.bank)
+            ..activateFootTransposePedal(PedalButton.track1);
+        }
+        await pump(tester, locale: locale);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile(
+            'goldens/foot_transpose_${scene}_${locale.languageCode}.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    // Beside a full header (a section's next action, the mute square and FX),
+    // and over Waves and Rings.
+    for (final mode in [InteractionMode.record, InteractionMode.mute]) {
+      testWidgets('the stage fits a Transpose in a full header, $mode '
+          '($locale)', (tester) async {
+        seed(
+          transposed(
+            pitches: const {0: 2, 1: -12, 2: 5},
+            pending: const {1},
+            crowded: true,
+          ),
+        );
+        control.setMode(mode);
+        await pump(tester, locale: locale);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile(
+            'goldens/tracks_transpose_full_${mode.name}_'
+            '${locale.languageCode}.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    for (final view in [TrackView.waves, TrackView.rings]) {
+      testWidgets('the ${view.name} mark transposed tracks ($locale)', (
+        tester,
+      ) async {
+        await appearance.choose(appearance.state.copyWith(trackView: view));
+        seed(
+          transposed(
+            pitches: const {0: 2, 1: -12, 2: 5},
+            pending: const {1},
+            refused: const {2},
+          ),
+        );
+        await pump(tester, locale: locale);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile(
+            'goldens/tracks_transpose_${view.name}_'
+            '${locale.languageCode}.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    for (final bypassed in [false, true]) {
+      final name = bypassed ? 'bypassed' : 'heard';
+      testWidgets('the stage marks transposed tracks, $name ($locale)', (
+        tester,
+      ) async {
+        seed(
+          transposed(
+            pitches: const {0: 2, 1: -12, 2: 5},
+            pending: const {1},
+            refused: const {2},
+            bypassed: bypassed,
+          ),
+        );
+        await pump(tester, locale: locale);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile(
+            'goldens/tracks_transpose_${name}_${locale.languageCode}.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   // Another device's MIDI clock (#1228): what the band says of it, a Record
   // waiting for it, the locked tempo panel and what a loss says.
@@ -2313,6 +2528,80 @@ void main() {
       Track(channel: 3),
     ],
   );
+  // SEG-60: the Backing foot mode, with six files on two pages.
+  for (final scene in const [
+    'playing',
+    'paused',
+    'page',
+    'loading',
+    'nothing',
+    'empty',
+    'spanish',
+  ]) {
+    testWidgets('the foot Backing mode: $scene', (tester) async {
+      seed(stageWithFour);
+      const empty = BackingState();
+      final files = backingFiles.copyWith(
+        prepared: const [
+          groove,
+          BackingItem(digest: 'b', name: 'Slow blues in E'),
+          BackingItem(digest: 'c', name: 'Old take'),
+          BackingItem(digest: 'd', name: 'Evening lights, long version.wav'),
+          BackingItem(digest: 'e', name: 'Encore'),
+          BackingItem(digest: 'f', name: 'Walk-out music'),
+        ],
+        lengths: const {
+          'a': Duration(minutes: 3, seconds: 40),
+          'b': Duration(minutes: 4, seconds: 5),
+          'd': Duration(minutes: 12, seconds: 31),
+          'e': Duration(minutes: 2, seconds: 58),
+          'f': Duration(seconds: 45),
+        },
+        player: backingFiles.player.copyWith(loaded: 'a'),
+      );
+      final state = switch (scene) {
+        'paused' => files.copyWith(
+          selected: 'a',
+          player: files.player.copyWith(transport: BackingTransport.paused),
+        ),
+        'loading' => files.copyWith(
+          player: files.player.copyWith(loading: 'b'),
+        ),
+        'nothing' => files.copyWith(
+          selected: 'a',
+          clearLoaded: true,
+          player: const BackingPlayerState(sampleRate: 48000),
+        ),
+        'empty' => empty,
+        _ => files,
+      };
+      backing = stageBacking(BackingCubitState(backing: state));
+      backingMix = stageBackingMix(
+        const BackingMixState(
+          mix: BackingMix(end: BackingEnd.repeat),
+          mixReady: true,
+          clickPanReady: true,
+        ),
+      );
+      control.emit(
+        ControlState(
+          mode: InteractionMode.backing,
+          footBackingPage: scene == 'page' ? 1 : 0,
+        ),
+      );
+      await pump(
+        tester,
+        locale: scene == 'spanish' ? const Locale('es') : null,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_backing_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in const [
     'backing',
     'backing_panel',

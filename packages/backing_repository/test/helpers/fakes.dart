@@ -129,6 +129,14 @@ class NotReadyEngine implements BackingControl {
   /// What to answer instead of NOT_READY, when set: any refusal.
   le.EngineResult? refuseWith;
 
+  /// Whether [backingState] keeps its answer until [nextBlock], as a device
+  /// that applies commands in its next block does.
+  bool late = false;
+  BackingState? _published;
+
+  /// Publishes what the commands so far did.
+  void nextBlock() => _published = inner.backingState();
+
   int _handoffs = 0;
 
   /// Hand-offs attempted.
@@ -207,7 +215,7 @@ class NotReadyEngine implements BackingControl {
 
   @override
   BackingState backingState() {
-    final s = inner.backingState();
+    final s = late ? _published ??= inner.backingState() : inner.backingState();
     if (extraEpoch == 0) return s;
     return BackingState(
       epoch: s.epoch + extraEpoch,

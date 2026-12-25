@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -164,6 +165,7 @@ class SaveAudioRig {
     WidgetTester tester, {
     required StorageRepository storage,
     Locale? locale,
+    BackingPlayer? backing,
   }) async {
     addTearDown(progress.close);
     tester.view
@@ -207,7 +209,7 @@ class SaveAudioRig {
             BlocProvider<LooperBloc>.value(value: bloc),
             BlocProvider(
               create: (context) => LibraryBackingCubit(
-                player: mockBackingPlayer(),
+                player: backing ?? mockBackingPlayer(),
                 sessions: context.read<SessionRepository>(),
                 guards: context.read<GuardRegistry>(),
               ),

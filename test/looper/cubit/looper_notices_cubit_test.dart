@@ -33,6 +33,9 @@ void main() {
         .thenAnswer((_) => tracks[TrackNoticeKind.overdubRefused]!.stream);
     when(() => looper.speedRecordRefusals)
         .thenAnswer((_) => tracks[TrackNoticeKind.speedRecordRefused]!.stream);
+    when(
+      () => looper.transposeRecordRefusals,
+    ).thenAnswer((_) => tracks[TrackNoticeKind.transposeRecordRefused]!.stream);
     when(() => looper.fxTakePrinted)
         .thenAnswer((_) => tracks[TrackNoticeKind.fxTakePrinted]!.stream);
     when(

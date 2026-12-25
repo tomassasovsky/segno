@@ -27,10 +27,16 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footTranspose = const FootTransposeSelection(),
+    this.footTransposeFailure = 0,
+    this.footTransposeRefusal = FootTransposeRefusal.busy,
     this.footBounce = const FootBounceSelection(),
     this.footBounceNotices = 0,
     this.footBounceNotice = FootBounceNotice.failed,
     this.footBounceNoticeTrack = 0,
+    this.footBackingPage = 0,
+    this.footBackingFailures = 0,
+    this.footBackingFailure,
     this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
@@ -175,6 +181,18 @@ class ControlState extends Equatable {
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
 
+  /// Transient Transpose selection, across both banks; the visible bank is
+  /// [activeBank].
+  final FootTransposeSelection footTranspose;
+
+  /// Each refused Transpose change, from the face or an assignment,
+  /// notifies the current flow once; the notice reads
+  /// [footTransposeRefusal].
+  final int footTransposeFailure;
+
+  /// Why the latest [footTransposeFailure] happened.
+  final FootTransposeRefusal footTransposeRefusal;
+
   /// The Bounce flow; the mode's entry starts it afresh.
   final FootBounceSelection footBounce;
 
@@ -187,6 +205,17 @@ class ControlState extends Equatable {
 
   /// The track [FootBounceNotice.landed] names.
   final int footBounceNoticeTrack;
+
+  /// The page of four files the Backing face shows (SEG-60).
+  final int footBackingPage;
+
+  /// How many times a Play from the Backing face or an assigned control could
+  /// not load its file; the notice compares it and says
+  /// [footBackingFailure].
+  final int footBackingFailures;
+
+  /// Why the latest of [footBackingFailures] did not play.
+  final BackingFailure? footBackingFailure;
 
   /// The layers peeled on this visit to Peel, oldest first: what its Undo
   /// brings back.
@@ -450,10 +479,16 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    FootTransposeSelection? footTranspose,
+    int? footTransposeFailure,
+    FootTransposeRefusal? footTransposeRefusal,
     FootBounceSelection? footBounce,
     int? footBounceNotices,
     FootBounceNotice? footBounceNotice,
     int? footBounceNoticeTrack,
+    int? footBackingPage,
+    int? footBackingFailures,
+    BackingFailure? footBackingFailure,
     List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
@@ -518,10 +553,16 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footTranspose: footTranspose ?? this.footTranspose,
+    footTransposeFailure: footTransposeFailure ?? this.footTransposeFailure,
+    footTransposeRefusal: footTransposeRefusal ?? this.footTransposeRefusal,
     footBounce: footBounce ?? this.footBounce,
     footBounceNotices: footBounceNotices ?? this.footBounceNotices,
     footBounceNotice: footBounceNotice ?? this.footBounceNotice,
     footBounceNoticeTrack: footBounceNoticeTrack ?? this.footBounceNoticeTrack,
+    footBackingPage: footBackingPage ?? this.footBackingPage,
+    footBackingFailures: footBackingFailures ?? this.footBackingFailures,
+    footBackingFailure: footBackingFailure ?? this.footBackingFailure,
     footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
@@ -588,10 +629,16 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footTranspose,
+    footTransposeFailure,
+    footTransposeRefusal,
     footBounce,
     footBounceNotices,
     footBounceNotice,
     footBounceNoticeTrack,
+    footBackingPage,
+    footBackingFailures,
+    footBackingFailure,
     footPeeled,
     footPeelFailure,
     footPeelRefusal,

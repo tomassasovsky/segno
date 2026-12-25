@@ -1193,6 +1193,10 @@ class FakeSessionEngine
   int monitorFxFingerprint({required int input}) => FxFingerprint.offset;
   @override
   Map<(int, int), LaneCacheState> laneCacheStates() => const {};
+
+  @override
+  LaneCacheState transposeCacheState({required int channel}) =>
+      LaneCacheState.live;
   @override
   EngineResult setOutputEnabled({required int output, required bool enabled}) =>
       EngineResult.ok;
