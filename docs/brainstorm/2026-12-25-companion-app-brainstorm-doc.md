@@ -11,6 +11,10 @@ status: draft, waiting on the owner's direction
 
 ## What We're Building
 
+A [playable mock-up](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows seven of
+the functions below on a tablet and a phone. It is for choosing a direction and
+is not an approved design.
+
 An app for phones and tablets that talks to the console over the local
 network. It shows what the console is doing and changes it: mix, sounds,
 sessions, takes. The console stays the instrument. It never needs the app, and
