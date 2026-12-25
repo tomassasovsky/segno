@@ -279,6 +279,7 @@ Track soundTrackWith(
   bool byStop = false,
   bool solo = false,
   bool pending = false,
+  PendingLaunchAction? pendingLaunch,
   bool chainOn = true,
   int outputMask = 0x3,
   FadeImage fade = const FadeImage(),
@@ -292,6 +293,7 @@ Track soundTrackWith(
   muted: muted,
   solo: solo,
   pending: pending,
+  pendingLaunch: pendingLaunch ?? track.pendingLaunch,
   fade: fade,
   effects: effects ?? track.effects,
   chainEnabled: chainOn,
@@ -315,7 +317,7 @@ Track soundTrackWith(
 );
 
 /// [on], or [soundPedalRig], with Monitor through track at [mode] on [track],
-/// and on [also] at When armed. [change] is made to [track], [other] to track
+/// and on [also] at Armed. [change] is made to [track], [other] to track
 /// 2.
 LooperState soundThroughRig({
   LooperState? on,

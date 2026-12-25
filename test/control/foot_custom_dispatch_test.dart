@@ -1144,6 +1144,33 @@ void main() {
       }
     });
 
+    test(
+      'is none in Mute, so with every recorded track on Armed the input '
+      'has its normal sound while they play, and MODE takes it back',
+      () async {
+        for (final track in [0, 1]) {
+          rig.looper.setMonitorThrough(
+            channel: track,
+            mode: MonitorThrough.armed,
+          );
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.mute);
+        expect(told(), [null]);
+        rig.control
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty);
+        for (final track in [0, 1]) {
+          expect(rig.looper.state.tracks[track].state, TrackState.playing);
+          expect(rig.looper.trackMuted(track), isFalse);
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.record);
+        expect(told(), [0]);
+      },
+    );
+
     test('stays through Sessions opened from Custom reached from Record, and '
         'back', () async {
       rig.control
