@@ -28,8 +28,8 @@ import 'package:segno/theme/theme.dart';
 String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
   ClickMode.off => l10n.loopClickOff,
   ClickMode.rec => l10n.loopClickRecording,
-  ClickMode.recFirst => l10n.stageClickFirstTake,
-  ClickMode.playRec => l10n.stageClickAlways,
+  ClickMode.recFirst => l10n.loopClickFirst,
+  ClickMode.playRec => l10n.loopClickAlways,
 };
 
 /// A gain as the panels' sliders say it: whole decibels, `0 dB`, `−6 dB`,
@@ -470,6 +470,7 @@ class _HearClickSection extends StatelessWidget {
     final canEdit = click.snapshot?.canEdit ?? false;
     return StagePanelSection(
       heading: l10n.loopTempoHearClick,
+      explain: l10n.explainClick,
       note: canEdit
           ? null
           : click.snapshot == null

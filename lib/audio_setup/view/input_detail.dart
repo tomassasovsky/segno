@@ -512,6 +512,13 @@ class _InterfaceBlock extends StatelessWidget {
     final phantomSwitch = switches.phantomSwitch;
     return SetupBlock(
       title: l10n.routingInterface,
+      explain: controls && (level != null || pad != null || air != null)
+          ? [
+              if (level != null) l10n.explainInst,
+              if (pad != null) l10n.explainPad,
+              if (air != null) l10n.explainAir,
+            ].join(' ')
+          : null,
       help: locked && controls ? l10n.routingLockedInterface : null,
       children: [
         if (note != null)

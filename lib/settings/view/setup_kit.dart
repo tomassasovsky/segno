@@ -3,6 +3,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -447,6 +448,7 @@ class SetupBlock extends StatefulWidget {
   /// Creates a [SetupBlock].
   const new({
     required this.title,
+    this.explain,
     this.help,
     this.helpColor,
     this.headRight,
@@ -457,6 +459,9 @@ class SetupBlock extends StatefulWidget {
 
   /// The block's title.
   final String title;
+
+  /// What the setting does, behind a `?` after the title, or null for none.
+  final String? explain;
 
   /// The line under the title.
   final String? help;
@@ -488,43 +493,52 @@ class _SetupBlockState extends State<SetupBlock> {
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: (focused) => setState(() => _focused = focused),
-      child: SetupCard(
-        focused: _focused,
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.title, style: SetupText.blockTitle(context)),
-                      if (help != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          help,
-                          style: SetupText.help(context)
-                              .copyWith(color: widget.helpColor),
+      child: Explained(
+        title: widget.title,
+        text: widget.explain,
+        child: SetupCard(
+          focused: _focused,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ExplainMark(
+                          title: Text(
+                            widget.title,
+                            style: SetupText.blockTitle(context),
+                          ),
                         ),
+                        if (help != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            help,
+                            style: SetupText.help(context)
+                                .copyWith(color: widget.helpColor),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (widget.headRight case final right?) ...[
-                  const SizedBox(width: 12),
-                  right,
+                  if (widget.headRight case final right?) ...[
+                    const SizedBox(width: 12),
+                    right,
+                  ],
                 ],
+              ),
+              for (final child in widget.children) ...[
+                if (child is! Spacer && child is! Expanded)
+                  SizedBox(height: widget.gap),
+                child,
               ],
-            ),
-            for (final child in widget.children) ...[
-              if (child is! Spacer && child is! Expanded)
-                SizedBox(height: widget.gap),
-              child,
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1188,6 +1202,7 @@ class SetupLinkRow extends StatelessWidget {
   const new({
     required this.label,
     required this.onTap,
+    this.explain,
     this.value,
     this.sub,
     this.last = false,
@@ -1200,6 +1215,9 @@ class SetupLinkRow extends StatelessWidget {
 
   /// The row's name.
   final String label;
+
+  /// What the setting does, behind a `?` after the label, or null for none.
+  final String? explain;
 
   /// Where it leads; null shows it without a way in.
   final VoidCallback? onTap;
@@ -1229,74 +1247,80 @@ class SetupLinkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = this.value;
     final sub = this.sub;
-    return Semantics(
-      button: onTap != null,
-      label: [label, ?value, ?sub].join(', '),
-      excludeSemantics: true,
-      child: SetupFocusable(
-        onActivate: onTap,
-        child: Container(
-          // The board's min-height is the content's; the rule adds to it.
-          constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
-          decoration: last
-              ? null
-              : BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: context.setupPalette.rule,
-                      width: 2,
+    return Explained(
+      title: label,
+      text: explain,
+      child: Semantics(
+        button: onTap != null,
+        label: [label, ?value, ?sub].join(', '),
+        excludeSemantics: true,
+        child: SetupFocusable(
+          onActivate: onTap,
+          child: Container(
+            // The board's min-height is the content's; the rule adds to it.
+            constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
+            decoration: last
+                ? null
+                : BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: context.setupPalette.rule,
+                        width: 2,
+                      ),
                     ),
                   ),
-                ),
-          child: Row(
-            children: [
-              if (leading case final leading?) ...[
-                leading,
-                const SizedBox(width: 18),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: SetupText.rowLabel(context)
-                          .copyWith(fontSize: labelSize),
-                    ),
-                    if (sub != null) ...[
-                      const SizedBox(height: 3),
-                      Text(sub, style: SetupText.rowSub(context)),
+            child: Row(
+              children: [
+                if (leading case final leading?) ...[
+                  leading,
+                  const SizedBox(width: 18),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExplainMark(
+                        title: Text(
+                          label,
+                          style: SetupText.rowLabel(context)
+                              .copyWith(fontSize: labelSize),
+                        ),
+                      ),
+                      if (sub != null) ...[
+                        const SizedBox(height: 3),
+                        Text(sub, style: SetupText.rowSub(context)),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-              if (value != null) ...[
-                const SizedBox(width: 14),
-                // A long value (an instrument's note action) ends in an
-                // ellipsis rather than pushing the label out.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: SetupText.rowValue(context),
                   ),
                 ),
-              ],
-              if (trailing case final trailing?) ...[
+                if (value != null) ...[
+                  const SizedBox(width: 14),
+                  // A long value (an instrument's note action) ends in an
+                  // ellipsis rather than pushing the label out.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SetupText.rowValue(context),
+                    ),
+                  ),
+                ],
+                if (trailing case final trailing?) ...[
+                  const SizedBox(width: 14),
+                  trailing,
+                ],
                 const SizedBox(width: 14),
-                trailing,
+                SetupGlyphIcon(
+                  SetupGlyph.chevron,
+                  size: 26,
+                  stroke: 2.6,
+                  color: context.setupPalette.dim,
+                ),
               ],
-              const SizedBox(width: 14),
-              SetupGlyphIcon(
-                SetupGlyph.chevron,
-                size: 26,
-                stroke: 2.6,
-                color: context.setupPalette.dim,
-              ),
-            ],
+            ),
           ),
         ),
       ),

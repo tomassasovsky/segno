@@ -109,6 +109,7 @@ class _LoopLayersBlockState extends State<LoopLayersBlock> {
         _draft ?? (scope == null ? null : own) ?? options.overdubDecay;
     return SetupBlock(
       title: l10n.setupLoopLayersTitle,
+      explain: l10n.explainLayers,
       help: loopScopeHelp(l10n, track: scope, custom: custom),
       headRight: custom && options.decayReady
           ? LoopUseDefaultButton(

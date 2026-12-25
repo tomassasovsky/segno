@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 /// The Hear click choices in the tempo panel's order: Off, Recording (only
-/// while a take records), First take (until the first loop sets the tempo),
+/// while a take records), First loop (only while the first one records),
 /// Always.
 const List<ClickMode> kHearClickChoices = [
   ClickMode.off,
