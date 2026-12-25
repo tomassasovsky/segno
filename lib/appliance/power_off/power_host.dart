@@ -41,6 +41,13 @@ PowerSnapshot powerSnapshotOf({
   required BackingState? backing,
   bool updateInFlight = false,
 }) {
+  // An unknown backing (no player mounted) counts as content: the save is
+  // kept rather than a setup dropped unseen.
+  final hasContent =
+      looper.hasContent ||
+      backing == null ||
+      backing.prepared.isNotEmpty ||
+      backing.loaded != null;
   return PowerSnapshot(
     takeInFlight:
         looper.tracks.any(
@@ -54,13 +61,13 @@ PowerSnapshot powerSnapshotOf({
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
     automaticName: session.nextAutomaticName,
-    // An unknown backing (no player mounted) counts as content: the save
-    // is kept rather than a setup dropped unseen.
-    sessionHasContent:
-        looper.hasContent ||
-        backing == null ||
-        backing.prepared.isNotEmpty ||
-        backing.loaded != null,
+    sessionHasContent: hasContent,
+    // A named session is written even when it is empty, so one that is not on
+    // disk yet is unsaved whatever it holds.
+    unsaved: session.currentSessionSaved
+        ? session.unsavedChanges
+        : hasContent || session.currentSessionName != null,
+    savedBefore: session.currentSessionSaved,
   );
 }
 
@@ -183,7 +190,7 @@ class _PowerHostState extends State<PowerHost> {
     if (cubit.state.refusal != PowerRefusal.update) return;
     await context.read<UpdateCubit>().recheckRaucInstall();
     if (!mounted) return;
-    await _listSessions();
+    await _readSession();
     if (mounted) cubit.updateEnded(_snapshot());
   }
 
@@ -199,6 +206,7 @@ class _PowerHostState extends State<PowerHost> {
   }
 
   void _onPhase(BuildContext context, PowerState state) {
+    _watch?.cancel();
     switch (state.phase) {
       case PowerPhase.refuse:
         unawaited(_openDialog());
@@ -209,7 +217,11 @@ class _PowerHostState extends State<PowerHost> {
           unawaited(_leaveUpdateRefusal());
         }
       case PowerPhase.options:
+        _watch = Timer.periodic(_watchEvery, (_) => _checkSession());
         unawaited(_openOptions());
+      // Asked in the open panel.
+      case PowerPhase.confirmDiscard:
+        break;
       case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
@@ -228,29 +240,54 @@ class _PowerHostState extends State<PowerHost> {
   }
 
   Future<void> _openOptions() async {
-    // Turned from the refusal, which listed the sessions before it did.
+    // Turned from the refusal, which read the session before it did.
     if (_dialogOpen) return;
-    await _listSessions();
+    await _readSession();
     if (!mounted) return;
-    if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
-    await _openDialog();
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.phase != PowerPhase.options) return;
+    final closed = _openDialog();
+    cubit.optionsShown();
+    await closed;
   }
 
-  /// Lists the catalog before Power options show. An unnamed session's line
-  /// names the session it will be saved as, and a wrong number must not show,
-  /// not even for a moment. A catalog that cannot be listed soon holds
-  /// nothing up: the name is then the one after the last listing.
-  Future<void> _listSessions() async {
+  /// Reads what Power options say of the session before they show: the
+  /// catalog, which gives an unnamed session its next name and tells whether a
+  /// named one is on disk, and then whether that one has changes to lose.
+  /// Neither may show wrong first and change. A listing that fails or takes
+  /// long holds nothing up: the last one then stands.
+  Future<void> _readSession() async {
     final session = context.read<SessionCubit>();
-    if (session.state.currentSessionName != null) return;
     try {
-      await session.refreshSessions().timeout(_listLimit);
+      await session.refreshSessions().timeout(_readLimit);
     } on Object {
-      return;
+      // The last listing stands.
     }
+    _checkSession();
   }
 
-  static const Duration _listLimit = Duration(seconds: 1);
+  static const Duration _readLimit = Duration(seconds: 1);
+
+  /// Looks for changes to lose in a named session.
+  void _checkSession() {
+    if (!mounted) return;
+    final session = context.read<SessionCubit>();
+    if (session.state.currentSessionName == null) return;
+    session.checkUnsavedChanges();
+  }
+
+  /// Looks again while Power options are up, so Shut down without saving
+  /// comes with whatever changes under them: a take that ends, a tempo from
+  /// MIDI.
+  Timer? _watch;
+
+  static const Duration _watchEvery = Duration(milliseconds: 500);
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
 
   Future<void> _openDialog() async {
     if (_dialogOpen || !mounted) return;
