@@ -116,7 +116,7 @@ static uint32_t le_clock_pulse(le_engine* e, uint64_t t_ns) {
 /* Ends every capture for a Start or Continue; the track plays on. Repeated
  * while one closes, it changes nothing. */
 static void le_clock_close_captures(le_engine* e, uint64_t frame) {
-  e->clock_ending = 1;
+  e->take_whole = 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
@@ -137,7 +137,7 @@ static void le_clock_close_captures(le_engine* e, uint64_t frame) {
       request_master_finalize(e, t, LE_TRACK_PLAYING, frame);
     }
   }
-  e->clock_ending = 0;
+  e->take_whole = 0;
 }
 
 /* Ends every capture stopped, and with `all` stops the tracks that play too;
@@ -168,7 +168,7 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
     le_cancel_pending_gesture(t);
     t->park = 0;
   }
-  e->clock_ending = 1;
+  e->take_whole = 1;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
@@ -194,7 +194,7 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
     le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = c});
     handle_stop(e, c, frame);
   }
-  e->clock_ending = 0;
+  e->take_whole = 0;
   return running;
 }
 
@@ -219,7 +219,6 @@ static void le_clock_lost(le_engine* e, uint64_t frame) {
       takes |= 1u << c;
     }
   }
-  e->clock_cut = 0u;
   const uint32_t running = le_clock_halt(e, stop, frame);
   if (stop && running != 0u && e->clock_follow_transport) {
     /* As a Stop from the master: its Continue plays them on. */
@@ -227,11 +226,9 @@ static void le_clock_lost(le_engine* e, uint64_t frame) {
     e->clock_hold_k = -1;
     e->clock_hold_lead = 0.0;
   }
-  atomic_store_explicit(&e->a_clock_cut_frames, e->clock_cut,
-                        memory_order_relaxed);
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_CLOCK_LOST,
       .clock_lost_log = {e->clock_loss_policy, takes, stop ? running : 0u,
-                         e->clock_cut}});
+                         0u}});
 }
 
 static void le_clock_transport_byte(le_engine* e, uint8_t status,
@@ -394,7 +391,7 @@ static int le_clock_captures_closed(le_engine* e) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
-        t->od_gain != 0.0f || t->seam_capture > 0 || t->fold_left > 0) {
+        t->od_gain != 0.0f || t->seam_capture > 0 || t->fold.left > 0) {
       return 0;
     }
   }
@@ -453,6 +450,7 @@ static void le_clock_fade_move(le_engine* e, int32_t c, uint64_t frame) {
   if (!le_head_is_identity(&head)) le_track_disengage_prints(t);
   le_span_log(e, t, frame, t->log_play_len, le_head_index(&head, pos, len),
               turn);
+  le_perf_head_jumped(e, t, frame);
 }
 
 static void le_clock_play(le_engine* e, int32_t c, uint64_t frame) {

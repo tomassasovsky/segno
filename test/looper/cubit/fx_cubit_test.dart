@@ -770,7 +770,11 @@ void main() {
       ]) {
         final result = await edit();
         expect(slots(), isNot(['first', 'second']));
-        final undone = await cubit.restoreChain(address, result.before!);
+        final undone = await cubit.restoreChain(
+          address,
+          result.before!,
+          after: result.after!,
+        );
         expect(undone.status, FxEditStatus.applied);
         expect(slots(), ['first', 'second']);
       }

@@ -51,10 +51,18 @@ class LibraryBackingCubit({
     LibraryBackingState end;
     OperationGuard? guard;
     try {
-      final folder = switch (item) {
-        LibraryRecording(:final capture) => capture.path,
-        LibraryMixdown(:final session) => await _sessions.bundlePathOf(
-          session.id,
+      final (folder, file) = switch (item) {
+        LibraryRecording(:final capture) => (
+          capture.path,
+          capture.masterParts.single.file,
+        ),
+        LibraryMixdown(:final session) => (
+          await _sessions.bundlePathOf(session.id),
+          SessionRepository.mixdownName,
+        ),
+        // The Library does not offer it on one.
+        LibrarySavedAudio() => throw const BackingFailure(
+          BackingFailureReason.unsupported,
         ),
       };
       // An opening session replaces the backing files.
@@ -74,10 +82,6 @@ class LibraryBackingCubit({
         GuardScope.internal(item: folder),
         purpose: 'adding to Backing',
       );
-      final file = switch (item) {
-        LibraryRecording(:final capture) => capture.masterParts.single.file,
-        LibraryMixdown() => SessionRepository.mixdownName,
-      };
       final asset = await _player.importFile(
         '$folder/$file',
         name: '${driveSafeName(item.name)}.wav',

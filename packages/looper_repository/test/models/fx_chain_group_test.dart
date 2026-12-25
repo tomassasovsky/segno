@@ -929,6 +929,35 @@ void main() {
       expect(fxSwapEntry(from, 'gone', _fx('n')), same(from));
     });
 
+    test('a swap in a silent rack sounds, and nothing else does', () {
+      for (final bypassed in [true, false]) {
+        final rack = FxRack(id: 'R', name: 'R', bypassed: bypassed);
+        BuiltInEffect one(String slot, {bool on = true}) => BuiltInEffect(
+          type: TrackEffectType.delay,
+          slotId: slot,
+          enabled: on,
+          rack: rack,
+        );
+        // Silent by its switch, or by those of its modules.
+        final from = fxSetGroupChannels(
+          [one('a', on: bypassed), one('b', on: false), one('c', on: false)],
+          0,
+          3,
+          const FxChannels(level: 4),
+        );
+        final next = fxSwapEntry(from, 'c', _fx('n'));
+        expect(
+          [
+            for (final fx in next)
+              if (fx.effectiveEnabled) fx.slotId,
+          ],
+          ['n'],
+        );
+        expect(fxChainGroups(next).single.channels.level, 1);
+        expect(fxRestored(from, next, after: next), from);
+      }
+    });
+
     test('an undo puts the order back and keeps what was set since', () {
       final moved = fxMoveEntry(chain, 'b1', 4);
       final since = [
@@ -938,7 +967,7 @@ void main() {
           else if (fx.slotId != 'c')
             fx,
       ];
-      final back = fxRestored(chain, since);
+      final back = fxRestored(chain, since, after: moved);
       expect(_slots(back), _slots(chain));
       expect(racks(back), racks(chain));
       expect(back[1].enabled, isFalse);
@@ -960,11 +989,93 @@ void main() {
           else
             fx,
       ];
-      final back = fxRestored(chain, since);
+      final back = fxRestored(chain, since, after: moved);
       expect(_slots(back), _slots(chain));
       final rack = fxChainGroups(back).firstWhere((g) => g.isRack);
       expect(rack.entries.map((fx) => fx.rack!.bypassed), everyElement(isTrue));
       expect(rack.channels, channels);
+    });
+  });
+
+  group('a silent rack and an entry from outside it', () {
+    // a [B, off, level 4: b1 on, b2 off, b3 on] c
+    const loud = FxChannels(level: 4);
+    const off = FxRack(id: 'B', name: 'Off', bypassed: true);
+    final chain = [
+      _fx('a'),
+      _fx('b1').inRack(off),
+      _fx('b2').copyWith(enabled: false).inRack(off),
+      _fx('b3', channels: loud).inRack(off),
+      _fx('c'),
+    ];
+    List<String> lit(List<TrackEffect> chain) => [
+      for (final fx in chain)
+        if (fx.effectiveEnabled) fx.slotId!,
+    ];
+    FxChainGroup rackOf(List<TrackEffect> chain) =>
+        fxChainGroups(chain).firstWhere((g) => g.isRack);
+
+    for (final (label, slot, to) in [
+      ('into it', 'c', 2),
+      ('out of it, off', 'b1', 4),
+      ('within it', 'b1', 2),
+      ('beside it', 'c', 1),
+    ]) {
+      test('a move $label changes what no pedal does', () {
+        final next = fxMoveEntry(chain, slot, to);
+        expect(lit(next), unorderedEquals(['a', 'c']));
+      });
+    }
+
+    test('the rack that takes an entry in is on, without its level', () {
+      final rack = rackOf(fxMoveEntry(chain, 'c', 2));
+      expect(rack.length, 4);
+      expect(rack.isOn, isTrue);
+      expect(rack.entries.map((fx) => fx.rack!.bypassed), everyElement(false));
+      expect(rack.channels, FxChannels.defaults);
+    });
+
+    test('an entry that leaves it takes neither its switch nor its level', () {
+      final next = fxMoveEntry(chain, 'b3', 4);
+      expect(next.last.rack, isNull);
+      expect(next.last.enabled, isFalse);
+      expect(next.last.channels, FxChannels.defaults);
+      expect(rackOf(next).isOn, isFalse);
+      expect(rackOf(next).channels, loud);
+    });
+
+    test('so does one whose every pedal is off by its own switch', () {
+      final quiet = [
+        for (final fx in chain)
+          if (fx.rack != null)
+            fx.copyWith(enabled: false).inRack(off.copyWith(bypassed: false))
+          else
+            fx,
+      ];
+      final next = fxMoveEntry(quiet, 'c', 2);
+      expect(lit(next), ['a', 'c']);
+      expect(rackOf(next).channels, FxChannels.defaults);
+    });
+
+    test('an insert inside it sounds, alone', () {
+      final next = fxInsertAt(chain, 2, [_fx('n')]);
+      expect(lit(next), ['a', 'n', 'c']);
+      expect(rackOf(next).channels, FxChannels.defaults);
+    });
+
+    test('an insert at its end stays out when it is the whole chain', () {
+      final next = fxInsertAt(chain.sublist(1, 4), 3, [_fx('n')]);
+      expect(lit(next), ['n']);
+      expect(next.last.rack, isNull);
+      expect(rackOf(next).isOn, isFalse);
+      expect(rackOf(next).channels, loud);
+    });
+
+    test('an undo puts back the switches and the level', () {
+      final moved = fxMoveEntry(chain, 'c', 2);
+      expect(fxRestored(chain, moved, after: moved), chain);
+      final left = fxMoveEntry(chain, 'b1', 4);
+      expect(fxRestored(chain, left, after: left), chain);
     });
   });
 

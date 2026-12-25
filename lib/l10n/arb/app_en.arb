@@ -6538,6 +6538,176 @@
     "@libraryAudioSessionKept": {
         "description": "Under a session export's waveform."
     },
+    "librarySaveAudio": "Save audio",
+    "@librarySaveAudio": {
+        "description": "Library > Audio: the button that saves chosen tracks as one WAV file, the sheet's title and its main button."
+    },
+    "librarySavedAudio": "Saved audio",
+    "@librarySavedAudio": {
+        "description": "Library > Audio: the list of files Save audio made."
+    },
+    "librarySaveAudioHelp": "One audio file, with the selected tracks and their effects.",
+    "@librarySaveAudioHelp": {
+        "description": "Under the Save audio sheet's title."
+    },
+    "librarySaveAudioAll": "Select all",
+    "@librarySaveAudioAll": {
+        "description": "Save audio: chooses every recorded track, or none when all are chosen."
+    },
+    "librarySaveAudioLength": "Length",
+    "@librarySaveAudioLength": {
+        "description": "Save audio: how long the file is."
+    },
+    "librarySaveAudioCommonCycle": "Common cycle",
+    "@librarySaveAudioCommonCycle": {
+        "description": "Save audio: the file runs until every chosen loop starts together again."
+    },
+    "librarySaveAudioShorter": "One bar shorter",
+    "@librarySaveAudioShorter": {
+        "description": "Save audio: what a screen reader calls the minus button."
+    },
+    "librarySaveAudioLonger": "One bar longer",
+    "@librarySaveAudioLonger": {
+        "description": "Save audio: what a screen reader calls the plus button."
+    },
+    "librarySaveAudioBeats": "{count, plural, =1{1 beat} other{{count} beats}}",
+    "@librarySaveAudioBeats": {
+        "description": "Save audio: a length that is no whole number of bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySaveAudioMixFx": "All tracks effects",
+    "@librarySaveAudioMixFx": {
+        "description": "Save audio: whether the effects on All tracks are in the file."
+    },
+    "librarySaveAudioTails": "Tails",
+    "@librarySaveAudioTails": {
+        "description": "Save audio: what becomes of the effects' tails at the file's end."
+    },
+    "librarySaveAudioWrap": "Wrap",
+    "@librarySaveAudioWrap": {
+        "description": "Save audio: the tails go on at the file's start, so it loops."
+    },
+    "librarySaveAudioCut": "Cut",
+    "@librarySaveAudioCut": {
+        "description": "Save audio: the tails end with the file."
+    },
+    "librarySaveAudioName": "Name",
+    "@librarySaveAudioName": {
+        "description": "Save audio: the file's name."
+    },
+    "librarySaveAudioNameTaken": "That name is already used.",
+    "@librarySaveAudioNameTaken": {
+        "description": "Save audio: a file already has the name."
+    },
+    "librarySaveAudioSaving": "Saving",
+    "@librarySaveAudioSaving": {
+        "description": "Save audio: over the bar while the file is written."
+    },
+    "librarySaveAudioPurpose": "Saving {name}",
+    "@librarySaveAudioPurpose": {
+        "description": "What a save is called to what it holds up.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioChoose": "Choose at least one track.",
+    "@librarySaveAudioChoose": {
+        "description": "Save audio: no track is chosen."
+    },
+    "librarySaveAudioNoCycle": "These tracks never line up. Choose a length.",
+    "@librarySaveAudioNoCycle": {
+        "description": "Save audio: the chosen loops have no common cycle."
+    },
+    "librarySaveAudioNoCycleNoTempo": "These tracks never line up. Set a tempo to choose a length.",
+    "@librarySaveAudioNoCycleNoTempo": {
+        "description": "Save audio: no common cycle, and no tempo to choose bars by."
+    },
+    "librarySaveAudioTooLong": "Too long for one file. Choose a shorter length or fewer tracks.",
+    "@librarySaveAudioTooLong": {
+        "description": "Save audio: over the file or memory limit."
+    },
+    "librarySaveAudioChanged": "A track changed while it was being saved. Nothing was saved.",
+    "@librarySaveAudioChanged": {
+        "description": "Save audio: a chosen track was edited as the save read it."
+    },
+    "librarySaveAudioBusy": "The tracks are in use. Try again in a moment.",
+    "@librarySaveAudioBusy": {
+        "description": "Save audio: another operation holds the tracks."
+    },
+    "librarySaveAudioNoDevice": "Connect an audio device to save.",
+    "@librarySaveAudioNoDevice": {
+        "description": "Save audio: the audio device is not running."
+    },
+    "librarySaveAudioNoSpace": "Not enough space on this console. Nothing was saved.",
+    "@librarySaveAudioNoSpace": {
+        "description": "Save audio: internal storage is too full."
+    },
+    "librarySaveAudioFailed": "Could not save. Nothing was saved.",
+    "@librarySaveAudioFailed": {
+        "description": "Save audio: any other failure."
+    },
+    "librarySaveAudioPlugins": "Plug-ins not included: {tracks}",
+    "@librarySaveAudioPlugins": {
+        "description": "Save audio: tracks whose plug-ins the file leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioTransposed": "Transpose not included: {tracks}",
+    "@librarySaveAudioTransposed": {
+        "description": "Save audio: tracks whose Transpose the file leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioFaded": "Faded, so quiet or silent: {tracks}",
+    "@librarySaveAudioFaded": {
+        "description": "Save audio: tracks saved at their faded level.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioOnceCut": "Plays once and is cut short: {tracks}",
+    "@librarySaveAudioOnceCut": {
+        "description": "Save audio: Once tracks longer than the chosen length.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySaveAudioSpeed": "Saved at normal speed.",
+    "@librarySaveAudioSpeed": {
+        "description": "Save audio: Speed is not at normal, and the file leaves it out."
+    },
+    "librarySavedAudioKept": "The file stays on this console when you copy it.",
+    "@librarySavedAudioKept": {
+        "description": "Under a saved file's waveform."
+    },
+    "librarySavedAudioDeleteBody": "The file is removed from this console. Your tracks and copies on USB drives are not touched.",
+    "@librarySavedAudioDeleteBody": {
+        "description": "Asks before a saved file is deleted."
+    },
+    "librarySavedAudioDeleteFailed": "Could not delete the file.",
+    "@librarySavedAudioDeleteFailed": {
+        "description": "A saved file could not be deleted."
+    },
+    "librarySavedAudioNoSelection": "Choose a file to listen to it.",
+    "@librarySavedAudioNoSelection": {
+        "description": "No saved file is selected."
+    },
     "libraryAudioDone": "Done",
     "@libraryAudioDone": {
         "description": "Closes the finished copy (LibAudioCopied)."
@@ -13317,10 +13487,6 @@
     "midiClockLostTitle": "MIDI clock lost",
     "@midiClockLostTitle": {
         "description": "Notice: the clock that set the tempo stopped arriving."
-    },
-    "midiClockLostCut": "The end of the recording was cut",
-    "@midiClockLostCut": {
-        "description": "Notice body: no loop length could hold the whole recording."
     },
     "midiClockLostEnded": "The recording ended and was kept",
     "@midiClockLostEnded": {

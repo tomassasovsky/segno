@@ -2205,39 +2205,33 @@ static void test_clock_transport_continue_attaches(void) {
  * one the clock ends keeps all of it. */
 static void test_clock_transport_sync_keeps_the_take(void) {
   printf("test_clock_transport_sync_keeps_the_take\n");
-  for (int primary = 0; primary < 2; ++primary) {
-    mi_fake_capture c;
-    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 2, 192000, 120.0f, 8);
-    CHECK(le_engine_crown_primary(e, 0) == LE_OK);
-    const int ch = primary ? 0 : 2;
-    if (primary) CHECK(le_engine_clear(e, 0) == LE_OK);
-    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
-    ct_run(e, &c, &m, 48000, NULL);
-    CHECK(load_i32(&e->a_primary_track) == 0);
-    CHECK(le_engine_record(e, ch) == LE_OK);
-    /* A later take waits for the loop's top; the primary's starts at once.
-     * Each records 1.4 loops. */
-    ct_run(e, &c, &m,
-           268800 + (primary ? 0 : 192000 - e->clock.position), NULL);
-    CHECK(ct_state(e, ch) == LE_TRACK_RECORDING);
-    const int32_t from = e->tracks[ch].record_start;
-    const int32_t to = e->tracks[ch].record_pos;
-    const uint64_t base = e->frame_clock - (uint64_t)to;
-    ct_send(e, &c, &m, 0xFC, 0);
-    ct_run(e, &c, &m, 25600, NULL);
-    CHECK(ct_state(e, ch) == LE_TRACK_STOPPED);
-    const int32_t len = load_i32(&e->tracks[ch].lanes[0].a_len);
-    CHECK(to - from > 192000 && len == 384000);
-    const float* take = e->tracks[ch].lanes[0].pool[
-        load_i32(&e->tracks[ch].lanes[0].a_live)];
-    int bad = 0;
-    for (int32_t i = from + 480; i < to - 480; ++i) {
-      bad += take[i] != ct_in(base + (uint64_t)i);
-    }
-    CHECK(bad == 0);
-    CHECK(mi_snapshot(e).clock_resume_mask == (primary ? 2u : 3u));
-    le_engine_destroy(e);
+  mi_fake_capture c;
+  le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 2, 192000, 120.0f, 8);
+  CHECK(le_engine_crown_primary(e, 0) == LE_OK);
+  cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+  ct_run(e, &c, &m, 48000, NULL);
+  CHECK(load_i32(&e->a_primary_track) == 0);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  /* It waits for the loop's top, then records 1.4 loops. */
+  ct_run(e, &c, &m, 268800 + 192000 - e->clock.position, NULL);
+  CHECK(ct_state(e, 2) == LE_TRACK_RECORDING);
+  const int32_t from = e->tracks[2].record_start;
+  const int32_t to = e->tracks[2].record_pos;
+  const uint64_t base = e->frame_clock - (uint64_t)to;
+  ct_send(e, &c, &m, 0xFC, 0);
+  ct_run(e, &c, &m, 25600, NULL);
+  CHECK(ct_state(e, 2) == LE_TRACK_STOPPED);
+  const int32_t len = load_i32(&e->tracks[2].lanes[0].a_len);
+  CHECK(to - from > 192000 && len == 384000);
+  const float* take = e->tracks[2].lanes[0].pool[
+      load_i32(&e->tracks[2].lanes[0].a_live)];
+  int bad = 0;
+  for (int32_t i = from + 480; i < to - 480; ++i) {
+    bad += take[i] != ct_in(base + (uint64_t)i);
   }
+  CHECK(bad == 0);
+  CHECK(mi_snapshot(e).clock_resume_mask == 3u);
+  le_engine_destroy(e);
 }
 
 /* Song plays one section, Band its rhythm track and one; Free keeps each track's
@@ -2461,6 +2455,51 @@ static void test_clock_transport_render_matches_live(void) {
   le_engine_destroy(e);
 }
 
+/* A Start moves a track that plays. While an overdub on it has not retired yet
+ * (its undo copy drains), no log entry says where the overdub ends, so the log
+ * says that the stem is lost (SEG-50). */
+static void test_clock_transport_start_into_a_pass(void) {
+  printf("test_clock_transport_start_into_a_pass\n");
+  for (int early = 0; early < 2; ++early) {
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, CT_LEN, 120.0f, 32);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 70000, NULL);
+    const char* dir = render_test_dir(early ? "clock-pass-early" : "clock-pass");
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ct_run(e, &c, &m, 5000, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    if (!early) ct_run(e, &c, &m, 10000, NULL);
+    const int32_t before = e->clock.position;
+    ct_send(e, &c, &m, 0xFA, 0);
+    for (int i = 0; i < 100 && e->clock.position >= before; ++i) {
+      ct_run(e, &c, &m, 32, NULL);
+    }
+    CHECK(e->clock.position < before);
+    CHECK(load_i32(&e->tracks[0].a_layer_in_flight) == early);
+    ct_run(e, &c, &m, 10000, NULL);
+    CHECK(!load_i32(&e->tracks[0].a_layer_in_flight));
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char log[65536];
+    const size_t n =
+        log_entry_count(read_binary_file_for_test(path, log, sizeof(log)));
+    int lost = 0;
+    for (size_t i = 0; i < n; ++i) {
+      le_perf_log_entry entry;
+      decode_log_entry_at(log, i, &entry);
+      lost += entry.cmd.code == LE_PLOG_SOURCE_TRANSPORT &&
+              entry.cmd.restore_log.channel == 0 &&
+              entry.cmd.restore_log.state == LE_TRACK_EMPTY;
+    }
+    CHECK((lost > 0) == early);
+    le_engine_destroy(e);
+  }
+}
+
 /* ---- Clock loss, and takes that wait for the clock (#1228 Part 5) ---- */
 
 /* Runs with the master silent until the follower gives it up. Returns the
@@ -2523,7 +2562,6 @@ static void test_clock_loss_multi(void) {
       CHECK(ct_state(e, 0) == (stop ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
       le_snapshot s = mi_snapshot(e);
       CHECK(s.clock_resume_mask == (stop && follow ? 1u : 0u));
-      CHECK(s.clock_cut_frames == 0u);
       CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.05f);
       if (stop) CHECK((e->clock.position != 0) == follow);
       const int32_t held = e->clock.position;
@@ -2740,42 +2778,65 @@ static void test_clock_loss_not_after_start(void) {
   }
 }
 
-/* Sync rounds a lost take up to the length that holds it. Where the buffer
- * has no room for that one, what it could not keep is counted. */
-static void test_clock_loss_sync(void) {
-  printf("test_clock_loss_sync\n");
-  for (int tight = 0; tight < 2; ++tight) {
-    const int32_t len = tight ? 384000 : 192000;
-    mi_fake_capture c;
-    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 1, len, 120.0f, len / 24000);
-    CHECK(le_engine_crown_primary(e, 0) == LE_OK);
-    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
-    ct_run(e, &c, &m, 48000, NULL);
-    CHECK(le_engine_record(e, 2) == LE_OK);
-    ct_run(e, &c, &m, len - e->clock.position, NULL);
-    ct_run(e, &c, &m, tight ? 860000 : 256800, NULL);
-    CHECK(ct_state(e, 2) == LE_TRACK_RECORDING);
-    const int32_t from = e->tracks[2].record_start;
-    const uint64_t base = e->frame_clock - (uint64_t)e->tracks[2].record_pos;
-    const uint64_t lost = cx_lose(e, &c, &m);
-    ct_run(e, &c, &m, 25600, NULL);
-    CHECK(ct_state(e, 2) == LE_TRACK_STOPPED);
-    CHECK(load_i32(&e->tracks[2].lanes[0].a_len) == 2 * len);
-    const int32_t to = (int32_t)(lost - base);
-    const uint32_t cut = mi_snapshot(e).clock_cut_frames;
-    CHECK(cut == (uint32_t)(tight ? to - from - 2 * len : 0));
-    CHECK(!tight || cut > 90000u);
-    int bad = 0;
-    for (int32_t i = from + 480; i < to - (int32_t)cut - 480; ++i) {
-      bad += cx_take(e, 2)[i % (2 * len)] != ct_in(base + (uint64_t)i);
+/* Where four loops do not fit, a Sync take ends by itself at two and goes on
+ * as an overdub, so no ending finds more than the loop can hold. Before that a
+ * take the clock ends keeps all of it, however it ends. */
+static void test_clock_endings_keep_the_take(void) {
+  printf("test_clock_endings_keep_the_take\n");
+  enum { STOP, START, CONTINUE, LOSS, PRESS, ENDINGS, LEN = 384000 };
+  for (int end = 0; end < ENDINGS; ++end) {
+    for (int full = end == PRESS; full < 2; ++full) {
+      mi_fake_capture c;
+      le_engine* e = ct_rig(&c, LE_LOOPER_MODE_SYNC, 1, LEN, 120.0f, 16);
+      CHECK(le_engine_crown_primary(e, 0) == LE_OK);
+      cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+      ct_run(e, &c, &m, 48000, NULL);
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      ct_run(e, &c, &m, LEN - e->clock.position, NULL);
+      ct_run(e, &c, &m, 537600, NULL); /* 1.4 loops */
+      CHECK(ct_state(e, 2) == LE_TRACK_RECORDING);
+      CHECK(e->tracks[2].record_start == 0);
+      const uint64_t base = e->frame_clock - (uint64_t)e->tracks[2].record_pos;
+      if (full) {
+        ct_run(e, &c, &m, 322400, NULL);
+        CHECK(ct_state(e, 2) == LE_TRACK_OVERDUBBING);
+      }
+      /* The source stays while the track captures. */
+      CHECK(le_engine_set_clock_sync(e, -1, 1, 0) != LE_OK ||
+            (ct_run(e, &c, &m, 128, NULL),
+             mi_snapshot(e).clock_result == LE_ERR_SYNC_LOCKED));
+      uint64_t to = e->frame_clock;
+      if (end == STOP) ct_send(e, &c, &m, 0xFC, 0);
+      if (end == START) (void)ct_start(e, &c, &m, 0xFA);
+      if (end == CONTINUE) (void)ct_start(e, &c, &m, 0xFB);
+      if (end == LOSS) to = cx_lose(e, &c, &m);
+      if (end == PRESS) CHECK(le_engine_record(e, 2) == LE_OK);
+      ct_run(e, &c, &m, 25600, NULL);
+      CHECK(ct_state(e, 2) == (end == STOP || end == LOSS ? LE_TRACK_STOPPED
+                                                          : LE_TRACK_PLAYING));
+      CHECK(load_i32(&e->tracks[2].lanes[0].a_len) == 2 * LEN);
+      const float* take = cx_take(e, 2);
+      const int32_t played = (int32_t)(to - base);
+      int bad = 0;
+      if (full) {
+        const int32_t over = played - 2 * LEN;
+        CHECK(over > 80000);
+        for (int32_t i = 480; i < over - 480; ++i) {
+          bad += fabsf(take[i] - ct_in(base + (uint64_t)i) -
+                       ct_in(base + (uint64_t)(2 * LEN + i))) > 1e-5f;
+        }
+        for (int32_t i = over + 30000; i < 2 * LEN - 480; ++i) {
+          bad += take[i] != ct_in(base + (uint64_t)i);
+        }
+      } else {
+        for (int32_t i = 480; i < played - 480; ++i) {
+          bad += take[i] != ct_in(base + (uint64_t)i);
+        }
+      }
+      printf("  ending %d full %d: %d wrong of %d\n", end, full, bad, played);
+      CHECK(bad == 0);
+      le_engine_destroy(e);
     }
-    CHECK(bad == 0);
-    /* The count is the last loss's. */
-    cx_return(e, &m);
-    ct_run(e, &c, &m, 60000, NULL);
-    (void)cx_lose(e, &c, &m);
-    CHECK(mi_snapshot(e).clock_cut_frames == 0u);
-    le_engine_destroy(e);
   }
 }
 
@@ -3332,6 +3393,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_rhythm_tracks();
   test_clock_transport_once();
   test_clock_transport_render_matches_live();
+  test_clock_transport_start_into_a_pass();
   test_clock_loss_multi();
   test_clock_loss_overdub();
   test_clock_loss_first_take();
@@ -3339,7 +3401,7 @@ static void run_engine_clock_tests(void) {
   test_clock_loss_queued_end();
   test_clock_loss_then_start();
   test_clock_loss_not_after_start();
-  test_clock_loss_sync();
+  test_clock_endings_keep_the_take();
   test_clock_loss_count_in();
   test_clock_loss_render_matches_live();
   test_clock_arm_waits();

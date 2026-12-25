@@ -98,7 +98,6 @@ class ClockStatus extends Equatable {
     this.outOfRange = false,
     this.tempoHeld = false,
     this.losses = 0,
-    this.cutFrames = 0,
     this.detaches = 0,
     this.songPositionsRefused = 0,
   });
@@ -120,10 +119,6 @@ class ClockStatus extends Equatable {
   /// How many times the clock was lost.
   final int losses;
 
-  /// The frames the last loss cut from the takes it ended; 0 when it kept
-  /// all of them.
-  final int cutFrames;
-
   /// How many times a tempo change left a track at its recorded speed since
   /// the device was selected.
   final int detaches;
@@ -138,7 +133,6 @@ class ClockStatus extends Equatable {
     outOfRange,
     tempoHeld,
     losses,
-    cutFrames,
     detaches,
     songPositionsRefused,
   ];

@@ -1035,11 +1035,18 @@ static void test_fade_restore_overdub_source_end(void) {
     }
     CHECK(le_engine_record(e, 0) == LE_OK);
     le_engine_process(e, output, input, 1);
-    CHECK(output[0] > 0); // no layer has retired to describe this new interval
+    CHECK(output[0] > 0);
+    const float heard = output[0];
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
-    fade_render_status(e, dir, 0); // even when the first captured fact is invalidation
+    // The overdub was cleared before the loop came round to it: the stem plays
+    // the image it was written over (SEG-50).
+    fade_render_status(e, dir, 1);
+    float replay[8];
+    const int frames = before_first_sample ? 1 : 2;
+    CHECK(test_read_wet_stem(dir, 0, replay, 8) == frames);
+    CHECK(fabsf(replay[frames - 1] - heard) < 1e-6f);
     le_engine_destroy(e);
   }
 }

@@ -194,7 +194,6 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.midiSyncUnreadableBody,
   ),
   for (final (name, body) in <(String, String Function(AppLocalizations))>[
-    ('cut', (l) => l.midiClockLostCut),
     ('ended', (l) => l.midiClockLostEnded),
     ('cancelled', (l) => l.midiClockLostCancelled),
     ('not played', (l) => l.midiClockLostNotPlayed),

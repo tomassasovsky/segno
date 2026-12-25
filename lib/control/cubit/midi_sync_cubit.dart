@@ -317,7 +317,7 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
     if (clock != before) {
       emit(state.copyWith(clock: clock));
       if (clock.losses > before.losses) {
-        _notify(MidiSyncNoticeKind.clockLost, loss: _lossEffect(clock));
+        _notify(MidiSyncNoticeKind.clockLost, loss: _lossEffect);
       }
       if (clock.detaches > 0 && before.detaches == 0) {
         _notify(MidiSyncNoticeKind.trackDetached);
@@ -335,8 +335,7 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
   }
 
   /// What the loss just reported did, from what ran before it.
-  ClockLossEffect _lossEffect(ClockStatus clock) {
-    if (clock.cutFrames > 0) return ClockLossEffect.takeCut;
+  ClockLossEffect get _lossEffect {
     if (_capturing) return ClockLossEffect.takeEnded;
     if (_starting) return ClockLossEffect.startCancelled;
     if (_countingIn) return ClockLossEffect.playCancelled;

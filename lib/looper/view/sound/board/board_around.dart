@@ -140,11 +140,12 @@ class BoardAround extends StatelessWidget {
           ];
     final outputs = switch (playing) {
       null =>
-        spot.destination.isAllTracks ? null : watchSpotName(context, spot),
-      [] => l10n.boardNotPlaying,
-      [final one] => one,
-      [final one, final two] => '$one + $two',
-      _ => l10n.boardOutputs(playing.length),
+        spot.destination.isAllTracks
+            ? const <String>[]
+            : [watchSpotName(context, spot)],
+      [] => [l10n.boardNotPlaying],
+      [_] || [_, _] => playing,
+      _ => [l10n.boardOutputs(playing.length)],
     };
     final names = [
       for (final each in inputs) watchInputName(context, each.input),
@@ -236,6 +237,8 @@ class BoardAround extends StatelessWidget {
           key: ValueKey(spot),
           spot: spot,
           top: input == null ? 300 : 150,
+          // An input's cable splits on the left of the words.
+          width: input == null ? 360 : 236,
           shown: shown,
           onLevel: (level) => edits.setLevel(spot, level),
           onLevelKept: (before) => edits.keepLevel(spot, before, at: here),

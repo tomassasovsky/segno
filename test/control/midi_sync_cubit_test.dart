@@ -368,7 +368,6 @@ void main() {
   /// Publishes what the clock did, with [tracks] as they are.
   Future<void> publish({
     int losses = 0,
-    int cut = 0,
     int detaches = 0,
     int songPositions = 0,
     List<le.TrackSnapshot>? tracks,
@@ -384,7 +383,6 @@ void main() {
         applied: engine.simulatedClock.applied,
         receipt: engine.simulatedClock.receipt,
         losses: losses,
-        cutFrames: cut,
         detaches: detaches,
         songPositionsRefused: songPositions,
       );
@@ -408,20 +406,11 @@ void main() {
     pendingLaunch: launch,
   );
   final stopped = track();
-  for (final (name, before, countingIn, cut, stop, effect) in [
-    (
-      'a take it cut short',
-      track(state: le.TrackState.recording),
-      false,
-      480,
-      false,
-      ClockLossEffect.takeCut,
-    ),
+  for (final (name, before, countingIn, stop, effect) in [
     (
       'a take it ended',
       track(state: le.TrackState.recording),
       false,
-      0,
       true,
       ClockLossEffect.takeEnded,
     ),
@@ -429,7 +418,6 @@ void main() {
       'an overdub it ended',
       track(state: le.TrackState.overdubbing),
       false,
-      0,
       false,
       ClockLossEffect.takeEnded,
     ),
@@ -437,7 +425,6 @@ void main() {
       'an armed track',
       track(pending: true),
       false,
-      0,
       false,
       ClockLossEffect.startCancelled,
     ),
@@ -445,7 +432,6 @@ void main() {
       'a count-in to Record',
       track(launch: le.PendingLaunchAction.record),
       true,
-      0,
       false,
       ClockLossEffect.startCancelled,
     ),
@@ -453,12 +439,11 @@ void main() {
       'a count-in to Play',
       track(launch: le.PendingLaunchAction.play),
       true,
-      0,
       false,
       ClockLossEffect.playCancelled,
     ),
-    ('loops that play on', stopped, false, 0, false, ClockLossEffect.loopsPlay),
-    ('loops that stop', stopped, false, 0, true, ClockLossEffect.loopsStopped),
+    ('loops that play on', stopped, false, false, ClockLossEffect.loopsPlay),
+    ('loops that stop', stopped, false, true, ClockLossEffect.loopsStopped),
   ]) {
     test('a lost clock tells of $name', () async {
       final cubit = await open();
@@ -466,11 +451,11 @@ void main() {
       await cubit.setStopLoopsOnLoss(on: stop);
       await publish(tracks: [before], countingIn: countingIn);
       expect(cubit.state.notice, isNull);
-      await publish(losses: 1, cut: cut, tracks: [stopped]);
+      await publish(losses: 1, tracks: [stopped]);
       expect(cubit.state.notice?.kind, MidiSyncNoticeKind.clockLost);
       expect(cubit.state.notice?.loss, effect);
       // Told once for each loss.
-      await publish(losses: 1, cut: cut, tracks: [before]);
+      await publish(losses: 1, tracks: [before]);
       expect(cubit.state.notice?.number, 1);
     });
   }

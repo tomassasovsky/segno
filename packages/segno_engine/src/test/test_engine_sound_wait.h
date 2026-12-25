@@ -269,3 +269,236 @@ static void test_take_wait_moves_from_sound_and_clock(void) {
     le_engine_destroy(e);
   }
 }
+
+/* ---- An overdub on another track takes the wait's place (SEG-260) ---- */
+
+/* A 100-frame loop on track 0, then track 1 waiting for sound. */
+static le_engine* sound_wait_over_a_loop(void) {
+  le_engine* e = tg_make_engine(1000);
+  tg_record_defining_loop(e, 100);
+  tg_advance(e, 100);
+  CHECK(record_start_sound(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  CHECK(sound_wait_pending(e) == 2u && sound_wait_armed(e) == 2u);
+  return e;
+}
+
+/* The ticket's steps: the overdub outlasts the first sound and leaves its layers,
+ * and the track that waited is free. */
+static void test_sound_wait_ends_at_an_overdub(void) {
+  printf("test_sound_wait_ends_at_an_overdub\n");
+  for (int stopped = 0; stopped < 2; ++stopped) {
+    for (int grid = 0; grid < 2; ++grid) {
+      le_engine* e = sound_wait_over_a_loop();
+      if (stopped) CHECK(le_engine_stop_track(e, 0) == LE_OK);
+      if (grid) CHECK(timing_gate(e, 1) == LE_OK);
+      drain(e);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      drain(e);
+      /* A stopped rig has no bar to wait for. */
+      CHECK(sound_wait_pending(e) == (grid && !stopped ? 1u : 0u));
+      CHECK((sound_wait_armed(e) & 2u) == 0);
+      /* Sound before the bar starts nothing on the track that waited. */
+      if (grid && !stopped) {
+        sound_wait_play(e, 1, 0, 0.5f, 10);
+        CHECK(sound_wait_state(e, 0) == LE_TRACK_PLAYING);
+        CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
+        tg_advance(e, 100);
+      }
+      CHECK(sound_wait_state(e, 0) == LE_TRACK_OVERDUBBING);
+      sound_wait_play(e, 1, 0, 0.5f, 60);
+      CHECK(sound_wait_state(e, 0) == LE_TRACK_OVERDUBBING);
+      CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      tg_advance(e, 140); /* past the bar, where the grid ends it */
+      drain(e);
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+      CHECK(s.tracks[0].undo_depth >= 1);
+      CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
+      CHECK(sound_wait_pending(e) == 0 && sound_wait_armed(e) == 0);
+      /* It waits again when it is pressed again. */
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      drain(e);
+      CHECK(sound_wait_pending(e) == 2u);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* Undo right after the overdub's press, or a second press before the bar,
+ * takes the overdub back, and the wait it ended does not return. */
+static void test_sound_wait_stays_ended_after_undo(void) {
+  printf("test_sound_wait_stays_ended_after_undo\n");
+  for (int grid = 0; grid < 2; ++grid) {
+    le_engine* e = sound_wait_over_a_loop();
+    if (grid) CHECK(timing_gate(e, 1) == LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    tg_advance(e, 5);
+    CHECK(sound_wait_state(e, 0) ==
+          (grid ? LE_TRACK_PLAYING : LE_TRACK_OVERDUBBING));
+    CHECK((grid ? le_engine_record(e, 0) : le_engine_undo(e, 0)) == LE_OK);
+    tg_advance(e, 40);
+    drain(e);
+    CHECK(sound_wait_pending(e) == 0 && sound_wait_armed(e) == 0);
+    sound_wait_play(e, 1, 0, 0.5f, 60);
+    tg_advance(e, 100);
+    CHECK(sound_wait_state(e, 0) == LE_TRACK_PLAYING);
+    CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
+    uint64_t request = 0;
+    CHECK(le_engine_set_speed(e, 1, 2, &request) == LE_OK);
+    le_engine_destroy(e);
+  }
+}
+
+/* A press that ends a take or an overdub starts nothing, so the wait stays:
+ * at once, and on the bar. */
+static void test_sound_wait_outlasts_an_ending_press(void) {
+  printf("test_sound_wait_outlasts_an_ending_press\n");
+  for (int dub = 0; dub < 2; ++dub) {
+    for (int grid = 0; grid < 2; ++grid) {
+      le_engine* e = tg_make_engine(1000);
+      tg_record_defining_loop(e, 100);
+      tg_advance(e, 100);
+      CHECK(record_start_sound(e, 1) == LE_OK);
+      if (grid) CHECK(timing_gate(e, 1) == LE_OK);
+      drain(e);
+      const int ends = dub ? 0 : 1;
+      CHECK(le_engine_record(e, ends) == LE_OK);
+      tg_advance(e, dub && grid ? 110 : 10);
+      sound_wait_play(e, 1, 0, 0.5f, 10);
+      tg_advance(e, 40);
+      CHECK(sound_wait_state(e, ends) ==
+            (dub ? LE_TRACK_OVERDUBBING : LE_TRACK_RECORDING));
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      drain(e);
+      CHECK(sound_wait_pending(e) == 4u);
+      CHECK(le_engine_record(e, ends) == LE_OK);
+      drain(e);
+      CHECK((sound_wait_pending(e) & 4u) && (sound_wait_armed(e) & 4u));
+      tg_advance(e, 210);
+      CHECK(sound_wait_state(e, ends) == LE_TRACK_PLAYING);
+      CHECK(sound_wait_pending(e) == 4u);
+      sound_wait_play(e, 1, 0, 0.5f, 20);
+      CHECK(sound_wait_state(e, 2) == LE_TRACK_RECORDING);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* An overdub the engine refuses leaves the wait: refused at the press, and in
+ * the callback when a retime overtook the press. */
+static void test_sound_wait_outlasts_a_refused_overdub(void) {
+  printf("test_sound_wait_outlasts_a_refused_overdub\n");
+  for (int late = 0; late < 2; ++late) {
+    for (int grid = 0; grid < 2; ++grid) {
+      le_engine* e = tg_make_engine(1000);
+      tg_record_defining_loop(e, 100);
+      tg_advance(e, 100);
+      if (!late) {
+        uint64_t request = 0;
+        CHECK(le_engine_toggle_reverse(e, 0, &request) == LE_OK);
+        tg_advance(e, 100);
+      }
+      CHECK(record_start_sound(e, 1) == LE_OK);
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      if (grid) CHECK(timing_gate(e, 1) == LE_OK);
+      drain(e);
+      if (late) e->tracks[0].span_clock = 50; /* the callback's view alone */
+      CHECK(le_engine_record(e, 0) == (late ? LE_OK : LE_ERR_REVERSED));
+      drain(e);
+      CHECK((sound_wait_pending(e) & 2u) && (sound_wait_armed(e) & 2u));
+      tg_advance(e, 110);
+      CHECK(sound_wait_state(e, 0) == LE_TRACK_PLAYING);
+      CHECK(sound_wait_pending(e) == 2u);
+      sound_wait_play(e, 1, 0, 0.5f, 20);
+      CHECK(sound_wait_state(e, 1) == LE_TRACK_RECORDING);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* Song: section 3 waits for sound, then section 0 plays. An overdub on it
+ * starts at once; one on stopped section 1 waits for its end. Either ends the
+ * wait, and a hand-off the engine would refuse leaves it. */
+static void test_sound_wait_ends_at_a_song_overdub(void) {
+  printf("test_sound_wait_ends_at_a_song_overdub\n");
+  for (int way = 0; way < 3; ++way) {
+    le_engine* e = song_queue_fixture();
+    CHECK(record_start_sound(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 3) == LE_OK);
+    drain(e);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    drain(e);
+    CHECK(sound_wait_pending(e) == 8u);
+    const int dub = way == 0 ? 0 : 1;
+    if (way == 2) {
+      e->tracks[1].span_clock = 50;
+      e->clock.length = 60; /* so the callback refuses it (above) */
+    }
+    CHECK(le_engine_record(e, dub) == LE_OK);
+    if (way == 2) {
+      drain(e);
+      CHECK((sound_wait_pending(e) & 8u) && (sound_wait_armed(e) & 8u));
+      le_engine_destroy(e);
+      continue;
+    }
+    drain(e);
+    CHECK(sound_wait_pending(e) == (way == 0 ? 0u : 2u));
+    CHECK((sound_wait_armed(e) & 8u) == 0);
+    if (way == 1) tg_advance(e, 110);
+    CHECK(sound_wait_state(e, dub) == LE_TRACK_OVERDUBBING);
+    sound_wait_play(e, 1, 0, 0.5f, 40);
+    CHECK(sound_wait_state(e, dub) == LE_TRACK_OVERDUBBING);
+    CHECK(sound_wait_state(e, 3) == LE_TRACK_EMPTY);
+    CHECK(sound_wait_pending(e) == 0);
+    le_engine_destroy(e);
+  }
+}
+
+/* Band: an overdub on the primary starts at once, and one on a stopped
+ * section waits for the sounding section's end. Either ends section 3's wait. */
+static void test_sound_wait_ends_at_a_band_overdub(void) {
+  printf("test_sound_wait_ends_at_a_band_overdub\n");
+  for (int section = 0; section < 2; ++section) {
+    le_engine* e = make_configured_engine();
+    float out[64];
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+    drain(e);
+    sb_make_primary(e, 1.0f);
+    for (int c = 1; c < 3; ++c) {
+      sb_arm_and_start(e, c);
+      process_const(e, 2.0f, SB_BASE, out);
+      CHECK(le_engine_record(e, c) == LE_OK);
+      drain(e);
+      CHECK(le_engine_stop_track(e, c) == LE_OK);
+      drain(e);
+    }
+    tg_advance(e, 4000); /* the trigger's filter settles after the takes */
+    CHECK(record_start_sound(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 3) == LE_OK);
+    drain(e);
+    CHECK(sound_wait_pending(e) == 8u);
+    CHECK(le_engine_play(e, 2) == LE_OK);
+    drain(e);
+    process_const(e, 0.0f, 3, out);
+    CHECK(sound_wait_pending(e) == 8u);
+    CHECK(le_engine_record(e, section) == LE_OK);
+    drain(e);
+    CHECK(sound_wait_pending(e) == (section ? 2u : 0u));
+    CHECK((sound_wait_armed(e) & 8u) == 0);
+    for (int i = 0; section && i < 3 * SB_BASE &&
+                    sound_wait_state(e, 1) == LE_TRACK_STOPPED; ++i) {
+      tg_advance(e, 1);
+    }
+    CHECK(sound_wait_state(e, section) == LE_TRACK_OVERDUBBING);
+    process_const(e, 0.5f, 8, out);
+    CHECK(sound_wait_state(e, section) == LE_TRACK_OVERDUBBING);
+    CHECK(sound_wait_state(e, 3) == LE_TRACK_EMPTY);
+    CHECK(sound_wait_pending(e) == 0);
+    le_engine_destroy(e);
+  }
+}

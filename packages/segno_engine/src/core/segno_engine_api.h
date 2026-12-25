@@ -1458,7 +1458,8 @@ typedef struct le_track_snapshot {
    * capture_frames counts the frames captured since the press (a take over a
    * master counts from its own start, not from the master's phase).
    * capture_target_frames is where the take ends by itself: a length preset
-   * armed on a defining take, or a fixed multiple of the master loop; 0 when
+   * armed on a defining take, a fixed multiple of the master loop, or one loop
+   * for a Sync or Band primary recorded again; 0 when
    * nothing ends it but a press (Auto, Sync, a free take). Published once per
    * block beside position_frames. */
   int32_t capture_frames;
@@ -2136,10 +2137,6 @@ typedef struct le_snapshot {
    * the rig was playing, recording, armed, counting in or about to start,
    * since the source was selected. */
   uint32_t clock_spp_refused;
-  /* Trailing (#1228 Part 5): the frames of the takes the last clock loss ended
-   * that no length could hold, so they were cut; 0 when it kept them all. Read
-   * with clock_losses. */
-  uint32_t clock_cut_frames;
   /* Trailing (SEG-203): Band's rhythm tracks, bit c for track c
    * (le_engine_set_rhythm_tracks). Default 1: track 1. */
   uint32_t rhythm_mask;

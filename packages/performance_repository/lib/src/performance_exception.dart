@@ -30,6 +30,28 @@ class PerformanceCaptureBusy extends PerformanceException {
   String toString() => 'a take is being recorded or rendered';
 }
 
+/// The `Saved audio` folder already holds a file named [name]. A save never
+/// replaces one.
+class SavedAudioNameTaken extends PerformanceException {
+  /// Creates a [SavedAudioNameTaken] for [name].
+  const new(this.name);
+
+  /// The name that is taken.
+  final String name;
+
+  @override
+  String toString() => 'saved audio named "$name" already exists';
+}
+
+/// Internal storage has too little room for a file to be saved.
+class SavedAudioNoSpace extends PerformanceException {
+  /// Creates a [SavedAudioNoSpace].
+  const new();
+
+  @override
+  String toString() => 'not enough space to save the audio';
+}
+
 /// The take in [dir] has no rendered stems, so
 /// `PerformanceRepository.writeDawProject` did not replace its project with
 /// one that has none.
