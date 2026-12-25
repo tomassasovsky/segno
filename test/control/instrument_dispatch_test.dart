@@ -18,6 +18,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/pedal_lights.dart';
 import '../instruments/helpers/instruments_control.dart';
 import '../instruments/helpers/instruments_rig.dart';
 
@@ -144,6 +145,16 @@ void main() {
       await rig.tick();
       await pump();
       expect(lit(PedalButton.track1), isFalse);
+    });
+
+    test('its light goes dark when its instrument is removed, with nothing '
+        'else happening', () async {
+      control.link.hello();
+      await custom(ControlGesturePair(press: note(InstrumentHold.held)));
+      expect(control.link.lastFrame!.isDim(PedalButton.track1), isTrue);
+      await rig.settings.remove(keys);
+      await pump();
+      expect(control.link.lastFrame!.isLit(PedalButton.track1), isFalse);
     });
 
     test('an instrument that is gone refuses the press', () async {

@@ -91,8 +91,7 @@ class FootTransposeView extends StatelessWidget {
                 ? l10n.footTransposeHoldEnable
                 : l10n.footTransposeHoldBypass,
           ),
-          // With no loop selected there is no pitch to move.
-          if (projection.selected.isNotEmpty) ...{
+          if (projection.usable(PedalButton.undo))
             PedalButton.undo: FootPedal(
               button: PedalButton.undo,
               press: projection.atLimit(-1)
@@ -100,6 +99,7 @@ class FootTransposeView extends StatelessWidget {
                   : l10n.footTransposeDown,
               hold: l10n.footTransposeHoldReset,
             ),
+          if (projection.usable(PedalButton.clear))
             PedalButton.clear: FootPedal(
               button: PedalButton.clear,
               press: projection.atLimit(1)
@@ -107,7 +107,6 @@ class FootTransposeView extends StatelessWidget {
                   : l10n.footTransposeUp,
               hold: l10n.footTransposeHoldReset,
             ),
-          },
           PedalButton.mode: FootPedal(
             button: PedalButton.mode,
             press: l10n.actionModeExit,
@@ -139,6 +138,7 @@ class _TransposeColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final button = PedalButton.values[PedalButton.track1.index + slot];
     final track = projection.trackAt(slot);
     final selection = projection.selection.channels;
     final selected = selection.contains(track.channel);
@@ -159,10 +159,10 @@ class _TransposeColumn extends StatelessWidget {
       dimmed: selection.isNotEmpty && !selected,
       contacts: contacts,
       pedal: FootPedal(
-        button: PedalButton.values[PedalButton.track1.index + slot],
+        button: button,
         press: selected ? l10n.footSelected : l10n.footSelect,
         kind: FootPedalKind.same,
-        enabled: track.available,
+        enabled: projection.usable(button),
       ),
       body: track.available
           ? FootReading(

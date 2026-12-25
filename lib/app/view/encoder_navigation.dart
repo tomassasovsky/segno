@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
@@ -46,6 +47,13 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     // The startup screen hides the stage: a turn or a press there would
     // change what the player cannot see.
     if (!mounted || StartupCover.covers(context)) return;
+    // So do the Saving and goodbye faces, and the session is written already:
+    // a change now would be lost.
+    switch (context.read<PowerCubit>().state.phase) {
+      case PowerPhase.saving || PowerPhase.goodbye:
+        return;
+      case _:
+    }
     switch (gesture.delta) {
       case final delta?:
         _turn(delta);

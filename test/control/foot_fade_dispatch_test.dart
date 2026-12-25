@@ -23,6 +23,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Accepts every toggle and records exactly what Control asked for.
@@ -220,6 +221,22 @@ void main() {
     await _pump();
   }
 
+  test('Undo and Clear glow once the Fade times can be used', () async {
+    final rig = _Rig();
+    try {
+      rig.control.setMode(InteractionMode.fade);
+      await _pump();
+      expect(rig.link.lastFrame!.isLit(PedalButton.undo), isFalse);
+      expect(rig.link.lastFrame!.isLit(PedalButton.clear), isFalse);
+      await rig.fade.load();
+      await _pump();
+      expect(rig.link.lastFrame!.isDim(PedalButton.undo), isTrue);
+      expect(rig.link.lastFrame!.isDim(PedalButton.clear), isTrue);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('entry selects the shared Default', () async {
     final rig = await enter();
     try {
@@ -385,7 +402,7 @@ void main() {
       _publish(rig.engine, recorded: {0, 1, 4}, faded: {1});
       rig.ticks.add(null);
       await _pump();
-      final mask = rig.link.lastFrame!.activeButtonMask;
+      final mask = rig.link.lastFrame!.onMask;
       expect(mask & (1 << PedalButton.track2.index), isNonZero);
       expect(mask & (1 << PedalButton.track1.index), 0);
     } finally {
@@ -539,7 +556,7 @@ void main() {
       rig.ticks.add(null);
       await _pump();
       expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
+        rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index),
         isNonZero,
       );
     } finally {

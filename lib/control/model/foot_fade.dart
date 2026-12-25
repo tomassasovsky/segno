@@ -179,6 +179,16 @@ class FootFadeProjection extends Equatable {
   /// The track shown in visible [slot].
   FootFadeTrack trackAt(int slot) => tracks[channelAt(slot)];
 
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!) {
+    FootFadePedal(:final slot?) => trackAt(slot).available,
+    FootFadePedal(press: FootFadeAction.shorten || FootFadeAction.lengthen) =>
+      durations != null,
+    _ => true,
+  };
+
   @override
   List<Object?> get props => [selection, bank, tracks, durations];
 }

@@ -24,6 +24,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Sets the speed and publishes the factor like the callback does.
@@ -380,7 +381,7 @@ void main() {
   test('the pedal of the factor in force is lit', () async {
     final rig = await enter();
     try {
-      int mask() => rig.link.lastFrame!.activeButtonMask;
+      int mask() => rig.link.lastFrame!.onMask;
       expect(mask() & (1 << PedalButton.undo.index), isNonZero);
       expect(mask() & (1 << PedalButton.track1.index), 0);
       await tap(rig, PedalButton.track4);

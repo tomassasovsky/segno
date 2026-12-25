@@ -452,18 +452,70 @@ class SessionCubit({
     );
   }
 
+  /// Whether the live rig has changed since its last save, open or the boot
+  /// baseline (plan D7). Null when the two cannot be compared: no baseline was
+  /// taken, or the live rig's capture cannot run, as while a setting awaits
+  /// recovery. Runs inside `runExclusive`.
+  Future<bool?> _changedSinceSaved() async {
+    final known = _savedFingerprint;
+    if (known == null) return null;
+    try {
+      return await _liveFingerprint() != known;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Reads [SessionState.unsavedChanges] again. Writes nothing, holds no
+  /// setting back, and is quiet: the last action's result stays as it was. A
+  /// rig that cannot be compared, as during another action or while a mix edit
+  /// is not settled, counts as changed, so work that may be unsaved is never
+  /// called saved.
+  void checkUnsavedChanges() {
+    if (_closing || isClosed) return;
+    var changed = true;
+    if (state.status != SessionStatus.working &&
+        _savedFingerprint != null &&
+        _captureSettings.mixSettled) {
+      try {
+        final (:chains, :settings) = _captureSettings.peek();
+        changed =
+            _repository.fingerprint(settings: settings, chains: chains) !=
+            _savedFingerprint;
+      } on Object {
+        // Cannot be compared.
+      }
+    }
+    emit(
+      state.copyWith(
+        unsavedChanges: changed,
+        outcome: state.outcome,
+        error: state.error,
+        errorMessage: state.errorMessage,
+        failedSessionId: state.failedSessionId,
+        takenName: state.takenName,
+        conversion: state.conversion,
+        refusedBy: state.refusedBy,
+        trackNamesNotSaved: state.trackNamesNotSaved,
+        keptSessionName: state.keptSessionName,
+        savedApart: state.savedApart,
+        droppedAudio: state.droppedAudio,
+        unavailableInstruments: state.unavailableInstruments,
+      ),
+    );
+  }
+
   /// Saves the outgoing rig before an Open replaces it, when it has changed
   /// since its last save, open or the boot baseline (plan D7): to its
   /// identity, or under the next automatic name, which then becomes current
   /// so a refused target leaves the saved rig named. Any failure is a
   /// [SessionError.saveFailed] and stops the Open before anything else
-  /// changes. Runs inside `runExclusive`.
+  /// changes.
   ///
-  /// When the two cannot be compared (no baseline was taken, or the live
-  /// rig's capture cannot run, as while a setting awaits recovery), the rig
-  /// is saved when it holds recorded audio, the part nothing else can bring
-  /// back, and is otherwise left as it is: an Open that resolves a recovery
-  /// notice stays possible, and an untouched rig is not saved.
+  /// When the two cannot be compared, the rig is saved when it holds recorded
+  /// audio, the part nothing else can bring back, and is otherwise left as it
+  /// is: an Open that resolves a recovery notice stays possible, and an
+  /// untouched rig is not saved. Runs inside `runExclusive`.
   ///
   /// The save never takes audio away from the open session (SEG-138): a rig
   /// that no longer holds all its bundle does is saved under the next automatic
@@ -476,20 +528,10 @@ class SessionCubit({
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
-    String? now;
-    try {
-      now = await _liveFingerprint();
-    } on Object {
-      // A capture that cannot run now (a setting still awaiting recovery)
-      // cannot be compared; the rule below decides.
-      now = null;
-    }
-    final known = _savedFingerprint;
-    if (now == null || known == null) {
-      if (!_looper.state.tracks.any((t) => t.hasContent)) return null;
-    } else if (now == known) {
-      return null;
-    }
+    final changed =
+        await _changedSinceSaved() ??
+        _looper.state.tracks.any((t) => t.hasContent);
+    if (!changed) return null;
     final id = state.currentSessionId;
     if (id != null) {
       final name = state.currentSessionName;
@@ -1553,6 +1595,14 @@ class SessionCubit({
           savedApart: outgoing?.apart,
           droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
+          // What is live is now what is on disk.
+          unsavedChanges: switch (result.outcome) {
+            SessionOutcome.saved ||
+            SessionOutcome.savedAs ||
+            SessionOutcome.loaded ||
+            SessionOutcome.newLoop => false,
+            _ => null,
+          },
         ),
       );
     } on _SessionRefusal catch (refusal) {

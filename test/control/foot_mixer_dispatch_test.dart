@@ -25,6 +25,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 class _Clock {
@@ -483,11 +484,8 @@ void main() {
       expect(frame.mode, PedalMode.custom);
       expect(frame.activeBank, 0);
       expect(frame.selectedTrack, 0);
-      expect(
-        frame.activeButtonMask & (1 << PedalButton.track2.index),
-        isNonZero,
-      );
-      expect(frame.activeButtonMask & (1 << PedalButton.track1.index), 0);
+      expect(frame.onMask & (1 << PedalButton.track2.index), isNonZero);
+      expect(frame.onMask & (1 << PedalButton.track1.index), 0);
       await tap(tester, r, PedalButton.track3);
       expect(r.control.state.footMixer.channel, 17);
       await tap(tester, r, PedalButton.bank);

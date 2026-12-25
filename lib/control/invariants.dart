@@ -275,12 +275,14 @@ final List<ControlInvariant> controlInvariants = [
         bank: c.overlay.activeBank,
       );
       final available = pair.press != null || pair.hold != null;
-      final active =
-          (available && (c.physicalCustomStates[button] ?? false)) ||
-          c.pressed.contains(button);
-      if (c.frame.isLit(button) != active) {
-        return 'custom ${button.name} physical LED disagrees with its '
-            'current function state';
+      final lit = c.frame.isLit(button);
+      // What is on lights, and what has no assignment is dark. Between the
+      // two a pedal may glow, or show the loop.
+      if (c.pressed.contains(button) ||
+          available && (c.physicalCustomStates[button] ?? false)) {
+        if (!lit) return 'custom ${button.name} is on but its light is dark';
+      } else if (!available && lit) {
+        return 'custom ${button.name} is lit with nothing assigned';
       }
     }
     return null;
