@@ -143,8 +143,8 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
 
 - **Short press.** The app grabs that node (`EVIOCGRAB`), so the embedder's
   own input handling does not also receive the key. Every press opens Power
-  options (the same card as Settings' Power row): Shut down, Restart, whether
-  they save the session first, and a cross that closes them.
+  options (the same card as Settings' Power row): "Playback will stop and your
+  session will be saved", the session name, and Cancel / Restart / Shut down.
   Both actions run one path: stop the transport, flush settings, save the
   session (under the next automatic name if it has none), wait for storage leases, then
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
@@ -152,10 +152,11 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":
   Stay on / Retry), and so does a restart or switch-off that the helper fails:
   Retry runs only that again, and Stay on lights the pedal again. While
-  something is unsaved, "Save … first" has a switch, on every time the card
-  opens. With it off, Shut down and Restart ask once more, then skip only the
-  session save. After a failed save, Retry asks it again. With an update staged, the Restart tile says that it installs
-  it, and Updates' Install and restart goes through the same path. A take or transfer in flight
+  something is unsaved, Power options also offer Shut down without saving: it
+  asks once more, then skips only the session save. After a failed save, Retry
+  asks it again. A restart always saves. With an update
+  staged, the card says it installs during the restart, and Updates' Install
+  and restart goes through the same path. A take or transfer in flight
   (record, overdub, count-in, punch-tail, performance capture, USB copy or
   eject): Keep playing only — stop the take, then press again. The refusal
   during an update shows how far an online install is, and turns into Power

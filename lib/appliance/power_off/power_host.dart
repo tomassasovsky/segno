@@ -276,8 +276,9 @@ class _PowerHostState extends State<PowerHost> {
     session.checkUnsavedChanges();
   }
 
-  /// Looks again while Power options are up, so their save switch comes with
-  /// whatever changes under them: a take that ends, a tempo from MIDI.
+  /// Looks again while Power options are up, so Shut down without saving
+  /// comes with whatever changes under them: a take that ends, a tempo from
+  /// MIDI.
   Timer? _watch;
 
   static const Duration _watchEvery = Duration(milliseconds: 500);

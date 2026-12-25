@@ -1894,36 +1894,40 @@
     "@powerOptionsTitle": {
         "description": "Title of the power panel: Cancel, Restart, Shut down."
     },
-    "powerSaveFirst": "Save {session} first",
-    "@powerSaveFirst": {
-        "description": "Beside the switch on Power options: Shut down and Restart save the open session first.",
+    "powerOptionsBodyNamed": "Playback stops and {session} is saved first.",
+    "@powerOptionsBodyNamed": {
+        "description": "Power panel body for a named session.",
         "placeholders": {
             "session": {
                 "type": "String"
             }
         }
     },
-    "powerSaveFirstUnnamed": "Save as {session} first",
-    "@powerSaveFirstUnnamed": {
-        "description": "The same for a session with no name yet, with the name it gets.",
+    "powerOptionsBodyUnnamed": "Playback stops and this session is saved as {session} first.",
+    "@powerOptionsBodyUnnamed": {
+        "description": "Power panel body for an unnamed session with content: it is saved under the next automatic name, such as New session 5.",
         "placeholders": {
             "session": {
                 "type": "String"
             }
         }
     },
-    "powerNothingToSave": "Nothing to save",
-    "@powerNothingToSave": {
-        "description": "In place of the switch on Power options when nothing is unsaved."
+    "powerOptionsBodyEmpty": "Playback stops. This session is empty, so there is nothing to save.",
+    "@powerOptionsBodyEmpty": {
+        "description": "Power panel body for an unnamed session with nothing in it: nothing is saved, so there is no save promise."
     },
-    "powerStagedUpdate": "Installs Segno {version}",
+    "powerStagedUpdate": "Segno {version} installs during the restart.",
     "@powerStagedUpdate": {
-        "description": "Under Restart on Power options when an update is staged; the restart boots it.",
+        "description": "Power options line when an update is staged; the restart boots it.",
         "placeholders": {
             "version": {
                 "type": "String"
             }
         }
+    },
+    "powerCancel": "Cancel",
+    "@powerCancel": {
+        "description": "Closes Power options and leaves the set running."
     },
     "powerRestart": "Restart",
     "@powerRestart": {
@@ -2008,19 +2012,11 @@
     },
     "powerShutDownWithoutSaving": "Shut down without saving",
     "@powerShutDownWithoutSaving": {
-        "description": "The answer that switches off and loses the unsaved changes."
+        "description": "Power options, only while something is unsaved: switches off without saving the session, after asking once more. Also the red answer to that question."
     },
     "powerDiscardTitle": "Shut down without saving?",
     "@powerDiscardTitle": {
-        "description": "Title of the question before a shutdown that does not save the session."
-    },
-    "powerDiscardRestartTitle": "Restart without saving?",
-    "@powerDiscardRestartTitle": {
-        "description": "Title of the question before a restart that does not save the session."
-    },
-    "powerRestartWithoutSaving": "Restart without saving",
-    "@powerRestartWithoutSaving": {
-        "description": "The answer that restarts and loses the unsaved changes."
+        "description": "Title of the question that Shut down without saving asks."
     },
     "powerDiscardNamed": "Changes to {session} since it was last saved are lost.",
     "@powerDiscardNamed": {

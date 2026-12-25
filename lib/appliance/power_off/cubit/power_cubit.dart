@@ -28,10 +28,8 @@ part 'power_state.dart';
 /// saved under the next automatic name; one with nothing to lose
 /// ([PowerSnapshot.sessionHasContent] false) skips only the session write.
 ///
-/// With Power options' switch off ([PowerState.saveFirst]), either one skips
-/// only the session write too, after asking once more
-/// ([PowerPhase.confirmDiscard]). An update's Install and restart always
-/// saves.
+/// Shut down without saving skips only the session write too, after asking
+/// once more ([PowerPhase.confirmDiscard]). A restart always saves.
 ///
 /// The press only sees the app's record of an update. RAUC's own state can
 /// outlive it (#1498), so it is asked again once the save has landed, before
@@ -88,8 +86,8 @@ class PowerCubit({
   static const Duration slowSave = Duration(milliseconds: 500);
 
   /// How long the panel ignores its commits after Power options opened, or
-  /// it turned into the question. Shut down has the first focus: a tap already
-  /// on its way, or the second of two, must not switch Segno off.
+  /// it turned into the question. A tap already on its way, or the second of
+  /// two, must not switch Segno off.
   static const Duration turnedHold = Duration(milliseconds: 700);
 
   /// A short press of `KEY_POWER`, or Settings' Power row. Opens Power
@@ -142,37 +140,36 @@ class PowerCubit({
     required Future<void> Function() save,
   }) => _commit(PowerAction.shutDown, snapshot, save);
 
-  /// Power options' switch: whether Shut down and Restart save first.
-  void setSaveFirst({required bool saveFirst}) {
-    if (state.phase != PowerPhase.options) return;
-    emit(PowerState(phase: PowerPhase.options, saveFirst: saveFirst));
+  /// Shut down without saving, on Power options: asks once more.
+  void askToDiscard() {
+    if (state.phase != PowerPhase.options || _justTurned) return;
+    _askAgain(retry: false);
   }
 
-  void _askToDiscard(PowerAction action, {bool retry = false}) {
+  void _askAgain({required bool retry}) {
     _turnedAt = clock.now();
     _retrying = retry;
-    emit(PowerState(phase: PowerPhase.confirmDiscard, action: action));
+    _set(PowerPhase.confirmDiscard);
   }
 
-  /// Go back: from the question to Power options, with saving still off.
+  /// Go back: from the question to Power options.
   void keepSession() {
     if (state.phase != PowerPhase.confirmDiscard) return;
     _turnedAt = null;
-    emit(const PowerState(phase: PowerPhase.options, saveFirst: false));
+    _set(PowerPhase.options);
   }
 
-  /// The answer to the question: restarts or halts without writing the
-  /// session. The settings are still flushed and the storage still settles;
-  /// nothing saved before is touched.
-  void leaveWithoutSaving(PowerSnapshot snapshot) {
+  /// The answer to [askToDiscard]: halts without writing the session. The
+  /// settings are still flushed and the storage still settles; nothing saved
+  /// before is touched.
+  void shutDownWithoutSaving(PowerSnapshot snapshot) {
     if (state.phase != PowerPhase.confirmDiscard || _justTurned) return;
     _turnedAt = null;
-    final action = state.action!;
     if (_refused(snapshot)) return;
-    _log.info('power: ${action.name} without saving the session');
+    _log.info('power: shut down without saving the session');
     _session = null;
     _save = _discard;
-    unawaited(_run(action, retry: _retrying));
+    unawaited(_run(PowerAction.shutDown, retry: _retrying));
   }
 
   bool get _justTurned => switch (_turnedAt) {
@@ -189,7 +186,7 @@ class PowerCubit({
   /// from [snapshot], so a session that gained content or a name since then
   /// is saved. A session write already chosen is kept.
   ///
-  /// A commit without saving asks again: the failure says that nothing was
+  /// A shutdown without saving asks again: the failure says that nothing was
   /// lost, and Retry must not lose it unasked.
   ///
   /// After a failed reset, only the reset runs again: the session is on disk
@@ -204,7 +201,7 @@ class PowerCubit({
     if (_refused(snapshot)) return;
     final action = state.action!;
     if (_save == _discard && snapshot.unsaved) {
-      _askToDiscard(action, retry: true);
+      _askAgain(retry: true);
       return;
     }
     if (_save == _nothingToSave || _save == _discard) _decide(snapshot, save);
@@ -222,12 +219,6 @@ class PowerCubit({
     if (_justTurned) return;
     _turnedAt = null;
     if (_refused(snapshot)) return;
-    // Read from the snapshot too: with nothing unsaved the switch is not
-    // there, and there is nothing to ask about.
-    if (!state.saveFirst && snapshot.unsaved) {
-      _askToDiscard(action);
-      return;
-    }
     _decide(snapshot, save);
     unawaited(_run(action, retry: false));
   }
@@ -250,7 +241,7 @@ class PowerCubit({
   /// commit's save so Retry works after a failed flush or storage settle.
   static Future<void> _nothingToSave() async {}
 
-  /// The session write of a commit without saving: none. Not
+  /// The session write of a shutdown without saving: none. Not
   /// [_nothingToSave], so a Retry asks again.
   static Future<void> _discard() async {}
 

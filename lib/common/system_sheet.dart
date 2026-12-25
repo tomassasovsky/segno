@@ -255,7 +255,9 @@ class SystemSheet extends StatelessWidget {
     required this.title,
     required this.child,
     required this.actions,
+    this.foot,
     this.width = 1080,
+    this.height,
     super.key,
   });
 
@@ -268,99 +270,78 @@ class SystemSheet extends StatelessWidget {
   /// The foot row, 14 px apart; a [Spacer] pushes the rest to the right.
   final List<Widget> actions;
 
-  /// The sheet's width.
-  final double width;
-
-  @override
-  Widget build(BuildContext context) => SystemSheetFrame(
-    label: title,
-    width: width,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppText(title, style: SystemSheetFrame.titleStyle(context)),
-        const SizedBox(height: 36),
-        child,
-        const SizedBox(height: 28),
-        Row(spacing: 14, children: actions),
-      ],
-    ),
-  );
-}
-
-/// The ground a sheet stands on: its colour, edge and shadow, [width] wide.
-class SystemSheetFrame extends StatelessWidget {
-  /// Creates a [SystemSheetFrame].
-  const new({
-    required this.label,
-    required this.width,
-    required this.child,
-    this.height,
-    this.padding = 44,
-    this.radius = 24,
-    super.key,
-  });
-
-  /// The sheet's title, announced as it opens.
-  final String label;
+  /// A lesser choice, centred under [actions] and a thin line.
+  final Widget? foot;
 
   /// The sheet's width.
   final double width;
 
-  /// The sheet's height, or null for its contents'.
+  /// The sheet's height, with [child] in the room the rest leaves; or null
+  /// for its contents'.
   final double? height;
 
-  /// The space above and below the contents.
-  final double padding;
-
-  /// The corners' radius.
-  final double radius;
-
-  /// The contents.
-  final Widget child;
-
-  /// A sheet's title: 44 px bold.
-  static TextStyle titleStyle(BuildContext context) => TextStyle(
-    color: context.stagePalette.ink,
-    fontSize: 44,
-    height: 1.1,
-    fontWeight: FontWeight.w700,
-  );
-
   @override
-  Widget build(BuildContext context) => Semantics(
-    scopesRoute: true,
-    namesRoute: true,
-    explicitChildNodes: true,
-    label: label,
-    child: Material(
-      type: MaterialType.transparency,
-      child: Container(
-        width: width,
-        height: height,
-        padding: EdgeInsets.symmetric(horizontal: 52, vertical: padding),
-        decoration: BoxDecoration(
-          color: context.systemPalette.sheet,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: context.systemPalette.line, width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: context.systemPalette.shadow,
-              offset: const Offset(0, 30),
-              blurRadius: 80,
-            ),
-          ],
+  Widget build(BuildContext context) {
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: title,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: width,
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+          decoration: BoxDecoration(
+            color: context.systemPalette.sheet,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: context.systemPalette.line, width: 2),
+            boxShadow: [
+              BoxShadow(
+                color: context.systemPalette.shadow,
+                offset: const Offset(0, 30),
+                blurRadius: 80,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: height == null ? MainAxisSize.min : MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppText(
+                title,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
+                  fontSize: 44,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 36),
+              if (height == null) child else Expanded(child: child),
+              const SizedBox(height: 28),
+              Row(spacing: 14, children: actions),
+              if (foot case final foot?) ...[
+                const SizedBox(height: 36),
+                ColoredBox(
+                  color: context.systemPalette.line,
+                  child: const SizedBox(height: 2),
+                ),
+                const SizedBox(height: 20),
+                Center(child: foot),
+              ],
+            ],
+          ),
         ),
-        child: child,
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A button on a sheet or a system screen: 64 px high (or [height]), the
 /// [primary] one filled in ink, the [destructive] one in red, the others
-/// outlined.
+/// outlined, or only their label when [quiet].
 class SystemButton extends StatelessWidget {
   /// Creates a [SystemButton].
   const new({
@@ -368,11 +349,13 @@ class SystemButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.destructive = false,
+    this.quiet = false,
     this.height = 64,
     this.padding = 28,
     this.autofocus = false,
     super.key,
-  }) : assert(!(primary && destructive), 'A button has one fill.');
+  }) : assert(!(primary && destructive), 'A button has one fill.'),
+       assert(!quiet || !(primary || destructive), 'A quiet one has no fill.');
 
   /// The caption, and the announced label.
   final String label;
@@ -385,6 +368,9 @@ class SystemButton extends StatelessWidget {
 
   /// Filled in red: the answer that deletes something.
   final bool destructive;
+
+  /// The label alone, muted, with no outline: a lesser choice.
+  final bool quiet;
 
   /// The button's height.
   final double height;
@@ -408,6 +394,8 @@ class SystemButton extends StatelessWidget {
         ? context.systemPalette.ground
         : destructive
         ? context.systemPalette.onDestructive
+        : quiet
+        ? context.stagePalette.muted
         : context.systemPalette.buttonInk;
     final button = Container(
       height: height,
@@ -416,7 +404,7 @@ class SystemButton extends StatelessWidget {
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.circular(14),
-        border: filled
+        border: filled || quiet
             ? null
             : Border.all(color: context.systemPalette.line, width: 2),
       ),
