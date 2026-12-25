@@ -3323,7 +3323,7 @@
     "setupLoopLengthHelpNoTempo": "Fijo: sin tempo todavía, pisa Rec/Play para cerrarlo.",
     "setupLoopLengthHelpNoClick": "Fijo: con el clic apagado, pisa Rec/Play para cerrarlo.",
     "setupLoopLengthHelpPress": "Fijo: vuelve a pisar Rec/Play para cerrar el primer loop.",
-    "actionHelpExit": "Vuelve a las pistas",
+    "actionHelpExit": "Sale del modo actual",
     "actionHelpMuteMode": "Los pedales graban o silencian pistas",
     "actionHelpFx": "Cada pedal maneja su efecto",
     "actionHelpCustom": "Cada pedal hace lo que le diste",

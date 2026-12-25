@@ -4977,7 +4977,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_input_mix$tag');
-        final l10n = lookupAppLocalizations(locale ?? const Locale('en'));
+        final l10n = lookupAppLocalizations(locale);
         await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));

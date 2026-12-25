@@ -14094,7 +14094,7 @@
     "@setupLoopLengthHelpPress": {
         "description": "Setup > Loop: the help under First loop length when it is set in a session whose loops do not follow the tempo"
     },
-    "actionHelpExit": "Goes back to the tracks",
+    "actionHelpExit": "Leaves the current mode",
     "@actionHelpExit": {
         "description": "The line under Exit in the pedal action chooser."
     },
