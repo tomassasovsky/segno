@@ -76,6 +76,12 @@ class BackingRepository {
   int _loadGeneration = 0;
   int _stageGeneration = 0;
   Timer? _poll;
+
+  /// Polls still owed to the latest command. The engine applies a command in
+  /// its next block, after the read made here, so the state is read on for a
+  /// while even when nothing plays: long enough for the largest block.
+  int _settling = 0;
+  static const int _settlePolls = 6;
   bool _disposed = false;
 
   // The desired settings, replayed after the engine restarts.
@@ -126,21 +132,24 @@ class BackingRepository {
   /// Loads the asset [digest] (verified against its bytes), replacing the
   /// loaded file once it has decoded; the old one keeps playing until then.
   /// [play] starts it. Returns whether it loaded; a refusal is also reported
-  /// on [failures]. A later [load], [stop] or [clear] supersedes it.
+  /// on [failures]. A later [load], [stop] or [clear] supersedes it, and so
+  /// does [stillWanted] turning false while it decodes: the loaded file stays.
   Future<bool> load(
     String digest, {
     bool play = false,
     String name = '',
+    bool Function()? stillWanted,
   }) async {
     final generation = ++_loadGeneration;
     _emit(_state.copyWith(loading: digest));
     final ok = await _install(
       digest,
       name,
-      () => generation == _loadGeneration,
+      () => generation == _loadGeneration && (stillWanted?.call() ?? true),
       (audio, token) =>
           _engine.backingLoad(audio, item: token, play: play).toRepo,
     );
+    _settling = _settlePolls;
     // The engine's answer and the end of the load in one state: a state
     // with neither the file loaded nor loading would read as "nothing
     // loaded" (review of P5, M1).
@@ -261,8 +270,9 @@ class BackingRepository {
   /// An engine restart not yet seen is handled first; while its reload of the
   /// loaded file is still decoding, Play waits for it, so the press is never
   /// spent on the reload (review of P5, M1). A later Pause, Stop or Clear
-  /// wins over a Play still waiting (review of P5, L3).
-  void play() {
+  /// wins over a Play still waiting (review of P5, L3). Completes when that
+  /// reload is done.
+  Future<void> play() async {
     refresh();
     final reload = _reload;
     final press = ++_press;
@@ -270,13 +280,9 @@ class BackingRepository {
       _transport(BackingTransportOp.play);
       return;
     }
-    unawaited(
-      reload.then((ok) {
-        if (ok && !_disposed && press == _press) {
-          _transport(BackingTransportOp.play);
-        }
-      }),
-    );
+    if (await reload && !_disposed && press == _press) {
+      _transport(BackingTransportOp.play);
+    }
   }
 
   /// The reload a restart started, while it decodes.
@@ -302,7 +308,9 @@ class BackingRepository {
   }
 
   void _transport(BackingTransportOp op) {
+    if (op == BackingTransportOp.stop) _sought = null;
     _engine.backingTransport(op);
+    _settling = _settlePolls;
     refresh();
   }
 
@@ -313,15 +321,33 @@ class BackingRepository {
     _stageGeneration++;
     _emit(_state.copyWith(clearLoading: true));
     _engine.backingClear();
+    _settling = _settlePolls;
     refresh();
   }
 
   /// Moves the loaded file to [position], clamped by the engine.
-  void seek(Duration position) {
-    final rate = _state.sampleRate > 0 ? _state.sampleRate : _rate;
-    _engine.backingSeek(
-      position.inMicroseconds * rate ~/ Duration.microsecondsPerSecond,
-    );
+  void seek(Duration position) => _seekTo(_framesOf(position));
+
+  /// Moves the loaded file by [offset]. It counts from a seek the engine has
+  /// not applied yet, so quick jumps add up.
+  void seekBy(Duration offset) {
+    refresh();
+    _seekTo((_sought ?? _state.position) + _framesOf(offset));
+  }
+
+  /// Where a seek on its way to the engine will land.
+  int? _sought;
+
+  int _framesOf(Duration time) =>
+      time.inMicroseconds *
+      (_state.sampleRate > 0 ? _state.sampleRate : _rate) ~/
+      Duration.microsecondsPerSecond;
+
+  void _seekTo(int frame) {
+    final last = _state.frames > 0 ? _state.frames - 1 : 0;
+    final to = _sought = frame.clamp(0, last);
+    _engine.backingSeek(to);
+    _settling = _settlePolls;
     refresh();
   }
 
@@ -361,7 +387,7 @@ class BackingRepository {
 
   /// Reads the engine's voice now: maps its tokens back to digests, replays
   /// the settings and reloads after an engine restart, and keeps polling
-  /// while anything is playing or loading.
+  /// while anything is playing or loading, or a command is on its way.
   void refresh() => _refresh();
 
   void _refresh({bool clearLoading = false}) {
@@ -373,6 +399,12 @@ class BackingRepository {
       if (clearLoading) _emit(_state.copyWith(clearLoading: true));
       _restarted(s);
       return;
+    }
+    if (_sought case final to?
+        when _settling == 0 ||
+            _tokens[s.item] != _state.loaded ||
+            (s.position >= to && s.position < to + _rate)) {
+      _sought = null;
     }
     _emit(
       _state.copyWith(
@@ -434,9 +466,12 @@ class BackingRepository {
   }
 
   void _schedulePoll() {
-    final busy = _state.playing || _state.loading != null;
+    final busy = _state.playing || _state.loading != null || _settling > 0;
     if (busy && _poll == null) {
-      _poll = Timer.periodic(_pollInterval, (_) => refresh());
+      _poll = Timer.periodic(_pollInterval, (_) {
+        if (_settling > 0) _settling--;
+        refresh();
+      });
     } else if (!busy && _poll != null) {
       _poll!.cancel();
       _poll = null;

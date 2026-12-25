@@ -31,6 +31,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h> /* SCHED_FIFO */
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,30 @@ static uint64_t le_alsa_now_ns(void) {
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+/* The sequencer clients this process has open, by client id: one for each open
+ * capture and output. Not told by pid: the kernel keeps the id of the thread
+ * that opened the client. */
+static _Atomic uint8_t le_alsa_own_clients[256];
+
+static void le_alsa_set_own(snd_seq_t* seq, int own) {
+  const int client = snd_seq_client_id(seq);
+  if (client >= 0 && client < 256) {
+    atomic_store_explicit(&le_alsa_own_clients[client], (uint8_t)own,
+                          memory_order_relaxed);
+  }
+}
+
+/* Whether a client is not a device: the system's, or one of our own. An open
+ * output would otherwise be listed as an input and a clock source, and an open
+ * capture as an output. */
+static int le_alsa_skip_client(const snd_seq_client_info_t* cinfo) {
+  const int client = snd_seq_client_info_get_client(cinfo);
+  return client == SND_SEQ_CLIENT_SYSTEM ||
+         (client >= 0 && client < 256 &&
+          atomic_load_explicit(&le_alsa_own_clients[client],
+                               memory_order_relaxed) != 0);
+}
+
 static int32_t le_alsa_midi_enumerate(le_midi_info* out, int32_t max,
                                       int32_t* count) {
   if (out == NULL || count == NULL || max <= 0) return LE_ERR_INVALID;
@@ -76,7 +101,6 @@ static int32_t le_alsa_midi_enumerate(le_midi_info* out, int32_t max,
   if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_INPUT, 0) < 0) {
     return LE_OK; /* no sequencer available: empty list */
   }
-  const int self = snd_seq_client_id(seq);
 
   snd_seq_client_info_t* cinfo;
   snd_seq_port_info_t* pinfo;
@@ -85,7 +109,7 @@ static int32_t le_alsa_midi_enumerate(le_midi_info* out, int32_t max,
   snd_seq_client_info_set_client(cinfo, -1);
   while (snd_seq_query_next_client(seq, cinfo) >= 0 && *count < max) {
     const int client = snd_seq_client_info_get_client(cinfo);
-    if (client == self || client == SND_SEQ_CLIENT_SYSTEM) continue;
+    if (le_alsa_skip_client(cinfo)) continue;
     const char* cname = snd_seq_client_info_get_name(cinfo);
     snd_seq_port_info_set_client(pinfo, client);
     snd_seq_port_info_set_port(pinfo, -1);
@@ -107,7 +131,7 @@ static int32_t le_alsa_midi_enumerate(le_midi_info* out, int32_t max,
 }
 
 /* Finds the first readable port whose client name matches `id`. */
-static int le_alsa_find_source(snd_seq_t* seq, const char* id, int self,
+static int le_alsa_find_source(snd_seq_t* seq, const char* id,
                                int* out_client, int* out_port) {
   snd_seq_client_info_t* cinfo;
   snd_seq_port_info_t* pinfo;
@@ -116,7 +140,7 @@ static int le_alsa_find_source(snd_seq_t* seq, const char* id, int self,
   snd_seq_client_info_set_client(cinfo, -1);
   while (snd_seq_query_next_client(seq, cinfo) >= 0) {
     const int client = snd_seq_client_info_get_client(cinfo);
-    if (client == self || client == SND_SEQ_CLIENT_SYSTEM) continue;
+    if (le_alsa_skip_client(cinfo)) continue;
     const char* cname = snd_seq_client_info_get_name(cinfo);
     if (cname == NULL || strcmp(cname, id) != 0) continue;
     snd_seq_port_info_set_client(pinfo, client);
@@ -277,6 +301,7 @@ static int32_t le_alsa_midi_close(le_midi* m) {
   if (st->stop_pipe[1] >= 0) close(st->stop_pipe[1]);
   if (st->seq != NULL) {
     if (st->my_port >= 0) snd_seq_delete_simple_port(st->seq, st->my_port);
+    le_alsa_set_own(st->seq, 0);
     snd_seq_close(st->seq);
   }
   free(st);
@@ -300,9 +325,9 @@ static int32_t le_alsa_midi_open(le_midi* m, const char* id) {
     le_alsa_midi_close(m);
     return LE_ERR_DEVICE;
   }
+  le_alsa_set_own(st->seq, 1);
   snd_seq_set_client_name(st->seq, "segno");
   snd_seq_nonblock(st->seq, 1);
-  const int self = snd_seq_client_id(st->seq);
 
   st->my_port = snd_seq_create_simple_port(
       st->seq, "segno MIDI in",
@@ -314,7 +339,7 @@ static int32_t le_alsa_midi_open(le_midi* m, const char* id) {
   }
 
   int src_client = -1, src_port = -1;
-  if (!le_alsa_find_source(st->seq, id, self, &src_client, &src_port)) {
+  if (!le_alsa_find_source(st->seq, id, &src_client, &src_port)) {
     le_alsa_midi_close(m);
     return LE_ERR_DEVICE;
   }
@@ -407,7 +432,6 @@ static int32_t le_alsa_midi_out_enumerate(le_midi_info* out, int32_t max,
   if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) {
     return LE_OK; /* no sequencer available: empty list */
   }
-  const int self = snd_seq_client_id(seq);
 
   snd_seq_client_info_t* cinfo;
   snd_seq_port_info_t* pinfo;
@@ -416,7 +440,7 @@ static int32_t le_alsa_midi_out_enumerate(le_midi_info* out, int32_t max,
   snd_seq_client_info_set_client(cinfo, -1);
   while (snd_seq_query_next_client(seq, cinfo) >= 0 && *count < max) {
     const int client = snd_seq_client_info_get_client(cinfo);
-    if (client == self || client == SND_SEQ_CLIENT_SYSTEM) continue;
+    if (le_alsa_skip_client(cinfo)) continue;
     const char* cname = snd_seq_client_info_get_name(cinfo);
     snd_seq_port_info_set_client(pinfo, client);
     snd_seq_port_info_set_port(pinfo, -1);
@@ -438,7 +462,7 @@ static int32_t le_alsa_midi_out_enumerate(le_midi_info* out, int32_t max,
 }
 
 /* Finds the first writable port whose client name matches `id`. */
-static int le_alsa_find_dest(snd_seq_t* seq, const char* id, int self,
+static int le_alsa_find_dest(snd_seq_t* seq, const char* id,
                              int* out_client, int* out_port) {
   snd_seq_client_info_t* cinfo;
   snd_seq_port_info_t* pinfo;
@@ -447,7 +471,7 @@ static int le_alsa_find_dest(snd_seq_t* seq, const char* id, int self,
   snd_seq_client_info_set_client(cinfo, -1);
   while (snd_seq_query_next_client(seq, cinfo) >= 0) {
     const int client = snd_seq_client_info_get_client(cinfo);
-    if (client == self || client == SND_SEQ_CLIENT_SYSTEM) continue;
+    if (le_alsa_skip_client(cinfo)) continue;
     const char* cname = snd_seq_client_info_get_name(cinfo);
     if (cname == NULL || strcmp(cname, id) != 0) continue;
     snd_seq_port_info_set_client(pinfo, client);
@@ -470,6 +494,7 @@ static int32_t le_alsa_midi_out_close(le_midi_out* m) {
   if (st->encoder != NULL) snd_midi_event_free(st->encoder);
   if (st->seq != NULL) {
     if (st->my_port >= 0) snd_seq_delete_simple_port(st->seq, st->my_port);
+    le_alsa_set_own(st->seq, 0);
     snd_seq_close(st->seq);
   }
   free(st);
@@ -492,8 +517,8 @@ static int32_t le_alsa_midi_out_open(le_midi_out* m, const char* id) {
     le_alsa_midi_out_close(m);
     return LE_ERR_DEVICE;
   }
+  le_alsa_set_own(st->seq, 1);
   snd_seq_set_client_name(st->seq, "segno");
-  const int self = snd_seq_client_id(st->seq);
 
   st->my_port = snd_seq_create_simple_port(
       st->seq, "segno MIDI out",
@@ -504,7 +529,7 @@ static int32_t le_alsa_midi_out_open(le_midi_out* m, const char* id) {
     return LE_ERR_DEVICE;
   }
 
-  if (!le_alsa_find_dest(st->seq, id, self, &st->dst_client, &st->dst_port)) {
+  if (!le_alsa_find_dest(st->seq, id, &st->dst_client, &st->dst_port)) {
     le_alsa_midi_out_close(m);
     return LE_ERR_DEVICE;
   }
@@ -555,11 +580,26 @@ static int32_t le_alsa_midi_out_send(le_midi_out* m, const uint8_t* data,
   return rc;
 }
 
+/* The subscription ends with the destination's client. The query is one ioctl
+ * and touches none of the buffers a concurrent send uses. */
+static int32_t le_alsa_midi_out_connected(le_midi_out* m) {
+  le_alsa_midi_out_state* st =
+      (le_alsa_midi_out_state*)le_midi_out_get_backend_state(m);
+  snd_seq_query_subscribe_t* subs;
+  snd_seq_query_subscribe_alloca(&subs);
+  snd_seq_query_subscribe_set_client(subs, snd_seq_client_id(st->seq));
+  snd_seq_query_subscribe_set_port(subs, st->my_port);
+  snd_seq_query_subscribe_set_type(subs, SND_SEQ_QUERY_SUBS_READ);
+  snd_seq_query_subscribe_set_index(subs, 0);
+  return snd_seq_query_port_subscribers(st->seq, subs) >= 0 ? 1 : 0;
+}
+
 static const le_midi_out_backend kLeAlsaMidiOutBackend = {
     le_alsa_midi_out_enumerate,
     le_alsa_midi_out_open,
     le_alsa_midi_out_close,
     le_alsa_midi_out_send,
+    le_alsa_midi_out_connected,
 };
 
 const le_midi_out_backend* le_midi_linux_out_backend(void) {

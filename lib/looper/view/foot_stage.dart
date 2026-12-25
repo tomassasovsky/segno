@@ -1131,7 +1131,9 @@ class FootStripCell extends StatelessWidget {
     final lit =
         pedal.kind == FootPedalKind.lit || pedal.button == PedalButton.mode;
     final same = !lit && pedal.kind == FootPedalKind.same;
-    final ringed = lit && footLoopColours(context);
+    // With only a hold to do, the press card is an outline with the pedal's
+    // name.
+    final ringed = lit && (footLoopColours(context) || pedal.press.isEmpty);
     final (Color fg, Color sub, Color edge) = ringed
         ? (context.stagePalette.ink, context.stagePalette.muted, colour)
         : lit
@@ -1199,31 +1201,32 @@ class FootStripCell extends StatelessWidget {
                       color: sub,
                     ),
                   ),
-                FootSwap(
-                  // No nudge for capitals: every button's words are level.
-                  child: AppTextOptics(
-                    key: ValueKey(pedal.press),
-                    opticalOffset: Offset.zero,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: AppText(
-                              pedal.press,
-                              maxLines: 1,
-                              style: words,
+                if (pedal.press.isNotEmpty)
+                  FootSwap(
+                    // No nudge for capitals: every button's words are level.
+                    child: AppTextOptics(
+                      key: ValueKey(pedal.press),
+                      opticalOffset: Offset.zero,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: AppText(
+                                pedal.press,
+                                maxLines: 1,
+                                style: words,
+                              ),
                             ),
                           ),
-                        ),
-                        // Words set smaller to fit keep the whole line, so
-                        // the caption over them stays level too.
-                        AppText('', style: words),
-                      ],
+                          // Words set smaller to fit keep the whole line, so
+                          // the caption over them stays level too.
+                          AppText('', style: words),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),

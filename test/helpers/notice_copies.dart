@@ -1,9 +1,12 @@
+import 'package:backing_repository/backing_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_tuner.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
@@ -77,6 +80,12 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.fxHeldTake('TRACK 8', 'Acoustic guitar'),
     shortBody: (l) => 'TRACK 8',
     action: (l) => l.fxHeldOpen,
+    secondary: (l) => l.dismiss,
+  ),
+  _copy(
+    'missing ports',
+    (l) => l.missingOutputs(23, 24),
+    action: (l) => l.missingPortsOpen,
     secondary: (l) => l.dismiss,
   ),
   _copy(
@@ -175,6 +184,44 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.deviceRestoredPartialToastBody(2, '3, 7'),
   ),
   _copy(
+    'MIDI clock not saved',
+    (l) => l.midiSyncSaveFailedTitle,
+    body: (l) => l.midiSyncSaveFailedBody,
+  ),
+  _copy(
+    'MIDI clock unreadable',
+    (l) => l.midiSyncUnreadableTitle,
+    body: (l) => l.midiSyncUnreadableBody,
+  ),
+  for (final (name, body) in <(String, String Function(AppLocalizations))>[
+    ('ended', (l) => l.midiClockLostEnded),
+    ('cancelled', (l) => l.midiClockLostCancelled),
+    ('not played', (l) => l.midiClockLostNotPlayed),
+    ('playing', (l) => l.midiClockLostPlaying),
+    ('stopped', (l) => l.midiClockLostStopped),
+  ])
+    _copy('MIDI clock lost, $name', (l) => l.midiClockLostTitle, body: body),
+  _copy(
+    'tempo source locked',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceLockedBody,
+  ),
+  _copy(
+    'tempo source refused',
+    (l) => l.midiSyncSourceKeptTitle,
+    body: (l) => l.midiSyncSourceRefusedBody,
+  ),
+  _copy(
+    'session tempo skipped',
+    (l) => l.midiSyncSessionTempoTitle,
+    body: (l) => l.midiSyncSessionTempoBody('119.97'),
+  ),
+  _copy(
+    'track off the MIDI clock',
+    (l) => l.midiClockDetachedTitle,
+    body: (l) => l.midiClockDetachedBody,
+  ),
+  _copy(
     'midi lost',
     (l) => l.midiLostToastTitle,
     body: (l) => l.midiLostToastBody,
@@ -201,6 +248,11 @@ final noticeCopies = <NoticeCopy>[
     tone: NoticeTone.neutral,
     action: (l) => l.updateReadyOpen,
     secondary: (l) => l.updatesPageDismiss,
+  ),
+  _copy(
+    'usb update failed',
+    (l) => l.usbUpdateFailedTitle,
+    action: (l) => l.setupInstallFromUsb,
   ),
   _copy('waveform window', (l) => l.waveformWindowFailedBanner),
   _copy(
@@ -251,6 +303,14 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.sessionSavedBounceNotKept,
     tone: NoticeTone.success,
   ),
+  for (final reason in BackingFailureReason.values)
+    _copy(
+      'backing ${reason.name}',
+      (l) => footBackingFailureText(
+        l,
+        BackingFailure(reason, name: 'Evening lights.wav'),
+      ),
+    ),
   for (final notice in FootBounceNotice.values)
     if (notice != FootBounceNotice.landed)
       _copy('bounce ${notice.name}', (l) => footBounceNoticeText(l, notice)),
@@ -293,6 +353,11 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.sessionLoadUnconvertible,
   ),
   _copy(
+    'session audio damaged',
+    (l) => l.sessionLoadFailed,
+    body: (l) => l.sessionLoadAudioDamaged,
+  ),
+  _copy(
     'session mode mismatch',
     (l) => l.sessionLoadFailed,
     body: (l) => l.sessionLoadModeMismatch,
@@ -300,6 +365,10 @@ final noticeCopies = <NoticeCopy>[
   for (final kind in GuardKind.values)
     _copy('busy ${kind.name}', (l) => l.operationBusy(kind.name)),
   _copy('save failed', (l) => l.librarySaveFailed),
+  _copy(
+    'save failed, Internal nearly full',
+    (l) => l.sessionSaveFailedLowSpace,
+  ),
   _copy('open session protected', (l) => l.libraryDeleteCurrentRefused),
   _copy('folder not empty', (l) => l.libraryFolderNotEmpty),
   _copy('take running', (l) => l.libraryTakeStillRunning),
@@ -354,7 +423,9 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.loopSettingsRefusedBody,
   ),
   _copy('fx refused', (l) => l.fxChangeNotApplied),
-  _copy('fx over budget', (l) => l.fxOverBudget),
+  _copy('fx no room to add', (l) => l.fxNoRoomToAdd),
+  _copy('fx no room to turn on', (l) => l.fxNoRoomToTurnOn),
+  _copy('fx no room for a setting', (l) => l.fxNoRoomForSetting),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
     'preset saved',
@@ -384,5 +455,10 @@ final noticeCopies = <NoticeCopy>[
     'record refused',
     (l) => l.recordRefusedTitle,
     body: (l) => l.recordRefusedBody,
+  ),
+  _copy(
+    'damaged signal on two outputs',
+    (l) => l.outputFaultTitle(l.outputTwoPairsLabel(1, 2, 3, 4)),
+    action: (l) => l.stageMenuSound,
   ),
 ];

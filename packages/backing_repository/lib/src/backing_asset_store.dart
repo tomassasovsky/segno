@@ -45,6 +45,9 @@ class BackingAssetStore {
   /// The store's directory name under the root.
   static const String folder = 'Backing tracks';
 
+  /// The longest file the decoder takes (`LE_BACKING_MAX_SECONDS`).
+  static const Duration longest = Duration(minutes: 15);
+
   /// The extensions the decoder reads.
   static const Set<String> playable = {'.wav', '.mp3'};
 

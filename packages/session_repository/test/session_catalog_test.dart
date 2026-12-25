@@ -10,6 +10,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:wav_codec/wav_codec.dart';
 
+import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
 
 void main() {
@@ -723,8 +724,8 @@ void main() {
       final copied = await repo().read(copy.path);
       expect(copied.session.name, 'A Copy');
       expect(
-        File('${copy.path}/track0_lane0_L0.wav').readAsBytesSync(),
-        File('$dir/track0_lane0_L0.wav').readAsBytesSync(),
+        File(layerPath(copy.path)!).readAsBytesSync(),
+        File(layerPath(dir)!).readAsBytesSync(),
       );
       final names = (await repo().listSessions()).map((s) => s.name);
       expect(names, unorderedEquals(['Source', 'A Copy']));
@@ -776,15 +777,9 @@ void main() {
 
         final id = await repo().duplicateSession('s-source', 'Copy');
 
-        final wavs = Directory('${root.path}/$id')
-            .listSync()
-            .whereType<File>()
-            .map((f) => f.path.split(RegExp(r'[/\\]')).last)
-            .where((n) => n.endsWith('.wav'))
-            .toSet();
-        expect(wavs, contains('track0_lane0_L0.wav'));
-        expect(wavs, isNot(contains('track0_lane0_L1.wav')));
-        expect(wavs, isNot(contains('track0_lane0_L2.wav')));
+        final copy = '${root.path}/$id';
+        expect(File(layerPath(copy)!).existsSync(), isTrue);
+        expect(audioFiles(copy), hasLength(1));
       },
     );
 
@@ -891,6 +886,7 @@ void main() {
         settings: const SessionSettings(
           tempoBpm: 120,
           tempoSource: TempoSource.manual,
+          trackNames: {2: 'Bass'},
         ),
         chains: SessionChains(
           laneChains: [
@@ -906,6 +902,7 @@ void main() {
 
       expect(preview.summary.name, 'Evening loop');
       expect(preview.sampleRate, 48000);
+      expect(preview.trackNames, {2: 'Bass'});
       expect(preview.fxCount, 6);
       expect(preview.backingCount, 0);
       expect(preview.tracks.map((t) => t.channel), [0, 2]);
@@ -914,7 +911,7 @@ void main() {
       expect(first.layers, 3);
       expect(first.muted, isFalse);
       expect(first.fxCount, 3);
-      expect(first.liveLayerFile, 'track0_lane0_L2.wav');
+      expect('$dir/${first.liveLayerFile}', layerPath(dir, layer: 2));
       expect(first.baseLengthFrames, 96000);
       final third = preview.tracks[1];
       expect(third.bars, 2);
@@ -1009,6 +1006,8 @@ void main() {
 
       expect(preview.tracks.map((t) => t.channel), [0, 1, 2]);
       expect(preview.tracks.first.layers, 3);
+      // Saved before sessions carried names (SEG-252).
+      expect(preview.trackNames, isNull);
       // Lane 2, lane 1, track 1, Master and monitor 0: one entry each but
       // lane 0's two.
       expect(preview.fxCount, 6);

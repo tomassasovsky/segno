@@ -222,7 +222,7 @@ void main() {
         expect(order(), ['a.wav']);
         expect(f.repository.state.loaded, a.digest);
         expect(
-          await player.useAsBacking(b, confirmed: true),
+          await player.useAsBacking(b, replacing: a.digest),
           UseAsBackingOutcome.loaded,
         );
         expect(order(), ['a.wav', 'b.wav']);

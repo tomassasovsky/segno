@@ -1,12 +1,15 @@
 part of 'library_audio_cubit.dart';
 
-/// The Audio tab's two lists (`LibAudio`'s chips).
+/// The Audio tab's lists (`LibAudio`'s chips).
 enum LibraryAudioFolder {
   /// Finished recordings, the recovered ones included.
   performances,
 
   /// Each saved session's mixdown.
   sessions,
+
+  /// Selected tracks saved as one file (#1202).
+  saved,
 }
 
 /// One file the Audio tab lists.
@@ -68,6 +71,27 @@ final class LibraryMixdown extends LibraryAudioItem {
   List<Object?> get props => [session.id, session.name, mixdown];
 }
 
+/// Selected tracks saved as one file.
+final class LibrarySavedAudio extends LibraryAudioItem {
+  /// Creates the item for [file].
+  const new(this.file);
+
+  /// The file.
+  final SavedAudio file;
+
+  @override
+  String get key => file.path;
+
+  @override
+  String get name => file.name;
+
+  @override
+  Duration get duration => file.duration;
+
+  @override
+  List<Object?> get props => [file];
+}
+
 /// What an `Export to USB` writes.
 enum LibraryAudioExportKind {
   /// A recording's main output: one WAV, or its parts as consecutive files.
@@ -81,6 +105,9 @@ enum LibraryAudioExportKind {
 
   /// A session's stems, one per lane.
   stems,
+
+  /// A saved file.
+  savedAudio,
 }
 
 /// A copy to USB, of the item [key]: asked about, running, or over. It stays
@@ -90,6 +117,15 @@ sealed class LibraryAudioExport extends Equatable {
 
   /// The item it copies ([LibraryAudioItem.key]).
   final String key;
+}
+
+/// Two or more drives can take it: which one is being asked.
+final class LibraryExportChoosingDrive extends LibraryAudioExport {
+  /// Creates the question for the item [key].
+  const new(super.key);
+
+  @override
+  List<Object?> get props => [key];
 }
 
 /// What to copy is being asked (`LibAudioCopy`).
@@ -112,6 +148,7 @@ final class LibraryExportRunning extends LibraryAudioExport {
     super.key, {
     required this.name,
     required this.drive,
+    this.generation,
     this.fraction = 0,
     this.cancelling = false,
   });
@@ -123,6 +160,10 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// DAW project render, which go to no drive.
   final String? drive;
 
+  /// Which drive it goes to ([RemovableVolume.generation]); null with no
+  /// [drive].
+  final int? generation;
+
   /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
@@ -131,7 +172,14 @@ final class LibraryExportRunning extends LibraryAudioExport {
   final bool cancelling;
 
   @override
-  List<Object?> get props => [key, name, drive, fraction, cancelling];
+  List<Object?> get props => [
+    key,
+    name,
+    drive,
+    generation,
+    fraction,
+    cancelling,
+  ];
 }
 
 /// The name is taken on the drive: `Keep both` or `Replace`.
@@ -158,7 +206,15 @@ final class LibraryExportNeedsDrive extends LibraryAudioExport {
 /// Done (`LibAudioCopied`).
 final class LibraryExportDone extends LibraryAudioExport {
   /// Creates the done state of a copy into [folder] on [drive].
-  const new(super.key, {required this.drive, required this.folder});
+  const new(
+    super.key, {
+    required this.generation,
+    required this.drive,
+    required this.folder,
+  });
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   /// The drive's label; empty when it has none.
   final String drive;
@@ -167,7 +223,7 @@ final class LibraryExportDone extends LibraryAudioExport {
   final String folder;
 
   @override
-  List<Object?> get props => [key, drive, folder];
+  List<Object?> get props => [key, generation, drive, folder];
 }
 
 /// It stopped with [error], and the drive is as it was.
@@ -211,8 +267,23 @@ enum LibraryAudioError {
   /// Another operation forbids reading the take now (the guard table).
   exportBusy,
 
-  /// The recording could not be deleted.
+  /// The recording or saved file could not be deleted.
   deleteFailed,
+}
+
+/// Why a recording kept its name, for the sheet that asked for another.
+enum LibraryRenameProblem {
+  /// The name has nothing a file name can hold.
+  invalid,
+
+  /// Another recording has the name.
+  taken,
+
+  /// A take is being recorded or rendered, or something else holds this one.
+  busy,
+
+  /// The recording could not be renamed; it is as it was.
+  failed,
 }
 
 /// A file playing through Listen.
@@ -265,7 +336,7 @@ class LibraryAudioPreview extends Equatable {
   ];
 }
 
-/// The Audio tab's state: the two lists' items, which one shows, the
+/// The Audio tab's state: the lists' items, which one shows, the
 /// selection with its waveform, Listen, and the copy to USB.
 class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
@@ -276,6 +347,7 @@ class LibraryAudioState extends Equatable {
     this.query = '',
     this.recordings = const [],
     this.mixdowns = const [],
+    this.saved = const [],
     this.selectedKey,
     this.peaks,
     this.preview,
@@ -284,6 +356,7 @@ class LibraryAudioState extends Equatable {
     this.error,
     this.dawProjectWritten = false,
     this.deleteBlockedBy,
+    this.renameProblem,
   });
 
   /// Whether the lists have been read once.
@@ -303,6 +376,9 @@ class LibraryAudioState extends Equatable {
 
   /// Saved sessions that have a mixdown, in catalog order.
   final List<LibraryMixdown> mixdowns;
+
+  /// Saved files, newest first.
+  final List<LibrarySavedAudio> saved;
 
   /// The selected item's key.
   final String? selectedKey;
@@ -330,6 +406,9 @@ class LibraryAudioState extends Equatable {
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
 
+  /// Why the last rename did not go through; null when it did.
+  final LibraryRenameProblem? renameProblem;
+
   /// Whether the last read of the list that shows failed.
   bool get loadFailed => failedFolders.contains(folder);
 
@@ -339,6 +418,7 @@ class LibraryAudioState extends Equatable {
     final all = switch (folder) {
       LibraryAudioFolder.performances => recordings,
       LibraryAudioFolder.sessions => mixdowns,
+      LibraryAudioFolder.saved => saved,
     };
     return [
       for (final item in all)
@@ -370,6 +450,7 @@ class LibraryAudioState extends Equatable {
     String? query,
     List<LibraryRecording>? recordings,
     List<LibraryMixdown>? mixdowns,
+    List<LibrarySavedAudio>? saved,
     String? selectedKey,
     List<double>? peaks,
     LibraryAudioPreview? preview,
@@ -378,6 +459,8 @@ class LibraryAudioState extends Equatable {
     LibraryAudioError? error,
     bool? dawProjectWritten,
     String? deleteBlockedBy,
+    LibraryRenameProblem? renameProblem,
+    bool clearRenameProblem = false,
     bool clearDeleteBlockedBy = false,
     bool clearSelection = false,
     bool clearPeaks = false,
@@ -392,6 +475,7 @@ class LibraryAudioState extends Equatable {
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
     mixdowns: mixdowns ?? this.mixdowns,
+    saved: saved ?? this.saved,
     selectedKey: clearSelection ? null : (selectedKey ?? this.selectedKey),
     peaks: clearPeaks || clearSelection ? null : (peaks ?? this.peaks),
     preview: clearPreview ? null : (preview ?? this.preview),
@@ -404,6 +488,9 @@ class LibraryAudioState extends Equatable {
     deleteBlockedBy: clearDeleteBlockedBy
         ? null
         : (deleteBlockedBy ?? this.deleteBlockedBy),
+    renameProblem: clearRenameProblem
+        ? null
+        : (renameProblem ?? this.renameProblem),
   );
 
   @override
@@ -414,6 +501,7 @@ class LibraryAudioState extends Equatable {
     query,
     recordings,
     mixdowns,
+    saved,
     selectedKey,
     peaks,
     preview,
@@ -422,5 +510,6 @@ class LibraryAudioState extends Equatable {
     error,
     dawProjectWritten,
     deleteBlockedBy,
+    renameProblem,
   ];
 }

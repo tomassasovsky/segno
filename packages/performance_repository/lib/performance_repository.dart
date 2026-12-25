@@ -11,6 +11,7 @@ export 'package:audio_values/audio_values.dart'
 export 'package:daw_export/daw_export.dart'
     show DawGroup, DawTrack, DawTrackKind, liveProjectInfoFolder;
 
+export 'src/drive_take.dart' show RecordingDrive;
 export 'src/models/arm_refusal.dart';
 export 'src/models/capture_readings.dart';
 export 'src/models/capture_summary.dart';
@@ -19,6 +20,7 @@ export 'src/models/performance_chains.dart';
 export 'src/models/performance_manifest.dart';
 export 'src/models/performance_names.dart';
 export 'src/models/recording_format.dart';
+export 'src/models/saved_audio.dart';
 export 'src/models/unfinalized_capture.dart';
 export 'src/performance_capture_status.dart';
 export 'src/performance_exception.dart';

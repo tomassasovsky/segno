@@ -137,7 +137,8 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// renders it verbatim with no mode branch. An ENGAGED-BUT-EMPTY chain still
 /// reads blue — the LED reports the flag the stomp toggles, so every stomp
 /// gives immediate, unambiguous feedback; a lit LED promises "this chain is
-/// in circuit", not "this chain has effects in it".
+/// in circuit", not "this chain has effects in it". A chain held off for room
+/// is not in circuit and reads dark.
 PedalTrackLed projectTrackLed(
   LooperState looper,
   ControlState overlay,
@@ -202,6 +203,9 @@ PedalTrackLed projectTrackLed(
       // The track switches pick a factor here, not a track: their light is
       // the switch light alone (`projectPedalLights`).
       return PedalTrackLed.off;
+    case InteractionMode.backing:
+      // The track switches pick files here (`backingLights`).
+      return PedalTrackLed.off;
     case InteractionMode.tuner:
       // The track switches pick inputs here, not tracks: their light is the
       // switch light alone (`tunerStates`).
@@ -236,7 +240,13 @@ PedalTrackLed projectTrackLed(
       // A channel the engine does not expose reads dark — there is no chain
       // behind it to stomp.
       if (track == null) return PedalTrackLed.off;
-      return track.chainEnabled ? PedalTrackLed.blue : PedalTrackLed.off;
+      // A chain held off for room is silent, so it reads dark.
+      final held = looper.fxHeld.contains(
+        FxAddress(stage: FxStage.track, index: channel),
+      );
+      return track.chainEnabled && !held
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
   }
 }
 
@@ -255,6 +265,7 @@ PedalStateFrame projectFrame(
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
+  Map<PedalButton, PedalLedState> backingLights = const {},
   Set<PedalButton> sessionHeld = const {},
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
@@ -303,6 +314,7 @@ PedalStateFrame projectFrame(
     physicalCustomStates: physicalCustomStates,
     tunerStates: tunerStates,
     sessionStates: sessionStates,
+    backingLights: backingLights,
     sessionHeld: onSessions ? sessionHeld : const {},
     boundSwitches: boundSwitches,
     pressed: pressed,
@@ -348,6 +360,7 @@ PedalStateFrame projectFrame(
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.bounce ||
+      InteractionMode.backing ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||
@@ -409,6 +422,7 @@ List<PedalLedState?> projectPedalLights(
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
+  Map<PedalButton, PedalLedState> backingLights = const {},
   Set<PedalButton> sessionHeld = const {},
   Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Set<PedalButton> pressed = const {},
@@ -454,6 +468,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
       InteractionMode.bounce ||
+      InteractionMode.backing ||
       InteractionMode.multiply ||
       InteractionMode.divide ||
       InteractionMode.mixer ||
@@ -512,6 +527,9 @@ List<PedalLedState?> projectPedalLights(
                 ? PedalLedState.laterBank
                 : PedalLedState.selected)
           : null,
+    // The Backing face's own lights: Rec/Play and the file's switch while it
+    // plays, the selected file's, and Bank past the first page.
+    _ when mode == InteractionMode.backing => backingLights[button],
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&
               overlay.footMixer.channel != null &&
